@@ -12,6 +12,7 @@ tự đăng nhập lại), người dùng huỷ hoặc tạm dừng. Lỗi trùn
 đã đánh dấu "đã sửa" mà lỗi lại thì mở lại thành "mới" (để biết bản sửa chưa hiệu quả)."""
 
 import functools
+import inspect
 import logging
 import re
 import threading
@@ -25,6 +26,7 @@ NGUON_HOP_LE = ("deepseek", "chatgpt", "claude", "gemini", "grok", "qwen", "meta
 TRANG_THAI = ("moi", "da_sua")
 THONG_BAO_TOI_DA = 400
 CHI_TIET_TOI_DA = 4000
+CHAN_DOAN_TOI_DA = 1500        # dòng "Chẩn đoán" (thuộc tính `chan_doan` của lỗi) trong chi tiết
 SO_DONG_TOI_DA = 300           # quá số này thì xoá bớt dòng "đã sửa" cũ nhất, rồi dòng cũ nhất
 GOC = Path(__file__).resolve().parents[3]     # thư mục dự án, để rút đường dẫn trong dấu vết về dạng tương đối
 
@@ -80,25 +82,42 @@ def _chi_tiet(loi: BaseException, bo_canh: dict | None) -> str:
     for k, v in (bo_canh or {}).items():
         if v not in (None, ""):
             phan.append(f"{k}: {v}")
+    chan_doan = getattr(loi, "chan_doan", None)            # module AI gắn thêm điều nó đo được lúc hỏng (ví dụ yêu cầu mạng lúc tải file lên Qwen), không vào thông báo
+    if isinstance(chan_doan, str) and chan_doan.strip():
+        phan.append("Chẩn đoán: " + chan_doan.strip()[:CHAN_DOAN_TOI_DA])
     vet = _dau_vet_goi(loi)
     if vet:
         phan.append("Dấu vết:\n" + vet)
     return "\n".join(phan)[:CHI_TIET_TOI_DA]
 
 
-def _bo_canh_tu_tham_so(args: tuple, kwargs: dict) -> dict:
-    """Thông tin vừa đủ để tái hiện mà không lưu cả nội dung: độ dài + đầu lời nhờ, số ảnh, tên file."""
+def _bo_canh_tu_tham_so(args: tuple, kwargs: dict, chu_ky: inspect.Signature | None = None) -> dict:
+    """Thông tin vừa đủ để tái hiện mà không lưu cả nội dung: độ dài + đầu lời nhờ, số ảnh, tên file.
+    Có `chu_ky` thì đọc tham số theo ĐÚNG TÊN. Lỗi #58 (21/11/2026): `nghe_am_thanh(path, prompt)` nhận đường dẫn file ở vị trí đầu nên cách cũ
+    (lấy chuỗi ở vị trí đầu làm lời nhờ) ghi "Lời nhờ" là đường dẫn TUYỆT ĐỐI của file âm thanh (lộ thư mục máy) còn lời nhờ thật thì mất."""
+    ten: dict = {}
+    if chu_ky is not None:
+        try:
+            ten = dict(chu_ky.bind_partial(*args, **kwargs).arguments)
+        except TypeError:
+            ten = {}
+    if not ten:                                            # không có / không khớp chữ ký: chỉ đoán ở vị trí đầu như trước
+        ten = dict(kwargs)
+        if args and isinstance(args[0], str):
+            ten.setdefault("prompt", args[0])
+        if args and isinstance(args[0], list):
+            ten.setdefault("images", args[0])
     ngc = {}
-    prompt = kwargs.get("prompt", args[0] if args and isinstance(args[0], str) else None)
+    prompt = ten.get("prompt")
     if isinstance(prompt, str):
         ngc["Lời nhờ"] = f"{len(prompt)} ký tự, mở đầu: {' '.join(prompt.split())[:80]!r}"
-    images = kwargs.get("images", args[0] if args and isinstance(args[0], list) else None)
+    images = ten.get("images")
     if isinstance(images, list):
         ngc["Số ảnh"] = len(images)
     for k in ("path", "src", "dst"):
-        v = kwargs.get(k)
-        if isinstance(v, (str, Path)):
-            ngc[k] = Path(str(v)).name
+        v = ten.get(k)
+        if isinstance(v, (str, Path)) and str(v):
+            ngc[k] = Path(str(v)).name                     # chỉ tên file, không đường dẫn
     return ngc
 
 
@@ -150,12 +169,17 @@ def ghi_loi(nguon: str, thao_tac: str, loi: BaseException, bo_canh: dict | None 
 def theo_doi(nguon: str, thao_tac: str):
     """Bọc một hàm vào của module AI web chat: lỗi bay ra được ghi vào bảng rồi NÉM LẠI nguyên vẹn."""
     def boc(ham):
+        try:
+            chu_ky = inspect.signature(ham)
+        except (TypeError, ValueError):
+            chu_ky = None
+
         @functools.wraps(ham)
         def chay(*args, **kwargs):
             try:
                 return ham(*args, **kwargs)
             except Exception as loi:
-                ghi_loi(nguon, thao_tac, loi, _bo_canh_tu_tham_so(args, kwargs))
+                ghi_loi(nguon, thao_tac, loi, _bo_canh_tu_tham_so(args, kwargs, chu_ky))
                 raise
         return chay
     return boc

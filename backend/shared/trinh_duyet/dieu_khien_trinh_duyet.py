@@ -83,6 +83,14 @@ class _KhachDevTools:
         """Bỏ các sự kiện đã nhận (chỉ loại `method` nếu truyền): gọi TRƯỚC thao tác sinh ra sự kiện cần chờ, để không nhầm với sự kiện cũ."""
         self.su_kien[:] = [m for m in self.su_kien if method and m.get("method") != method]
 
+    def lay_su_kien(self, tien_to: str) -> list:
+        """Lấy RA (bỏ khỏi bộ nhớ) mọi sự kiện đã nhận có `method` bắt đầu bằng `tien_to` (ví dụ "Network."), theo thứ tự đến. Không đọc thêm từ kết nối:
+        sự kiện đến trong lúc các lệnh `call()` chờ phản hồi. Người gọi bật một miền sự kiện nhiều (Network) thì nên lấy đều tay, vì bộ nhớ chỉ giữ `SU_KIEN_TOI_DA` cái."""
+        lay = [m for m in self.su_kien if str(m.get("method") or "").startswith(tien_to)]
+        if lay:
+            self.su_kien[:] = [m for m in self.su_kien if not str(m.get("method") or "").startswith(tien_to)]
+        return lay
+
     def cho_su_kien(self, method: str, timeout: float = 8.0) -> dict | None:
         """Chờ sự kiện `method` (ví dụ `Page.fileChooserOpened` sau khi bấm nút chọn file đã bật `Page.setInterceptFileChooserDialog`); trả `params`, hết giờ thì None.
         `call()` chỉ trả phản hồi của lệnh nên các sự kiện đến xen kẽ được giữ lại ở `su_kien` cho hàm này lấy."""

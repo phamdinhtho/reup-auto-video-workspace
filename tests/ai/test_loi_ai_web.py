@@ -117,6 +117,40 @@ class LoiAiWebTest(unittest.TestCase):
         self.assertNotIn("Admin", ds[0]["chi_tiet"])                  # đường dẫn dấu vết là tương đối dự án, không lộ tên người dùng
         self.assertIn("tests/ai/test_loi_ai_web.py", ds[0]["chi_tiet"])
 
+    def test_duong_dan_o_vi_tri_dau_khong_bi_ghi_thanh_loi_nho(self):
+        # Lỗi #58 (21/11/2026): `nghe_am_thanh(path, prompt)` làm "Lời nhờ" thành đường dẫn TUYỆT ĐỐI của file âm thanh, lời nhờ thật thì mất.
+        thu_muc = Path(self._tam.name) / "edit" / "tmp" / "fdc6365185e9"
+
+        @loi.theo_doi("qwen", "nghe âm thanh")
+        def nghe_am_thanh(path, prompt, kiem_tra_huy=None):
+            raise chat_web.WebChatError("Không thấy nút tải file")
+        with self.assertRaises(chat_web.WebChatError):
+            nghe_am_thanh(str(thu_muc / "nghe-0-0.mp3"), "Hãy nghe file âm thanh đính kèm và chép lời")
+        ct = loi.liet_ke()[0]["chi_tiet"]
+        self.assertIn("Lời nhờ: 43 ký tự, mở đầu: 'Hãy nghe file âm thanh", ct)
+        self.assertIn("path: nghe-0-0.mp3", ct)
+        self.assertNotIn(self._tam.name, ct, "không lộ đường dẫn thư mục của máy")
+        self.assertNotIn("fdc6365185e9", ct)
+
+    def test_tham_so_vi_tri_cua_tao_anh_bia_doc_dung_ten(self):
+        @loi.theo_doi("gemini", "tạo ảnh bìa")
+        def generate_cover(src, dst, prompt=None, key=None):
+            raise chat_web.WebChatError("Không thấy ô chat")
+        with self.assertRaises(chat_web.WebChatError):
+            generate_cover(Path(self._tam.name) / "goc.jpg", Path(self._tam.name) / "moi.jpg", "Làm mới thumbnail")
+        ct = loi.liet_ke()[0]["chi_tiet"]
+        for chu in ("Lời nhờ: 17 ký tự", "src: goc.jpg", "dst: moi.jpg"):
+            self.assertIn(chu, ct)
+        self.assertNotIn(self._tam.name, ct)
+
+    def test_chan_doan_cua_loi_vao_chi_tiet_khong_vao_thong_bao(self):
+        e = chat_web.WebChatError("Qwen từ chối file tải lên: Upload failed.")
+        e.chan_doan = "Yêu cầu mạng lúc tải file lên: PUT oss.example.com → lỗi net::ERR_TIMED_OUT"
+        loi.ghi_loi("qwen", "nghe âm thanh", e)
+        d = loi.liet_ke()[0]
+        self.assertIn("Chẩn đoán: Yêu cầu mạng lúc tải file lên: PUT oss.example.com", d["chi_tiet"])
+        self.assertNotIn("ERR_TIMED_OUT", d["thong_bao"], "thông báo giữ nguyên để lỗi trùng vẫn gộp một dòng")
+
     def test_ham_boc_tra_ket_qua_binh_thuong_va_khong_ghi(self):
         @loi.theo_doi("deepseek", "hỏi")
         def ask(x):

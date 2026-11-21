@@ -194,6 +194,8 @@ class HoiQwenTest(Isolated):
         cdp.call.side_effect = fake.call
         cdp.cho_su_kien.side_effect = lambda *a, **k: fake.cho_su_kien(*a, **k)
         cdp.xoa_su_kien.side_effect = lambda *a, **k: fake.xoa_su_kien(*a, **k)
+        if hasattr(fake, "lay_su_kien"):
+            cdp.lay_su_kien.side_effect = lambda *a, **k: fake.lay_su_kien(*a, **k)
         clock = {"t": 0.0}
 
         def now():
@@ -403,6 +405,52 @@ class HoiQwenTest(Isolated):
             self.assertTrue(cm2.exception.tam_nghi, "đọc chữ trên hình chuyển ngay sang nơi khác, không thử lại Qwen")
             self.assertIsNone(loi_ai_web.phan_loai(cm2.exception), "lần bỏ qua nhanh không ghi thêm vào bảng lỗi")
 
+    def test_upload_failed_kem_yeu_cau_mang_trong_chan_doan(self):
+        # Lỗi #58 (21/11/2026): câu báo của trang không nói bước nào hỏng; lỗi mang theo các yêu cầu mạng của tab lúc tải lên (chỉ máy chủ + mã + thời gian).
+        class CoMang(FakeQwen):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                self.lenh: list = []
+                self.da_phat = False
+
+            def call(self, method, params=None, session=None, timeout=None):
+                self.lenh.append(method)
+                return super().call(method, params, session, timeout)
+
+            def lay_su_kien(self, tien_to):
+                if not self.files or self.da_phat:
+                    return []
+                self.da_phat = True
+                return GhiMangTest.SU_KIEN_PUT_BI_HUY
+        fake = CoMang(dinh_kem=[{"n": 1, "busy": 1}, {"n": 1, "busy": 0, "loi": self.UPLOAD_FAILED, "chip_loi": 1}])
+        with self.assertRaises(q.QwenTaiLenHong) as cm:
+            self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
+        cd = cm.exception.chan_doan
+        self.assertIn("PUT qwen-webui-prod.oss-accelerate.aliyuncs.com → bị trang huỷ (net::ERR_ABORTED) sau 60 giây", cd)
+        self.assertNotIn("Signature", cd)
+        self.assertNotIn("Chẩn đoán", str(cm.exception), "thông báo lỗi không đổi (gộp lỗi trùng theo thông báo)")
+        self.assertIn("Chẩn đoán: Yêu cầu mạng lúc tải file lên", loi_ai_web._chi_tiet(cm.exception, {}))
+        self.assertLess(fake.lenh.index("Network.enable"), fake.lenh.index("DOM.setFileInputFiles"), "bật ghi mạng TRƯỚC khi chọn file")
+        self.assertEqual(fake.lenh[-1], "Network.disable", "tắt ghi mạng khi xong")
+
+    def test_tai_len_duoc_thi_tat_ghi_mang_va_khong_doc_noi_dung_phan_hoi(self):
+        class CoMang(FakeQwen):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                self.lenh: list = []
+
+            def call(self, method, params=None, session=None, timeout=None):
+                self.lenh.append(method)
+                return super().call(method, params, session, timeout)
+
+            def lay_su_kien(self, tien_to):
+                return []
+        fake = CoMang(dinh_kem=[{"n": 1, "busy": 0, "send": True}], pages=["0 | vui | 你好\nDONE"])
+        self.assertIn("DONE", self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P"))
+        self.assertIn("Network.disable", fake.lenh)
+        self.assertNotIn("Network.getResponseBody", fake.lenh, "tải lên được thì không đọc phản hồi nào (phản hồi xin quyền tải lên chứa khoá tạm)")
+        self.assertLess(fake.lenh.index("Network.disable"), fake.lenh.index("Input.insertText"), "tắt ghi mạng trước khi gõ câu hỏi")
+
     def test_the_file_do_khong_kem_thong_bao_cung_nghi_gui_file(self):
         fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0, "chip_loi": 1}])
         with self.assertRaises(q.QwenTaiLenHong):
@@ -435,6 +483,135 @@ class HoiQwenTest(Isolated):
         fake = FakeQwen(dinh_kem=[{"n": 1, "busy": 0, "send": True}], pages=["0 | vui | 你好\nDONE"])
         self.chay(q.nghe_am_thanh, fake, path=self.mp3(), prompt="P")
         self.assertTrue(q.san_sang())
+
+
+def _yc(ma, url, pt="POST", loai="XHR", ts=100.0, sid="sid"):
+    return {"method": "Network.requestWillBeSent", "sessionId": sid,
+            "params": {"requestId": ma, "type": loai, "timestamp": ts, "request": {"url": url, "method": pt}}}
+
+
+def _ma(ma, status, sid="sid"):
+    return {"method": "Network.responseReceived", "sessionId": sid, "params": {"requestId": ma, "response": {"status": status}}}
+
+
+def _xong(ma, ts, sid="sid"):
+    return {"method": "Network.loadingFinished", "sessionId": sid, "params": {"requestId": ma, "timestamp": ts}}
+
+
+def _hong(ma, ts, loi, huy=False, sid="sid"):
+    return {"method": "Network.loadingFailed", "sessionId": sid, "params": {"requestId": ma, "timestamp": ts, "errorText": loi, "canceled": huy}}
+
+
+PUT_DA_KY = ("https://qwen-webui-prod.oss-accelerate.aliyuncs.com/user-7781234/nghe-0-0.mp3?OSSAccessKeyId=STS.NTxyzABCDEF0123456789&Expires=1795205349"
+             "&Signature=SECRETsig%2Babc&security-token=CAIS-VERY-LONG-TOKEN-0123456789")
+
+
+class GhiMangTest(unittest.TestCase):
+    """`qwen_web._GhiMang`: tóm tắt yêu cầu mạng lúc tải file lên, không giữ chuỗi truy vấn hay khoá tạm."""
+
+    SU_KIEN_PUT_BI_HUY = [
+        _yc("1", "https://chat.qwen.ai/api/v2/files/getstsToken?x=1", ts=100.0), _ma("1", 200), _xong("1", 100.3),
+        _yc("2", PUT_DA_KY, pt="PUT", ts=100.5), _hong("2", 160.5, "net::ERR_ABORTED", huy=True),
+        _yc("3", "https://chat.qwen.ai/static/logo.png", pt="GET", loai="Image", ts=100.6),           # ảnh của trang: bỏ
+        _yc("4", "data:image/png;base64,AAAA", pt="GET", loai="Fetch", ts=100.7),                      # không phải http(s): bỏ
+        _yc("5", "https://other.example.com/x", ts=100.8, sid="tab-khac"),                             # tab khác: bỏ
+    ]
+
+    def cdp(self, su_kien, than=None):
+        class Cdp:
+            def __init__(self):
+                self.lenh, self.su_kien = [], list(su_kien)
+
+            def call(self, method, params=None, session=None, timeout=None):
+                self.lenh.append((method, (params or {}).get("requestId")))
+                if method == "Network.getResponseBody":
+                    b = (than or {}).get(params["requestId"])
+                    if b is None:
+                        raise RuntimeError("No resource with given identifier found")
+                    return {"body": b, "base64Encoded": False}
+                return {}
+
+            def lay_su_kien(self, tien_to):
+                ds, self.su_kien = self.su_kien, []
+                return ds
+        return Cdp()
+
+    def ghi(self, cdp):
+        """Bật ghi (lúc bật, sự kiện cũ bị bỏ); test đặt `cdp.su_kien` SAU đó là các sự kiện đến trong lúc tải lên."""
+        g = q._GhiMang(cdp, "sid")
+        g.bat()
+        return g
+
+    def test_tom_tat_dua_yeu_cau_hong_len_truoc_va_khong_lo_khoa(self):
+        sts_thanh_cong = json.dumps({"success": True, "data": {"access_key_id": "STS.NTxyzABCDEF0123456789", "access_key_secret": "SECRETKEY0123456789abcdef",
+                                                                "security_token": "CAIS-VERY-LONG-TOKEN-0123456789", "code": "ok-but-not-an-error"}})
+        c = self.cdp([], than={"1": sts_thanh_cong})
+        g = self.ghi(c)
+        c.su_kien = list(self.SU_KIEN_PUT_BI_HUY)
+        s = g.tom_tat()
+        self.assertTrue(s.startswith("Yêu cầu mạng lúc tải file lên: PUT qwen-webui-prod.oss-accelerate.aliyuncs.com → bị trang huỷ (net::ERR_ABORTED) sau 60 giây; "), s)
+        self.assertIn("POST chat.qwen.ai/api/v2/files/getstsToken → 200", s)
+        for bi_mat in ("?", "Signature", "OSSAccessKeyId", "security-token", "STS.", "SECRET", "CAIS", "user-7781234", "nghe-0-0", "logo.png", "other.example.com", "ok-but"):
+            self.assertNotIn(bi_mat, s)
+        g.tat()
+        self.assertIn(("Network.disable", None), c.lenh)
+
+    def test_api_cua_qwen_bao_that_bai_thi_lay_ma_loi(self):
+        c = self.cdp([], than={"1": json.dumps({"success": False, "request_id": "abc", "data": {"code": "RateLimited", "details": "Too many uploads, token=AbCdEfGhIjKlMnOpQrStUvWxYz0123"}})})
+        g = self.ghi(c)
+        c.su_kien = [_yc("1", "https://chat.qwen.ai/api/v2/files/getstsToken"), _ma("1", 200), _xong("1", 100.2)]
+        s = g.tom_tat()
+        self.assertIn("POST chat.qwen.ai/api/v2/files/getstsToken → 200 [code=RateLimited, details=Too many uploads, token=…]", s)
+        self.assertNotIn("AbCdEf", s, "chuỗi dài giống khoá bị che")
+
+    def test_may_chu_luu_file_tra_loi_xml_chi_lay_code_va_message(self):
+        xml = ("<?xml version=\"1.0\"?><Error><Code>AccessDenied</Code><Message>The bucket you access does not belong to you.</Message>"
+               "<RequestId>65A1B2C3D4E5F60718293A4B</RequestId><OSSAccessKeyId>STS.NTxyzABCDEF0123456789</OSSAccessKeyId></Error>")
+        c = self.cdp([], than={"2": xml})
+        g = self.ghi(c)
+        c.su_kien = [_yc("2", PUT_DA_KY, pt="PUT"), _ma("2", 403), _xong("2", 100.4)]
+        s = g.tom_tat()
+        self.assertIn("PUT qwen-webui-prod.oss-accelerate.aliyuncs.com → 403 [Code=AccessDenied, Message=The bucket you access does not belong to you.]", s)
+        self.assertNotIn("STS.", s)
+        self.assertNotIn("65A1B2", s)
+
+    def test_yeu_cau_chua_xong_luc_hong_va_gop_yeu_cau_giong_nhau(self):
+        c = self.cdp([])
+        g = self.ghi(c)
+        c.su_kien = [_yc("a", "https://log.example.com/r?u=1", pt="POST"), _ma("a", 200), _xong("a", 100.1),
+                     _yc("b", "https://log.example.com/r?u=2", pt="POST"), _ma("b", 200), _xong("b", 100.1),
+                     _yc("c", PUT_DA_KY, pt="PUT")]
+        with mock.patch.object(q.time, "time", side_effect=[1000.0, 1000.0, 1000.0, 1045.0]):
+            g.gom()
+            s = g.tom_tat()
+        self.assertIn("PUT qwen-webui-prod.oss-accelerate.aliyuncs.com → chưa xong sau 45 giây; POST log.example.com → 200 (x2)", s)
+        self.assertNotIn("getResponseBody", str(c.lenh), "phản hồi 200 của máy chủ ngoài Qwen không bao giờ được đọc")
+
+    def test_che_ma_trong_duong_dan_cua_qwen_va_bo_chuoi_truy_van(self):
+        self.assertEqual(q._gon_url("https://chat.qwen.ai/api/v2/chats/0d9e8f12-3456-7890-abcd-ef0123456789/messages?chat_id=x"), "chat.qwen.ai/api/v2/chats/*/messages")
+        self.assertEqual(q._gon_url("https://chat.qwen.ai/api/v1/files/1795205349123/content"), "chat.qwen.ai/api/v1/files/*/content")
+        self.assertEqual(q._gon_url(PUT_DA_KY), "qwen-webui-prod.oss-accelerate.aliyuncs.com")
+        self.assertEqual(q._gon_url("blob:https://chat.qwen.ai/123"), "")
+
+    def test_khong_co_ham_lay_su_kien_hoac_loi_thi_bo_qua_lang_le(self):
+        g = q._GhiMang(object(), "sid")
+        g.bat()
+        g.gom()
+        self.assertEqual(g.tom_tat(), "")
+        g.tat()
+        hong = mock.Mock()
+        hong.call.side_effect = RuntimeError("Trình duyệt không trả lời (Network.enable)")
+        g2 = q._GhiMang(hong, "sid")
+        g2.bat()
+        self.assertEqual(g2.tom_tat(), "", "không bật được ghi mạng thì không có chẩn đoán, việc tải lên vẫn chạy")
+
+    def test_lay_su_kien_cua_khach_devtools_chi_lay_dung_tien_to(self):
+        from backend.shared.trinh_duyet import dieu_khien_trinh_duyet as dk
+        k = dk._KhachDevTools.__new__(dk._KhachDevTools)
+        k.su_kien = [{"method": "Network.requestWillBeSent"}, {"method": "Page.fileChooserOpened"}, {"method": "Network.loadingFailed"}]
+        self.assertEqual([m["method"] for m in k.lay_su_kien("Network.")], ["Network.requestWillBeSent", "Network.loadingFailed"])
+        self.assertEqual([m["method"] for m in k.su_kien], ["Page.fileChooserOpened"], "sự kiện khác vẫn còn cho người chờ")
+        self.assertEqual(k.lay_su_kien("Network."), [])
 
 
 class SuKienDevToolsTest(unittest.TestCase):

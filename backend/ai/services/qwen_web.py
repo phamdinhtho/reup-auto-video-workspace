@@ -27,6 +27,7 @@ import shutil
 import tempfile
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -532,6 +533,192 @@ def _chon_file(cdp, sid, paths: list) -> bool:
             pass
 
 
+# ---------------------------------------------------------------- ghi yêu cầu mạng lúc tải file lên (chẩn đoán lỗi AI web #55, #58)
+# "Upload failed. Please try again after your network connection is restored." (#55 20/11, #58 21/11/2026, cùng video 31 phút): CẢ HAI lần, lần tải TRỌN file đầu tiên
+# lên được, rồi các lần tải sau (nghe bù, cả ở cuộc MỚI) hỏng sau ~60 giây chờ thẻ file, trong khi chat chữ vẫn chạy. Câu báo của trang không nói bước nào hỏng (xin
+# quyền tải lên ở máy chủ Qwen, hay gửi file sang máy chủ lưu file), nên trong lúc chờ thẻ file ta bật miền Network của DevTools cho tab này và gắn bản tóm tắt vào lỗi
+# (`chan_doan`, hiện ở dòng "Chẩn đoán" của bảng lỗi AI web). RIÊNG TƯ: chỉ giữ phương thức, TÊN MÁY CHỦ, mã trạng thái / lỗi mạng và thời gian; đường dẫn chỉ giữ cho
+# máy chủ của Qwen (tên API, đoạn giống mã thay bằng *); KHÔNG BAO GIỜ giữ chuỗi truy vấn (link tải lên đã ký chứa khoá tạm). Nội dung phản hồi chỉ đọc khi phản hồi
+# là lỗi (mã >= 400, hoặc API tải file của Qwen trả `success: false`), và chỉ lấy các trường mã / câu báo lỗi.
+MANG_LOAI_GIU = ("XHR", "Fetch", "Preflight", "Other", "")    # loại yêu cầu của DevTools được ghi (bỏ ảnh, script, font... của trang)
+MANG_YEU_CAU_TOI_DA = 300
+MANG_DONG_TOI_DA = 10          # số dòng (sau khi gộp yêu cầu giống nhau) trong bản tóm tắt
+MANG_THAN_TOI_DA = 64 * 1024   # nội dung phản hồi lỗi dài hơn thì không đọc
+_MANG_DOAN_MA = re.compile(r"^(?=.*\d)[0-9A-Za-z_-]{12,}$|^\d{4,}$|^[0-9a-f-]{16,}$|^.{41,}$", re.I)
+_MANG_API_FILE = re.compile(r"file|sts|upload|oss", re.I)
+_MANG_CHUOI_DAI = re.compile(r"[A-Za-z0-9+/_.-]{24,}")       # chuỗi liền dài giống khoá / mã ký trong câu báo lỗi: che (không gồm "=" để "token=" còn đọc được)
+_MANG_TRUONG_LOI = ("code", "error_code", "errorCode", "message", "msg", "details", "detail", "error", "reason")
+_MANG_XML_LOI = re.compile(r"<(Code|Message)>([^<]{1,200})</\1>")
+
+
+def _may_chu_qwen(host: str) -> bool:
+    return host == "qwen.ai" or host.endswith(".qwen.ai")
+
+
+def _gon_url(url: str) -> str:
+    """Tên máy chủ (thêm đường dẫn đã che mã nếu là máy chủ của Qwen), KHÔNG BAO GIỜ có chuỗi truy vấn. '' nếu không phải http(s) (data:, blob:...)."""
+    try:
+        p = urllib.parse.urlsplit(url)
+        host = (p.hostname or "").lower()
+    except ValueError:
+        return ""
+    if p.scheme not in ("http", "https") or not host:
+        return ""
+    if not _may_chu_qwen(host):
+        return host
+    doan = ["*" if _MANG_DOAN_MA.match(d) else d for d in p.path.split("/") if d]
+    return (host + ("/" + "/".join(doan) if doan else ""))[:90]
+
+
+def _tom_tat_than_loi(than: str, chi_khi_that_bai: bool) -> str:
+    """Các trường mã / câu báo lỗi trong nội dung phản hồi (JSON của Qwen, XML của máy chủ lưu file), chuỗi dài giống khoá bị che.
+    `chi_khi_that_bai`: phản hồi mã 200 thì chỉ báo khi JSON có `success: false` (phản hồi thành công của API tải file chứa khoá tạm: không lấy gì từ nó)."""
+    than = (than or "").strip()
+    phan: list = []
+    if than[:1] == "{":
+        try:
+            obj = json.loads(than)
+        except ValueError:
+            obj = None
+        if not isinstance(obj, dict) or (chi_khi_that_bai and obj.get("success") is not False):
+            return ""
+        lop = [obj] + [obj[k] for k in ("data", "error") if isinstance(obj.get(k), dict)]
+        for d in lop:
+            for k in _MANG_TRUONG_LOI:
+                v = d.get(k)
+                if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v).strip():
+                    phan.append(f"{k}={' '.join(str(v).split())[:100]}")
+    elif than[:1] == "<" and not chi_khi_that_bai:
+        phan = [f"{k}={' '.join(v.split())[:100]}" for k, v in _MANG_XML_LOI.findall(than)]
+    return _MANG_CHUOI_DAI.sub("…", ", ".join(dict.fromkeys(phan)))[:240]
+
+
+class _GhiMang:
+    """Ghi các yêu cầu mạng của MỘT tab trong lúc tải file lên Qwen (xem chú thích ở trên). Mọi lỗi của việc ghi đều bị bỏ qua: không bao giờ làm hỏng việc tải lên."""
+
+    def __init__(self, cdp, sid):
+        self.cdp, self.sid = cdp, sid
+        self.bat_duoc = False
+        self.yc: dict = {}                     # requestId -> {pt, url, t0, t1, thay, ma, xong, loi, huy, chan}
+
+    def bat(self) -> None:
+        if not callable(getattr(self.cdp, "lay_su_kien", None)):
+            return
+        try:
+            self.cdp.call("Network.enable", {"maxResourceBufferSize": 256 * 1024, "maxTotalBufferSize": 2 * 1024 * 1024}, session=self.sid, timeout=10)
+            self.cdp.lay_su_kien("Network.")    # bỏ sự kiện cũ còn sót (miền này từng được bật)
+            self.bat_duoc = True
+        except Exception:
+            self.bat_duoc = False
+
+    def gom(self) -> None:
+        """Lấy các sự kiện Network đã đến (gọi đều tay: bộ nhớ sự kiện của kết nối có giới hạn)."""
+        if not self.bat_duoc:
+            return
+        try:
+            ds = self.cdp.lay_su_kien("Network.")
+        except Exception:
+            return
+        for m in ds if isinstance(ds, list) else []:
+            if isinstance(m, dict) and m.get("sessionId") in (None, self.sid):
+                try:
+                    self._nhan(str(m.get("method") or ""), m.get("params") or {})
+                except Exception:
+                    pass
+
+    def _nhan(self, method: str, p: dict) -> None:
+        ma = p.get("requestId")
+        if not ma:
+            return
+        r = self.yc.get(ma)
+        if method == "Network.requestWillBeSent":
+            req = p.get("request") or {}
+            url = _gon_url(str(req.get("url") or ""))
+            if not url or str(p.get("type") or "") not in MANG_LOAI_GIU or (r is None and len(self.yc) >= MANG_YEU_CAU_TOI_DA):
+                return
+            self.yc[ma] = {"pt": str(req.get("method") or "GET").upper()[:8], "url": url, "t0": p.get("timestamp"), "thay": time.time()}   # chuyển hướng: cùng mã, ghi đè
+        elif r is None:
+            return
+        elif method == "Network.responseReceived":
+            r["ma"] = int((p.get("response") or {}).get("status") or 0)
+        elif method == "Network.loadingFinished":
+            r.update(t1=p.get("timestamp"), xong=True)
+        elif method == "Network.loadingFailed":
+            cors = (p.get("corsErrorStatus") or {}).get("corsError")
+            r.update(t1=p.get("timestamp"), loi=str(p.get("errorText") or "lỗi mạng")[:60], huy=bool(p.get("canceled")), chan=str(p.get("blockedReason") or cors or "")[:40])
+
+    def _than_loi(self, ma: str, r: dict) -> str:
+        trang_thai = int(r.get("ma") or 0)
+        that_bai = trang_thai >= 400
+        if not r.get("xong") or not (that_bai or (trang_thai < 300 and _MANG_API_FILE.search(r["url"]) and _may_chu_qwen(r["url"].split("/", 1)[0]))):
+            return ""
+        try:
+            kq = self.cdp.call("Network.getResponseBody", {"requestId": ma}, session=self.sid, timeout=10)
+        except Exception:
+            return ""
+        than = kq.get("body") if isinstance(kq, dict) and not kq.get("base64Encoded") else None
+        if not isinstance(than, str) or len(than) > MANG_THAN_TOI_DA:
+            return ""
+        return _tom_tat_than_loi(than, chi_khi_that_bai=not that_bai)
+
+    def _ket_qua(self, r: dict) -> tuple:
+        """(chữ kết quả, là dấu hiệu hỏng?) của một yêu cầu."""
+        if r.get("loi"):
+            if r.get("chan"):
+                return f"bị chặn ({r['chan']}, {r['loi']})", True
+            return (f"bị trang huỷ ({r['loi']})" if r.get("huy") else f"lỗi {r['loi']}"), True
+        if r.get("xong"):
+            trang_thai = int(r.get("ma") or 0)
+            return str(trang_thai or "không có mã"), trang_thai >= 400 or trang_thai == 0
+        if "ma" in r:
+            return f"{r['ma']}, chưa nhận xong", True
+        return "chưa xong", True
+
+    def tom_tat(self) -> str:
+        """Một dòng tóm tắt (yêu cầu hỏng / chưa xong đứng trước), '' nếu không ghi được gì."""
+        self.gom()
+        if not self.bat_duoc:
+            return ""
+        if not self.yc:
+            return "Yêu cầu mạng lúc tải file lên: không có yêu cầu nào của trang (trang chưa gửi file đi đâu)."
+        nhom: dict = {}
+        for ma, r in list(self.yc.items()):
+            kq, hong = self._ket_qua(r)
+            try:
+                giay = float(r["t1"]) - float(r["t0"]) if r.get("t1") is not None and r.get("t0") is not None else (None if r.get("xong") else time.time() - float(r["thay"]))
+            except (TypeError, ValueError):
+                giay = None
+            khoa = (r["pt"], r["url"], kq)
+            g = nhom.setdefault(khoa, {"n": 0, "giay": 0.0, "hong": hong, "than": ""})
+            g["n"] += 1
+            g["giay"] = max(g["giay"], giay or 0.0)
+            if not g["than"]:
+                g["than"] = self._than_loi(ma, r)
+        dong = []
+        for (pt, url, kq), g in sorted(nhom.items(), key=lambda kv: not kv[1]["hong"]):     # sắp ổn định: hỏng trước, còn lại theo thứ tự đến
+            s = f"{pt} {url} → {kq}"
+            if g["giay"] >= 1.5:
+                s += f" sau {g['giay']:.0f} giây"
+            if g["n"] > 1:
+                s += f" (x{g['n']})"
+            if g["than"]:
+                s += f" [{g['than']}]"
+            dong.append(s)
+        thua = len(dong) - MANG_DONG_TOI_DA
+        dong = dong[:MANG_DONG_TOI_DA] + ([f"... và {thua} dòng khác"] if thua > 0 else [])
+        return ("Yêu cầu mạng lúc tải file lên: " + "; ".join(dong))[:1200]
+
+    def tat(self) -> None:
+        if not self.bat_duoc:
+            return
+        self.bat_duoc = False
+        for lenh in (lambda: self.cdp.call("Network.disable", session=self.sid, timeout=10), lambda: self.cdp.lay_su_kien("Network.")):
+            try:
+                lenh()
+            except Exception:
+                pass
+
+
 def _dinh_va_gui(cdp, sid, paths: list, prompt: str, kiem_tra_huy, han_tai_len: float, dung_lai: bool, bao=None) -> str:
     """Đính `paths` vào ô chọn file, chờ lên xong, gõ `(mã)\\nprompt` rồi gửi. Trả MÃ của lượt (chỉ đọc chữ sau tin chứa mã, không nhầm với lịch sử của cuộc cũ).
     Cuộc cũ không đính được file: `QwenCuocKhongDung` (người gọi mở cuộc mới và hỏi lại một lần)."""
@@ -545,16 +732,36 @@ def _dinh_va_gui(cdp, sid, paths: list, prompt: str, kiem_tra_huy, han_tai_len: 
             raise QwenWebError(f"File gửi cho {LABEL} bị rỗng ({os.path.basename(pth)}), không có gì để tải lên.")
     d0 = _doc_dinh_kem(cdp, sid)
     n0, busy0, loi0 = d0["n"], d0["busy"], d0["loi"]
-    if not _chon_file(cdp, sid, paths):
-        if dung_lai:
-            raise QwenCuocKhongDung("không đính được file vào cuộc trò chuyện cũ (có thể đã bị xoá)")
-        raise QwenWebError(f"Không đính được file vào {LABEL}: menu \"Upload attachment\" không mở hộp chọn file (chưa đăng nhập hoặc giao diện đã đổi: chỉnh QWEN_MENU_SELECTOR).")
+    ghi = _GhiMang(cdp, sid)
+    ghi.bat()                                                                  # TRƯỚC khi chọn file: trang xin quyền tải lên ngay khi nhận file
+    try:
+        if not _chon_file(cdp, sid, paths):
+            if dung_lai:
+                raise QwenCuocKhongDung("không đính được file vào cuộc trò chuyện cũ (có thể đã bị xoá)")
+            raise QwenWebError(f"Không đính được file vào {LABEL}: menu \"Upload attachment\" không mở hộp chọn file (chưa đăng nhập hoặc giao diện đã đổi: chỉnh QWEN_MENU_SELECTOR).")
+        try:
+            _cho_the_file(cdp, sid, len(paths), n0, busy0, loi0, kiem_tra_huy, han_tai_len, bao, ghi)
+        except QwenWebError as e:                                              # file đã chọn mà không lên được: kèm các yêu cầu mạng để biết bước nào hỏng (#55, #58)
+            try:
+                e.chan_doan = ghi.tom_tat()
+            except Exception:
+                pass
+            raise
+    finally:
+        ghi.tat()
+    xoa_tai_len_hong()                                                         # tải lên được: hết nghỉ (người dùng bấm thử tay, hoặc hết giờ nghỉ rồi thử lại)
+    return _go_va_gui(cdp, sid, prompt)
+
+
+def _cho_the_file(cdp, sid, so_file: int, n0: int, busy0: int, loi0: str, kiem_tra_huy, han_tai_len: float, bao, ghi: _GhiMang) -> None:
+    """Chờ thẻ file đủ `so_file` (so với mức nền `n0`/`busy0`) và hết dấu đang tải; trang báo lỗi tải lên thì ném lỗi rõ."""
     bao("đang tải file lên Qwen (Qwen xử lý khá lâu, đợi xong mới hỏi)...")
     t0, yen, t_bao = time.time(), 0, time.time()
     while time.time() - t0 < han_tai_len:
         if kiem_tra_huy:
             kiem_tra_huy()
         d = _doc_dinh_kem(cdp, sid)
+        ghi.gom()
         n, busy = d["n"], d["busy"]
         if d["loi"] and d["loi"] != loi0:                                      # thông báo đỏ của trang (ví dụ định dạng file không được hỗ trợ): nêu nguyên văn, không gửi tin
             if _TAI_LEN_HONG_RE.search(d["loi"]):                              # "Upload failed..." (lỗi #55): nghỉ gửi file, các lần sau bỏ qua Qwen ngay
@@ -565,19 +772,16 @@ def _dinh_va_gui(cdp, sid, paths: list, prompt: str, kiem_tra_huy, han_tai_len: 
         if time.time() - t_bao >= DINH_KEM_BAO_TIEN:
             t_bao = time.time()
             bao(f"đang tải file lên Qwen ({int(time.time() - t0)} giây, đợi xong mới hỏi)...")
-        if n - n0 >= len(paths) and busy <= busy0:
+        if n - n0 >= so_file and busy <= busy0:
             yen += 1
             if yen >= DINH_KEM_YEN:
-                break
+                return
         else:
             yen = 0
             if n <= n0 and time.time() - t0 > DINH_KEM_KHONG_THAY:
                 raise QwenWebError(f"{LABEL} không hiện file vừa đính (không nhận định dạng này, chưa đăng nhập hoặc giao diện đã đổi: chỉnh QWEN_ATTACH_SELECTOR).")
         time.sleep(1.0)
-    else:
-        raise QwenWebError(f"{LABEL} chưa tải xong file sau {int(han_tai_len)} giây (file quá lớn, mạng chậm hoặc bị từ chối), nên chưa gửi câu hỏi.")
-    xoa_tai_len_hong()                                                         # tải lên được: hết nghỉ (người dùng bấm thử tay, hoặc hết giờ nghỉ rồi thử lại)
-    return _go_va_gui(cdp, sid, prompt)
+    raise QwenWebError(f"{LABEL} chưa tải xong file sau {int(han_tai_len)} giây (file quá lớn, mạng chậm hoặc bị từ chối), nên chưa gửi câu hỏi.")
 
 
 def _go_va_gui(cdp, sid, prompt: str) -> str:

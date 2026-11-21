@@ -169,6 +169,10 @@ class _CdpPhamVi:
         """Như `_KhachDevTools.cho_su_kien` (kết nối chung giữ sự kiện của mọi cửa sổ; người gọi chỉ chờ đúng `method` ngay sau thao tác của mình)."""
         return self._c.cho_su_kien(method, timeout)
 
+    def lay_su_kien(self, tien_to: str) -> list:
+        """Như `_KhachDevTools.lay_su_kien` (người gọi tự lọc theo `sessionId` của tab mình)."""
+        return self._c.lay_su_kien(tien_to)
+
     def mo_cua_so_dau(self, url: str) -> str:
         return self.call("Target.createTarget", {"url": url or "about:blank"})["targetId"]
 
