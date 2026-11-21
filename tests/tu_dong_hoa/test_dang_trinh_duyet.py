@@ -1341,6 +1341,8 @@ class CuaSoFb:
             return '{"p":"/login/","f":true}' if self.het_han else '{"p":"/latest/reels_composer","f":false}'
         if bieu_thuc == dang.FB_TRINH_SOAN_DONG:
             return self.cuoi_da_bam and not self.hop_thoai_xong
+        if bieu_thuc == dang.FB_JS_ANH_BIA_DA_NHAN:
+            return not getattr(self, "bia_chua_nhan", False)
         return True                                  # "có input[type=file]"
 
     def trang_thai_nut(self, chu, o_duoi=False):
@@ -1367,11 +1369,12 @@ class CuaSoFb:
         else:
             self.cuoi_da_bam = True
 
-    def dat_tep_khi_bam(self, chu, duong_dan, mo_ta, bam_truoc=None):
+    def dat_tep_khi_bam(self, chu, duong_dan, mo_ta, bam_truoc=None, ca_lien_ket=False):
         if chu == dang.FB_TAI_ANH_BIA:
             if self.bia_loi:
                 raise dang.DangLoi("Không bấm được nút Tải hình ảnh lên")
             self.nhat_ky.append(("anh_bia", str(duong_dan), bam_truoc))      # bam_truoc: thẻ phải bấm trước để hiện nút thật
+            self.bia_lien_ket = ca_lien_ket                                   # nút thật là liên kết <a> (đo thật 21/11/2026)
             return
         self.nhat_ky.append(("dat_tep_khi_bam", str(duong_dan)))
         self.da_tai = True
@@ -1516,6 +1519,36 @@ class AnhBiaFacebookTest(unittest.TestCase):
             self.chay(cs, chay_thu=True)
         self.assertIn(("anh_bia", "bia.jpg", dang.FB_TAI_ANH_BIA), cs.nhat_ky)
         self.assertFalse(cs.cuoi_da_bam)
+
+    def test_nut_tai_anh_that_la_lien_ket(self):
+        """21/11/2026: bấm thẻ "Tải hình ảnh lên" xong, nút thật bên dưới là liên kết <a role=link>; chỉ xét nút thì bấm lại thẻ và không bao giờ có ô chọn tệp."""
+        cs = CuaSoFb(tiep_so=1)
+        _, buoc = self.chay(cs)
+        self.assertTrue(cs.bia_lien_ket)
+        self.assertNotIn(dang.LUU_Y_KHONG_DAT_DUOC_ANH_BIA_FB, buoc)
+        self.assertNotIn(dang.LUU_Y_CHUA_THAY_ANH_BIA_FB, buoc)
+
+    def test_facebook_chua_hien_anh_thi_ghi_luu_y_va_van_dang(self):
+        cs = CuaSoFb(tiep_so=1)
+        cs.bia_chua_nhan = True
+        with mock.patch.object(dang, "FB_ANH_BIA_CHO_NHAN", 0):
+            _, buoc = self.chay(cs)
+        self.assertIn(dang.LUU_Y_CHUA_THAY_ANH_BIA_FB, buoc)
+        self.assertTrue(cs.cuoi_da_bam)
+
+    def test_chi_xet_lien_ket_khi_duoc_bat(self):
+        class Ghi:
+            _JS_NUT, _NUT, _NUT_VA_LIEN_KET = dang._CuaSo._JS_NUT, dang._CuaSo._NUT, dang._CuaSo._NUT_VA_LIEN_KET
+
+            def js(self, bt, timeout=20):
+                self.bt = bt
+                return "enabled"
+        g = Ghi()
+        dang._CuaSo.trang_thai_nut(g, dang.FB_TAI_ANH_BIA)
+        self.assertIn('"[role=button],button"', g.bt)
+        self.assertNotIn("role=link", g.bt)
+        dang._CuaSo.trang_thai_nut(g, dang.FB_TAI_ANH_BIA, ca_lien_ket=True)
+        self.assertIn("a,[role=link]", g.bt)
 
     def test_tai_khoan_ca_nhan_chua_dat_duoc_nen_ghi_luu_y(self):
         cs = CuaSoFb(tiep_so=1)

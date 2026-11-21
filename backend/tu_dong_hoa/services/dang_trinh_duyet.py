@@ -507,28 +507,35 @@ class _CuaSo:
     # --- nút theo chữ (Facebook không có id ổn định, giao diện đổi chữ theo ngôn ngữ tài khoản nên so khớp theo danh sách chữ)
     _JS_NUT = ("(()=>{const W=%s;const clean=s=>(s||'').replace(/[\\u200b\\n\\r]/g,' ').replace(/\\s+/g,' ').trim().toLowerCase();"
                "const vis=e=>!!(e.offsetParent||e.getClientRects().length);"
-               "const c=[...document.querySelectorAll('[role=button],button')].filter(vis).filter(b=>W.includes(clean(b.innerText)||clean(b.getAttribute('aria-label'))))"
+               "const c=[...document.querySelectorAll(%s)].filter(vis).filter(b=>W.includes(clean(b.innerText)||clean(b.getAttribute('aria-label'))))"
                ".map(b=>({b,top:b.getBoundingClientRect().top,off:b.getAttribute('aria-disabled')==='true'||!!b.disabled})).filter(x=>!%s||x.top>innerHeight*0.55);"
                # Facebook bọc nút trong hai phần tử cùng chữ (lớp ngoài aria-label + aria-disabled, lớp trong mới bấm được; đã gặp ở nút "Đăng" của
                # Reels cá nhân): xét nút thấp nhất, trong các nút cùng hàng (lệch dưới 8px) ưu tiên cái đang bật
                "if(!c.length)return 'none';c.sort((x,y)=>y.top-x.top);const row=c.filter(x=>c[0].top-x.top<8);const t=row.find(x=>!x.off)||row[0];%s})()")
 
-    def trang_thai_nut(self, chu: tuple, o_duoi: bool = False) -> str:
-        """'none' (không thấy), 'disabled' hoặc 'enabled' của nút có chữ thuộc `chu`; có nhiều nút thì lấy nút thấp nhất trên màn hình.
-        `o_duoi`: chỉ xét nút ở nửa dưới màn hình (nút ở chân hộp thoại, không nhầm với tên bước ở đầu trang)."""
-        return self.js(self._JS_NUT % (json.dumps(list(chu)), "true" if o_duoi else "false", "return t.off?'disabled':'enabled';")) or "none"
+    _NUT = "[role=button],button"
+    _NUT_VA_LIEN_KET = "[role=button],button,a,[role=link]"     # Facebook Page 21/11/2026: nút "Tải hình ảnh lên" thật của mục Hình thu nhỏ là thẻ <a role=link>
 
-    def bam_nut(self, chu: tuple, mo_ta: str, o_duoi: bool = False) -> None:
-        r = self.js(self._JS_NUT % (json.dumps(list(chu)), "true" if o_duoi else "false",
+    def trang_thai_nut(self, chu: tuple, o_duoi: bool = False, ca_lien_ket: bool = False) -> str:
+        """'none' (không thấy), 'disabled' hoặc 'enabled' của nút có chữ thuộc `chu`; có nhiều nút thì lấy nút thấp nhất trên màn hình.
+        `o_duoi`: chỉ xét nút ở nửa dưới màn hình (nút ở chân hộp thoại, không nhầm với tên bước ở đầu trang). `ca_lien_ket`: xét cả liên kết (`a`,
+        `[role=link]`), chỉ bật cho chỗ đã dò thật là liên kết, kẻo bấm nhầm liên kết cùng chữ ở chỗ khác."""
+        chon = self._NUT_VA_LIEN_KET if ca_lien_ket else self._NUT
+        return self.js(self._JS_NUT % (json.dumps(list(chu)), json.dumps(chon), "true" if o_duoi else "false", "return t.off?'disabled':'enabled';")) or "none"
+
+    def bam_nut(self, chu: tuple, mo_ta: str, o_duoi: bool = False, ca_lien_ket: bool = False) -> None:
+        chon = self._NUT_VA_LIEN_KET if ca_lien_ket else self._NUT
+        r = self.js(self._JS_NUT % (json.dumps(list(chu)), json.dumps(chon), "true" if o_duoi else "false",
                                     "if(t.off)return 'disabled';t.b.scrollIntoView({block:'center'});t.b.click();return 'clicked';"))
         if r != "clicked":
             raise DangLoi(f"Không bấm được {mo_ta} trên trang {NEN_TANG[self.nen_tang]['ten']} ({'nút chưa sẵn sàng' if r == 'disabled' else 'không thấy nút'}).")
 
-    def dat_tep_khi_bam(self, chu: tuple, duong_dan: Path, mo_ta: str, bam_truoc: tuple | None = None) -> None:
+    def dat_tep_khi_bam(self, chu: tuple, duong_dan: Path, mo_ta: str, bam_truoc: tuple | None = None, ca_lien_ket: bool = False) -> None:
         """Facebook tạo ô chọn tệp RỜI khỏi trang mỗi lần bấm "Thêm video" rồi mở hộp thoại chọn file của hệ điều hành. Ta chặn lần
         `click()` đó (không có hộp thoại), lấy ô vừa tạo rồi đặt file vào bằng DOM.setFileInputFiles (phát sự kiện change như người chọn).
         `bam_truoc`: nút cần bấm TRƯỚC để nút thật hiện ra (mục Hình thu nhỏ: "Tải hình ảnh lên" là thẻ chọn, bấm xong mới hiện dòng có nút "Tải hình ảnh
-        lên" thứ hai, nằm thấp hơn). Bấm sau khi đã cài chặn nên lỡ thẻ đã chọn sẵn thì lần bấm này cũng không mở hộp thoại của hệ điều hành."""
+        lên" thứ hai, nằm thấp hơn). Bấm sau khi đã cài chặn nên lỡ thẻ đã chọn sẵn thì lần bấm này cũng không mở hộp thoại của hệ điều hành.
+        `ca_lien_ket`: nút thật có thể là liên kết (`bam_nut(..., ca_lien_ket=True)`: phần tử thấp nhất có chữ đó, kể cả `a`)."""
         self.js("(()=>{window.__arFile=null;if(!window.__arClick){window.__arClick=HTMLInputElement.prototype.click;}"
                 "HTMLInputElement.prototype.click=function(){if(this.type==='file'){window.__arFile=this;return;}return window.__arClick.apply(this,arguments);};return true;})()")
         try:
@@ -536,7 +543,7 @@ class _CuaSo:
                 self.bam_nut(bam_truoc, f"thẻ {mo_ta}")
                 time.sleep(1.5)
                 self.js("window.__arFile=null;true")             # lần bấm thẻ có thể đã bắt được ô tệp (thẻ chọn sẵn): bỏ, bấm nút thật bên dưới
-            self.bam_nut(chu, mo_ta)
+            self.bam_nut(chu, mo_ta, ca_lien_ket=ca_lien_ket)
             self.cho("!!window.__arFile", TRANG_TOI_DA, f"ô chọn tệp sau khi bấm {mo_ta}")
             r = self.cdp.call("Runtime.evaluate", {"expression": "window.__arFile"}, session=self.sid)
             oid = (r.get("result") or {}).get("objectId")
@@ -1051,9 +1058,14 @@ LUU_Y_KHONG_CO_ANH_BIA = "Lưu ý: video này chưa có ảnh bìa mới nên b�
 LUU_Y_CHUA_DAT_ANH_BIA = "Lưu ý: ảnh bìa mới chưa tự đặt được lên {ten} (hiện YouTube, TikTok và Facebook Page đặt được) nên bài dùng ảnh bìa mặc định của nền tảng."
 # Facebook Page (Meta Business Suite): bước "Tạo" của trình soạn Reels có mục "Hình thu nhỏ" (Chọn hình thu nhỏ gợi ý | Chọn khung | Tải hình ảnh lên); đã dò 29/10/2026:
 # mục này hiện sau khi Facebook nhận video, nút "Tải hình ảnh lên" tạo ô chọn tệp rời như nút "Thêm video" (không có ô input sẵn trong trang)
+# Dò lại 21/11/2026 (ảnh bìa không đặt được ở mọi bài, bộ đăng ghi "Lưu ý" rồi dùng ảnh Facebook tự chọn): thẻ "Tải hình ảnh lên" vẫn là `[role=button]`, bấm thẻ thì
+# hiện hàng "Tải hình ảnh lên" (tiêu đề) mà nút thật ở bên phải nay là LIÊN KẾT `<a role=link>` cùng chữ, nên `bam_nut` chỉ xét nút cứ bấm lại thẻ. Bấm liên kết thì
+# có ô chọn tệp (`accept="image/*"`); đặt ảnh xong ảnh hiện trong mục (viền xanh, dấu tick) và liên kết đổi thành "Thay đổi hình ảnh", không có hộp thoại cắt ảnh.
 FB_TAI_ANH_BIA = ("tải hình ảnh lên", "tải ảnh lên", "upload image", "upload photo")
 FB_ANH_BIA_CHO = 90            # giây chờ mục Hình thu nhỏ hiện ra (tính từ lúc bắt đầu tải video) trước khi bỏ qua ảnh bìa
-FB_ANH_BIA_NGHI = 3            # giây chờ Facebook nhận ảnh trước khi bấm Tiếp
+FB_ANH_BIA_CHO_NHAN = 15       # giây chờ Facebook nhận ảnh (liên kết đổi thành "Thay đổi hình ảnh") trước khi bấm Tiếp
+FB_JS_ANH_BIA_DA_NHAN = "(()=>{const t=(document.body.innerText||'').toLowerCase();return t.includes('thay đổi hình ảnh')||t.includes('change image');})()"
+LUU_Y_CHUA_THAY_ANH_BIA_FB = "Lưu ý: đã đặt ảnh bìa nhưng chưa thấy Facebook hiện ảnh trong mục Hình thu nhỏ (có thể chưa nhận), hãy kiểm tra ảnh bìa của bài trên Facebook."
 LUU_Y_KHONG_DAT_DUOC_ANH_BIA_FB = ("Lưu ý: không đặt được ảnh bìa riêng lên Facebook (không thấy nút 'Tải hình ảnh lên' ở mục Hình thu nhỏ) "
                                    "nên bài dùng ảnh bìa Facebook tự chọn.")
 
@@ -1483,11 +1495,16 @@ def _dat_anh_bia_facebook(cs: _CuaSo, anh: Path, buoc, han_bia: float) -> bool:
     if cs.trang_thai_nut(FB_TAI_ANH_BIA) == "enabled":
         buoc("Đang đặt ảnh bìa mới (Facebook)...")
         try:
-            cs.dat_tep_khi_bam(FB_TAI_ANH_BIA, anh, "nút Tải hình ảnh lên", bam_truoc=FB_TAI_ANH_BIA)
+            cs.dat_tep_khi_bam(FB_TAI_ANH_BIA, anh, "nút Tải hình ảnh lên", bam_truoc=FB_TAI_ANH_BIA, ca_lien_ket=True)   # nút thật là liên kết (21/11/2026)
         except DangLoi:
             buoc(LUU_Y_KHONG_DAT_DUOC_ANH_BIA_FB)
             return True
-        time.sleep(FB_ANH_BIA_NGHI)
+        han = time.time() + FB_ANH_BIA_CHO_NHAN
+        while not cs.js(FB_JS_ANH_BIA_DA_NHAN):
+            if time.time() >= han:
+                buoc(LUU_Y_CHUA_THAY_ANH_BIA_FB)
+                break
+            time.sleep(1)
         return True
     if time.time() > han_bia:
         buoc(LUU_Y_KHONG_DAT_DUOC_ANH_BIA_FB)
