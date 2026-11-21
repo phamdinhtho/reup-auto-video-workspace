@@ -144,5 +144,58 @@ class CleanCompletedTest(unittest.TestCase):
         self.assertTrue(self._exists("YouTube/Kenh/s1.mp4"))
 
 
+
+
+class TuDonSauNNgayTest(CleanCompletedTest):
+    """Việc lịch tự dọn video Hoàn thành sau N ngày (21/11/2026, người dùng: "thêm trình dọn dẹp các video đã vào trạng thái hoàn thành sau 7 ngày",
+    "dọn dẹp video nhưng vẫn giữ lại link để sau này crawl video vào kho không bị quét lại"): `don_kho.ung_vien_hoan_thanh_qua` + `tang_luu_tru._don_hoan_thanh`."""
+    BAY_GIO = "2026-11-28T12:00:00"
+
+    def _luc(self, moc):
+        import time
+        return time.mktime(time.strptime(moc, "%Y-%m-%dT%H:%M:%S"))
+
+    def _cum(self, ma, url, goc_xong, tp_xong):
+        p = self._product(f"p{ma}", ma)
+        if tp_xong:
+            p["completed_at"] = tp_xong
+        return [self._source(ma, url=url, completed=True, completed_at=goc_xong), p]
+
+    def test_moc_la_luc_ca_cum_hoan_thanh(self):
+        items = self._cum("s1", URL, "2026-11-10T08:00:00", "2026-11-21T09:00:00")
+        self.assertEqual(don_kho.moc_hoan_thanh(items, "s1"), self._luc("2026-11-21T09:00:00"), "thành phẩm Hoàn thành sau cùng quyết định mốc")
+
+    def test_chi_lay_cum_da_du_so_ngay_khong_ro_ngay_thi_khong_don(self):
+        lib._save_index([*self._cum("s1", URL, "2026-11-20T08:00:00", "2026-11-21T09:00:00"),                        # 7 ngày 3 giờ trước: dọn
+                         *self._cum("s2", "https://youtu.be/bbb12345678", "2026-11-25T08:00:00", "2026-11-25T09:00:00"),  # mới 3 ngày: chưa
+                         self._source("s3", url="https://youtu.be/ccc12345678", completed=True)])                    # không có mốc: không dọn
+        ds = don_kho.ung_vien_hoan_thanh_qua(lib.list_items(), 7, self._luc(self.BAY_GIO))
+        self.assertEqual([u["id"] for u in ds["items"]], ["s1"])
+        self.assertEqual((ds["chua_du_ngay"], ds["khong_ro_ngay"]), (1, 1))
+
+    def test_viec_lich_don_du_ngay_va_van_giu_link_de_khong_tai_lai(self):
+        from backend.tang.services import tang_luu_tru
+        lib._save_index([*self._cum("s1", URL, "2026-11-20T08:00:00", "2026-11-21T09:00:00"),
+                         *self._cum("s2", "https://youtu.be/bbb12345678", "2026-11-25T08:00:00", "2026-11-25T09:00:00")])
+        with mock.patch("time.time", return_value=self._luc(self.BAY_GIO)):
+            kq = tang_luu_tru._don_hoan_thanh({"so_ngay": 7})
+        self.assertEqual((kq["don"], kq["thanh_pham"], kq["chua_du_ngay"]), (1, 1, 1))
+        self.assertGreater(kq["giai_phong"], 0)
+        self.assertFalse(self._exists("YouTube/Kenh/s1.mp4"))
+        self.assertIsNone(lib.get_item("ps1"))
+        self.assertTrue(lib.get_item("s1")["archived"])
+        self.assertEqual(lib.find_by_key(lib.video_key(URL))["id"], "s1", "lấy video về Kho sau này thấy video đã có (giữ link): không tải lại")
+        self.assertTrue(self._exists("YouTube/Kenh/s2.mp4"), "chưa đủ 7 ngày: giữ nguyên")
+        self.assertIsNotNone(lib.get_item("ps2"))
+
+    def test_kiem_tra_so_ngay(self):
+        from fastapi import HTTPException
+        from backend.tang.services import tang_luu_tru
+        self.assertEqual(tang_luu_tru._kiem_tra_don({}), {"so_ngay": 7})
+        for sai in (0, 366, "abc"):
+            with self.assertRaises(HTTPException):
+                tang_luu_tru._kiem_tra_don({"so_ngay": sai})
+
+
 if __name__ == "__main__":
     unittest.main()

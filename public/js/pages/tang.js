@@ -20,7 +20,7 @@ const TG = {
   taiLai: false,
 };
 
-const TG_KIND_LABEL = { quet_kenh: "Quét kênh đã bật", crawl_mot_kenh: "Lấy video một kênh", chay_quy_trinh: "Chạy quy trình", dang_thanh_pham: "Đăng thành phẩm", quet_noi_dung: "Quét tab Nội dung" };
+const TG_KIND_LABEL = { quet_kenh: "Quét kênh đã bật", crawl_mot_kenh: "Lấy video một kênh", don_hoan_thanh: "Dọn video Hoàn thành", chay_quy_trinh: "Chạy quy trình", dang_thanh_pham: "Đăng thành phẩm", quet_noi_dung: "Quét tab Nội dung" };
 const TG_PLATFORM = { facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok" };
 const TG_TANG_TEN = { luu_tru: "Lưu trữ", xu_ly: "Xử lý video", studio: "Studio" };
 // Trạng thái quy trình / khâu (server) -> trạng thái huy hiệu dùng chung (stateBadge) và chữ
@@ -118,6 +118,12 @@ function tgKetQua(loai, l) {
   if (o.trang_thai === "van_chay") return { state: "running", text: "Vẫn đang chạy", msg: o.ghi_chu || "" };
   if (o.trang_thai === "van_cho") return { state: "none", text: "Vẫn trong hàng đợi", msg: o.ghi_chu || "" };
   if (o.trang_thai === "du_video") return { state: "done", text: "Đủ video, không lấy", msg: o.ghi_chu || "" };
+  if (loai === "don_hoan_thanh" && "don" in o) {
+    const gb = (Number(o.giai_phong) || 0) / 1e9;
+    const conLai = [o.chua_du_ngay ? `${o.chua_du_ngay} video chưa đủ ${o.so_ngay} ngày` : "", o.khong_ro_ngay ? `${o.khong_ro_ngay} video không rõ ngày Hoàn thành` : ""].filter(Boolean).join(" · ");
+    return o.don ? { state: "done", text: `Dọn ${o.don} video`, msg: [`giải phóng ${gb.toFixed(1).replace(".", ",")} GB`, conLai].filter(Boolean).join(" · ") }
+      : { state: "none", text: "Chưa có gì để dọn", msg: conLai };
+  }
   // Lần chạy trước 14/11/2026: việc chạy quy trình trả ngay khi vừa bắt đầu (chưa chờ xong) nên kết quả lưu là một lần chạy "running" cũ
   if (o.status === "running") return { state: "none", text: "Đã bắt đầu", msg: "Kết quả của lần đó xem ở trang Quy trình" };
   if (loai === "crawl_mot_kenh" || loai === "quet_kenh" || "luu" in o) {
@@ -433,6 +439,12 @@ function tgParamsUI(loai, tham) {
       nguong,
       tgEl("p", { class: "hint" }, "Còn đủ số video trên thì lần chạy bỏ qua, không lấy gì (đỡ tốn ổ đĩa). Lấy video mới xong mà Kho còn ít hơn số trên thì đi tiếp xuống các video cũ hơn (từ chỗ lần trước dừng) và lưu thêm cho đủ, để khâu Xử lý không bị cạn video. Bilibili đi được hết kênh (cùng cách đọc danh sách với trang Kênh đã lưu), có nghỉ giữa các video."));
     dongBo();
+  } else if (loai === "don_hoan_thanh") {
+    // Tự dọn video Hoàn thành (21/11/2026): cùng thao tác với nút "Dọn dẹp Hoàn thành" của Kho, server: tang_luu_tru._don_hoan_thanh
+    box.append(tgEl("div", { class: "notice-warn", role: "note" }, "Việc này XOÁ file KHÔNG hoàn tác: thành phẩm và mọi file của video gốc (video, tiếng, phụ đề, bản dịch...). Giữ lại link, tên, kênh và ảnh bìa gốc để lần lấy video sau KHÔNG tải lại video đó. Bài đã đăng trên nền tảng không bị xoá."),
+      tgEl("label", { class: "e-field" }, "Dọn video đã Hoàn thành từ (ngày) trở lên",
+        tgEl("input", { id: "tg-p-ngay", class: "text-input", type: "number", min: "1", max: "365", value: tham.so_ngay || 7 })),
+      tgEl("p", { class: "hint" }, "Tính từ lúc cả video gốc và mọi thành phẩm của nó đều Hoàn thành (đăng đủ nơi). Video không ghi lúc Hoàn thành thì không tự dọn (dọn tay ở tab Hoàn thành của Kho)."));
   } else if (loai === "chay_quy_trinh") {
     // Giữ tồn thành phẩm (21/11/2026, người dùng: "Xử lý video ban đêm hoặc luôn đảm bảo trong kho có video thành phẩm"): ngoài khung giờ vẫn chạy khi thành phẩm
     // chờ đăng của quy trình còn ít hơn số này (0 = chỉ chạy trong khung giờ); server: tang_xu_ly._ngoai_khung
@@ -463,6 +475,7 @@ function tgCollectParams(loai) {
     return { profile_id: v("tg-p-kenh"), limit: Number(v("tg-p-limit")), tu_bo_sung: boSung, nguong: Number(v("tg-p-nguong")) || 2,
              bo_qua_khi_du: document.getElementById("tg-p-bo-qua").checked };
   }
+  if (loai === "don_hoan_thanh") return { so_ngay: Math.max(1, Math.min(365, Number(v("tg-p-ngay")) || 7)) };
   if (loai === "chay_quy_trinh") return { workflow_id: v("tg-p-qt"), giu_thanh_pham: Math.max(0, Math.min(20, Number(v("tg-p-giu")) || 0)) };
   if (loai === "dang_thanh_pham") {
     return { dich_ids: [...document.querySelectorAll(".tg-p-dich:checked")].map((c) => c.value), limit: Number(v("tg-p-limit")), nhan_ai: document.getElementById("tg-p-ai").checked, quy_trinh: v("tg-p-qt-loc") || "" };
@@ -528,6 +541,9 @@ async function tgSave(ev) {
     tham_so: tgCollectParams(loai),
     ...tgKhungDoc(),
   };
+  if (body.bat && loai === "don_hoan_thanh" && !(await confirmDialog(
+    `Việc này tự XOÁ file của video đã Hoàn thành từ ${body.tham_so.so_ngay} ngày trở lên (không hoàn tác; vẫn giữ link để không tải lại). Lưu và bật lịch?`,
+    { title: "Bật tự dọn video Hoàn thành", ok: "Lưu và bật", danger: true }))) return;
   if (body.bat && loai === "dang_thanh_pham" && !(await confirmDialog(
     "Việc này ĐĂNG CÔNG KHAI thành phẩm theo lịch. Lưu và bật lịch ngay?",
     { title: "Bật đăng công khai theo lịch", ok: "Lưu và bật", danger: true }))) return;

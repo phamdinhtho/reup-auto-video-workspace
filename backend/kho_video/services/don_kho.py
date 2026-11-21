@@ -3,6 +3,8 @@
 Dọn = `library.archive_item`: xoá file video/tiếng gốc nhưng giữ hồ sơ để các lần quét kênh sau không tải lại và xử lý
 trùng. Máy chủ luôn tính lại danh sách ứng viên lúc dọn, không tin danh sách mã do trình duyệt gửi."""
 
+import time
+
 from backend.kho_video.services import kho
 
 # "Đã đăng xong": mọi thành phẩm của video đều có dấu published (Studio báo đã lên Facebook/YouTube)
@@ -74,6 +76,42 @@ def ung_vien_hoan_thanh(cac_muc: list) -> dict:
     cac_ung_vien.sort(key=lambda ung_vien: (-ung_vien["size"], ung_vien["title"]))
     return {"items": cac_ung_vien, "count": len(cac_ung_vien), "bytes": sum(u["size"] for u in cac_ung_vien),
             "products": sum(u["products"] for u in cac_ung_vien)}
+
+
+def _giay(moc) -> float | None:
+    """'2026-11-21T10:09:46' (giờ máy) -> epoch; hỏng/thiếu -> None."""
+    try:
+        return time.mktime(time.strptime(str(moc), "%Y-%m-%dT%H:%M:%S"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def moc_hoan_thanh(cac_muc: list, ma_goc: str) -> float | None:
+    """Lúc CẢ CỤM (video gốc và mọi thành phẩm) thành Hoàn thành: `completed_at` muộn nhất trong cụm. None khi cụm chưa đủ điều kiện dọn
+    (`kho.completed_unit`) hoặc không có mốc nào (không chứng minh được đã Hoàn thành bao lâu)."""
+    don_vi = kho.completed_unit(cac_muc, ma_goc)
+    if don_vi is None:
+        return None
+    nguon, cac_thanh_pham = don_vi
+    cac_moc = [m for m in (_giay(x.get("completed_at")) for x in (nguon, *cac_thanh_pham)) if m is not None]
+    return max(cac_moc) if cac_moc else None
+
+
+def ung_vien_hoan_thanh_qua(cac_muc: list, so_ngay: float, bay_gio: float | None = None) -> dict:
+    """Ứng viên "dọn Hoàn thành" (`ung_vien_hoan_thanh`) đã Hoàn thành từ `so_ngay` ngày trở lên (việc lịch tự dọn, 21/11/2026). Trả
+    {"items": [...], "chua_du_ngay": số ứng viên còn mới hơn, "khong_ro_ngay": số ứng viên không có mốc Hoàn thành (không dọn)}."""
+    bay_gio = time.time() if bay_gio is None else bay_gio
+    han = bay_gio - float(so_ngay) * 86400
+    du, chua_du, khong_ro = [], 0, 0
+    for u in ung_vien_hoan_thanh(cac_muc)["items"]:
+        moc = moc_hoan_thanh(cac_muc, u["id"])
+        if moc is None:
+            khong_ro += 1
+        elif moc <= han:
+            du.append({**u, "hoan_thanh_luc": moc})
+        else:
+            chua_du += 1
+    return {"items": du, "chua_du_ngay": chua_du, "khong_ro_ngay": khong_ro}
 
 
 def don_file_goc(ma_cac_muc: list, gom_ca_chua_dang: bool = False) -> dict:

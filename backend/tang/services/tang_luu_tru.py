@@ -143,8 +143,40 @@ def _crawl_mot_kenh(tham_so: dict) -> dict:
     return kq
 
 
+# ---------------------------------------------------------------- tự dọn video Hoàn thành (21/11/2026)
+DON_SAU_NGAY_MAC_DINH = 7     # người dùng: "thêm trình dọn dẹp các video đã vào trạng thái hoàn thành sau 7 ngày"
+
+
+def _kiem_tra_don(tham_so: dict) -> dict:
+    try:
+        so_ngay = DON_SAU_NGAY_MAC_DINH if tham_so.get("so_ngay") in (None, "") else int(tham_so["so_ngay"])   # 0 là sai, không thành mặc định
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Số ngày phải là số nguyên.") from None
+    if not 1 <= so_ngay <= 365:
+        raise HTTPException(422, "Số ngày phải từ 1 đến 365.")
+    return {"so_ngay": so_ngay}
+
+
+def _don_hoan_thanh(tham_so: dict) -> dict:
+    """Dọn các video đã Hoàn thành từ `so_ngay` ngày trở lên, đúng như nút "Dọn dẹp Hoàn thành" của Kho (`kho.clean_completed`): XOÁ thành phẩm và mọi
+    file của video gốc, GIỮ hồ sơ video gốc (link, khoá, tên, kênh, ảnh bìa) đánh dấu `archived` nên lấy video về Kho sau này bỏ qua, không tải lại
+    (người dùng: "dọn dẹp video nhưng vẫn giữ lại link để sau này crawl video vào kho không bị quét lại"). KHÔNG hoàn tác."""
+    from backend.kho_video.services import don_kho
+    from backend.kho_video.services import kho
+    so_ngay = int(tham_so.get("so_ngay") or DON_SAU_NGAY_MAC_DINH)
+    ds = don_kho.ung_vien_hoan_thanh_qua(kho.list_items(), so_ngay)
+    kq = {"trang_thai": "xong", "so_ngay": so_ngay, "don": 0, "thanh_pham": 0, "giai_phong": 0,
+          "chua_du_ngay": ds["chua_du_ngay"], "khong_ro_ngay": ds["khong_ro_ngay"]}
+    if ds["items"]:
+        r = kho.clean_completed([u["id"] for u in ds["items"]])
+        kq.update(don=r.get("cleaned") or 0, thanh_pham=r.get("products") or 0, giai_phong=r.get("freed") or 0, bo_qua=len(r.get("skipped") or []))
+    return kq
+
+
 def dang_ky_viec() -> None:
     lich_tang.dang_ky(TANG, "quet_kenh", _quet_kenh, "Lấy video mới từ mọi kênh đã bật ở tab Lịch về Kho")
     lich_tang.dang_ky(TANG, "crawl_mot_kenh", _crawl_mot_kenh, "Lấy video mới của MỘT kênh đã lưu về Kho",
                       kiem_tra=_kiem_tra_crawl, tham_so_mau={"profile_id": "<mã kênh>", "limit": 20, "tu_bo_sung": False, "nguong": NGUONG_MAC_DINH,
                                                              "bo_qua_khi_du": True})
+    lich_tang.dang_ky(TANG, "don_hoan_thanh", _don_hoan_thanh, "Dọn video đã Hoàn thành sau N ngày (xoá file, giữ link để không tải lại)",
+                      kiem_tra=_kiem_tra_don, tham_so_mau={"so_ngay": DON_SAU_NGAY_MAC_DINH})
