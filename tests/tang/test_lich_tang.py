@@ -150,6 +150,75 @@ class CaLichTang(unittest.TestCase):
         self.assertEqual(len(self.goi["xu_ly"]), 1)                                   # chỉ c chạy
         self.assertEqual(lich_tang.lich_su("xu_ly", a["id"]), [])
 
+    def test_khung_gio_ban_ngay_va_qua_nua_dem(self):
+        """21/11/2026: "đăng thành phẩm, thêm trong khung giờ" (ví dụ ban ngày 6h đến 21h). Cùng quy tắc với khung giờ của quy trình."""
+        ngay = {"khung_bat": True, "khung_tu": "06:00", "khung_den": "21:00"}
+        dem = {"khung_bat": True, "khung_tu": "22:00", "khung_den": "06:00"}
+        luc = lambda hhmm: datetime(2026, 11, 21, *map(int, hhmm.split(":"))).timestamp()
+        self.assertTrue(lich_tang.trong_khung(ngay, luc("06:00")))
+        self.assertFalse(lich_tang.trong_khung(ngay, luc("21:00")))
+        self.assertFalse(lich_tang.trong_khung(ngay, luc("05:59")))
+        self.assertTrue(lich_tang.trong_khung(dem, luc("23:30")))
+        self.assertTrue(lich_tang.trong_khung(dem, luc("05:00")))
+        self.assertFalse(lich_tang.trong_khung(dem, luc("12:00")))
+        self.assertTrue(lich_tang.trong_khung({"khung_bat": False, "khung_tu": "06:00", "khung_den": "21:00"}, luc("03:00")))
+        self.assertEqual(lich_tang.vao_khung(ngay, luc("22:10")), datetime(2026, 11, 22, 6, 0).timestamp())   # đã qua giờ đóng: mở khung hôm sau
+        self.assertEqual(lich_tang.vao_khung(ngay, luc("04:00")), luc("06:00"))
+        self.assertEqual(lich_tang.vao_khung(ngay, luc("10:00")), luc("10:00"))
+
+    def test_lan_toi_luon_roi_vao_khung_gio(self):
+        with mock.patch.object(lich_tang.time, "time", return_value=datetime(2026, 11, 21, 20, 0).timestamp()):
+            v = lich_tang.tao("studio", "viec_mau", "Đăng", bat=True, moi_gio=6, khung_bat=True, khung_tu="06:00", khung_den="21:00")
+        self.assertEqual(datetime.fromtimestamp(v["lan_toi"]), datetime(2026, 11, 22, 6, 0))      # 20:00 + 6 giờ = 02:00, ngoài khung: dời tới 06:00
+        self.assertEqual((v["khung_bat"], v["khung_tu"], v["khung_den"]), (True, "06:00", "21:00"))
+        v2 = lich_tang.sua("studio", v["id"], khung_bat=False)
+        self.assertFalse(v2["khung_bat"])
+        self.assertNotEqual(v2["lan_toi"], v["lan_toi"], "đổi khung giờ thì tính lại giờ chạy kế tiếp")
+
+    def test_den_han_ngoai_khung_thi_doi_khong_chay_va_chay_tay_van_chay(self):
+        v = lich_tang.tao("studio", "viec_mau", "Đăng", bat=True, khung_bat=True, khung_tu="06:00", khung_den="21:00")
+        dem = datetime(2026, 11, 21, 23, 0).timestamp()
+        with lich_tang.phien() as s:                                              # đã đến hạn lúc 23:00 (vd. vừa bật khung giờ)
+            s.get(lich_tang.Viec, v["id"]).lan_toi = dem - 60
+        self.assertEqual(lich_tang.quet_den_han("studio", bay_gio=dem), 0)
+        self.assertEqual(self.goi["studio"], [])
+        self.assertEqual(datetime.fromtimestamp(lich_tang.lay("studio", v["id"])["lan_toi"]), datetime(2026, 11, 22, 6, 0))
+        lich_tang.chay_ngay("studio", v["id"])                                    # bấm Chạy: luôn chạy, không xét khung giờ (luồng nền)
+        for _ in range(100):
+            if self.goi["studio"]:
+                break
+            time.sleep(0.05)
+        self.assertEqual(len(self.goi["studio"]), 1)
+
+    def test_ngoai_khung_van_chay_khi_loai_viec_bao_can(self):
+        """Tầng Xử lý: "ban đêm HOẶC luôn đảm bảo trong kho có video thành phẩm". Loại việc có `ngoai_khung` trả lý do thì chạy dù ngoài khung;
+        chưa cần thì không chạy và xét lại sau XET_LAI_NGOAI_KHUNG giây (không đợi tới sáng hôm sau)."""
+        can = {"ly_do": None}
+        lich_tang.dang_ky("xu_ly", "giu_ton", lambda ts: self.goi["xu_ly"].append(ts) or {"ok": True}, "giữ tồn", ngoai_khung=lambda ts: can["ly_do"])
+        v = lich_tang.tao("xu_ly", "giu_ton", "Xử lý ban đêm", bat=True, khung_bat=True, khung_tu="22:00", khung_den="06:00")
+        trua = datetime(2026, 11, 21, 12, 0).timestamp()
+        with lich_tang.phien() as s:
+            s.get(lich_tang.Viec, v["id"]).lan_toi = trua - 60
+        self.assertEqual(lich_tang.quet_den_han("xu_ly", bay_gio=trua), 0)
+        self.assertEqual(lich_tang.lay("xu_ly", v["id"])["lan_toi"], trua + lich_tang.XET_LAI_NGOAI_KHUNG)    # xét lại sau 30 phút, không phải 22:00
+        can["ly_do"] = "chỉ còn 0 thành phẩm chờ đăng"
+        self.assertEqual(lich_tang.quet_den_han("xu_ly", bay_gio=trua + lich_tang.XET_LAI_NGOAI_KHUNG), 1)
+        self.assertEqual(len(self.goi["xu_ly"]), 1)
+
+    def test_ngoai_khung_loi_khi_xet_thi_theo_khung_gio(self):
+        lich_tang.dang_ky("xu_ly", "xet_hong", lambda ts: {"ok": True}, "hỏng", ngoai_khung=lambda ts: 1 / 0)
+        v = lich_tang.tao("xu_ly", "xet_hong", "x", bat=True, khung_bat=True, khung_tu="22:00", khung_den="06:00")
+        trua = datetime(2026, 11, 21, 12, 0).timestamp()
+        with lich_tang.phien() as s:
+            s.get(lich_tang.Viec, v["id"]).lan_toi = trua - 60
+        self.assertEqual(lich_tang.quet_den_han("xu_ly", bay_gio=trua), 0)
+
+    def test_khung_gio_sai_thi_bao_loi(self):
+        for tu, den in (("06:00", "06:00"), ("25:00", "21:00"), ("6h", "21:00")):
+            with self.assertRaises(HTTPException) as c:
+                lich_tang.tao("studio", "viec_mau", "x", khung_bat=True, khung_tu=tu, khung_den=den)
+            self.assertEqual(c.exception.status_code, 422, (tu, den))
+
     def test_lich_su_gioi_han(self):
         v = lich_tang.tao("luu_tru", "viec_mau", "x", bat=True)
         with mock.patch.object(lich_tang, "LICH_SU_TOI_DA", 3):

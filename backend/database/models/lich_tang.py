@@ -28,6 +28,11 @@ class Viec(SQLModel, table=True):
     lan_toi: float | None = Field(default=None, sa_type=REAL)
     tao_luc: float = Field(sa_type=REAL)
     sua_luc: float = Field(sa_type=REAL)
+    # Khung giờ chạy (21/11/2026, người dùng: "đăng thành phẩm, thêm trong khung giờ"): thêm SAU cùng vì DB đã có được thêm cột bằng ALTER TABLE
+    # (`csdl_lich_tang.COT_THEM`), cột mới luôn nằm cuối bảng. Tắt = không giới hạn (việc cũ chạy như trước).
+    khung_bat: bool = Field(default=False, sa_type=BoolInt, sa_column_kwargs={"server_default": text("0")})
+    khung_tu: str = Field(default="07:00", sa_type=Text, sa_column_kwargs={"server_default": text("'07:00'")})
+    khung_den: str = Field(default="22:00", sa_type=Text, sa_column_kwargs={"server_default": text("'22:00'")})
 
 
 Index("ix_viec_tang", Viec.tang, Viec.bat, Viec.lan_toi)

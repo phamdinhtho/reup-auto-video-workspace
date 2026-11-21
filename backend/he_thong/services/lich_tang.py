@@ -37,6 +37,7 @@ LICH_SU_TOI_DA = 50          # số lần chạy giữ lại cho mỗi việc
 VIEC_TOI_DA_MOI_TANG = 30
 
 NHIP_CHO = 1.0               # giây giữa hai lần việc chạy tay đang chờ hỏi đã tới lượt chưa
+XET_LAI_NGOAI_KHUNG = 1800   # giây: việc có điều kiện "ngoài khung giờ vẫn chạy" (`ngoai_khung`) mà lúc này chưa cần thì xét lại sau ngần này, không đợi tới lúc khung mở
 
 _dang_ky: dict[tuple[str, str], dict] = {}
 _khoa_tang = {t: threading.Lock() for t in TANG}      # mỗi tầng một lúc một việc
@@ -52,11 +53,12 @@ def _ra(ban_ghi) -> dict:
 
 
 # ---------------------------------------------------------------- đăng ký loại việc
-def dang_ky(tang: str, loai: str, ham, mo_ta: str, kiem_tra=None, tham_so_mau: dict | None = None) -> None:
-    """Đăng ký một loại việc cho tầng. `kiem_tra(tham_so) -> tham_so sạch` ném HTTPException 422 khi tham số sai (gọi lúc tạo/sửa việc)."""
+def dang_ky(tang: str, loai: str, ham, mo_ta: str, kiem_tra=None, tham_so_mau: dict | None = None, ngoai_khung=None) -> None:
+    """Đăng ký một loại việc cho tầng. `kiem_tra(tham_so) -> tham_so sạch` ném HTTPException 422 khi tham số sai (gọi lúc tạo/sửa việc).
+    `ngoai_khung(tham_so) -> str | None`: lý do để CHẠY dù đang ngoài khung giờ của việc (vd. tầng Xử lý: thành phẩm chờ đăng sắp hết), None = theo khung giờ."""
     if tang not in TANG:
         raise ValueError(f"tầng không có: {tang}")
-    _dang_ky[(tang, loai)] = {"ham": ham, "mo_ta": mo_ta, "kiem_tra": kiem_tra, "tham_so_mau": tham_so_mau or {}}
+    _dang_ky[(tang, loai)] = {"ham": ham, "mo_ta": mo_ta, "kiem_tra": kiem_tra, "tham_so_mau": tham_so_mau or {}, "ngoai_khung": ngoai_khung}
 
 
 def cac_loai(tang: str) -> list[dict]:
@@ -88,14 +90,76 @@ def _sach_lich(che_do: str, moi_gio, luc) -> tuple[str, float, str]:
         raise HTTPException(422, "Số giờ giữa hai lần chạy phải là số.") from None
     if not 0.05 <= moi_gio <= 24 * 30:
         raise HTTPException(422, "Số giờ giữa hai lần chạy phải từ 0,05 đến 720.")
-    luc = str(luc or "08:00")
+    return che_do, moi_gio, _sach_gio(luc or "08:00", "Giờ chạy")
+
+
+# ---------------------------------------------------------------- khung giờ chạy (21/11/2026, người dùng: "đăng thành phẩm, thêm trong khung giờ")
+# Cùng quy tắc với khung giờ của quy trình xử lý (`tu_dong_hoa/services/quy_trinh.in_window`): khung có thể qua nửa đêm (22:00 đến 06:00), giờ mở bằng giờ đóng
+# thì không giới hạn; chỉ áp cho lần TỰ chạy theo lịch, bấm Chạy thì luôn chạy. Lần đến hạn rơi ngoài khung được dời tới lúc khung mở (ghi vào `lan_toi`
+# nên giao diện thấy đúng giờ chạy thật).
+def _gia_tri(v, k: str):
+    return v.get(k) if isinstance(v, dict) else getattr(v, k, None)
+
+
+def _phut(hhmm: str) -> int:
+    gio, phut = (int(x) for x in str(hhmm).split(":"))
+    return gio * 60 + phut
+
+
+def _khung(v) -> tuple | None:
+    """(phút mở, phút đóng) của khung giờ của việc `v` (dict hoặc bản ghi `Viec`); None khi không giới hạn."""
+    if not _gia_tri(v, "khung_bat"):
+        return None
     try:
-        gio, phut = (int(x) for x in luc.split(":"))
+        a, b = _phut(_gia_tri(v, "khung_tu") or "07:00"), _phut(_gia_tri(v, "khung_den") or "22:00")
+    except (ValueError, AttributeError):
+        return None
+    return None if a == b else (a, b)
+
+
+def trong_khung(v, ts: float) -> bool:
+    """Lúc `ts` có nằm trong khung giờ chạy của việc `v` không (không giới hạn thì luôn đúng)."""
+    k = _khung(v)
+    if k is None:
+        return True
+    a, b = k
+    t = datetime.fromtimestamp(ts)
+    cur = t.hour * 60 + t.minute
+    return a <= cur < b if a < b else (cur >= a or cur < b)
+
+
+def vao_khung(v, ts: float) -> float:
+    """Lúc sớm nhất từ `ts` mà khung giờ của việc `v` đang mở (chính `ts` nếu đã mở)."""
+    if trong_khung(v, ts):
+        return ts
+    a, _ = _khung(v)
+    t = datetime.fromtimestamp(ts).replace(hour=a // 60, minute=a % 60, second=0, microsecond=0)
+    if t.timestamp() <= ts:
+        t += timedelta(days=1)
+    return t.timestamp()
+
+
+def _sach_gio(luc, ten: str) -> str:
+    try:
+        gio, phut = (int(x) for x in str(luc).split(":"))
         if not (0 <= gio < 24 and 0 <= phut < 60):
             raise ValueError
     except ValueError:
-        raise HTTPException(422, "Giờ chạy phải dạng HH:MM (00:00 đến 23:59).") from None
-    return che_do, moi_gio, f"{gio:02d}:{phut:02d}"
+        raise HTTPException(422, f"{ten} phải dạng HH:MM (00:00 đến 23:59).") from None
+    return f"{gio:02d}:{phut:02d}"
+
+
+def _sach_khung(bat, tu, den) -> tuple[bool, str, str]:
+    bat = bool(bat)
+    tu, den = _sach_gio(tu or "07:00", "Giờ mở của khung giờ"), _sach_gio(den or "22:00", "Giờ đóng của khung giờ")
+    if bat and tu == den:
+        raise HTTPException(422, "Khung giờ chạy cần giờ mở khác giờ đóng.")
+    return bat, tu, den
+
+
+def _lan_toi(che_do: str, moi_gio: float, luc: str, khung, bay_gio: float) -> float:
+    """Giờ chạy kế tiếp theo lịch, rồi dời vào khung giờ nếu rơi ngoài khung."""
+    return vao_khung(khung, tinh_lan_toi(che_do, moi_gio, luc, bay_gio))
 
 
 def _tham_so_sach(tang: str, loai: str, tham_so) -> dict:
@@ -163,12 +227,15 @@ def lay(tang: str, viec_id: str) -> dict:
         return _ra(r)
 
 
-def tao(tang: str, loai: str, ten: str, bat: bool = False, che_do: str = "khoang", moi_gio: float = 6, luc: str = "08:00", tham_so: dict | None = None) -> dict:
+def tao(tang: str, loai: str, ten: str, bat: bool = False, che_do: str = "khoang", moi_gio: float = 6, luc: str = "08:00", tham_so: dict | None = None,
+        khung_bat: bool = False, khung_tu: str = "07:00", khung_den: str = "22:00") -> dict:
     _kiem_tang(tang)
     ten = (ten or "").strip()[:80]
     if not ten:
         raise HTTPException(422, "Việc cần có tên.")
     che_do, moi_gio, luc = _sach_lich(che_do, moi_gio, luc)
+    khung_bat, khung_tu, khung_den = _sach_khung(khung_bat, khung_tu, khung_den)
+    khung = {"khung_bat": khung_bat, "khung_tu": khung_tu, "khung_den": khung_den}
     tham_so = _tham_so_sach(tang, loai, tham_so)
     bay_gio = time.time()
     with phien() as s:
@@ -176,12 +243,13 @@ def tao(tang: str, loai: str, ten: str, bat: bool = False, che_do: str = "khoang
             raise HTTPException(422, f"Mỗi tầng tối đa {VIEC_TOI_DA_MOI_TANG} việc lịch.")
         ma = tao_ma_moi()
         s.add(Viec(id=ma, tang=tang, loai=loai, ten=ten, bat=bool(bat), che_do=che_do, moi_gio=moi_gio, luc=luc, tham_so=tham_so,
-                   lan_toi=tinh_lan_toi(che_do, moi_gio, luc, bay_gio) if bat else None, tao_luc=bay_gio, sua_luc=bay_gio))
+                   lan_toi=_lan_toi(che_do, moi_gio, luc, khung, bay_gio) if bat else None, tao_luc=bay_gio, sua_luc=bay_gio, **khung))
     return lay(tang, ma)
 
 
 def sua(tang: str, viec_id: str, **thay: object) -> dict:
-    """Sửa một phần (ten, bat, che_do, moi_gio, luc, tham_so); chỉ trường khác None mới đổi. Đổi lịch hoặc bật lại thì tính lại giờ chạy kế tiếp."""
+    """Sửa một phần (ten, bat, che_do, moi_gio, luc, tham_so, khung_bat, khung_tu, khung_den); chỉ trường khác None mới đổi. Đổi lịch / khung giờ
+    hoặc bật lại thì tính lại giờ chạy kế tiếp."""
     cu = lay(tang, viec_id)
     moi = {k: v for k, v in thay.items() if v is not None}
     ten = (str(moi.get("ten", cu["ten"])) or "").strip()[:80]
@@ -190,13 +258,18 @@ def sua(tang: str, viec_id: str, **thay: object) -> dict:
     che_do, moi_gio, luc = _sach_lich(moi.get("che_do", cu["che_do"]), moi.get("moi_gio", cu["moi_gio"]), moi.get("luc", cu["luc"]))
     tham_so = _tham_so_sach(tang, cu["loai"], moi["tham_so"]) if "tham_so" in moi else cu["tham_so"]
     bat = bool(moi.get("bat", cu["bat"]))
-    doi_lich = (che_do, moi_gio, luc) != (cu["che_do"], cu["moi_gio"], cu["luc"])
+    khung_bat, khung_tu, khung_den = _sach_khung(moi.get("khung_bat", cu.get("khung_bat")), moi.get("khung_tu", cu.get("khung_tu")),
+                                                 moi.get("khung_den", cu.get("khung_den")))
+    khung = {"khung_bat": khung_bat, "khung_tu": khung_tu, "khung_den": khung_den}
+    doi_lich = ((che_do, moi_gio, luc, khung_bat, khung_tu, khung_den)
+                != (cu["che_do"], cu["moi_gio"], cu["luc"], bool(cu.get("khung_bat")), cu.get("khung_tu"), cu.get("khung_den")))
     bay_gio = time.time()
-    lan_toi = None if not bat else (tinh_lan_toi(che_do, moi_gio, luc, bay_gio) if (doi_lich or not cu["bat"] or cu["lan_toi"] is None) else cu["lan_toi"])
+    lan_toi = None if not bat else (_lan_toi(che_do, moi_gio, luc, khung, bay_gio) if (doi_lich or not cu["bat"] or cu["lan_toi"] is None) else cu["lan_toi"])
     with phien() as s:
         v = s.exec(select(Viec).where(Viec.id == viec_id, Viec.tang == tang)).first()
         if v:                                               # việc vừa bị xoá giữa chừng thì không có gì để sửa; `lay` bên dưới báo 404
             v.ten, v.bat, v.che_do, v.moi_gio, v.luc, v.tham_so, v.lan_toi, v.sua_luc = ten, bat, che_do, moi_gio, luc, tham_so, lan_toi, bay_gio
+            v.khung_bat, v.khung_tu, v.khung_den = khung_bat, khung_tu, khung_den
     return lay(tang, viec_id)
 
 
@@ -245,7 +318,7 @@ def _chay_viec(viec: dict, kieu: str) -> None:
         if kieu == "auto":                                  # chạy tự động thì tính giờ kế tiếp; chạy tay không đổi lịch
             v = s.get(Viec, viec["id"])
             if v and v.bat:
-                v.lan_toi = tinh_lan_toi(v.che_do, v.moi_gio, v.luc, ket)
+                v.lan_toi = _lan_toi(v.che_do, v.moi_gio, v.luc, v, ket)
 
 
 def dang_chay(tang: str) -> bool:
@@ -322,6 +395,16 @@ def quet_den_han(tang: str, bay_gio: float | None = None) -> int:
                                                          Viec.lan_toi <= bay_gio).order_by(Viec.lan_toi)).all()]
     da_chay = 0
     for viec in den:
+        if not trong_khung(viec, bay_gio) and not _ly_do_ngoai_khung(viec):
+            # đến hạn mà ngoài khung giờ (vd. vừa bật khung): dời tới lúc khung mở, không chạy. Loại việc có điều kiện "ngoài khung vẫn chạy" thì xét lại
+            # sau XET_LAI_NGOAI_KHUNG giây (điều kiện có thể đổi trong đêm/ngày, vd. thành phẩm chờ đăng vừa hết)
+            with phien() as s:
+                v = s.get(Viec, viec["id"])
+                if v and v.bat:
+                    v.lan_toi = vao_khung(v, bay_gio)
+                    if _dang_ky.get((tang, viec["loai"]), {}).get("ngoai_khung"):
+                        v.lan_toi = min(v.lan_toi, bay_gio + XET_LAI_NGOAI_KHUNG)
+            continue
         if so_dang_cho(tang) or not _khoa_tang[tang].acquire(blocking=False):
             break                                           # tầng đang bận hoặc còn việc chạy tay xếp hàng: lượt sau
         try:
@@ -330,6 +413,18 @@ def quet_den_han(tang: str, bay_gio: float | None = None) -> int:
         finally:
             _khoa_tang[tang].release()
     return da_chay
+
+
+def _ly_do_ngoai_khung(viec: dict) -> str | None:
+    """Lý do loại việc cho chạy dù đang ngoài khung giờ (None = không). Lỗi khi xét thì coi như không (theo khung giờ)."""
+    ham = _dang_ky.get((viec["tang"], viec["loai"]), {}).get("ngoai_khung")
+    if not ham:
+        return None
+    try:
+        return ham(dict(viec["tham_so"])) or None
+    except Exception:
+        log.exception("Xét điều kiện ngoài khung giờ của việc %s bị lỗi", viec.get("ten"))
+        return None
 
 
 def _vong_lap(tang: str) -> None:

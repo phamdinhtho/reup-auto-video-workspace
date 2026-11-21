@@ -68,9 +68,38 @@ function tgTime(sec) {
 }
 
 function tgSchedText(v) {
-  if (v.che_do === "hang_ngay") return `Hằng ngày lúc ${v.luc}`;
+  const khung = v.khung_bat ? ` · chỉ ${v.khung_tu}–${v.khung_den}` : "";        // khung giờ tự chạy (21/11/2026)
+  if (v.che_do === "hang_ngay") return `Hằng ngày lúc ${v.luc}${khung}`;
   const g = Number(v.moi_gio);
-  return g < 1 ? `Mỗi ${Math.round(g * 60)} phút` : `Mỗi ${g % 1 ? g.toFixed(1).replace(".", ",") : g} giờ`;
+  return (g < 1 ? `Mỗi ${Math.round(g * 60)} phút` : `Mỗi ${g % 1 ? g.toFixed(1).replace(".", ",") : g} giờ`) + khung;
+}
+
+// Khung giờ tự chạy (21/11/2026, người dùng: "đăng thành phẩm, thêm trong khung giờ", "chia nút cho dễ chọn khỏi set thủ công, ví dụ ban ngày từ 6h đến 21 giờ"):
+// hàng nút `tg-khung` = các khung hay dùng (giá trị "HH:MM-HH:MM"), "Cả ngày" (không giới hạn) và "Tự chọn giờ" (hiện hai ô Từ / Đến).
+// Việc MỚI chọn sẵn khung gợi ý của tầng (người dùng: "Lấy video vào Kho cả ngày", "Xử lý video ban đêm", "Đăng thành phẩm ban ngày")
+const TG_KHUNG_GOI_Y = { luu_tru: "ca_ngay", xu_ly: "22:00-06:00", studio: "06:00-21:00" };
+
+function tgKhungDat(v, tang) {
+  const giaTri = !v ? TG_KHUNG_GOI_Y[tang] || "ca_ngay" : !v.khung_bat ? "ca_ngay" : `${v.khung_tu}-${v.khung_den}`;
+  const nut = document.querySelector(`input[name="tg-khung"][value="${giaTri}"]`);
+  (nut || document.querySelector('input[name="tg-khung"][value="tu_chon"]')).checked = true;
+  document.getElementById("tg-f-khung-tu").value = v && v.khung_bat ? v.khung_tu : "06:00";
+  document.getElementById("tg-f-khung-den").value = v && v.khung_bat ? v.khung_den : "21:00";
+  tgKhungSync();
+}
+
+function tgKhungSync() {
+  document.getElementById("tg-f-khung-gio").hidden = document.querySelector('input[name="tg-khung"]:checked').value !== "tu_chon";
+}
+
+function tgKhungDoc() {
+  const giaTri = document.querySelector('input[name="tg-khung"]:checked').value;
+  if (giaTri === "ca_ngay") return { khung_bat: false };
+  if (giaTri === "tu_chon") {
+    return { khung_bat: true, khung_tu: document.getElementById("tg-f-khung-tu").value || "06:00", khung_den: document.getElementById("tg-f-khung-den").value || "21:00" };
+  }
+  const [tu, den] = giaTri.split("-");
+  return { khung_bat: true, khung_tu: tu, khung_den: den };
 }
 
 // ---------------------------------------------------------------- ý nghĩa thật của lần chạy cuối
@@ -399,8 +428,13 @@ function tgParamsUI(loai, tham) {
       tgEl("p", { class: "hint" }, "Lấy video mới xong mà Kho còn ít hơn số trên video chưa xử lý của kênh thì đi tiếp xuống các video cũ hơn (từ chỗ lần trước dừng) và lưu thêm cho đủ, để khâu Xử lý không bị cạn video. Bilibili đi được hết kênh (cùng cách đọc danh sách với trang Kênh đã lưu), có nghỉ giữa các video."));
     dongBo();
   } else if (loai === "chay_quy_trinh") {
+    // Giữ tồn thành phẩm (21/11/2026, người dùng: "Xử lý video ban đêm hoặc luôn đảm bảo trong kho có video thành phẩm"): ngoài khung giờ vẫn chạy khi thành phẩm
+    // chờ đăng của quy trình còn ít hơn số này (0 = chỉ chạy trong khung giờ); server: tang_xu_ly._ngoai_khung
     box.append(sel("tg-p-qt", "Quy trình", TG.refs.quy_trinh.map((w) => [w.id, w.name]), tham.workflow_id, "Chưa có quy trình"),
-      tgEl("p", { class: "hint" }, "Quy trình chỉ xử lý video đã có trong Kho rồi lưu thành phẩm; lấy video về Kho là việc của tầng Lưu trữ, đăng là việc của tầng Studio."));
+      tgEl("label", { class: "e-field" }, "Ngoài khung giờ vẫn xử lý khi thành phẩm chờ đăng ít hơn (0 = chỉ chạy trong khung giờ)",
+        tgEl("input", { id: "tg-p-giu", class: "text-input", type: "number", min: "0", max: "20", value: tham.giu_thanh_pham ?? (TG.edit ? 0 : 2) })),
+      tgEl("p", { class: "hint" }, "Quy trình chỉ xử lý video đã có trong Kho rồi lưu thành phẩm; lấy video về Kho là việc của tầng Lưu trữ, đăng là việc của tầng Studio. "
+        + "Ví dụ khung Ban đêm và số 2: đêm nào cũng xử lý, ban ngày chỉ xử lý thêm khi còn dưới 2 thành phẩm chờ đăng (kiểm lại mỗi 30 phút)."));
   } else if (loai === "dang_thanh_pham") {
     const chon = new Set(tham.dich_ids || []);
     box.append(tgEl("div", { class: "notice-warn tg-public", role: "note" }, "Việc này ĐĂNG CÔNG KHAI. Chỉ đăng lên các nơi bạn chọn dưới đây, mỗi lần tối đa số video bên dưới, và bỏ qua thành phẩm có lần đăng trước bị lỗi."),
@@ -422,7 +456,7 @@ function tgCollectParams(loai) {
     const boSung = document.getElementById("tg-p-bo-sung").checked;
     return { profile_id: v("tg-p-kenh"), limit: Number(v("tg-p-limit")), tu_bo_sung: boSung, nguong: Number(v("tg-p-nguong")) || 2 };
   }
-  if (loai === "chay_quy_trinh") return { workflow_id: v("tg-p-qt") };
+  if (loai === "chay_quy_trinh") return { workflow_id: v("tg-p-qt"), giu_thanh_pham: Math.max(0, Math.min(20, Number(v("tg-p-giu")) || 0)) };
   if (loai === "dang_thanh_pham") {
     return { dich_ids: [...document.querySelectorAll(".tg-p-dich:checked")].map((c) => c.value), limit: Number(v("tg-p-limit")), nhan_ai: document.getElementById("tg-p-ai").checked, quy_trinh: v("tg-p-qt-loc") || "" };
   }
@@ -453,6 +487,7 @@ async function tgOpenDialog(v, tang = TG.tier, dien = null) {
   document.getElementById("tg-f-gio").value = v ? v.moi_gio : 6;
   document.getElementById("tg-f-luc").value = v ? v.luc : "08:00";
   document.getElementById("tg-f-bat").checked = v ? v.bat : false;          // việc mới luôn tắt cho tới khi người dùng tự bật
+  tgKhungDat(v, tang);
   document.getElementById("tg-dlg-error").hidden = true;
   await tgLoadRefs();
   tgOnKind(v ? v.tham_so : dien ? dien.tham_so : {});
@@ -484,6 +519,7 @@ async function tgSave(ev) {
     moi_gio: Number(document.getElementById("tg-f-gio").value) || 6,
     luc: document.getElementById("tg-f-luc").value || "08:00",
     tham_so: tgCollectParams(loai),
+    ...tgKhungDoc(),
   };
   if (body.bat && loai === "dang_thanh_pham" && !(await confirmDialog(
     "Việc này ĐĂNG CÔNG KHAI thành phẩm theo lịch. Lưu và bật lịch ngay?",
@@ -547,6 +583,7 @@ document.getElementById("tg-new").addEventListener("click", () => tgOpenDialog(n
 document.getElementById("tg-form").addEventListener("submit", tgSave);
 document.getElementById("tg-f-loai").addEventListener("change", () => tgOnKind({}));
 document.getElementById("tg-f-che-do").addEventListener("change", tgSyncWhen);
+document.getElementById("tg-f-khung").addEventListener("change", tgKhungSync);
 for (const id of ["tg-dlg-close", "tg-dlg-cancel"]) document.getElementById(id).addEventListener("click", () => document.getElementById("tg-dlg").close());
 
 // tang.html#luu_tru|xu_ly|studio (tiêu đề nhóm ở thanh bên): mở thẳng phần quản lý việc lịch của tầng đó

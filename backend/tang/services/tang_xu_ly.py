@@ -14,12 +14,43 @@ from backend.tang.services import cho_xong
 TANG = "xu_ly"
 
 
+GIU_THANH_PHAM_TOI_DA = 20
+
+
 def _kiem_tra(tham_so: dict) -> dict:
     from backend.tu_dong_hoa.services import quy_trinh
     ma = str(tham_so.get("workflow_id") or "").strip()
     if not quy_trinh.lookup(ma):
         raise HTTPException(422, "Quy trình không có ở tab Quy trình.")
-    return {"workflow_id": ma}
+    try:
+        giu = int(tham_so.get("giu_thanh_pham") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Số thành phẩm cần giữ phải là số nguyên.") from None
+    if not 0 <= giu <= GIU_THANH_PHAM_TOI_DA:
+        raise HTTPException(422, f"Số thành phẩm cần giữ phải từ 0 đến {GIU_THANH_PHAM_TOI_DA}.")
+    return {"workflow_id": ma, "giu_thanh_pham": giu}
+
+
+def dem_thanh_pham_cho_dang(workflow_id: str) -> int:
+    """Số thành phẩm của quy trình đang CHỜ ĐĂNG (đủ điều kiện vào hàng chờ Studio, chưa Hoàn thành), cùng cách đếm với khâu Đăng của Điều phối."""
+    from backend.kho_video.services import kho
+    from backend.tang.services import dieu_phoi
+    from backend.tu_dong_hoa.services import quy_trinh
+    w = quy_trinh.lookup(workflow_id) or {}
+    ten = w.get("name") or ""
+    tp = [m for m in kho.list_items() if (m.get("product") or {}).get("workflow") == ten
+          and not m.get("completed") and not m.get("archived") and not m.get("excluded")]
+    return len(dieu_phoi._phan_loai_thanh_pham(tp)["cho_dang"])
+
+
+def _ngoai_khung(tham_so: dict) -> str | None:
+    """Giữ tồn thành phẩm (21/11/2026, người dùng: "Xử lý video ban đêm hoặc luôn đảm bảo trong kho có video thành phẩm"): ngoài khung giờ của việc mà
+    thành phẩm chờ đăng của quy trình còn ít hơn `giu_thanh_pham` thì vẫn chạy. 0 = chỉ theo khung giờ."""
+    giu = int(tham_so.get("giu_thanh_pham") or 0)
+    if giu <= 0:
+        return None
+    con = dem_thanh_pham_cho_dang(tham_so["workflow_id"])
+    return f"chỉ còn {con} thành phẩm chờ đăng (giữ tối thiểu {giu})" if con < giu else None
 
 
 def _tong_ket(lan: dict) -> dict:
@@ -64,4 +95,4 @@ def _chay_quy_trinh(tham_so: dict) -> dict:
 
 def dang_ky_viec() -> None:
     lich_tang.dang_ky(TANG, "chay_quy_trinh", _chay_quy_trinh, "Chạy một quy trình (xử lý video chưa xử lý trong Kho)",
-                      kiem_tra=_kiem_tra, tham_so_mau={"workflow_id": "<mã quy trình>"})
+                      kiem_tra=_kiem_tra, tham_so_mau={"workflow_id": "<mã quy trình>", "giu_thanh_pham": 0}, ngoai_khung=_ngoai_khung)

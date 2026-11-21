@@ -118,6 +118,23 @@
           <input id="tg-f-luc" class="text-input" type="time" value="08:00">
         </label>
       </div>
+      <div class="fgroup"><span class="flabel" id="tg-f-khung-l">Chỉ tự chạy trong khung giờ</span>
+        <div id="tg-f-khung" class="seg" role="radiogroup" aria-labelledby="tg-f-khung-l">
+          <label><input type="radio" name="tg-khung" value="ca_ngay" checked><span>Cả ngày</span></label>
+          <label><input type="radio" name="tg-khung" value="06:00-21:00"><span>Ban ngày 6h–21h</span></label>
+          <label><input type="radio" name="tg-khung" value="22:00-06:00"><span>Ban đêm 22h–6h</span></label>
+          <label><input type="radio" name="tg-khung" value="tu_chon"><span>Tự chọn giờ</span></label>
+        </div>
+      </div>
+      <div id="tg-f-khung-gio" class="tg-when" hidden>
+        <label class="e-field">Từ
+          <input id="tg-f-khung-tu" class="text-input" type="time" value="06:00">
+        </label>
+        <label class="e-field">Đến
+          <input id="tg-f-khung-den" class="text-input" type="time" value="21:00">
+        </label>
+      </div>
+      <p class="hint">Gợi ý: Lưu trữ cả ngày, Xử lý ban đêm, Studio (đăng) ban ngày; việc mới tự chọn sẵn theo tầng. Đến hạn mà ngoài khung giờ thì đợi tới giờ mở khung mới chạy; bấm Chạy thì luôn chạy ngay.</p>
       <label class="check"><input id="tg-f-bat" type="checkbox"> Bật lịch ngay sau khi lưu</label>
 
       <div id="tg-dlg-error" class="error" hidden></div>

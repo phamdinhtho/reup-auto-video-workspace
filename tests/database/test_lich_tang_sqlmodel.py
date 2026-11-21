@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS lan_chay (
 CREATE INDEX IF NOT EXISTS ix_lan_chay ON lan_chay(viec_id, bat_dau DESC);
 CREATE TABLE IF NOT EXISTS meta (khoa TEXT PRIMARY KEY, gia_tri TEXT NOT NULL);
 """
+# Lược đồ HIỆN TẠI = lược đồ cũ + các cột thêm sau (`csdl_lich_tang.COT_THEM`, thêm bằng ALTER TABLE khi mở DB cũ): khung giờ của việc lịch (21/11/2026).
+LUOC_DO_HIEN_TAI = LUOC_DO_CU + "".join(f"ALTER TABLE {bang} ADD COLUMN {cot} {kieu};\n" for bang, cot, kieu in csdl_lich_tang.COT_THEM)
 
 
 def doc_luoc_do(duong_dan) -> dict:
@@ -100,14 +102,14 @@ class LuocDoTest(CaDb):
         moi = doc_luoc_do(self.db_file)
         cu_file = Path(self._tam.name) / "cu.db"
         db = sqlite3.connect(str(cu_file))
-        db.executescript(LUOC_DO_CU)
+        db.executescript(LUOC_DO_HIEN_TAI)
         db.close()
         self.assertEqual(moi, doc_luoc_do(cu_file))
 
     def test_thu_tu_truong_trung_thu_tu_cot(self):
         cu_file = Path(self._tam.name) / "cu.db"
         db = sqlite3.connect(str(cu_file))
-        db.executescript(LUOC_DO_CU)
+        db.executescript(LUOC_DO_HIEN_TAI)
         db.close()
         cu = doc_luoc_do(cu_file)
         for lop, bang in ((Viec, "viec"), (LanChay, "lan_chay"), (Meta, "meta")):
@@ -138,7 +140,14 @@ class TuongThichFileCuTest(CaDb):
         self.assertIsNone(v2["lan_cuoi"])
         self.assertEqual(lich_tang.lich_su("luu_tru", "v1")[0]["ten"], "Việc cũ")
         self.assertEqual(lich_tang.lay_meta("dau"), "2026-11-01T00:00:00")
-        self.assertEqual(doc_luoc_do(self.db_file), truoc)                         # mở file cũ không đổi lược đồ
+        hien_tai_file = Path(self._tam.name) / "hien_tai.db"
+        db = sqlite3.connect(str(hien_tai_file))
+        db.executescript(LUOC_DO_HIEN_TAI)
+        db.close()
+        sau = doc_luoc_do(self.db_file)
+        self.assertEqual(sau, doc_luoc_do(hien_tai_file))                          # mở file cũ: chỉ THÊM các cột mới, không đổi gì khác
+        self.assertEqual({k: v for k, v in sau.items() if k != "viec"}, {k: v for k, v in truoc.items() if k != "viec"})
+        self.assertEqual((v1["khung_bat"], v1["khung_tu"], v1["khung_den"]), (False, "07:00", "22:00"))   # việc cũ: không giới hạn khung giờ
 
     def test_ghi_ra_cung_dinh_dang_voi_code_cu(self):
         v = lich_tang.tao("luu_tru", "viec_mau", "Việc mới", bat=True, moi_gio=3, tham_so={"ten": "Tiếng Việt có dấu", "n": 5})

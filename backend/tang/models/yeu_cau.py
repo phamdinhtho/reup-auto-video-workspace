@@ -14,6 +14,9 @@ class ViecTangTao(BaseModel):
     moi_gio: float = Field(6, ge=0.05, le=720)
     luc: str = Field("08:00", max_length=5)
     tham_so: dict = Field(default_factory=dict)
+    khung_bat: bool = False                   # chỉ tự chạy trong khung giờ khung_tu → khung_den (có thể qua nửa đêm); tắt = không giới hạn
+    khung_tu: str = Field("07:00", max_length=5)
+    khung_den: str = Field("22:00", max_length=5)
 
 
 class ViecTangSua(BaseModel):
@@ -23,6 +26,9 @@ class ViecTangSua(BaseModel):
     moi_gio: float | None = Field(None, ge=0.05, le=720)
     luc: str | None = Field(None, max_length=5)
     tham_so: dict | None = None
+    khung_bat: bool | None = None
+    khung_tu: str | None = Field(None, max_length=5)
+    khung_den: str | None = Field(None, max_length=5)
 
 
 class DangThanhPhamTay(BaseModel):
