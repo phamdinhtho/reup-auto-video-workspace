@@ -117,6 +117,7 @@ function tgKetQua(loai, l) {
   if (!o) return { state: "done", text: "Xong", msg: tgBrief(l.ket_qua) };
   if (o.trang_thai === "van_chay") return { state: "running", text: "Vẫn đang chạy", msg: o.ghi_chu || "" };
   if (o.trang_thai === "van_cho") return { state: "none", text: "Vẫn trong hàng đợi", msg: o.ghi_chu || "" };
+  if (o.trang_thai === "du_video") return { state: "done", text: "Đủ video, không lấy", msg: o.ghi_chu || "" };
   // Lần chạy trước 14/11/2026: việc chạy quy trình trả ngay khi vừa bắt đầu (chưa chờ xong) nên kết quả lưu là một lần chạy "running" cũ
   if (o.status === "running") return { state: "none", text: "Đã bắt đầu", msg: "Kết quả của lần đó xem ở trang Quy trình" };
   if (loai === "crawl_mot_kenh" || loai === "quet_kenh" || "luu" in o) {
@@ -417,15 +418,20 @@ function tgParamsUI(loai, tham) {
   };
   if (loai === "crawl_mot_kenh") {
     const boSung = tgEl("input", { id: "tg-p-bo-sung", type: "checkbox", checked: !!tham.tu_bo_sung });
-    const nguong = tgEl("label", { class: "e-field" }, "Lấy thêm khi số video CHƯA XỬ LÝ của kênh trong Kho ít hơn",
+    // "Không lấy khi kênh còn đủ video" (21/11/2026, người dùng: "thêm công tắc mặc định bật, nếu video trong kho của kênh hiện tại còn 2 video thì không cần lấy
+    // thêm"): dùng chung số ngưỡng với "Tự lấy thêm"; thiếu khoá (việc cũ) cũng là bật, như server (tang_luu_tru._kiem_tra_crawl)
+    const boQua = tgEl("input", { id: "tg-p-bo-qua", type: "checkbox", checked: tham.bo_qua_khi_du !== false });
+    const nguong = tgEl("label", { class: "e-field" }, "Số video CHƯA XỬ LÝ cần có sẵn của kênh trong Kho",
       tgEl("input", { id: "tg-p-nguong", class: "text-input", type: "number", min: "1", max: "20", value: tham.nguong || 2 }));
-    const dongBo = () => { nguong.hidden = !boSung.checked; };
+    const dongBo = () => { nguong.hidden = !boSung.checked && !boQua.checked; };
     boSung.addEventListener("change", dongBo);
+    boQua.addEventListener("change", dongBo);
     box.append(sel("tg-p-kenh", "Kênh", TG.refs.kenh.map((p) => [p.id, `${p.name || p.id} · ${p.platform}`]), tham.profile_id, "Chưa có kênh đã lưu"),
       tgEl("label", { class: "e-field" }, "Số video mới nhất xem mỗi lần", tgEl("input", { id: "tg-p-limit", class: "text-input", type: "number", min: "1", max: "200", value: tham.limit || 20 })),
+      tgEl("label", { class: "check" }, boQua, " Không lấy khi kênh còn đủ video chưa xử lý trong Kho"),
       tgEl("label", { class: "check" }, boSung, " Tự lấy thêm video CŨ khi kênh sắp hết video để xử lý"),
       nguong,
-      tgEl("p", { class: "hint" }, "Lấy video mới xong mà Kho còn ít hơn số trên video chưa xử lý của kênh thì đi tiếp xuống các video cũ hơn (từ chỗ lần trước dừng) và lưu thêm cho đủ, để khâu Xử lý không bị cạn video. Bilibili đi được hết kênh (cùng cách đọc danh sách với trang Kênh đã lưu), có nghỉ giữa các video."));
+      tgEl("p", { class: "hint" }, "Còn đủ số video trên thì lần chạy bỏ qua, không lấy gì (đỡ tốn ổ đĩa). Lấy video mới xong mà Kho còn ít hơn số trên thì đi tiếp xuống các video cũ hơn (từ chỗ lần trước dừng) và lưu thêm cho đủ, để khâu Xử lý không bị cạn video. Bilibili đi được hết kênh (cùng cách đọc danh sách với trang Kênh đã lưu), có nghỉ giữa các video."));
     dongBo();
   } else if (loai === "chay_quy_trinh") {
     // Giữ tồn thành phẩm (21/11/2026, người dùng: "Xử lý video ban đêm hoặc luôn đảm bảo trong kho có video thành phẩm"): ngoài khung giờ vẫn chạy khi thành phẩm
@@ -454,7 +460,8 @@ function tgCollectParams(loai) {
   const v = (id) => (document.getElementById(id) || {}).value;
   if (loai === "crawl_mot_kenh") {
     const boSung = document.getElementById("tg-p-bo-sung").checked;
-    return { profile_id: v("tg-p-kenh"), limit: Number(v("tg-p-limit")), tu_bo_sung: boSung, nguong: Number(v("tg-p-nguong")) || 2 };
+    return { profile_id: v("tg-p-kenh"), limit: Number(v("tg-p-limit")), tu_bo_sung: boSung, nguong: Number(v("tg-p-nguong")) || 2,
+             bo_qua_khi_du: document.getElementById("tg-p-bo-qua").checked };
   }
   if (loai === "chay_quy_trinh") return { workflow_id: v("tg-p-qt"), giu_thanh_pham: Math.max(0, Math.min(20, Number(v("tg-p-giu")) || 0)) };
   if (loai === "dang_thanh_pham") {

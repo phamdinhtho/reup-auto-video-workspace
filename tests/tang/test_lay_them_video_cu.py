@@ -83,7 +83,8 @@ class KiemTraThamSoTest(unittest.TestCase):
             return tang_luu_tru._kiem_tra_crawl({"profile_id": "p1", **tham})
 
     def test_mac_dinh_tat_nguong_2_va_gioi_han(self):
-        self.assertEqual(self._kiem(limit=5), {"profile_id": "p1", "limit": 5, "tu_bo_sung": False, "nguong": 2})
+        self.assertEqual(self._kiem(limit=5), {"profile_id": "p1", "limit": 5, "tu_bo_sung": False, "nguong": 2, "bo_qua_khi_du": True})
+        self.assertIs(self._kiem(limit=5, bo_qua_khi_du=False)["bo_qua_khi_du"], False)
         self.assertEqual(self._kiem(limit=5, tu_bo_sung=True, nguong=4)["nguong"], 4)
         for sai in (0, 21, "abc"):
             with self.assertRaises(HTTPException):
@@ -102,13 +103,25 @@ class CrawlMotKenhLayThemTest(unittest.TestCase):
             kq = tang_luu_tru._crawl_mot_kenh({"profile_id": "p1", "limit": 10, **tham})
         return kq, goi, bao
 
+    def test_mac_dinh_con_du_video_thi_khong_lay_gi(self):
+        """21/11/2026: "thêm công tắc mặc định bật, nếu video trong kho của kênh hiện tại còn 2 video thì không cần lấy thêm"."""
+        kq, goi, bao = self._chay({"nguong": 2}, con=2, trang_thai_cu=[], trang_thai_moi=())
+        self.assertEqual(goi.call_count, 0, "không gọi lấy video nào")
+        self.assertEqual((kq["trang_thai"], kq["con"], kq["nguong"]), ("du_video", 2, 2))
+        bao.assert_not_called()
+
+    def test_mac_dinh_con_thieu_thi_van_lay_nhu_cu(self):
+        kq, goi, _ = self._chay({"nguong": 2}, con=1, trang_thai_cu=[])
+        self.assertEqual(goi.call_count, 1)
+        self.assertEqual(kq["trang_thai"], "xong")
+
     def test_tat_cong_tac_thi_khong_lay_them(self):
         kq, goi, _ = self._chay({}, con=0, trang_thai_cu=[])
         self.assertNotIn("bo_sung", kq)
         self.assertEqual(goi.call_count, 1)
 
     def test_du_nguong_thi_khong_lay_them(self):
-        kq, goi, _ = self._chay({"tu_bo_sung": True, "nguong": 2}, con=2, trang_thai_cu=[])
+        kq, goi, _ = self._chay({"tu_bo_sung": True, "nguong": 2, "bo_qua_khi_du": False}, con=2, trang_thai_cu=[])
         self.assertEqual((kq["bo_sung"]["can"], kq["bo_sung"]["luu"], goi.call_count), (0, 0, 1))
 
     def test_thieu_thi_lay_video_cu_tu_moc_da_quet_cho_du(self):

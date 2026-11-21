@@ -111,7 +111,8 @@ def _khau_lay(w: dict, kenh: list, viec_luu_tru: list) -> dict:
         if not vs and not any(v["bat"] for v in quet):
             cho.append(f"Chưa có việc lấy video cho kênh {ten}")
             hd.append({"kieu": "tao_viec", "tang": "luu_tru", "loai": "crawl_mot_kenh", "ten": f"Lấy video: {ten}"[:80],
-                       "tham_so": {"profile_id": p["id"], "limit": LAY_MAC_DINH, "tu_bo_sung": True, "nguong": 2}, "nhan": f"Tạo việc lấy video cho {ten}"})
+                       "tham_so": {"profile_id": p["id"], "limit": LAY_MAC_DINH, "tu_bo_sung": True, "nguong": 2, "bo_qua_khi_du": True},
+                       "nhan": f"Tạo việc lấy video cho {ten}"})
         elif vs and not any(v["bat"] for v in vs) and not any(v["bat"] for v in quet):
             cho.append(f"Việc lấy video của kênh {ten} đang tắt")
     for v in viec + quet:

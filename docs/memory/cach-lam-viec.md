@@ -54,3 +54,9 @@ Phát hiện khi chạy nó để kiểm việc khác: (1) `seed.py` đọc/ghi 
 Đã gặp khi đánh dấu tay một công đoạn bằng script (`quy_trinh._mark` với `PYTHONPATH` trỏ vào project): ghi xuống `data/autoreup.db` thành công nhưng trang vẫn hiện trạng thái cũ.
 - **Why:** `database/csdl_chinh.py` giữ `profiles`, `workflows`, `kho_chi_muc`, `schedule`, `dich_dang`, `studio` trong RAM của server (`_bo_nho`) và CHỈ giả định một tiến trình ghi; server không đọc lại DB. Mỗi lần ghi, server chỉ ghi các dòng NÓ đổi so với ảnh chụp của nó, nên dòng do tiến trình ngoài sửa vẫn còn trong DB cho tới khi server sửa đúng dòng đó (lúc ấy thay đổi ngoài bị đè mất, không hỏng gì khác).
 - **How to apply:** sửa dữ liệu thì đi qua API của server. Không có API mà buộc phải ghi ngoài: kiểm `GET /api/activity` và `GET /api/dang` không có việc gì chạy, ghi đúng một mục, rồi cho server nạp lại (`touch` một file `.py` của backend, server `--reload` khởi động lại và đọc DB), cuối cùng kiểm lại qua API. Đọc từ tiến trình ngoài thì không sao.
+
+## Server `--reload` theo dõi MỌI file .py của thư mục dự án, kể cả `tests/` (21/11/2026)
+
+Đã cắt ngang việc lấy video "Trẻ em" người dùng vừa bấm chạy tay (17:57:45, đóng lỗi "Server đã khởi động lại khi việc đang chạy." lúc 18:02:25): lưu `tang_luu_tru.py` lúc 18:02:22 mà chưa kiểm việc đang chạy; đã chạy lại việc đó cho người dùng.
+- **Why:** `run-windows.bat` chạy `uvicorn ... --reload` không có `--reload-dir`, nên lưu bất kỳ file .py nào trong `autoreup/` (backend lẫn tests) đều khởi động lại server và cắt mọi việc đang chạy (quy trình, lấy video, đăng bài, AI web).
+- **How to apply:** kiểm `GET /api/activity` (jobs, runs, crawls) VÀ lịch sử việc lịch đang chạy (`GET /api/tang/{tầng}/viec`: `dang_chay`, hoặc lịch sử có `trang_thai: "chay"`) NGAY trước MỖI đợt lưu file .py, không chỉ lần đầu của phiên làm việc; người dùng có thể bấm chạy tay bất cứ lúc nào trong lúc mình đang sửa.

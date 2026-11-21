@@ -59,7 +59,10 @@ def _kiem_tra_crawl(tham_so: dict) -> dict:
         raise HTTPException(422, "Ngưỡng lấy thêm phải là số nguyên.") from None
     if not 1 <= nguong <= 20:
         raise HTTPException(422, "Ngưỡng lấy thêm phải từ 1 đến 20 video.")
-    return {"profile_id": ma, "limit": gioi_han, "tu_bo_sung": bool(tham_so.get("tu_bo_sung")), "nguong": nguong}
+    # `bo_qua_khi_du` (21/11/2026, người dùng: "thêm công tắc mặc định bật, nếu video trong kho của kênh hiện tại còn 2 video thì không cần lấy thêm"):
+    # thiếu khoá (việc tạo trước ngày này) cũng là BẬT
+    return {"profile_id": ma, "limit": gioi_han, "tu_bo_sung": bool(tham_so.get("tu_bo_sung")), "nguong": nguong,
+            "bo_qua_khi_du": tham_so.get("bo_qua_khi_du") is not False}
 
 
 def dem_chua_xu_ly(kenh: dict) -> int:
@@ -115,6 +118,12 @@ def _crawl_mot_kenh(tham_so: dict) -> dict:
     kenh = next((p for p in _load_profiles() if p.get("id") == tham_so["profile_id"]), None)
     if not kenh:
         raise HTTPException(404, "Kênh đã bị xoá khỏi tab Kênh đã lưu.")
+    if tham_so.get("bo_qua_khi_du") is not False:      # kênh còn đủ video chưa xử lý: không lấy gì (đỡ tốn ổ đĩa và lượt gọi nền tảng)
+        nguong = int(tham_so.get("nguong") or NGUONG_MAC_DINH)
+        con = dem_chua_xu_ly(kenh)
+        if con >= nguong:
+            return {"trang_thai": "du_video", "con": con, "nguong": nguong,
+                    "ghi_chu": f"Kênh còn {con} video chưa xử lý trong Kho (từ {nguong} trở lên thì không lấy thêm)."}
     lan = crawl_kenh.start_crawl(kenh, int(tham_so["limit"]), 0)
     mat = {**lan, "status": "khong_ro"}
     cuoi = cho_xong.cho(lambda: crawl_kenh.crawl_state(lan["id"]) or mat, lambda t: t.get("status") not in ("listing", "running"))
@@ -137,4 +146,5 @@ def _crawl_mot_kenh(tham_so: dict) -> dict:
 def dang_ky_viec() -> None:
     lich_tang.dang_ky(TANG, "quet_kenh", _quet_kenh, "Lấy video mới từ mọi kênh đã bật ở tab Lịch về Kho")
     lich_tang.dang_ky(TANG, "crawl_mot_kenh", _crawl_mot_kenh, "Lấy video mới của MỘT kênh đã lưu về Kho",
-                      kiem_tra=_kiem_tra_crawl, tham_so_mau={"profile_id": "<mã kênh>", "limit": 20, "tu_bo_sung": False, "nguong": NGUONG_MAC_DINH})
+                      kiem_tra=_kiem_tra_crawl, tham_so_mau={"profile_id": "<mã kênh>", "limit": 20, "tu_bo_sung": False, "nguong": NGUONG_MAC_DINH,
+                                                             "bo_qua_khi_du": True})
