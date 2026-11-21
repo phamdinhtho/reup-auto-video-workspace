@@ -2180,6 +2180,18 @@ def _chuan_bi_chinh_sua(job: dict, job_dir: Path, cfg, video: Path, base: str, i
     return {"req": req, "nguon": nguon, "info": info, "length": length, "thao_tac": thao_tac}
 
 
+_TEN_KHUNG = {"youtube": "YouTube 16:9", "reels": "Reels 9:16", "square": "vuông 1:1"}
+
+
+def _ly_do_khong_can_chinh(cfg, info: dict) -> str:
+    """Một dòng nói vì sao chỉnh sửa tự động không có việc gì làm (`_chuan_bi_chinh_sua` trả None). Hay gặp nhất: quy trình chỉ đặt đổi khung hình mà video
+    đã đúng khung đó (21/11/2026: quy trình «Reup nguyên bản phim AI» chỉ có khung Reels, video YouTube 1080×1920)."""
+    w, h, fmt = info.get("width"), info.get("height"), getattr(cfg, "format", "original")
+    if fmt != "original" and (w, h) == FRAME_SIZES.get(fmt):
+        return f"Video đã đúng khung {_TEN_KHUNG.get(fmt, fmt)} ({w}×{h}) và không có việc chỉnh sửa nào khác: giữ nguyên bản gốc."
+    return "Không có việc chỉnh sửa nào áp dụng cho video này: giữ nguyên bản gốc."
+
+
 def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dict, quet_truoc: dict | None = None) -> str | None:
     """Chỉnh sửa tự động bản video vừa dựng (cắt đầu/cuối, logo, watermark, che vùng cố định) bằng đúng bộ dựng lệnh của tab
     Chỉnh sửa. Lỗi ở bước này không làm hỏng tác vụ: giữ bản vừa dựng và trả thông báo lỗi để hiện ở kết quả."""
@@ -2189,6 +2201,9 @@ def _auto_edit(job: dict, job_dir: Path, cfg, video: Path, base: str, files: dic
         job["stage"] = "Đang chỉnh sửa tự động (logo, che vùng, cắt, cắt khung hình)..."
         info = _do_file(str(video))
         prep = _chuan_bi_chinh_sua(job, job_dir, cfg, video, base, info, info.get("duration") or 0, quet_truoc)
+        if prep is None:                                         # không có việc gì cần làm: ghi rõ vì sao để trang Kết quả video không trống trơn
+            _ghi_buoc(job, "edit", "Chỉnh sửa tự động", status="done", detail=_ly_do_khong_can_chinh(cfg, info))
+            return None
         if not isinstance(prep, dict):
             return prep
         req, nguon, info, length = prep["req"], prep["nguon"], prep["info"], prep["length"]

@@ -1716,8 +1716,12 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             if files.get("video-edited"):
                 final = Path(files["video-edited"][0])
                 _mark(fresh["id"], opts, "success", ("edit",), steps_by=buoc_sua, timing_by=gio_sua, work_by=lam_sua)
-            else:
+            elif note:
                 _mark(fresh["id"], opts, "failed", ("edit",), error=note, steps_by=buoc_sua, timing_by=gio_sua, work_by=lam_sua)
+            else:
+                # Không có việc gì cần làm (`_auto_edit` trả None mà không có bản sửa): giữ bản gốc, công đoạn XONG. Trước 21/11/2026 nhánh này ghi "failed"
+                # không kèm lời: video 1080×1920 ở quy trình chỉ đặt khung Reels bị báo Lỗi và cổng Studio chặn thành phẩm (đúng ra đã đúng khung, không cần chỉnh)
+                _mark(fresh["id"], opts, "success", ("edit",), steps_by=buoc_sua, timing_by=gio_sua, work_by=lam_sua)
             dang_chay = None
         _kiem_tra_huy(run)                                       # điểm dừng cuối: từ đây thành phẩm mới thay bản cũ
         if opts.save_product:

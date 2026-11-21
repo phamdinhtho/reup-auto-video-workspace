@@ -116,3 +116,9 @@ Người dùng: "chuyển hashtag thành optional trong quy trình". Đã làm: 
 - **Quyết định tôi tự chọn, chưa hỏi lại:** mặc định BẬT (quy trình cũ chạy như trước); tắt chỉ áp dụng cho thành phẩm lưu SAU đó, thành phẩm đã có trong Kho vẫn giữ hashtag đã lưu và vẫn được đăng kèm; khoá không vào chữ ký công đoạn (đổi công tắc không làm chạy lại bước nào).
 - **Why:** hashtag gợi ý bù là một lượt AI riêng (lời nhờ "You suggest hashtags…", chính lượt đã gặp Cloudflare 34 lần ở lỗi AI web #59), tắt thì bớt được lượt đó.
 - **How to apply:** muốn bỏ hashtag khỏi thành phẩm ĐÃ có thì phải làm thêm (bước đăng không được gọi AI và hiện không đọc tuỳ chọn của quy trình); hỏi người dùng trước khi làm.
+
+## "Chỉnh sửa tự động" báo Lỗi khi không có việc gì làm (21/11/2026)
+
+Người dùng gửi ảnh trang Kết quả của video «Nữ cơ trưởng bảo vệ trai trẻ…» (mã `32bbc9c27c06`, quy trình «Reup nguyên bản phim AI»): bước Chỉnh sửa tự động "Lỗi", mất <1 giây, không có lời; Lưu thành phẩm "cần làm lại"; hỏi "tại sao bị lỗi" rồi "đánh pass phần chỉnh sửa tự động".
+- **Nguyên nhân:** quy trình chỉ đặt `auto_edit.format = "reels"`, video đã đúng 1080×1920 nên `_chuan_bi_chinh_sua` trả None (không có việc gì). `_process_original` coi "không có bản sửa" là lỗi và ghi `failed` không kèm lời; thành phẩm vẫn lưu bằng video gốc nhưng cổng Studio chặn. Chế độ dịch không bị (chỉ ghi lỗi khi có `edit_error`). Quét 175 video: chỉ video này dính.
+- **Đã làm:** không có bản sửa mà không có lời = công đoạn XONG; `_auto_edit` ghi bước con nói lý do (`_ly_do_khong_can_chinh`: "Video đã đúng khung Reels 9:16 (1080×1920)…"). Test `tests/tu_dong_hoa/test_chinh_sua_khong_can.py`. Video `32bbc9c27c06` đã được đánh dấu xong (ghi `_mark` từ script ngoài rồi cho server nạp lại, xem bẫy ở `cach-lam-viec.md`): thành phẩm `2053f2206cf4` vào được hàng chờ Studio.
