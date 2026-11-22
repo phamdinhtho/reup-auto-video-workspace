@@ -1325,9 +1325,11 @@ class NhanAiTiktokTest(unittest.TestCase):
 class CuaSoFb:
     """Thay `_CuaSo` cho Facebook: mô phỏng trình soạn Reels (video tải xong thì bấm Tiếp `tiep_so` lần rồi tới nút đăng cuối)."""
 
-    def __init__(self, tiep_so=2, het_han=False, hop_thoai_xong=False, nut_bia_sau=0, bia_loi=False, mat_chu=0):
+    def __init__(self, tiep_so=2, het_han=False, hop_thoai_xong=False, nut_bia_sau=0, bia_loi=False, mat_chu=0, bai_thieu=0, bai_doc="co"):
         self.nhat_ky, self.tiep_so, self.tiep_da_bam = [], tiep_so, 0
         self.mat_chu = mat_chu                         # số lần đọc lại ô mô tả ở bước Tạo mà thấy mất chữ (lỗi đăng Facebook 21/11/2026)
+        # Bước Chia sẻ: số lần `mo_ta_bai` thấy bài CHƯA có mô tả dù ô Mô tả có chữ (lỗi thật 22/11/2026), sau đó trả `bai_doc` ('co' | 'khong_thay')
+        self.bai_thieu, self.bai_doc = bai_thieu, bai_doc
         self.da_tai, self.cuoi_da_bam, self.het_han = False, False, het_han
         self.hop_thoai_xong = hop_thoai_xong          # Business Suite: sau khi đăng hiện hộp thoại "Đang xử lý thước phim", trình soạn không tự đóng
         self.nut_bia_sau, self.bia_loi, self.hoi_nut_bia = nut_bia_sau, bia_loi, 0   # mục "Hình thu nhỏ": hiện sau `nut_bia_sau` lần hỏi (None = không bao giờ hiện)
@@ -1364,10 +1366,26 @@ class CuaSoFb:
         self.nhat_ky.append(("bam_nut", chu))
         if chu == dang.FB_BUOC_TIEP:
             self.tiep_da_bam += 1
+        elif chu == dang.FB_QUAY_LAI:
+            assert self.tiep_da_bam > 0, "đang ở bước Tạo thì không có nút Quay lại"
+            self.tiep_da_bam -= 1
+            if self.tiep_da_bam == 0:
+                self.mat_chu += 1                      # về bước Tạo: ô Mô tả hiện chữ của BÀI, mà bài đang rỗng (đo thật 22/11/2026)
         elif chu == dang.FB_XONG:
             pass
         else:
             self.cuoi_da_bam = True
+
+    def roi_o_soan(self):
+        self.nhat_ky.append(("roi_o_soan",))
+
+    def mo_ta_bai(self, chu):
+        self.nhat_ky.append(("mo_ta_bai",))
+        assert self.tiep_da_bam >= self.tiep_so, "chỉ kiểm bài ở bước Chia sẻ"
+        if self.bai_thieu > 0:
+            self.bai_thieu -= 1
+            return "thieu"
+        return self.bai_doc
 
     def dat_tep_khi_bam(self, chu, duong_dan, mo_ta, bam_truoc=None, ca_lien_ket=False):
         if chu == dang.FB_TAI_ANH_BIA:
@@ -1465,6 +1483,149 @@ class DangFacebookTest(unittest.TestCase):
         cs = CuaSoFb(tiep_so=1, mat_chu=99)
         with self.assertRaises(dang.DangLoi):
             self.chay(cs, self.page, chay_thu=True)
+
+
+class MoTaVaoBaiFacebookTest(unittest.TestCase):
+    """Lỗi thật 22/11/2026 (Page Cậu Vàng Review, Trí Tuệ Người Xưa): ô Mô tả hiện đủ chữ mà bài lên tên "Thước phim của bạn". Trình soạn chỉ chép
+    chữ vào bài khi ô MẤT FOCUS, bấm Tiếp bằng `click()` của JS thì không. Bộ đăng làm ô mất focus trước khi rời bước Tạo và kiểm bài ở bước Chia sẻ."""
+    page, ca_nhan = DangFacebookTest.page, DangFacebookTest.ca_nhan
+
+    def chay(self, cs, dich=None, chay_thu=False, buoc=None):
+        with mock.patch.object(dang.time, "sleep"):
+            return dang._dang_facebook(cs, dich or self.page, Path("v.mp4"), "Tiêu đề", "Mô tả", "PUBLIC", (buoc.append if buoc is not None else lambda s: None), chay_thu)
+
+    def test_lam_o_mat_focus_truoc_moi_lan_bam_tiep(self):
+        cs = CuaSoFb(tiep_so=2)
+        self.chay(cs)
+        tt = [o[0] if o[0] != "bam_nut" else o[1] for o in cs.nhat_ky if o[0] in ("roi_o_soan", "bam_nut")]
+        self.assertEqual(tt[:2], ["roi_o_soan", dang.FB_BUOC_TIEP], "ô Mô tả mất focus TRƯỚC lần bấm Tiếp đầu tiên")
+        self.assertTrue(cs.cuoi_da_bam)
+
+    def test_bai_co_mo_ta_thi_kiem_mot_lan_roi_dang(self):
+        cs = CuaSoFb(tiep_so=2)
+        self.chay(cs)
+        bam = [o[1] for o in cs.nhat_ky if o[0] == "bam_nut"]
+        self.assertEqual(bam, [dang.FB_BUOC_TIEP, dang.FB_BUOC_TIEP, dang.FB_BUOC_CUOI])
+        i_kiem = cs.nhat_ky.index(("mo_ta_bai",))
+        self.assertLess(i_kiem, cs.nhat_ky.index(("bam_nut", dang.FB_BUOC_CUOI)), "kiểm bài TRƯỚC khi bấm nút đăng")
+
+    def test_bai_chua_co_mo_ta_thi_quay_lai_dien_lai_roi_moi_dang(self):
+        cs, buoc = CuaSoFb(tiep_so=2, bai_thieu=1), []
+        self.chay(cs, buoc=buoc)
+        bam = [o[1] for o in cs.nhat_ky if o[0] == "bam_nut"]
+        self.assertEqual(bam, [dang.FB_BUOC_TIEP, dang.FB_BUOC_TIEP, dang.FB_QUAY_LAI, dang.FB_QUAY_LAI,
+                               dang.FB_BUOC_TIEP, dang.FB_BUOC_TIEP, dang.FB_BUOC_CUOI])
+        self.assertEqual(len([o for o in cs.nhat_ky if o[0] == "dien"]), 2, "về bước Tạo thì điền lại")
+        self.assertTrue(cs.cuoi_da_bam)
+        self.assertTrue(any("chưa có tiêu đề và mô tả" in x for x in buoc), "người dùng thấy được là đã phải quay lại điền lại")
+
+    def test_bai_mai_khong_co_mo_ta_thi_dung_khong_dang(self):
+        cs = CuaSoFb(tiep_so=2, bai_thieu=99)
+        buoc = []
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.chay(cs, buoc=buoc)
+        self.assertIn("không đăng bài thiếu tiêu đề", str(cm.exception))
+        self.assertFalse(cs.cuoi_da_bam)
+        self.assertNotIn(dang.FB_BUOC_CUOI, [o[1] for o in cs.nhat_ky if o[0] == "bam_nut"])
+        self.assertFalse(any(b.startswith(dang.BUOC_DA_BAM) for b in buoc), "dừng TRƯỚC điểm không quay lại")
+        self.assertEqual(len([o for o in cs.nhat_ky if o[0] == "mo_ta_bai"]), dang.FB_DIEN_LAI_TOI_DA + 1)
+
+    def test_khong_doc_duoc_bai_thi_van_dang_kem_luu_y(self):
+        cs, buoc = CuaSoFb(tiep_so=2, bai_doc="khong_thay"), []
+        self.chay(cs, buoc=buoc)
+        self.assertTrue(cs.cuoi_da_bam)
+        self.assertIn(dang.FB_LUU_Y_KHONG_KIEM_MO_TA, buoc)
+
+    def test_chay_thu_bao_da_xac_nhan_mo_ta(self):
+        cs = CuaSoFb(tiep_so=2)
+        with self.assertRaises(dang.DangChayThu) as cm:
+            self.chay(cs, chay_thu=True)
+        self.assertIn("Đã xác nhận bài có tiêu đề và mô tả", str(cm.exception))
+        self.assertFalse(cs.cuoi_da_bam)
+
+    def test_chay_thu_cung_quay_lai_khi_bai_thieu_mo_ta(self):
+        cs = CuaSoFb(tiep_so=2, bai_thieu=1)
+        with self.assertRaises(dang.DangChayThu) as cm:
+            self.chay(cs, chay_thu=True)
+        self.assertIn("Đã xác nhận", str(cm.exception))
+        self.assertIn(dang.FB_QUAY_LAI, [o[1] for o in cs.nhat_ky if o[0] == "bam_nut"])
+
+    def test_tai_khoan_ca_nhan_khong_kiem_bai(self):
+        cs = CuaSoFb(tiep_so=1, bai_thieu=99)          # trình soạn của trang cá nhân khác Business Suite: chưa đo được chỗ đọc bài
+        self.chay(cs, dich=self.ca_nhan)
+        self.assertTrue(cs.cuoi_da_bam)
+        self.assertNotIn(("mo_ta_bai",), cs.nhat_ky)
+
+    def test_dien_o_trong_that_lam_o_mat_focus_sau_khi_go(self):
+        cs, thu_tu = dang._CuaSo("facebook"), []
+        cs.sid = "s"
+        cs.cdp = mock.Mock()
+        cs.cdp.call.side_effect = lambda ten, *a, **k: thu_tu.append(ten)
+        with mock.patch.object(cs, "js", side_effect=lambda bt, *a: thu_tu.append("blur" if ".blur()" in bt else "chon") or True):
+            self.assertTrue(cs.dien_o_trong("Tiêu đề"))
+        self.assertEqual(thu_tu, ["chon", "Input.insertText", "blur"])
+
+
+class JsMoTaFacebookTest(unittest.TestCase):
+    """Chạy NGUYÊN VĂN JS của `_CuaSo.mo_ta_bai` và `_CuaSo.roi_o_soan` bằng Node trên trang giả (cây fiber React giả như đã đo 22/11/2026)."""
+
+    TRANG = r"""
+const ed = t => ({getCurrentContent: () => ({getPlainText: () => t})});
+const kieu = process.argv[3];
+let la = {memoizedProps: kieu === 'khong_prop' ? {children: 'x'} : {videoDescription: ed(process.argv[4] || '')}, child: null, sibling: null};
+const giua = {memoizedProps: 'chu', child: la, sibling: {memoizedProps: {videoDescription: null}, child: null, sibling: null}};
+const goc = {memoizedProps: null, child: giua, sibling: null, return: null};
+la.return = giua; giua.return = goc;
+const the = kieu === 'khong_fiber' ? {} : {'__reactFiber$abc': la};
+let mat_focus = 0;
+const dang_go = {isContentEditable: true, tagName: 'DIV', blur: () => { mat_focus++; }};
+globalThis.document = {querySelectorAll: () => [{}, the], activeElement: dang_go};
+const kq = eval(require('fs').readFileSync(process.argv[2], 'utf8'));
+console.log(JSON.stringify({kq, mat_focus}));
+"""
+
+    def node(self, bieu_thuc, *doi):
+        import shutil, subprocess, tempfile
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("không có Node")
+        with tempfile.TemporaryDirectory() as d:
+            trang, js = Path(d) / "trang.js", Path(d) / "bt.js"
+            trang.write_text(self.TRANG, encoding="utf-8")
+            js.write_text(bieu_thuc, encoding="utf-8")
+            p = subprocess.run([node, str(trang), str(js), *doi], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout.strip().splitlines()[-1])
+
+    def bieu_thuc_kiem(self, chu):
+        cs, bt = dang._CuaSo("facebook"), []
+        with mock.patch.object(cs, "js", side_effect=lambda x, *a: bt.append(x) or "co"):
+            cs.mo_ta_bai(chu)
+        return bt[0]
+
+    def test_bai_co_tieu_de(self):
+        bt = self.bieu_thuc_kiem("Phần 2 - Trọng Sinh Báo Thù: Đích Nữ\n\nMô tả")
+        self.assertEqual(self.node(bt, "co_prop", "Phần 2 - Trọng Sinh Báo Thù: Đích Nữ Vạch Trần\n\nTiếp nối...")["kq"], "co")
+
+    def test_bai_rong_la_thieu(self):
+        bt = self.bieu_thuc_kiem("Phần 2 - Trọng Sinh Báo Thù")
+        self.assertEqual(self.node(bt, "co_prop", "")["kq"], "thieu")
+
+    def test_chu_to_hop_nfd_van_khop(self):
+        import unicodedata
+        bt = self.bieu_thuc_kiem("Trọng Sinh Báo Thù")
+        self.assertEqual(self.node(bt, "co_prop", unicodedata.normalize("NFD", "Trọng Sinh Báo Thù"))["kq"], "co")
+
+    def test_khong_co_prop_hoac_khong_co_react_la_khong_thay(self):
+        bt = self.bieu_thuc_kiem("Trọng Sinh")
+        self.assertEqual(self.node(bt, "khong_prop")["kq"], "khong_thay")
+        self.assertEqual(self.node(bt, "khong_fiber")["kq"], "khong_thay")
+
+    def test_roi_o_soan_goi_blur_cua_o_dang_go(self):
+        cs, bt = dang._CuaSo("facebook"), []
+        with mock.patch.object(cs, "js", side_effect=lambda x, *a: bt.append(x)):
+            cs.roi_o_soan()
+        self.assertEqual(self.node(bt[0], "co_prop"), {"kq": True, "mat_focus": 1})
 
 
 class AnhBiaFacebookTest(unittest.TestCase):

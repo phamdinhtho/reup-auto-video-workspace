@@ -70,6 +70,28 @@ FB_CA_NHAN_URL = "https://www.facebook.com/reels/create"
 FB_BUOC_TIEP = ("tiếp", "tiếp tục", "next", "continue")                      # nút sang bước kế (chữ đã chuẩn hoá; giao diện tiếng Việt hoặc Anh)
 FB_XONG = ("xong", "done")                                                         # nút đóng hộp thoại "Đang xử lý thước phim" của Business Suite sau khi đăng
 FB_BUOC_CUOI = ("chia sẻ", "đăng", "share", "post", "publish", "tải lên", "upload")   # nút cuối: bấm là đăng
+FB_QUAY_LAI = ("quay lại", "back")                                                  # nút về bước trước ở chân trình soạn thước phim của Business Suite
+# Mô tả đã vào BÀI chưa, đọc ở bước Chia sẻ của trình soạn thước phim (Page, Business Suite). Đo thật 22/11/2026: ô Mô tả (Draft.js) chỉ chép chữ vào bài
+# khi ô MẤT FOCUS; ở bước Chia sẻ, thành phần `ReelComposerBYOABottomSheet` nhận bài qua prop `videoDescription` (EditorState của Draft.js), và khung xem
+# trước KHÔNG hiện chữ mô tả trên trang nên không đọc được bằng DOM. Trả 'co' | 'thieu' | 'khong_thay' (không thấy prop này: Facebook đã đổi bên trong).
+FB_JS_MO_TA_BAI = """(() => {
+    const n = s => (s || '').normalize('NFC').replace(/[^\\p{L}\\p{N}]/gu, '');
+    const goc = [...document.querySelectorAll('div')].find(e => Object.keys(e).some(k => k.startsWith('__reactFiber')));
+    if (!goc) return 'khong_thay';
+    let f = goc[Object.keys(goc).find(k => k.startsWith('__reactFiber'))];
+    while (f.return) f = f.return;
+    const ds = [], st = [f];
+    let dem = 0;
+    while (st.length && dem < 200000) {
+        const x = st.pop(); dem++;
+        const p = x.memoizedProps, v = (p && typeof p === 'object') ? p.videoDescription : null;
+        if (v && typeof v.getCurrentContent === 'function') { try { ds.push(n(v.getCurrentContent().getPlainText())); } catch (e) {} }
+        if (x.sibling) st.push(x.sibling);
+        if (x.child) st.push(x.child);
+    }
+    if (!ds.length) return 'khong_thay';
+    return ds.some(s => s.includes(__CAN__)) ? 'co' : 'thieu';
+})()"""
 YT_KENH = re.compile(r"^/channel/(UC[A-Za-z0-9_-]{22})(?:/|$)")
 MAX_DICH = 20
 MAX_TEN = 60
@@ -92,7 +114,7 @@ JS_TIEN_DO = ("(()=>{const t=(document.body&&document.body.innerText)||'';"
               "const sz=(t.match(/\\d+(?:[.,]\\d+)?\\s*(?:KB|MB|GB)/gi)||[]).slice(0,4).join('|');return pc+'#'+pb+'#'+sz;})()")
 TOI_DA_THEM = 600               # đồng hồ canh việc: quá hạn tải lên + ngần này giây thì đóng trình duyệt (phòng lời gọi nào đó treo hẳn)
 FB_TIEP_TOI_DA = 12             # Facebook chỉ cần vài lần "Tiếp"; bấm hơn ngần này mà chưa tới nút đăng là đang kẹt
-FB_DIEN_LAI_TOI_DA = 3          # ô mô tả mất chữ đã điền quá ngần này lần thì dừng, không đăng bài thiếu tiêu đề (xem `_dang_facebook`)
+FB_DIEN_LAI_TOI_DA = 3          # ô mô tả mất chữ đã điền quá ngần này lần (hoặc bước Chia sẻ thấy bài chưa có mô tả quá ngần này lần) thì dừng, không đăng bài thiếu tiêu đề (xem `_dang_facebook`)
 THU_LAI_TOI_DA = 2              # số lần đăng lại TỰ ĐỘNG sau lỗi chắc chắn chưa có bài (ngoài lần đầu)
 THUC_DAY_NHIP = 300             # giây giữa hai lần quét việc đăng bị mất (thuc_day)
 BUOC_DA_BAM = "Đã bấm Đăng"     # bộ đăng gọi buoc() với chữ mở đầu này NGAY SAU khi bấm nút đăng cuối: từ đó bài có thể đã lên dù báo lỗi
@@ -281,10 +303,9 @@ _khoa_cua_so_giu = threading.Lock()
 # đời 02/11/2026, trong cửa sổ đã dùng rồi, chuyển kênh (dấu ✓ ở "Tất cả các kênh" đổi thật) mà Studio vẫn hiện "không có quyền xem trang này",
 # 0/6 lần chuyển sang AI Short Film hoặc Ẩm thực thành công; dùng cửa sổ mới mỗi lần thì 7/7 lần thành công (nhờ vậy chốt chặn đăng nhầm kênh không biến
 # thành "không đăng được kênh nào"). Chưa biết vì sao cửa sổ cũ hỏng (đã thử tải lại, xoá sessionStorage, chờ trang ổn định: đều không sửa được).
-# Facebook (21/11/2026, người dùng báo Page "Cậu Vàng Review" đăng bài không có tiêu đề): đối chiếu danh sách bài của Page trong Business Suite với Kho, bài đăng
-# trong cửa sổ MỚI (lần đầu sau khi server nạp lại) đều có tiêu đề (19/11 21:41, 20/11 21:45), còn bài đăng trong cửa sổ đã đăng thật một bài trước đó thì
-# hỏng: lên với tên "Thước phim của bạn" (20/11 3:15, 21/11 0:49), hoặc không có trên Page dù bộ đăng báo xong (21/11 03:54, 10:06). Chạy thử hai lượt
-# liền nhau trong một cửa sổ (không bấm Chia sẻ) thì không hỏng, nên chưa biết trang giữ lại gì sau một lần đăng thật. Cửa sổ mới mỗi lần như YouTube.
+# Facebook (21/11/2026): thêm vào đây vì nghĩ bài Page không tiêu đề ("Thước phim của bạn") là do dùng lại cửa sổ. ĐO LẠI 22/11/2026 thì SAI: bài đầu tiên
+# trong cửa sổ mới của một trình duyệt vừa mở vẫn mất tiêu đề; nguyên nhân thật là ô Mô tả chỉ chép chữ vào bài khi mất focus (xem `_CuaSo.roi_o_soan`).
+# Vẫn giữ cửa sổ mới mỗi lần cho Facebook vì vô hại (trình soạn sạch, cửa sổ cũ vẫn được giữ tới việc sau để xem kết quả).
 NEN_TANG_KHONG_DUNG_LAI_CUA_SO = ("youtube", "facebook")
 
 
@@ -597,7 +618,26 @@ class _CuaSo:
         if not ok:
             return False
         self.cdp.call("Input.insertText", {"text": chu}, session=self.sid)
+        self.roi_o_soan()
         return True
+
+    def roi_o_soan(self) -> None:
+        """Cho ô soạn đang có focus MẤT focus, như người dùng bấm ra ngoài ô. Trình soạn thước phim của Business Suite chỉ chép chữ từ ô Mô tả (Draft.js)
+        vào bài khi ô mất focus; bấm Tiếp bằng `click()` của JS không lấy focus, nên ô vẫn hiện đủ chữ mà bài đăng lên tên "Thước phim của bạn", không
+        tiêu đề, không mô tả (đo thật 22/11/2026 trên Page Cậu Vàng Review: gõ rồi bấm Tiếp thì `videoDescription` của bài ở bước Chia sẻ rỗng; gõ rồi
+        `blur()`, hoặc bấm chuột thật ra ngoài ô hay vào nút Tiếp, thì có chữ). Lỗi chỉ bỏ qua: bước Chia sẻ còn kiểm lại (`mo_ta_bai`)."""
+        try:
+            self.js("(()=>{const a=document.activeElement;if(a&&(a.isContentEditable||/^(TEXTAREA|INPUT)$/.test(a.tagName))){a.blur();return true;}return false;})()", 5)
+        except Exception:
+            pass
+
+    def mo_ta_bai(self, chu: str) -> str:
+        """Ở bước Chia sẻ của trình soạn thước phim (Page): bài đã có `chu` (so 20 chữ cái/chữ số đầu như `o_mo_ta`) chưa: 'co' | 'thieu' | 'khong_thay'
+        (không đọc được: Facebook đã đổi bên trong trình soạn). Xem `FB_JS_MO_TA_BAI`."""
+        can = re.sub(r"[\W_]", "", unicodedata.normalize("NFC", chu))[:20]
+        if not can:
+            return "co"
+        return self.js(FB_JS_MO_TA_BAI.replace("__CAN__", json.dumps(can))) or "khong_thay"
 
     def o_mo_ta(self, chu: str) -> str:
         """Ô soạn còn giữ `chu` đã điền không: 'co' | 'thieu' (có ô soạn mà ô mô tả không còn đầu `chu`) | 'khong_thay' (bước này không có ô soạn).
@@ -1473,6 +1513,20 @@ FB_TRINH_SOAN_DONG = ("(()=>{const t=(document.body.innerText||'').toLowerCase()
                       "return !location.pathname.includes('reels_composer')&&!(t.includes('tạo thước phim')||t.includes('create reel'));})()")
 FB_JS_CONG_TAC_AI = "[...document.querySelectorAll('[role=switch]')].find(e=>/(thêm nhãn ai|add ai label)/i.test(e.getAttribute('aria-label')||''))"
 FB_LUU_Y_PAGE_KHONG_NHAN_AI = "Lưu ý: Facebook Page (Meta Business Suite) không có công tắc nhãn AI nên bài này đăng KHÔNG kèm nhãn."
+FB_LUU_Y_KHONG_KIEM_MO_TA = ("Lưu ý: không kiểm được tiêu đề và mô tả đã vào bài ở bước Chia sẻ (Facebook có thể đã đổi trình soạn): "
+                             "xem lại bài trên Page, nếu tên là \"Thước phim của bạn\" thì bài đã mất tiêu đề.")
+
+
+def _fb_ve_buoc_tao(cs: "_CuaSo", chu: str) -> None:
+    """Bấm "Quay lại" ở chân trình soạn thước phim tới khi về bước Tạo (bước duy nhất có ô Mô tả): Chia sẻ → Chỉnh sửa → Tạo, tối đa 3 lần.
+    Không về được thì DangLoi (vẫn TRƯỚC điểm không quay lại)."""
+    for _ in range(3):
+        if cs.o_mo_ta(chu) != "khong_thay":
+            return
+        cs.bam_nut(FB_QUAY_LAI, "nút Quay lại", o_duoi=True)
+        time.sleep(2)
+    if cs.o_mo_ta(chu) == "khong_thay":
+        raise DangLoi("Không quay lại được bước Tạo của trình soạn thước phim để điền lại tiêu đề và mô tả: dừng, không đăng bài thiếu tiêu đề.")
 
 
 def _bat_nhan_ai_facebook(cs: _CuaSo) -> bool:
@@ -1558,19 +1612,48 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
     da_bia = not (anh_bia and loai == "page")        # chỉ Page có mục ảnh bìa đã dò; mục này chỉ ở bước Tạo nên phải đặt TRƯỚC khi bấm Tiếp
     han_bia = time.time() + FB_ANH_BIA_CHO
     gia_han = _GiaHan(cs, _han_tai_len(tep))
-    so_tiep = dien_lai = 0
+    so_tiep = dien_lai = ve_lai = 0
+    da_kiem_bai = False                              # bước Chia sẻ đã xác nhận bài có tiêu đề và mô tả (chỉ Page, xem `bai_co_mo_ta`)
 
     def con_mo_ta() -> bool:
-        """Đọc lại ô mô tả ngay trước khi rời bước đang có nó (bấm Tiếp, bấm nút cuối). Mất chữ thì điền lại và trả False (vòng sau xét lại);
-        quá `FB_DIEN_LAI_TOI_DA` lần thì DangLoi TRƯỚC điểm không quay lại. Đã gặp 21/11/2026: Page đăng bài tên "Thước phim của bạn" (không tiêu đề)
-        mà bộ đăng vẫn báo xong, vì trước đây chữ chỉ được điền một lần, không ai đọc lại."""
+        """Đọc lại ô mô tả ngay trước khi rời bước đang có nó (bấm Tiếp, bấm nút cuối). Còn chữ thì làm ô mất focus (`roi_o_soan`: trình soạn chỉ chép
+        chữ vào bài lúc đó) rồi trả True; mất chữ thì điền lại và trả False (vòng sau xét lại); quá `FB_DIEN_LAI_TOI_DA` lần thì DangLoi TRƯỚC điểm
+        không quay lại. Ô còn chữ CHƯA chắc bài có chữ: bước Chia sẻ kiểm lại bằng `bai_co_mo_ta`."""
         nonlocal dien_lai
-        if not chu or cs.o_mo_ta(chu) != "thieu":
+        if not chu:
+            return True
+        if cs.o_mo_ta(chu) != "thieu":
+            cs.roi_o_soan()
             return True
         dien_lai += 1
         if dien_lai > FB_DIEN_LAI_TOI_DA:
             raise DangLoi(f"Ô mô tả của Facebook mất tiêu đề và mô tả đã điền ({FB_DIEN_LAI_TOI_DA} lần điền lại vẫn trống): dừng, không đăng bài thiếu tiêu đề.")
         buoc(f"Lưu ý: ô mô tả của Facebook bị mất chữ trước khi sang bước sau, đã điền lại tiêu đề và mô tả (lần {dien_lai}).")
+        cs.dien_o_trong(chu)
+        time.sleep(1)
+        return False
+
+    def bai_co_mo_ta() -> bool:
+        """Ở bước Chia sẻ (ngay trước nút cuối, cả chạy thử) của Page: tiêu đề và mô tả đã vào BÀI chưa (`_CuaSo.mo_ta_bai`). Ô Mô tả hiện đủ chữ mà bài
+        vẫn rỗng là lỗi thật đã gặp (22/11/2026, bài lên tên "Thước phim của bạn"). Thiếu thì quay về bước Tạo, điền lại NGAY (gõ mới rồi mất focus:
+        ô có thể vẫn hiện chữ cũ, chỉ bỏ focus thì chưa chắc bài nhận) và trả False để vòng sau bấm Tiếp lại; quá `FB_DIEN_LAI_TOI_DA` lần thì DangLoi,
+        không đăng bài thiếu tiêu đề. Không đọc được thì ghi "Lưu ý" và cho đăng."""
+        nonlocal ve_lai, da_kiem_bai
+        if not chu or loai != "page":
+            return True
+        kq = cs.mo_ta_bai(chu)
+        if kq == "co":
+            da_kiem_bai = True
+            return True
+        if kq != "thieu":
+            buoc(FB_LUU_Y_KHONG_KIEM_MO_TA)
+            return True
+        ve_lai += 1
+        if ve_lai > FB_DIEN_LAI_TOI_DA:
+            raise DangLoi(f"Bài ở bước Chia sẻ của Facebook vẫn chưa có tiêu đề và mô tả dù ô Mô tả đã điền ({FB_DIEN_LAI_TOI_DA} lần quay lại điền lại): "
+                          "dừng, không đăng bài thiếu tiêu đề.")
+        buoc(f"Lưu ý: bài ở bước Chia sẻ của Facebook chưa có tiêu đề và mô tả, đã quay lại bước Tạo để điền lại (lần {ve_lai}).")
+        _fb_ve_buoc_tao(cs, chu)
         cs.dien_o_trong(chu)
         time.sleep(1)
         return False
@@ -1608,8 +1691,10 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
         if tiep == "none" and not da_bam_cuoi and da_dien and da_ai and cs.trang_thai_nut(FB_BUOC_CUOI, o_duoi=True) == "enabled":
             if not con_mo_ta():
                 continue
+            if not bai_co_mo_ta():
+                continue
             if chay_thu:
-                raise DangChayThu("Đã tới nút đăng cuối của Facebook, chưa bấm.")
+                raise DangChayThu("Đã tới nút đăng cuối của Facebook, chưa bấm." + (" Đã xác nhận bài có tiêu đề và mô tả." if da_kiem_bai else ""))
             buoc("Đang bấm đăng...")
             cs.bam_nut(FB_BUOC_CUOI, "nút đăng", o_duoi=True)
             da_bam_cuoi = True
