@@ -212,6 +212,48 @@ class GenerateCoverTest(unittest.TestCase):
         meta_web.generate_cover(self.src, self.dst, "p")
         self.assertEqual(self.dieu_huong, [])
 
+    LOI_NHO = "Edit the attached image.\nFRAME: keep this 9:16 portrait frame. Reply with only the edited image."
+    TRANG_CHUA_TRA_LOI = "FRAME: keep this 9:16 portrait frame. Reply with only the edited image.\nHôm nay\nHỏi Meta AI...\nTức thì"
+
+    def test_chi_thay_tin_vua_gui_va_giao_dien_thi_khong_phai_tra_loi_bang_chu(self):
+        """Lỗi AI web #72, #73: đuôi lời nhờ + "Hôm nay Hỏi Meta AI... Tức thì" từng bị báo là Meta AI trả lời bằng chữ."""
+        self.trang.update(path=self.CHAT_MOI, text=self.TRANG_CHUA_TRA_LOI)
+        with mock.patch.object(meta_web, "GENERATE_TIMEOUT", 0.05), mock.patch.object(meta_web, "GEN_TAI_LAI_SAU", 10 ** 6):
+            with self.assertRaises(meta_web.MetaWebError) as cm:
+                meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
+        self.assertIn("không tạo xong ảnh", str(cm.exception))
+        self.assertNotIn("trả lời bằng chữ", str(cm.exception))
+
+    def test_chua_tra_loi_thi_tai_lai_doan_chat_va_lay_duoc_anh(self):
+        self.trang.update(path=self.CHAT_MOI, text=self.TRANG_CHUA_TRA_LOI)
+        self.khi_dieu_huong = lambda url: self.trang.update(imgs=[self._anh_ket_qua()])
+        with mock.patch.object(meta_web, "GEN_TAI_LAI_SAU", 0):
+            meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
+        self.assertEqual(self.dieu_huong, ["https://www.meta.ai" + self.CHAT_MOI])
+        self.luu.assert_called_once()
+
+    def test_sau_khi_tai_lai_khong_lay_nham_anh_goc(self):
+        self.trang.update(path=self.CHAT_MOI, text=self.TRANG_CHUA_TRA_LOI)
+        self.khi_dieu_huong = lambda url: self.trang.update(imgs=[{"w": 1280, "h": 720, "alt": "Ảnh đã tải lên", "src": "anh-goc"}])
+        with mock.patch.object(meta_web, "GEN_TAI_LAI_SAU", 0), mock.patch.object(meta_web, "GENERATE_TIMEOUT", 0.05):
+            with self.assertRaises(meta_web.MetaWebError):
+                meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
+        self.luu.assert_not_called()
+
+    def test_tai_lai_co_gioi_han(self):
+        self.trang.update(path=self.CHAT_MOI, text=self.TRANG_CHUA_TRA_LOI)
+        with mock.patch.object(meta_web, "GEN_TAI_LAI_SAU", 0), mock.patch.object(meta_web, "GEN_TAI_LAI_TOI_DA", 2), mock.patch.object(meta_web, "GENERATE_TIMEOUT", 0.05):
+            with self.assertRaises(meta_web.MetaWebError):
+                meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
+        self.assertEqual(len(self.dieu_huong), 2)
+
+    def test_tra_loi_that_sau_tin_vua_gui_van_bao_loi_va_trich_dung_cau_tra_loi(self):
+        self.trang.update(path=self.CHAT_MOI, text="FRAME: keep this 9:16 portrait frame. Reply with only the edited image.\nMình không thể sửa ảnh này.\nHôm nay\nHỏi Meta AI...\nTức thì")
+        with self.assertRaises(meta_web.MetaWebError) as cm:
+            meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
+        self.assertIn("trả lời bằng chữ: “Mình không thể sửa ảnh này.”", str(cm.exception))
+        self.assertEqual(self.dieu_huong, [])
+
     def test_dang_dang_nhap_thi_khong_mo_trinh_duyet(self):
         with mock.patch.dict(meta_web._login, {"state": "waiting"}):
             with self.assertRaises(meta_web.MetaWebError):

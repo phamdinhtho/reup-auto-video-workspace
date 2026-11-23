@@ -616,6 +616,7 @@ def _generate_locked(src: Path | None, dst: Path, prompt: str, key: str | None =
     cdp, sid = _page()
     target = url if (url and not force_new) else (URL if force_new else (get_last_session_url() or None))
     is_reusing = bool(not force_new and target and target != URL)
+    conv = ""                                    # lỗi AI web #71: lỗi xảy ra TRƯỚC khi gửi tin (mở trang, dán ảnh) cũng đi qua nhánh except đọc biến này, chưa gán thì UnboundLocalError che mất lỗi thật
 
     try:
         _open_chat(cdp, sid, url=target, force_new=force_new)
@@ -658,7 +659,7 @@ def _generate_locked(src: Path | None, dst: Path, prompt: str, key: str | None =
         chat_web._press_enter(cdp, sid)
 
         t0 = time.time()
-        last_key, changed_at, clicked, conv = None, t0, False, ""
+        last_key, changed_at, clicked = None, t0, False
         while time.time() - t0 < GENERATE_TIMEOUT:
             time.sleep(POLL)
             if key and _stop_for["key"] == key:        # nút Kiểm tra kết quả cần cửa sổ này

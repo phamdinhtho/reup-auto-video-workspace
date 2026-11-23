@@ -245,6 +245,15 @@ class GenerateKeepsConversationTest(unittest.TestCase):
         self.assertIn("Kiểm tra kết quả", str(cm.exception))                                      # vẫn nhớ cuộc trò chuyện để lấy ảnh sau
         self.assertEqual(gemini_web.pending_of("a")["url"], CONV)
 
+    def test_loi_truoc_khi_gui_tin_giu_nguyen_thong_bao_goc(self):
+        """Lỗi AI web #71: lỗi lúc mở trang / dán ảnh từng thành UnboundLocalError của biến `conv`, che mất lý do thật."""
+        gemini_web._open_chat.side_effect = gemini_web.GeminiWebError("Không thấy ô chat")
+        with self.assertRaises(gemini_web.GeminiWebError) as cm:
+            gemini_web._generate_locked(Path("a.jpg"), Path(self.tmp.name) / "a.vi.jpg", "p", "a", force_new=True)
+        self.assertIn("Không thấy ô chat", str(cm.exception))
+        self.assertNotIn("Kiểm tra kết quả", str(cm.exception))             # chưa gửi tin thì không có ảnh nào để kiểm tra sau
+        self.assertFalse(gemini_web.has_pending("a"))
+
 
 class TuChoiTest(unittest.TestCase):
     def test_chi_nhan_loi_tu_choi_ro_rang(self):

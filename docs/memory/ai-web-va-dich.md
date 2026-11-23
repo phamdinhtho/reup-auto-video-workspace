@@ -343,3 +343,12 @@ Người dùng gửi ảnh DeepSeek "Usage limit reached ... Your limit will res
 Người dùng dán lỗi #61: lô dịch 500 dòng, lời nhờ 14.198 ký tự (thành tệp đính kèm, xem mục "ChatGPT hỏi lại khi lời nhờ thành tệp đính kèm"), ChatGPT hiện "Đang tìm kiếm và kiểm tra tệp đính kèm" (77 ký tự, `dấu đang viết=1`, `api=không đọc được`) và bị báo sai định dạng sau `GIVE_UP_STABLE` = 60 giây, trước ngưỡng kẹt `STUCK_SAU` = 120 giây. Lô đó được chia đôi và dịch được, các lô 500 dòng khác cùng lần chạy qua được pha tệp đính kèm, nên chỉ mất một lượt.
 - **Đã sửa:** `_hoi_mot_lan` chỉ kết luận sai định dạng khi KHÔNG còn nút Ngừng; còn viết thì đường "kẹt" lo (hỏi API, làm mới trang, tối đa `timeout`). Test: `test_con_dang_viet_thi_chu_trang_thai_dung_yen_khong_phai_sai_dinh_dang`.
 - **Chưa biết:** vì sao API của trang "không đọc được" ở cuộc có tệp đính kèm; ChatGPT xử lý tệp bằng tìm kiếm (không đọc hết) có làm thiếu dòng không. Nếu lô lớn dạng tệp hay thiếu dòng thì cân nhắc giữ lời nhờ của ChatGPT dưới ~9.900 ký tự (ngưỡng thành thẻ).
+
+## Lỗi AI web #71, #72, #73: tạo ảnh bìa (23/11/2026)
+
+Người dùng dán ba lỗi cùng lúc: Gemini `UnboundLocalError` của biến `conv`, Meta AI "trả lời bằng chữ" mà đoạn trích chỉ là đuôi lời nhờ cộng "Hôm nay Hỏi Meta AI... Tức thì".
+
+- **#71 (Gemini):** lỗi lúc mở trang / dán ảnh đi vào nhánh `except` của `_generate_locked` đọc `conv` trước khi gán, nên lý do thật bị che. Đã gán `conv` trước `try`. **Chưa biết** lý do thật của 4 lần lỗi đó: lần sau bảng lỗi sẽ hiện đúng thông báo.
+- **#72, #73 (Meta AI):** trang chỉ có tin vừa gửi, chưa có câu trả lời, nhưng hết nút Dừng và chữ đứng yên nên bị kết luận là trả lời bằng chữ. Nay `_chu_tra_loi` chỉ lấy phần SAU tin vừa gửi và bỏ chữ giao diện; rỗng là chưa trả lời thì chờ tiếp, sau `GEN_TAI_LAI_SAU` = 45 giây tải lại đúng đoạn chat (tối đa `GEN_TAI_LAI_TOI_DA` = 3 lần).
+- **Bẫy:** sau khi tải lại, ảnh gốc đã gửi có thể mất alt = tên tệp và bị chọn nhầm làm kết quả, nên sau tải lại CHỈ nhận ảnh alt `gallery/`.
+- **Chưa kiểm trên meta.ai thật** (chỉ test trang giả): vì sao Meta không trả lời, và tải lại có lấy được ảnh không. Nếu vẫn lỗi, đọc phần `[Chẩn đoán: ...]` của lỗi hết giờ.

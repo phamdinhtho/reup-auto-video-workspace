@@ -22,6 +22,7 @@ import shutil
 import tempfile
 import threading
 import time
+import unicodedata
 from urllib.parse import urlparse
 
 from fastapi import HTTPException
@@ -871,6 +872,10 @@ MO_CHAT_SAU = 8.0          # giây sau khi gửi mà trang vẫn ở "/": Meta A
 RE_CHAT = re.compile(r"^/prompt/[0-9a-fA-F-]{20,40}$")      # chỉ mở liên kết đúng dạng đoạn chat của Meta AI, host do code dựng (không điều hướng tới URL tuỳ ý)
 GEN_SETTLE = 3.0           # giây ảnh kết quả đứng yên (và hết nút Dừng) mới coi là xong
 GEN_KHONG_ANH_SAU = 25.0   # giây sau khi gửi mà hết nút Dừng, vẫn không có ảnh, chữ đứng yên: Meta AI từ chối/hỏi lại thay vì tạo ảnh
+GEN_TAI_LAI_SAU = 45.0     # giây không thấy câu trả lời nào (trang chỉ có tin vừa gửi) thì tải lại đoạn chat để lấy kết quả; lượt bình thường ra ảnh khoảng 35 giây
+GEN_TAI_LAI_TOI_DA = 3     # số lần tải lại tối đa trong một lượt
+# Chữ giao diện nằm sau tin cuối trong `innerText` (nhóm ngày ở thanh bên, chữ mờ của ô nhập, chế độ trả lời): không phải câu trả lời của Meta AI (lỗi AI web #72, #73)
+_CUOI_GIAO_DIEN = re.compile(r"(?:\s*(?:Hôm nay|Hôm qua|Hỏi Meta AI(?:\.\.\.|…)?|Ask Meta AI(?:\.\.\.|…)?|Tức thì|Today|Yesterday|Instant))+\s*$")
 _IMG_SCRIPT = """(() => {
   const subido = __TEN__;
   const tatca = [...document.querySelectorAll('img')];
@@ -920,6 +925,13 @@ def _chan_doan(st: dict) -> str:
         return "không đọc được trang"
     anh = [f"{i.get('w')}x{i.get('h')} alt={str(i.get('alt') or '')[:24]!r}" for i in (st.get("imgs") or [])[:4]]
     return f"đường dẫn {str(st.get('path') or '')[:12]}, {len(st.get('hrefs') or [])} đoạn chat ở thanh bên, nút Dừng {'còn' if st.get('stop') else 'hết'}, ảnh: {anh or 'không'}, đuôi chữ: {' '.join(str(st.get('text') or '').split())[-110:]!r}"
+
+
+def _chu_tra_loi(text: str, prompt: str, chac: bool = False) -> str:
+    """Chữ Meta AI thật sự trả lời: phần sau tin vừa gửi, đã bỏ chữ giao diện ở cuối. Rỗng = Meta AI CHƯA trả lời (lỗi AI web #72, #73: đuôi lời nhờ cộng "Hôm nay Hỏi Meta AI... Tức thì"
+    từng bị báo là "trả lời bằng chữ"). `chac`: trang vừa tải lại, chưa thấy tin vừa gửi thì coi như chưa có câu trả lời (xem `_phan_moi`)."""
+    phan = _phan_moi("", unicodedata.normalize("NFC", str(text or "")), unicodedata.normalize("NFC", prompt), chac=chac)
+    return " ".join(_CUOI_GIAO_DIEN.sub("", phan).split())
 
 
 @theo_doi("meta", "tạo ảnh bìa")
@@ -975,6 +987,7 @@ def generate_cover(src: Path | None, dst: Path, prompt: str, key: str | None = N
             raise MetaWebError(f"Không bấm được nút Gửi của {LABEL}.")
         t_gui = time.time()
         last_src, doi_tu, text_cu, text_doi, st_cuoi, da_mo = "", t_gui, "", t_gui, {}, False
+        so_tai_lai, tai_lai_luc = 0, t_gui
         while time.time() - t_gui < GENERATE_TIMEOUT:
             time.sleep(1.0)
             try:
@@ -990,7 +1003,10 @@ def generate_cover(src: Path | None, dst: Path, prompt: str, key: str | None = N
                     cdp.call("Page.navigate", {"url": URL.rstrip("/") + moi[0]}, session=sid, timeout=PAGE_TIMEOUT)
                     last_src, doi_tu, text_cu, text_doi = "", time.time(), "", time.time()
                     continue
-            anh = chon_anh_ket_qua(st.get("imgs") or [])
+            cac_anh = st.get("imgs") or []
+            if so_tai_lai:                             # sau khi tải lại, ảnh gốc đã gửi có thể không còn alt = tên tệp: chỉ nhận ảnh Meta AI tạo, kẻo lưu nhầm ảnh gốc làm kết quả
+                cac_anh = [i for i in cac_anh if str(i.get("alt") or "").startswith("gallery/")]
+            anh = chon_anh_ket_qua(cac_anh)
             if st.get("text") != text_cu:
                 text_cu, text_doi = st.get("text"), now
             if anh:
@@ -1011,8 +1027,15 @@ def generate_cover(src: Path | None, dst: Path, prompt: str, key: str | None = N
                     return
                 continue
             if not st.get("stop") and now - t_gui >= GEN_KHONG_ANH_SAU and now - text_doi >= GEN_SETTLE and str(st.get("path") or "").startswith("/prompt"):
-                gon = " ".join(str(st.get("text") or "").split())[-220:]
-                raise MetaWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{gon}”")
+                gon = _chu_tra_loi(st.get("text"), prompt, chac=da_mo or so_tai_lai > 0)
+                if gon:
+                    raise MetaWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{gon[-220:]}”")
+                duong_dan = str(st.get("path") or "")     # chưa có câu trả lời nào: trang có thể không tự cập nhật kết quả, tải lại đúng đoạn chat này
+                if so_tai_lai < GEN_TAI_LAI_TOI_DA and now - tai_lai_luc >= GEN_TAI_LAI_SAU and RE_CHAT.match(duong_dan):
+                    so_tai_lai += 1
+                    cdp.call("Page.navigate", {"url": URL.rstrip("/") + duong_dan}, session=sid, timeout=PAGE_TIMEOUT)
+                    tai_lai_luc = time.time()
+                    last_src, doi_tu, text_cu, text_doi = "", tai_lai_luc, "", tai_lai_luc
         raise MetaWebError(f"{LABEL} không tạo xong ảnh sau {GENERATE_TIMEOUT} giây. [Chẩn đoán: {_chan_doan(st_cuoi)}]")
     except MetaWebError as e:
         _set_last(False, str(e))
