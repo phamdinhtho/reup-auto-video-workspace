@@ -580,6 +580,90 @@ def _sau_ma(full: str, ma: str) -> str:
     return full[i + len(ma):] if i >= 0 else ""
 
 
+# ---------------------------------------------------------------- câu trả lời bị TRANG cắt bớt (lỗi AI web #82, 24/11/2026)
+# ĐÃ ĐO THẬT: câu trả lời 120 dòng `số|nhãn` (gắn nhãn cảm xúc) của Grok chỉ hiện 40 dòng đầu rồi một đoạn "80 more rows not shown." (một thẻ `p` thường, không có nút
+# mở rộng, 80 dòng còn lại KHÔNG có trong DOM), trong khi chữ gốc của câu trả lời đọc qua API đọc của chính trang (`response-node` + `load-responses`) có đủ 120 dòng. Code cũ
+# đọc `innerText` nên chỉ đếm được 40/120 dòng và báo "sai định dạng" 2 lần liền dù cả hai lần Grok đều trả đúng. Mọi câu trả lời nhiều dòng đều có thể bị: dịch 60 dòng,
+# gắn nhãn 120 dòng, đọc chữ trên hình, nghe âm thanh (nghe còn NHẬN bản cụt sau `NGHE_YEN_LANG` giây vì có dòng mà không thấy DONE). Nên khi trang có dấu cắt bớt thì đọc
+# chữ gốc qua API và dùng nó thay chữ của trang. Chữ "N more rows not shown" là tiếng Anh dù giao diện tiếng Việt; dạng tiếng Việt trong biểu thức là đoán, chưa thấy.
+_CAT_BOT_RE = re.compile(r"\d+\s+more\s+(?:rows?|lines?)\s+not\s+shown|\d+\s+(?:dòng|hàng)\s+(?:khác\s+)?(?:không|chưa)\s+(?:được\s+)?hiển\s+thị", re.I)
+_API_TRA_LOI = """(async (ma) => {
+  const id = (location.pathname.match(/\\/(?:c|chat)\\/([0-9A-Za-z_-]+)/) || [])[1];
+  if (!id) return JSON.stringify({loi: 'không thấy mã cuộc trò chuyện'});
+  const r = await fetch('/rest/app-chat/conversations/' + id + '/response-node?includeThreads=true', {credentials: 'include'});
+  if (!r.ok) return JSON.stringify({loi: 'response-node ' + r.status});
+  const nut = ((await r.json().catch(() => null)) || {}).responseNodes || [];
+  const ids = nut.slice(-8).map((n) => n.responseId).filter(Boolean);
+  if (!ids.length) return JSON.stringify({loi: 'cuộc trò chuyện rỗng'});
+  const r2 = await fetch('/rest/app-chat/conversations/' + id + '/load-responses', {method: 'POST', credentials: 'include',
+    headers: {'content-type': 'application/json'}, body: JSON.stringify({responseIds: ids})});
+  if (!r2.ok) return JSON.stringify({loi: 'load-responses ' + r2.status});
+  const ds = ((await r2.json().catch(() => null)) || {}).responses || [];
+  const ai = (x) => String(x.sender || '').toLowerCase() === 'assistant';
+  const hoi = [...ds].reverse().find((x) => !ai(x) && String(x.message || '').includes(ma));
+  if (!hoi) return JSON.stringify({loi: 'không thấy tin có mã của lượt này'});
+  const tl = [...ds].reverse().find((x) => ai(x) && x.parentResponseId === hoi.responseId);
+  if (!tl) return JSON.stringify({loi: 'chưa có câu trả lời'});
+  return JSON.stringify({msg: String(tl.message || ''), partial: !!tl.partial});
+})(__MA__)"""
+
+
+def _tra_loi_qua_api(cdp, sid, ma: str) -> str | None:
+    """Chữ gốc (markdown) câu trả lời của lượt có mã `ma`, đọc qua API đọc của grok.com (chỉ đọc, cùng phiên của trang). None khi chưa có câu trả lời, câu trả lời còn
+    đang viết (`partial`) hoặc API lỗi; không bao giờ ném lỗi (người gọi giữ chữ của trang)."""
+    try:
+        r = cdp.call("Runtime.evaluate", {"expression": _API_TRA_LOI.replace("__MA__", json.dumps(ma)), "awaitPromise": True, "returnByValue": True},
+                     session=sid, timeout=20)
+        d = json.loads(((r or {}).get("result") or {}).get("value") or "{}")
+    except Exception:
+        return None
+    if not isinstance(d, dict) or d.get("partial") or not isinstance(d.get("msg"), str) or not d["msg"].strip():
+        return None
+    return d["msg"]
+
+
+class _DocDayDu:
+    """Chữ để đọc câu trả lời của MỘT lượt: chữ của trang, hoặc chữ gốc qua API khi trang cắt bớt (`_CAT_BOT_RE`). Chỉ hỏi API khi chữ trang đã đứng yên `YEN` giây,
+    mỗi bản chữ trang một lần (chữ trang đổi thì hỏi lại)."""
+    YEN = 1.5
+
+    def __init__(self, ma: str):
+        self.ma, self.cu, self.day = ma, None, None
+
+    def chu(self, cdp, sid, cur: str, yen: float) -> str:
+        if yen < self.YEN or not _CAT_BOT_RE.search(cur or ""):
+            return cur
+        if cur != self.cu:
+            self.cu, self.day = cur, _tra_loi_qua_api(cdp, sid, self.ma)
+        return self.day or cur
+
+
+# Chữ giao diện có thể đứng sau tin vừa gửi khi AI chưa trả lời gì (nút thu gọn tin dài, tên AI, chế độ trả lời, dòng ghi chú cuối trang của Qwen).
+_CHI_GIAO_DIEN_RE = re.compile(r"^(?:\s|Hiển thị thêm|Show more|Grok|Qwen|Nhanh|Fast|Chuyên gia|Expert|Tự động|Auto|Grok đã trả lời xong|"
+                               r"AI-generated content may not be accurate\.?)*$", re.I)
+
+
+def phan_sau_loi_nho(cur: str, prompt: str) -> str | None:
+    """Phần chữ nằm SAU lời nhờ vừa gửi trong `cur` (chữ sau mã của lượt, trang hiện lại cả lời nhờ): tìm đuôi dòng cuối của lời nhờ (40 ký tự). Không thấy thì None.
+    Dùng để trích ĐÚNG câu trả lời vào thông báo lỗi (lỗi AI web #82, #83 chỉ trích được chính lời nhờ) và để chỉ tìm thông báo của trang trong phần trả lời."""
+    dong = [x.strip() for x in (prompt or "").splitlines() if x.strip()]
+    if not dong:
+        return None
+    duoi = dong[-1][-40:]
+    i = (cur or "").rfind(duoi)
+    return cur[i + len(duoi):] if i >= 0 else None
+
+
+def loi_khong_nhan(label: str, cur: str, prompt: str, done, yen: int) -> str:
+    """Câu báo lỗi khi chữ của trang đứng yên `yen` giây mà `done` vẫn chưa nhận (Grok, Qwen hỏi bằng chữ): trích phần trả lời, không trích lời nhờ; chỉ có tin vừa gửi
+    (cộng chữ giao diện) thì là "không phản hồi" thay vì "sai định dạng"."""
+    phan = phan_sau_loi_nho(cur, prompt)
+    if phan is not None and _CHI_GIAO_DIEN_RE.match(phan):
+        return f"{label} không phản hồi: trang chỉ có tin vừa gửi, đứng yên {yen} giây."
+    tom = chat_web.tom_tat_tra_loi(phan if phan is not None else cur, getattr(done, "can", None), getattr(done, "dem", None))
+    return f"{label} trả lời sai định dạng ({tom})."
+
+
 def _do_dinh_kem(cdp, sid) -> tuple:
     """(số file đính kèm, {trạng thái: số}, nút Gửi bật?) của trang: dùng làm MỨC NỀN trước khi đính để trừ đi file của các tin cũ trong lịch sử."""
     try:
@@ -730,6 +814,7 @@ def _ocr_trong_trang(cdp, sid, paths: list, so_anh: int, prompt: str, n: int, ki
     time.sleep(0.8)
     chat_web._press_enter(cdp, sid)
     t_send, last, changed = time.time(), "", time.time()
+    doc = _DocDayDu(ma)                                                        # trang cắt bớt câu trả lời dài ("N more rows not shown"): đọc chữ gốc qua API
     while time.time() - t_send < OCR_ANSWER_TIMEOUT:
         if kiem_tra_huy:
             kiem_tra_huy()
@@ -738,6 +823,7 @@ def _ocr_trong_trang(cdp, sid, paths: list, so_anh: int, prompt: str, n: int, ki
         if cur != last:
             last, changed = cur, time.time()
             continue
+        cur = doc.chu(cdp, sid, cur, time.time() - changed)
         out, done = chat_web.parse_ocr_reply(cur, n)
         if done and time.time() - changed >= 2.0:                              # thấy dòng DONE và chữ đã đứng yên
             _set_last(True)
@@ -815,6 +901,7 @@ def _hoi_chu_trong_trang(cdp, sid, prompt: str, done, han: int, dung_lai: bool) 
     time.sleep(0.8)
     chat_web._press_enter(cdp, sid)
     t_send, last, changed = time.time(), "", time.time()
+    doc = _DocDayDu(ma)                                                        # lỗi #82: trang chỉ hiện 40/120 dòng ("80 more rows not shown"), đọc chữ gốc qua API
     while time.time() - t_send < han:
         time.sleep(1.0)
         cur = _sau_ma(chat_web._eval(cdp, sid, "document.body.innerText") or "", ma)
@@ -822,6 +909,7 @@ def _hoi_chu_trong_trang(cdp, sid, prompt: str, done, han: int, dung_lai: bool) 
         if cur != last:
             last, changed = cur, now
             continue
+        cur = doc.chu(cdp, sid, cur, now - changed)
         yen, xong = now - changed, done(cur)
         if xong and yen >= 2.0:
             _set_last(True)
@@ -837,7 +925,7 @@ def _hoi_chu_trong_trang(cdp, sid, prompt: str, done, han: int, dung_lai: bool) 
         if not xong and dung_lai and yen >= 5.0 and _CUOC_KHONG_DUNG.search(cur):
             raise GrokCuocKhongDung("trang báo cuộc trò chuyện quá dài hoặc đã đầy")
         if cur and yen >= CHU_SAI_DINH_DANG:
-            raise GrokWebError(f"{LABEL} trả lời sai định dạng ({chat_web.tom_tat_tra_loi(cur, getattr(done, 'can', None), getattr(done, 'dem', None))}).")
+            raise GrokWebError(loi_khong_nhan(LABEL, cur, prompt, done, int(yen)))
     loi = f"{LABEL} không trả lời xong sau {han} giây."
     raise (GrokCuocKhongDung(loi) if dung_lai else GrokWebError(loi))
 
@@ -921,6 +1009,7 @@ def _nghe_lai_trong_trang(cdp, sid, prompt_lai: str, kiem_tra_huy, bao, han_tra_
     chat_web._press_enter(cdp, sid)
     bao("Grok đang trả lời lại...")
     t_send, last, changed = time.time(), "", time.time()
+    doc = _DocDayDu(ma)                                                        # trang cắt bớt câu trả lời dài: đọc chữ gốc qua API, kẻo nhận bản cụt sau NGHE_YEN_LANG
     while time.time() - t_send < han_tra_loi:
         if kiem_tra_huy:
             kiem_tra_huy()
@@ -934,6 +1023,7 @@ def _nghe_lai_trong_trang(cdp, sid, prompt_lai: str, kiem_tra_huy, bao, han_tra_
                 bao(f"Grok đang trả lời lại ({n} câu)...")
             continue
         yen = now - changed
+        cur = doc.chu(cdp, sid, cur, yen)
         n = len(NGHE_DONG_RE.findall(cur))
         if (NGHE_DONE_RE.search(cur) and yen >= 2.0) or (n and yen >= NGHE_YEN_LANG):
             _set_last(True)
@@ -1030,6 +1120,7 @@ def _nghe_trong_trang(cdp, sid, path, prompt, kiem_tra_huy, bao, han_tai_len, ha
     chat_web._press_enter(cdp, sid)
     bao("Grok đang nghe...")
     t_send, last, changed = time.time(), "", time.time()
+    doc = _DocDayDu(ma)                                                        # trang cắt bớt câu trả lời dài: đọc chữ gốc qua API, kẻo nhận bản cụt sau NGHE_YEN_LANG
     while time.time() - t_send < han_tra_loi:
         if kiem_tra_huy:
             kiem_tra_huy()
@@ -1043,6 +1134,7 @@ def _nghe_trong_trang(cdp, sid, path, prompt, kiem_tra_huy, bao, han_tai_len, ha
                 bao(f"Grok đang trả lời ({n} câu)...")
             continue
         yen = now - changed
+        cur = doc.chu(cdp, sid, cur, yen)
         n = len(NGHE_DONG_RE.findall(cur))
         if (NGHE_DONE_RE.search(cur) and yen >= 2.0) or (n and yen >= NGHE_YEN_LANG):
             _set_last(True)

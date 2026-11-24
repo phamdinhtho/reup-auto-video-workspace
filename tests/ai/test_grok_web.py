@@ -1003,5 +1003,117 @@ class RetryTest(unittest.TestCase):
         self.assertIn("18.500", prompts_nhan[0], "prompt phải đề cập mốc giờ câu đầu sai")
 
 
+class FakeGrokApi(FakeGrok):
+    """Trang Grok giả có thêm API đọc của trang (`_API_TRA_LOI`): `goc` = chữ gốc của câu trả lời (None = API không có), đếm số lần hỏi API."""
+
+    def __init__(self, goc=None, **kw):
+        super().__init__(**kw)
+        self.goc, self.api = goc, []
+
+    def call(self, method, params=None, session=None, timeout=None):
+        if method == "Runtime.evaluate" and "load-responses" in (params or {}).get("expression", ""):
+            self.api.append(params["expression"])
+            v = {"msg": self.goc, "partial": False} if self.goc else {"loi": "chưa có câu trả lời"}
+            return {"result": {"value": json.dumps(v)}}
+        return super().call(method, params, session, timeout)
+
+
+class CatBotTest(IsolatedCase):
+    """Lỗi AI web #82 (24/11/2026, ĐÃ ĐO THẬT): câu trả lời 120 dòng `số|nhãn` của Grok chỉ hiện 40 dòng rồi "80 more rows not shown." (phần còn lại không có trong DOM),
+    chữ gốc qua API của trang có đủ 120 dòng. Code cũ báo "sai định dạng" dù Grok trả đúng. Nay đọc chữ gốc qua API khi trang có dấu cắt bớt."""
+
+    def setUp(self):
+        super().setUp()
+        from backend.giong_noi.services import cam_xuc
+        self.cam_xuc = cam_xuc
+        self.prompt = cam_xuc.soan_prompt([(k, f"台词{k}") for k in range(1, 121)], "Bối cảnh", "Phim", theo_dong=True)
+        self.du = "\n".join(f"{k}|{'vui' if k % 7 == 0 else 'binh_thuong'}" for k in range(1, 121))
+        self.hien = "\n".join(self.du.splitlines()[:40]) + "\n\n80 more rows not shown."
+
+    def hoi(self, fake, prompt=None, done=None):
+        cdp = mock.Mock()
+        cdp.call.side_effect = fake.call
+        clock = {"t": 0.0}
+
+        def now():
+            clock["t"] += 0.5
+            return clock["t"]
+        self.clock = clock
+        done = done or (lambda a: self.cam_xuc._du_dong(a, 1, 120))
+        from backend.ai.services import loi_ai_web
+        with mock.patch.object(g, "_page", return_value=(cdp, "sid")), mock.patch.object(g, "_mo_cuoc", return_value=False), \
+                mock.patch.object(g.chat_web, "_eval", fake.eval), mock.patch.object(g.chat_web, "_press_enter", lambda c, s: None), \
+                mock.patch.object(g.time, "sleep", lambda s: None), mock.patch.object(g.time, "time", now), \
+                mock.patch.object(loi_ai_web, "ghi_loi"):
+            return g.hoi_chu(prompt or self.prompt, done)
+
+    def test_trang_cat_bot_thi_doc_chu_goc_qua_api_va_nhan_du_120_dong(self):
+        fake = FakeGrokApi(goc=self.du, pages=["Hiển thị thêm\nGrok\n\n" + self.hien + "\n\nNhanh"])
+        out = self.hoi(fake)
+        self.assertEqual(len(self.cam_xuc.doc_nhan(out, 1, 120)), 120)
+        self.assertEqual(len(fake.api), 1, "chữ trang không đổi thì chỉ hỏi API một lần")
+        ma = fake.typed[1:fake.typed.index(")")]
+        self.assertIn(json.dumps(ma), fake.api[0], "API tìm đúng lượt theo mã vừa gõ")
+
+    def test_trang_khong_cat_bot_thi_khong_hoi_api(self):
+        fake = FakeGrokApi(goc="KHÔNG ĐƯỢC DÙNG", pages=["Grok\n\n" + self.du])
+        out = self.hoi(fake)
+        self.assertEqual(len(self.cam_xuc.doc_nhan(out, 1, 120)), 120)
+        self.assertEqual(fake.api, [])
+
+    def test_api_khong_co_thi_bao_sai_dinh_dang_trich_cau_tra_loi_khong_trich_loi_nho(self):
+        fake = FakeGrokApi(goc=None, pages=["Hiển thị thêm\nGrok\n\n" + self.hien + "\n\nNhanh"])
+        with self.assertRaises(g.GrokWebError) as cm:
+            self.hoi(fake)
+        loi = str(cm.exception)
+        self.assertIn("sai định dạng", loi)
+        self.assertIn("more rows not shown", loi)
+        self.assertNotIn("biên tập viên lồng tiếng", loi, "lỗi #82 chỉ trích được chính lời nhờ")
+
+    def test_chua_tra_loi_gi_thi_bao_khong_phan_hoi(self):
+        fake = FakeGrokApi(pages=["Hiển thị thêm\nGrok\n\nNhanh"])
+        with self.assertRaises(g.GrokWebError) as cm:
+            self.hoi(fake)
+        self.assertIn("không phản hồi", str(cm.exception))
+        from backend.ai.services import loi_ai_web
+        self.assertEqual(loi_ai_web.phan_loai(cm.exception), "tra_loi")
+
+    def test_nghe_am_thanh_khong_nhan_ban_cut_khi_trang_cat_bot(self):
+        """Nghe: có dòng mà không thấy DONE thì từng NHẬN bản cụt sau `NGHE_YEN_LANG` giây (40 câu đầu). Nay đọc chữ gốc có đủ câu và DONE."""
+        du = "\n".join(f"{k}.0 | binh_thuong | 句子{k}" for k in range(1, 121)) + "\nDONE"
+        hien = "\n".join(du.splitlines()[:40]) + "\n\n80 more rows not shown."
+        fake = FakeGrokApi(goc=du, states=NgheAmThanhTest.SAN_SANG, pages=["(lời nhờ vừa gõ)", hien])
+        out = NgheAmThanhTest.chay(self, fake)
+        self.assertIn("120.0 | binh_thuong | 句子120", out)
+        self.assertTrue(g.NGHE_DONE_RE.search(out))
+
+    def test_doc_day_du_chi_hoi_khi_dung_yen_va_co_dau_cat_bot(self):
+        cdp = mock.Mock()
+        with mock.patch.object(g, "_tra_loi_qua_api", return_value="ĐỦ") as api:
+            d = g._DocDayDu("ref-1")
+            self.assertEqual(d.chu(cdp, "sid", "1|a\n\n80 more rows not shown.", 0.5), "1|a\n\n80 more rows not shown.", "chưa đứng yên: chưa hỏi")
+            self.assertEqual(d.chu(cdp, "sid", "1|a", 9.0), "1|a", "không có dấu cắt bớt: giữ chữ trang")
+            self.assertEqual(d.chu(cdp, "sid", "1|a\n\n80 more rows not shown.", 2.0), "ĐỦ")
+            self.assertEqual(d.chu(cdp, "sid", "1|a\n\n80 more rows not shown.", 5.0), "ĐỦ")
+            self.assertEqual(api.call_count, 1)
+            self.assertEqual(d.chu(cdp, "sid", "1|a\n2|b\n\n79 more rows not shown.", 2.0), "ĐỦ")
+            self.assertEqual(api.call_count, 2, "chữ trang đổi thì hỏi lại")
+        with mock.patch.object(g, "_tra_loi_qua_api", return_value=None):
+            self.assertEqual(g._DocDayDu("ref-2").chu(cdp, "sid", "x\n3 more rows not shown.", 2.0), "x\n3 more rows not shown.", "API không có thì giữ chữ trang")
+
+    def test_tra_loi_qua_api_khong_bao_gio_nem_loi(self):
+        def cdp_tra(v):
+            c = mock.Mock()
+            c.call.return_value = {"result": {"value": v}}
+            return c
+        self.assertEqual(g._tra_loi_qua_api(cdp_tra(json.dumps({"msg": "1|vui", "partial": False})), "sid", "ref-1"), "1|vui")
+        self.assertIsNone(g._tra_loi_qua_api(cdp_tra(json.dumps({"msg": "1|vu", "partial": True})), "sid", "ref-1"), "còn đang viết")
+        self.assertIsNone(g._tra_loi_qua_api(cdp_tra(json.dumps({"loi": "response-node 500"})), "sid", "ref-1"))
+        self.assertIsNone(g._tra_loi_qua_api(cdp_tra("không phải json"), "sid", "ref-1"))
+        hong = mock.Mock()
+        hong.call.side_effect = RuntimeError("kết nối đứt")
+        self.assertIsNone(g._tra_loi_qua_api(hong, "sid", "ref-1"))
+
+
 if __name__ == "__main__":
     unittest.main()

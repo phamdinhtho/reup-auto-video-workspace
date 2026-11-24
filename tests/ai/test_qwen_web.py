@@ -750,5 +750,69 @@ class ChuoiDocChuTest(Isolated):
         self.assertTrue(out)
 
 
+class QuaTaiTest(Isolated):
+    """Lỗi AI web #83 (24/11/2026, ĐÃ ĐO THẬT): thay cho câu trả lời gắn nhãn cảm xúc, trang Qwen hiện thông báo quá tải và đứng yên; code cũ chờ 60 giây rồi báo
+    "sai định dạng" và trích chính lời nhờ. Lần thử lại ngay sau đó trả đủ 120/120 dòng."""
+
+    QUA_TAI = ("Oops! There was an issue connecting to Qwen3.8-Omni-Flash.\nThe service is currently experiencing high demand. Please try again later.\n"
+               "Fast\nAI-generated content may not be accurate.")
+
+    def setUp(self):
+        super().setUp()
+        q._update_config(logged_in_at="2026-11-13T10:00:00")
+        from backend.giong_noi.services import cam_xuc
+        self.prompt = cam_xuc.soan_prompt([(k, f"台词{k}") for k in range(1, 121)], "Bối cảnh", "Phim", theo_dong=True)
+        self.done = lambda a: cam_xuc._du_dong(a, 1, 120)
+
+    def hoi(self, fake, prompt=None):
+        cdp = mock.Mock()
+        cdp.call.side_effect = fake.call
+        clock = {"t": 0.0}
+
+        def now():
+            clock["t"] += 0.5
+            return clock["t"]
+        self.clock = clock
+
+        def enter(c, s):
+            fake.sent = True
+        with mock.patch.object(q, "_page", return_value=(cdp, "sid")), mock.patch.object(q, "_mo_cuoc", return_value=False), \
+                mock.patch.object(q.chat_web, "_eval", fake.eval), mock.patch.object(q.chat_web, "_press_enter", enter), \
+                mock.patch.object(q.time, "sleep", lambda s: None), mock.patch.object(q.time, "time", now), mock.patch.object(loi_ai_web, "ghi_loi"):
+            return q.hoi_chu(prompt or self.prompt, self.done)
+
+    def test_qua_tai_thi_bao_dang_ban_ngay_khong_doi_60_giay(self):
+        with self.assertRaises(q.QwenBan) as cm:
+            self.hoi(FakeQwen(pages=[self.QUA_TAI]))
+        loi = str(cm.exception)
+        self.assertIn("đang bận", loi)
+        self.assertIn("high demand", loi)
+        self.assertNotIn("biên tập viên lồng tiếng", loi, "trích thông báo của Qwen, không trích lời nhờ")
+        self.assertIsNone(loi_ai_web.phan_loai(cm.exception), "quá tải thoáng qua phía Qwen: bảng lỗi AI web không ghi")
+        self.assertLess(self.clock["t"], q.CHU_SAI_DINH_DANG * 2, "báo sau vài giây, không chờ ngưỡng sai định dạng")
+
+    def test_cau_qua_tai_nam_trong_du_lieu_cua_loi_nho_khong_bi_nhan_nham(self):
+        prompt = self.prompt.replace("台词7", "Please try again later")
+        self.assertIsNone(q._qua_tai(")\n" + prompt + "\n\n1|binh_thuong", prompt))
+        self.assertIsNone(q._qua_tai(")\n" + prompt + "\nFast", prompt))
+        self.assertIsInstance(q._qua_tai(")\n" + prompt + "\n\n" + self.QUA_TAI, prompt), q.QwenBan)
+
+    def test_tra_loi_du_thi_van_nhan(self):
+        du = "\n".join(f"{k}|binh_thuong" for k in range(1, 121))
+        out = self.hoi(FakeQwen(pages=[du + "\nFast\nAI-generated content may not be accurate."]))
+        from backend.giong_noi.services import cam_xuc
+        self.assertEqual(len(cam_xuc.doc_nhan(out, 1, 120)), 120)
+
+    def test_sai_dinh_dang_trich_cau_tra_loi_chua_tra_loi_thi_khong_phan_hoi(self):
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.hoi(FakeQwen(pages=["Tất cả các dòng đều bình thường.\nFast\nAI-generated content may not be accurate."]))
+        self.assertIn("sai định dạng", str(cm.exception))
+        self.assertIn("Tất cả các dòng đều bình thường", str(cm.exception))
+        self.assertNotIn("biên tập viên lồng tiếng", str(cm.exception))
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.hoi(FakeQwen(pages=["Fast\nAI-generated content may not be accurate."]))
+        self.assertIn("không phản hồi", str(cm.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

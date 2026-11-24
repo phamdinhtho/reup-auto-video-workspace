@@ -132,6 +132,68 @@ class GuiTinTest(unittest.TestCase):
         self.assertEqual(len(trang.bam), 1)
 
 
+class KhungSoanTest(unittest.TestCase):
+    """Lỗi AI web #74 đến #81 (24/11/2026). #74 đến #80: bấm Gửi chỉ 0,5 giây sau khi gõ thì meta.ai lưu tin mà KHÔNG BAO GIỜ trả lời (đo thật: lời nhờ 339 và 4599
+    ký tự hỏng ở 0,8 giây, được ở 5 giây). #81: "Không bấm được nút Gửi" lúc máy bận, trang vừa tải có ô nhập trước khi có nút Gửi."""
+
+    CHAN_DOAN = "đường dẫn /prompt/abc1, trang complete, ô nhập soạn:0, nút composer-send-button|Gửi(tắt)"
+
+    def chay_gui(self, trang, prompt=PROMPT):
+        go = self.go = []
+
+        def ham(cdp):
+            cdp.call.side_effect = lambda ten, *a, **k: go.append(trang.t) if ten == "Input.insertText" else None
+            return mw._gui_tin(cdp, "sid", prompt)
+        goc = trang.eval
+        trang.eval = lambda c, s, expr, timeout=20: self.CHAN_DOAN if expr == mw._js(mw._CHAN_DOAN_SOAN) else goc(c, s, expr, timeout)
+        trang.chay(ham)
+        return go
+
+    def test_cho_du_lau_sau_khi_go_roi_moi_bam_gui(self):
+        trang = _Trang()
+        go = self.chay_gui(trang)
+        self.assertEqual(len(go), 1)
+        self.assertGreaterEqual(trang.bam[0][0] - go[0], mw._cho_sau_go(PROMPT), "lỗi #74 đến #80: bấm Gửi ngay sau khi gõ thì Meta không trả lời")
+        self.assertTrue(trang.da_gui)
+
+    def test_thoi_gian_cho_tang_theo_do_dai_va_co_tran(self):
+        self.assertEqual(mw._cho_sau_go("x" * 339), mw.GUI_CHO_SAU_GO)
+        self.assertAlmostEqual(mw._cho_sau_go("x" * 4599), mw.GUI_CHO_SAU_GO + 2.599)
+        self.assertGreaterEqual(mw._cho_sau_go("x" * 4599), 5.0, "đã đo: 4599 ký tự hỏng khi chờ 2,5 giây, được khi chờ 5 giây")
+        self.assertEqual(mw._cho_sau_go("x" * 100000), mw.GUI_CHO_SAU_GO_TOI_DA)
+
+    def test_chua_co_nut_gui_thi_cho_khung_soan_dung_xong_roi_moi_go(self):
+        trang = _Trang(nut=("dung", "dung", "dung", "tat", "bat"))
+        go = self.chay_gui(trang)
+        self.assertEqual(len(go), 1)
+        self.assertGreaterEqual(go[0], 1.5, "chỉ gõ sau khi nút Gửi đã xuất hiện")
+        self.assertEqual([st for _, st in trang.bam], ["bat"])
+
+    def test_khong_bao_gio_co_nut_gui_thi_bao_loi_kem_chan_doan_va_khong_go(self):
+        trang = _Trang(nut=("dung",))
+        with self.assertRaises(mw.MetaWebError) as cm:
+            self.chay_gui(trang)
+        self.assertIn("Không thấy nút Gửi", str(cm.exception))
+        self.assertEqual(getattr(cm.exception, "chan_doan", ""), self.CHAN_DOAN, "chẩn đoán vào dòng riêng của bảng lỗi, không vào thông báo")
+        self.assertEqual((self.go, trang.bam), ([], []), "không gõ, không bấm gì")
+        self.assertEqual(loi_ai_web.phan_loai(cm.exception), "giao_dien")
+
+    def test_nut_gui_bien_mat_sau_khi_go_thi_bao_khong_bam_duoc_kem_chan_doan(self):
+        trang = _Trang(nut=("tat", "dung"))
+        with self.assertRaises(mw.MetaWebError) as cm:
+            self.chay_gui(trang)
+        self.assertEqual(str(cm.exception), "Không bấm được nút Gửi của Meta AI.", "giữ nguyên câu báo để lỗi #81 cũ gộp cùng dòng")
+        self.assertEqual(cm.exception.chan_doan, self.CHAN_DOAN)
+        self.assertGreaterEqual(trang.t, mw.GUI_CHO_BAT, "chờ nút Gửi xuất hiện trở lại trước khi kết luận")
+
+    def test_script_focus_khung_soan_dang_hien_khong_phai_textarea_an(self):
+        js = mw._js(mw._FOCUS_O_NHAP)
+        self.assertIn("isContentEditable", js)
+        self.assertIn(json.dumps(mw.INPUT_SELECTOR), js)
+        self.assertIn("composer-send-button", mw._SEND_STATE)
+        self.assertIn("composer-send-button", mw._SEND_CLICK)
+
+
 class HoiChuTest(unittest.TestCase):
     def test_tra_loi_binh_thuong(self):
         xong = TRUOC + "\n" + PROMPT + DU + "Hỏi Meta AI... Tức thì"

@@ -79,20 +79,24 @@ class GenerateCoverTest(unittest.TestCase):
         self.hrefs_truoc, self.hrefs_sau = [], []        # các liên kết /prompt/... ở thanh bên: trước và sau khi gửi
         self.trang = {"imgs": [], "stop": False, "path": "/prompt/x", "text": ""}      # trạng thái trang mà kịch bản đọc ảnh nhìn thấy
         self.da_gui = []
+        self.su_kien = []                                 # thứ tự các việc: ("ngu", giây), "focus", "gui"
 
         def gia_eval(cdp, sid, js, timeout=20):
             if js == meta_web._SEND_STATE:
                 return json.dumps({"disabled": False})
             if js == meta_web._SEND_CLICK:
                 self.da_gui.append(True)
+                self.su_kien.append("gui")
                 return True
             if "subido" in js or "const subido" in js:
                 return json.dumps({**self.trang, "hrefs": self.hrefs_sau if self.da_gui else self.hrefs_truoc})
-            return True                                   # focus textarea...
+            if js == meta_web._js(meta_web._FOCUS_O_NHAP):
+                self.su_kien.append("focus")
+            return True                                   # focus...
         mock.patch.object(meta_web, "_page", return_value=(self.cdp, "sid")).start()
         mock.patch.object(meta_web, "_open_chat").start()
         mock.patch.object(meta_web.chat_web, "_eval", side_effect=gia_eval).start()
-        mock.patch.object(meta_web.time, "sleep").start()
+        mock.patch.object(meta_web.time, "sleep", side_effect=lambda s: self.su_kien.append(("ngu", s))).start()
         mock.patch.object(meta_web, "GEN_SETTLE", 0).start()
         mock.patch.object(meta_web, "GEN_KHONG_ANH_SAU", 0).start()
         mock.patch.object(meta_web, "MO_CHAT_SAU", 0).start()
@@ -111,6 +115,26 @@ class GenerateCoverTest(unittest.TestCase):
         self.assertEqual(self.tai.call_args.args[2], "https://scontent.xx.fbcdn.net/v/t39/anh-moi")
         self.luu.assert_called_once_with(b"x" * 6000, self.dst)
         self.assertTrue(meta_web._last["ok"])
+
+    def test_go_xong_cho_du_lau_roi_moi_bam_gui(self):
+        """Lỗi AI web #74 đến #80 (đo thật 24/11/2026): lời nhờ ảnh bìa 4599 ký tự, bấm Gửi 0,8 hay 2,5 giây sau khi gõ thì Meta lưu tin mà không bao giờ trả lời;
+        chờ 5 giây thì tạo ảnh sau ~24 giây. Phải focus đúng khung soạn đang hiện (không phải textarea ẩn) rồi chờ `_cho_sau_go` giây mới bấm Gửi."""
+        self.trang["imgs"] = [self._anh_ket_qua()]
+        loi_nho = "x" * 4599
+        meta_web.generate_cover(self.src, self.dst, loi_nho)
+        i_focus, i_gui = self.su_kien.index("focus"), self.su_kien.index("gui")
+        self.assertLess(i_focus, i_gui)
+        self.assertIn(("ngu", meta_web._cho_sau_go(loi_nho)), self.su_kien[i_focus:i_gui], self.su_kien[i_focus:i_gui])
+        self.assertGreaterEqual(meta_web._cho_sau_go(loi_nho), 5.0)
+        goi = [str(c.args[2]) for c in meta_web.chat_web._eval.call_args_list]
+        self.assertNotIn("document.querySelector('textarea').focus()", goi, "textarea của trang là ô ẩn, focus vào nó không có tác dụng")
+
+    def test_tao_anh_tu_chu_cho_khung_soan_dung_xong_truoc_khi_go(self):
+        self.trang["imgs"] = [self._anh_ket_qua()]
+        meta_web.generate_cover(None, self.dst, "p")
+        goi = [str(c.args[2]) for c in meta_web.chat_web._eval.call_args_list]
+        self.assertLess(goi.index(meta_web._SEND_STATE), goi.index(meta_web._js(meta_web._FOCUS_O_NHAP)), "hỏi nút Gửi (khung soạn đã dựng) trước khi gõ")
+        self.assertEqual(self.file_goi, [])
 
     def test_gui_ban_sao_ten_rieng_roi_xoa_thu_muc_tam(self):
         self.trang["imgs"] = [self._anh_ket_qua()]

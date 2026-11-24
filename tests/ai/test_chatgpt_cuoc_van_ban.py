@@ -316,6 +316,32 @@ class _KhungSoan:
         self.sent = self.sent or self.gui_bang == "enter"
 
 
+class KhongGoDuocChanDoanTest(unittest.TestCase):
+    """Lỗi AI web #78 (24/11/2026, 1 lần, chưa rõ nguyên nhân): "Không gõ được vào ô chat của ChatGPT". Nay lỗi mang chẩn đoán khung soạn (số đếm và cờ, không có chữ của tin)."""
+
+    def go(self, soan):
+        def eval_gia(cdp, sid, expr, timeout=20):
+            if expr == chatgpt_web._js_soan(chatgpt_web._SOAN_TIN_SCRIPT):
+                return soan
+            return {"location.pathname": "/c/abcd-1234", "document.readyState": "complete"}.get(expr, 0)
+        with mock.patch.object(chatgpt_web.chat_web, "_eval", eval_gia), mock.patch.object(chatgpt_web.time, "sleep", lambda s: None):
+            with self.assertRaises(chatgpt_web.ChatGPTWebError) as cm:
+                chatgpt_web._go_chu(mock.Mock(), "sid", "BÍ MẬT CỦA TIN " * 800)
+        return cm.exception
+
+    def test_khong_thay_o_soan(self):
+        e = self.go(None)
+        self.assertEqual(str(e), "Không gõ được vào ô chat của ChatGPT: trang vẫn đang dựng lại hoặc ô nhập đã đổi.", "giữ câu báo để lỗi cũ gộp cùng dòng")
+        self.assertIn("không thấy ô soạn", e.chan_doan)
+        self.assertIn("12000 ký tự", e.chan_doan)
+        self.assertIn("/c/abcd-1234", e.chan_doan)
+
+    def test_co_o_soan_nhung_khong_vao_chu(self):
+        e = self.go(json.dumps({"typed": 0, "chips": 0, "send": False, "send_on": False, "stop": True}))
+        self.assertIn('"stop": true', e.chan_doan)
+        self.assertNotIn("BÍ MẬT", e.chan_doan, "không có chữ của tin")
+
+
 class KhungSoanTest(unittest.TestCase):
     def chay(self, ham, khung, *args, **kw):
         cdp = mock.Mock()

@@ -286,10 +286,13 @@ def doc_danh_so(arr, so: list) -> dict:
 # chuỗi hỏng làm cả mảng bị vứt, bộ đọc rơi xuống mảng con đầu tiên "[1, ...]" nên báo "2/125 phần tử", mất 60 giây chờ rồi cả lô bị chia đôi gửi lại). Lượt 1: cặp
 # đúng chuẩn JSON ([số, chữ], kể cả [số, nguồn, chữ]); lượt 2: mỗi dòng một cặp, lấy chữ tới dấu nháy CUỐI dòng (chữ có dấu nháy kép chưa thoát như
 # `"Cậu gọi đó là "món ăn" à?"`). Chỉ nhận khi mảng đã ĐÓNG (sau cặp cuối là dấu `]`): đang viết dở thì chưa nhận.
+# Lỗi AI web #76 (24/11/2026, lô dịch nháp 500 dòng, đọc qua API của trang): câu trả lời kết thúc bằng `[500,"... vậy." ]` rồi dấu đóng khối mã ``` mà THIẾU dấu `]` của
+# mảng ngoài cùng, nên bị coi là "đang viết dở" (đọc theo số dòng 0/500) và mảng đọc được chỉ là cặp đầu `[1, "..."]` (2/500 phần tử). Dấu đóng khối mã ngay sau cặp
+# cuối cũng là dấu đã viết xong (chữ thô markdown của API; chữ trên trang không có dấu ``` nên không đổi gì ở đường đọc trang).
 _CHUOI_JSON = r'"((?:[^"\\\n]|\\.)*)"'
 _CAP_RE = re.compile(r'\[\s*"?(\d{1,5})"?\s*,\s*(?:"(?:[^"\\\n]|\\.)*"\s*,\s*)?' + _CHUOI_JSON + r'\s*(\])')
 _CAP_DONG_RE = re.compile(r'^[ \t]*\[\s*"?(\d{1,5})"?\s*,\s*"(.*)"\s*(\])[ \t]*[,\]]?[ \t]*$', re.M)
-_MANG_DONG_RE = re.compile(r"[\s,]*\]")
+_MANG_DONG_RE = re.compile(r"[\s,]*(?:\]|```)")
 
 
 def _giai_chuoi(s: str) -> str:

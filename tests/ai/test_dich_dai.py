@@ -681,6 +681,17 @@ class DocDanhSoTest(unittest.TestCase):
         self.assertEqual(thay, [(False, True, 3)])
         self.assertEqual(kq, {1: "a", 2: 'x "y" z', 3: "c"})
 
+    def test_khoi_ma_da_dong_ma_thieu_dau_dong_mang_van_doc_du(self):
+        """Lỗi AI web #76 (24/11/2026, lô 500 dòng đọc qua API của trang): `[500,"... vậy." ]` rồi dấu đóng khối mã mà thiếu `]` của mảng ngoài cùng; từng bị báo
+        "mảng JSON: 2/500 phần tử, đọc theo số dòng: 0/500" (coi là đang viết dở, mảng đọc được chỉ là cặp đầu)."""
+        so = list(range(1, 501))
+        cau = [f'[{k},"Câu {k} của nha hoàn hầu hạ Lục Yến Bắc vậy."]' for k in so]
+        tra_loi = "```json\n[\n" + ",\n".join(cau) + " \n```"
+        self.assertEqual(len(dich.doc_tra_loi_danh_so(tra_loi, so)), 500)
+        self.assertEqual(len(dich.chat_web.extract_json_array(tra_loi)), 500, "không còn rơi về cặp đầu [1, ...] (2 phần tử)")
+        self.assertEqual(dich.doc_cap_tung_dong("```json\n[\n" + ",\n".join(cau[:3]) + ",\n", [1, 2, 3]), {}, "chưa đóng khối mã: vẫn là đang viết dở")
+        self.assertNotEqual(len(dich.chat_web.extract_json_array("[\n" + ",\n".join(cau[:5]))), 5, "đang viết dở (chưa có dấu đóng khối) thì không tự thêm `]`")
+
     def test_still_missing_after_asking_again_raises_the_given_error(self):
         def hoi(prompt, done):
             dong = __import__("json").loads(prompt.split("JSON array to translate:\n", 1)[1])

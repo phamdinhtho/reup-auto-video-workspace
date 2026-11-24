@@ -280,6 +280,11 @@ def extract_json_array(text: str) -> list | None:
                 value = json.loads(_bo_phay_thua(khung))
             except ValueError:
                 value = None
+        if value is None and text[text.rfind("]") + 1:].lstrip().startswith("```"):
+            try:                                   # lỗi AI web #76: khối mã đã đóng mà mảng ngoài cùng thiếu dấu `]` cuối (AI viết xong nhưng sót một dấu)
+                value = json.loads(_bo_phay_thua(khung + "]"))
+            except ValueError:
+                value = None
         if isinstance(value, list):
             return value
     start, tries = text.find("["), 0

@@ -111,6 +111,27 @@ class QwenCuocKhongDung(QwenWebError):
     """Cuộc trò chuyện cũ không dùng tiếp được (đầy, đã xoá, không có ô chọn file): người gọi bỏ nó và hỏi lại ĐÚNG MỘT lần trong cuộc mới."""
 
 
+class QwenBan(QwenWebError):
+    """Máy chủ Qwen báo quá tải thay cho câu trả lời (lỗi AI web #83): lỗi thoáng qua phía Qwen, nơi gọi thử lại / chuyển AI kế. Câu báo có "đang bận" nên bảng lỗi
+    AI web không ghi (sửa code không giúp được)."""
+
+
+# Đo thật 24/11/2026 (lỗi AI web #83, gắn nhãn cảm xúc): thay cho câu trả lời, trang hiện "Oops! There was an issue connecting to Qwen3.8-Omni-Flash. The service is
+# currently experiencing high demand. Please try again later." và đứng yên; code cũ chờ đủ 60 giây rồi báo nhầm "sai định dạng" (trích chính lời nhờ). Lần thử lại ngay
+# sau đó trả đủ 120/120 dòng. Chỉ tìm trong phần SAU lời nhờ (dữ liệu phụ đề trong lời nhờ có thể có câu giống vậy). Các dạng ngoài câu tiếng Anh đã thấy là đoán.
+_QUA_TAI_RE = re.compile(r"issue connecting to|experiencing high demand|service is (?:currently )?(?:busy|unavailable|overloaded)|please try again later|"
+                         r"服务(?:器)?繁忙|请稍后(?:再)?(?:试|重试)|máy chủ (?:đang )?(?:bận|quá tải)", re.I)
+QUA_TAI_YEN = 3.0          # giây chữ đứng yên mới kết luận là thông báo quá tải (không phải chữ đang hiện dần)
+
+
+def _qua_tai(cur: str, prompt: str) -> "QwenBan | None":
+    """Lỗi `QwenBan` nếu phần chữ SAU lời nhờ là thông báo quá tải của Qwen, không thì None."""
+    phan = grok_web.phan_sau_loi_nho(cur, prompt)
+    if not phan or not _QUA_TAI_RE.search(phan):
+        return None
+    return QwenBan(f"{LABEL} đang bận: máy chủ Qwen báo quá tải (“{' '.join(phan.split())[:160]}”), hãy thử lại sau.")
+
+
 # ---------------------------------------------------------------- cấu hình
 
 def _read_config() -> dict:
@@ -889,10 +910,14 @@ def _hoi_chu_trong_trang(cdp, sid, dung_lai: bool, prompt: str, done, han: int) 
             return cur
         if not xong and now - t_send > 10 and _GIOI_HAN_RE.search(cur):         # chỉ khi chưa có câu trả lời: bản dịch có thể chứa chữ "giới hạn"
             raise _het_luot()
+        if not xong and yen >= QUA_TAI_YEN:
+            ban = _qua_tai(cur, prompt)                                          # lỗi #83: máy chủ Qwen quá tải, báo ngay thay vì chờ 60 giây rồi báo "sai định dạng"
+            if ban is not None:
+                raise ban
         if not xong and dung_lai and yen >= 5.0 and _CUOC_KHONG_DUNG.search(cur):
             raise QwenCuocKhongDung("trang báo cuộc trò chuyện quá dài hoặc đã đầy")
         if cur and yen >= CHU_SAI_DINH_DANG:
-            raise QwenWebError(f"{LABEL} trả lời sai định dạng ({chat_web.tom_tat_tra_loi(cur, getattr(done, 'can', None), getattr(done, 'dem', None))}).")
+            raise QwenWebError(grok_web.loi_khong_nhan(LABEL, cur, prompt, done, int(yen)))
     loi = f"{LABEL} không trả lời xong sau {han} giây."
     raise (QwenCuocKhongDung(loi) if dung_lai else QwenWebError(loi))
 
@@ -946,6 +971,10 @@ def _ocr_trong_trang(cdp, sid, dung_lai: bool, paths: list, prompt: str, n: int,
             return out
         if time.time() - t_send > 10 and not done and _GIOI_HAN_RE.search(cur):
             raise _het_luot()
+        if not done and time.time() - changed >= QUA_TAI_YEN:
+            ban = _qua_tai(cur, prompt)                                          # máy chủ Qwen quá tải (lỗi #83): báo ngay thay vì chờ hết OCR_ANSWER_TIMEOUT
+            if ban is not None:
+                raise ban
         if dung_lai and not done and time.time() - changed >= 5.0 and _CUOC_KHONG_DUNG.search(cur):
             raise QwenCuocKhongDung("trang báo cuộc trò chuyện quá dài hoặc đã đầy")
     loi = f"{LABEL} không trả lời đúng định dạng sau {OCR_ANSWER_TIMEOUT} giây."
@@ -996,6 +1025,10 @@ def _nghe_trong_trang(cdp, sid, dung_lai: bool, path: str, prompt: str, kiem_tra
             return cur
         if now - t_send > 10 and not n and _GIOI_HAN_RE.search(cur):
             raise _het_luot()
+        if not n and yen >= QUA_TAI_YEN:
+            ban = _qua_tai(cur, prompt)                                          # máy chủ Qwen quá tải (lỗi #83): báo ngay thay vì chờ NGHE_KHONG_DONG
+            if ban is not None:
+                raise ban
         if not n and yen >= 5.0 and dung_lai and _CUOC_KHONG_DUNG.search(cur):
             raise QwenCuocKhongDung("trang báo cuộc trò chuyện quá dài hoặc đã đầy")
         if not n and yen >= grok_web.NGHE_KHONG_DONG and now - t_send >= grok_web.NGHE_KHONG_DONG:

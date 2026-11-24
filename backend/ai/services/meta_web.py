@@ -125,9 +125,13 @@ _STATE_SCRIPT = """(() => {
     input: editors.length > 0,
     login_cta: btn.some((t) => /^(đăng nhập|log in|login|sign in)$/i.test(t)) || /đăng nhập (hoặc đăng ký )?để|log in (or sign up )?to/i.test(text),
     files: [...document.querySelectorAll('input[type=file]')].map((i) => ({accept: i.accept, multiple: i.multiple})),
-    attach: btn.some((t) => /đính kèm|attach|upload|tải lên/i.test(t))
+    attach: btn.some((t) => /đính kèm|attach|upload|tải lên/i.test(t)),
+    // Trang lỗi mạng của meta.ai (đo thật 24/11/2026, 1 trong 5 lần mở liền: cả trang chỉ có "AsyncSocketException: Network error, type = Network error,
+    // errno = 104 (Connection reset by peer)", không tiêu đề, không ô nhập). Chỉ xét trang NGẮN, không có ô nhập, để chữ trong đoạn chat không bị nhận nhầm.
+    loi_mang: !editors.length && text.length < 600 && /AsyncSocketException|Network error|Connection reset|errno\\s*=\\s*\\d+/i.test(text) ? text.trim().slice(0, 160) : ''
   });
 })()"""
+MO_LAI_LOI_MANG = 2        # số lần tải lại khi meta.ai trả trang lỗi mạng (lỗi thoáng qua phía Meta) trước khi báo lỗi
 
 
 def _js(template: str) -> str:
@@ -210,11 +214,17 @@ def _open_chat(cdp, sid, url: str | None = None, force_new: bool = False) -> dic
                 target_url = URL
 
     cdp.call("Page.navigate", {"url": target_url}, session=sid, timeout=PAGE_TIMEOUT)
-    deadline, st = time.time() + READY_TIMEOUT, {}
+    deadline, st, mo_lai = time.time() + READY_TIMEOUT, {}, 0
     while time.time() < deadline:
         st = _state(cdp, sid)
         if st.get("login_cta") or signed_in(st):
             break
+        if st.get("loi_mang"):                                 # trang lỗi mạng của Meta: tải lại ngay thay vì chờ hết READY_TIMEOUT rồi báo nhầm "giao diện đã đổi"
+            if mo_lai >= MO_LAI_LOI_MANG:
+                raise MetaWebError(f"meta.ai trả trang lỗi mạng (“{st['loi_mang'][:120]}”) cả sau {MO_LAI_LOI_MANG} lần tải lại: lỗi phía Meta hoặc mạng, hãy thử lại sau.")
+            mo_lai += 1
+            cdp.call("Page.navigate", {"url": target_url}, session=sid, timeout=PAGE_TIMEOUT)
+            deadline = time.time() + READY_TIMEOUT
         time.sleep(0.5)
     else:
         raise MetaWebError(
@@ -350,32 +360,95 @@ def _so_giay(s: str) -> float:
     for x in s.replace(",", ".").split(":"):
         v = v * 60 + float(x)
     return v
-_SEND_STATE = """(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi');
-  return b ? JSON.stringify({disabled: b.disabled || b.getAttribute('aria-disabled') === 'true'}) : null; })()"""
-_SEND_CLICK = ("(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.getAttribute('aria-label') || '').trim() === 'Gửi'); "
-               "if (!b) return false; b.click(); return true; })()")
+# Nút Gửi của thanh soạn tin. Đo thật 24/11/2026: `button[data-testid="composer-send-button"][aria-label="Gửi"]`, tắt khi ô trống; lúc Meta đang trả lời thì
+# không còn nút Gửi mà có nút "Dừng". Tìm theo `data-testid` trước (không đổi theo ngôn ngữ giao diện), nhãn "Gửi"/"Send" là dự phòng; nút mang nhãn Dừng/Stop không tính.
+_NUT_GUI = ("(() => { const ok = (x) => !!x && !/dừng|stop/i.test(x.getAttribute('aria-label') || ''); "
+            "const t = document.querySelector('[data-testid=composer-send-button]'); if (ok(t)) return t; "
+            "const b = [...document.querySelectorAll('button')].find((x) => ['Gửi', 'Send'].includes((x.getAttribute('aria-label') || '').trim())); "
+            "return ok(b) ? b : null; })()")
+_SEND_STATE = "(() => { const b = " + _NUT_GUI + "; return b ? JSON.stringify({disabled: b.disabled || b.getAttribute('aria-disabled') === 'true'}) : null; })()"
+_SEND_CLICK = "(() => { const b = " + _NUT_GUI + "; if (!b) return false; b.click(); return true; })()"
 # Số ký tự còn trong ô nhập đang hiện (-1: không thấy ô nào). Đo thật 21/11/2026: ô nhập là `contenteditable` (không có textarea hiện), gửi xong thì trống.
 _O_NHAP_CON = """(() => { const vis = (e) => !!(e.offsetParent || e.getClientRects().length);
   const o = [...document.querySelectorAll(__INPUT__)].filter(vis).map((e) => ((e.value !== undefined ? e.value : e.innerText) || '').trim().length);
   return o.length ? Math.max(...o) : -1; })()"""
+# Focus vào khung soạn ĐANG HIỆN. Đo thật 24/11/2026: trang có HAI ô `data-testid="composer-input"`: `textarea` ẨN (không bao giờ nhận chữ) và `div[contenteditable]`
+# hiện; lúc trang mới tải, bản dựng sẵn của máy chủ lại hiện `textarea` trước khi khung soạn thật dựng xong. Code cũ gọi `document.querySelector('textarea').focus()`
+# (trúng ô ẩn, không có tác dụng) và chỉ gõ được nhờ trang tự focus khung soạn.
+_FOCUS_O_NHAP = """(() => { const vis = (e) => !!(e.offsetParent || e.getClientRects().length);
+  const o = [...document.querySelectorAll(__INPUT__)].filter(vis);
+  const e = o.find((x) => x.isContentEditable) || o[0] || document.querySelector('textarea');
+  if (e) e.focus(); return !!e; })()"""
+# Trạng thái thanh soạn tin để ghi vào chẩn đoán khi không gửi được (chỉ đường dẫn, số ký tự trong ô, mã và nhãn nút; không có nội dung trò chuyện).
+_CHAN_DOAN_SOAN = """(() => { const vis = (e) => !!(e.offsetParent || e.getClientRects().length);
+  const o = [...document.querySelectorAll(__INPUT__)].filter(vis).map((e) => (e.isContentEditable ? 'soạn' : e.tagName.toLowerCase()) + ':' + ((e.value !== undefined ? e.value : e.innerText) || '').length);
+  const nut = [...document.querySelectorAll('button')].filter(vis).map((b) => ((b.getAttribute('data-testid') || '') + '|' + (b.getAttribute('aria-label') || '').slice(0, 24)) + (b.disabled ? '(tắt)' : ''))
+    .filter((t) => /composer|gửi|send|dừng|stop/i.test(t));
+  return 'đường dẫn ' + location.pathname.slice(0, 12) + ', trang ' + document.readyState + ', ô nhập ' + (o.join(' ') || 'không') + ', nút ' + (nut.join(' ; ') || 'không'); })()"""
 GUI_CHO_BAT = 15.0         # giây chờ nút Gửi bật sau khi gõ lời nhờ (lời nhờ dài thì ô nhập xử lý lâu hơn 0,5 giây)
 GUI_THU = 3                # số lần bấm Gửi mà lời nhờ vẫn nằm trong ô nhập thì báo lỗi
+GUI_CHO_KHUNG = 20.0       # giây chờ thanh soạn tin dựng xong (có nút Gửi) trước khi gõ: trang mở xong là có ô nhập nhưng nút Gửi có thể chưa có (máy bận)
+# Lỗi AI web #74 đến #80 (24/11/2026, ĐÃ ĐO THẬT bằng ảnh giả + đúng lời nhờ ảnh bìa): bấm Gửi chỉ 0,5 đến 0,8 giây sau khi gõ thì với lời nhờ từ vài trăm ký tự trở lên,
+# meta.ai vẫn lưu tin (thanh bên mọc đoạn chat mới mang tên lời nhờ) nhưng KHÔNG chuyển sang đoạn chat và KHÔNG BAO GIỜ trả lời (mở lại sau nhiều giờ vẫn chỉ có tin
+# vừa gửi). 108 và 147 ký tự thì 0,8 giây vẫn được; 339 ký tự hỏng ở 0,8 giây, được ở 5 giây; 4599 ký tự hỏng ở 0,8 và 2,5 giây, được ở 5 giây (tạo ảnh ~24 giây).
+# Trên trang không có dấu hiệu nào cho biết khung soạn đã xử lý xong (nút Gửi bật ngay sau 0,07 giây, textarea ẩn luôn rỗng), nên chờ theo độ dài.
+GUI_CHO_SAU_GO = float(os.environ.get("META_CHO_SAU_GO") or 5.0)
+GUI_CHO_SAU_GO_TOI_DA = 15.0
+
+
+def _cho_sau_go(prompt: str) -> float:
+    """Giây chờ từ lúc gõ xong lời nhờ tới lúc bấm Gửi: `GUI_CHO_SAU_GO`, thêm 1 giây cho mỗi 1000 ký tự vượt quá 2000 (4600 ký tự ~7,6 giây), tối đa 15 giây."""
+    return min(GUI_CHO_SAU_GO_TOI_DA, GUI_CHO_SAU_GO + max(0, len(prompt or "") - 2000) / 1000)
+
+
+def _cho_khung_soan(cdp, sid) -> bool:
+    """Chờ thanh soạn tin dựng xong (có nút Gửi, bật hay tắt đều được) tối đa `GUI_CHO_KHUNG` giây. Lỗi AI web #81 (24/11/2026): "Không bấm được nút Gửi" 3 lần
+    liền lúc máy đang bận chạy quy trình, không tái hiện được khi máy rảnh; đo thấy trang vừa tải có ô nhập (textarea của bản dựng sẵn) trước khi có nút Gửi."""
+    han = time.time() + GUI_CHO_KHUNG
+    while True:
+        if chat_web._eval(cdp, sid, _SEND_STATE) is not None:
+            return True
+        if time.time() >= han:
+            return False
+        time.sleep(0.5)
+
+
+def _loi_khung_soan(cdp, sid, thong_bao: str) -> MetaWebError:
+    """MetaWebError kèm chẩn đoán thanh soạn tin (thuộc tính `chan_doan`: vào dòng "Chẩn đoán" của bảng lỗi AI web, không vào thông báo nên lỗi trùng vẫn gộp một dòng)."""
+    e = MetaWebError(thong_bao)
+    try:
+        cd = chat_web._eval(cdp, sid, _js(_CHAN_DOAN_SOAN))
+        if isinstance(cd, str) and cd:
+            e.chan_doan = cd
+    except Exception:
+        pass
+    return e
+
+
+def _go_loi_nho(cdp, sid, prompt: str) -> None:
+    """Focus khung soạn đang hiện, gõ `prompt`, rồi chờ `_cho_sau_go` giây cho khung soạn xử lý xong (xem `GUI_CHO_SAU_GO`) trước khi người gọi bấm Gửi."""
+    chat_web._eval(cdp, sid, _js(_FOCUS_O_NHAP))
+    cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
+    time.sleep(_cho_sau_go(prompt))
 
 
 def _gui_tin(cdp, sid, prompt: str) -> None:
     """Gõ `prompt` vào ô nhập, bấm Gửi khi nút đã BẬT, rồi xác nhận tin đã đi (ô nhập trống); chưa đi thì bấm lại.
     Lỗi AI web #60 (21/11/2026): lời nhờ dịch 6885 ký tự, code cũ bấm Gửi 0,5 giây sau khi gõ mà không xét nút đã bật chưa. Lời nhờ nằm lại trong ô
     nhập (đuôi chữ trang là lời nhờ rồi "Tức thì", thiếu chữ mờ "Hỏi Meta AI..." của ô trống), trang đứng yên và lượt bị báo nhầm là "sai định dạng".
-    Không đọc được ô nhập (giao diện đổi, trang giả trong test) thì coi như đã gửi, như trước."""
-    chat_web._eval(cdp, sid, "document.querySelector('textarea').focus()")
-    cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
-    time.sleep(0.5)
+    Lỗi #81 (24/11/2026): chờ thanh soạn tin dựng xong trước khi gõ, và chờ nút Gửi XUẤT HIỆN (không chỉ chờ nút hết tắt). Chưa gửi lần nào mà không có nút Gửi thì
+    báo lỗi kèm chẩn đoán thanh soạn tin. Không đọc được ô nhập (giao diện đổi, trang giả trong test) thì coi như đã gửi, như trước."""
+    if not _cho_khung_soan(cdp, sid):
+        raise _loi_khung_soan(cdp, sid, f"Không thấy nút Gửi của {LABEL} sau {int(GUI_CHO_KHUNG)} giây: trang chưa dựng xong khung soạn tin hoặc giao diện đã đổi.")
+    _go_loi_nho(cdp, sid, prompt)
     han = time.time() + GUI_CHO_BAT
     for lan in range(GUI_THU):
         while time.time() < han:
             st = chat_web._eval(cdp, sid, _SEND_STATE)
+            if st is None and lan:
+                return                                       # nút Gửi đã thành nút Dừng sau lần bấm trước: tin đã đi
             try:
-                tat = bool(st) and json.loads(st).get("disabled") is True
+                tat = st is None or json.loads(st).get("disabled") is True
             except (TypeError, ValueError):
                 tat = False
             if not tat:
@@ -384,7 +457,7 @@ def _gui_tin(cdp, sid, prompt: str) -> None:
         if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
             if lan:
                 return                                       # nút Gửi đã biến mất sau lần bấm trước (thành nút Dừng): tin đã đi
-            raise MetaWebError("Không bấm được nút Gửi của Meta AI.")
+            raise _loi_khung_soan(cdp, sid, "Không bấm được nút Gửi của Meta AI.")
         time.sleep(1.0)
         con = chat_web._eval(cdp, sid, _js(_O_NHAP_CON))
         if not isinstance(con, (int, float)) or con < max(30, len(prompt) // 2):
@@ -497,11 +570,9 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai
             time.sleep(0.25)
         else:
             raise MetaWebError("Meta AI chưa nhận xong file video (quá lớn hoặc bị từ chối).")
-        chat_web._eval(cdp, sid, "document.querySelector('textarea').focus()")
-        cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
-        time.sleep(0.5)
+        _go_loi_nho(cdp, sid, prompt)                                  # gõ rồi chờ khung soạn xử lý xong (lỗi #74 đến #80: bấm Gửi sớm thì Meta không trả lời)
         if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
-            raise MetaWebError("Không bấm được nút Gửi của Meta AI.")
+            raise _loi_khung_soan(cdp, sid, "Không bấm được nút Gửi của Meta AI.")
         job["stage"] = "Meta AI đang nghe video..."
         time.sleep(1.5)
         echo = chat_web._eval(cdp, sid, "document.body.innerText") or ""
@@ -820,11 +891,9 @@ def ocr_images(images: list, languages: str = "Chinese", counts: list | None = N
                 time.sleep(0.5)
             else:
                 raise MetaWebError(f"{LABEL} chưa nhận xong {len(images)} ảnh (quá lớn, quá nhiều hoặc bị từ chối).")
-            chat_web._eval(cdp, sid, "document.querySelector('textarea').focus()")
-            cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
-            time.sleep(0.5)
+            _go_loi_nho(cdp, sid, prompt)                              # gõ rồi chờ khung soạn xử lý xong (lỗi #74 đến #80)
             if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
-                raise MetaWebError("Không bấm được nút Gửi của Meta AI.")
+                raise _loi_khung_soan(cdp, sid, "Không bấm được nút Gửi của Meta AI.")
             t_send, last, changed = time.time(), "", time.time()
             while time.time() - t_send < OCR_ANSWER_TIMEOUT:
                 if kiem_tra_huy:
@@ -980,11 +1049,11 @@ def generate_cover(src: Path | None, dst: Path, prompt: str, key: str | None = N
             truoc = set(json.loads(chat_web._eval(cdp, sid, kich_ban) or "{}").get("hrefs") or [])
         except Exception:
             truoc = set()
-        chat_web._eval(cdp, sid, "document.querySelector('textarea').focus()")
-        cdp.call("Input.insertText", {"text": prompt}, session=sid, timeout=30)
-        time.sleep(0.5)
+        if src is None and not _cho_khung_soan(cdp, sid):         # tạo ảnh từ chữ: chưa có bước chờ ảnh tải lên nên chờ thanh soạn tin dựng xong ở đây
+            raise _loi_khung_soan(cdp, sid, f"Không thấy nút Gửi của {LABEL} sau {int(GUI_CHO_KHUNG)} giây: trang chưa dựng xong khung soạn tin hoặc giao diện đã đổi.")
+        _go_loi_nho(cdp, sid, prompt)                             # lỗi #74 đến #80: bấm Gửi ngay sau khi gõ thì Meta lưu tin mà không bao giờ trả lời
         if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
-            raise MetaWebError(f"Không bấm được nút Gửi của {LABEL}.")
+            raise _loi_khung_soan(cdp, sid, f"Không bấm được nút Gửi của {LABEL}.")
         t_gui = time.time()
         last_src, doi_tu, text_cu, text_doi, st_cuoi, da_mo = "", t_gui, "", t_gui, {}, False
         so_tai_lai, tai_lai_luc = 0, t_gui

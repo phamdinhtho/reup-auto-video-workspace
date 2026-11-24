@@ -90,6 +90,37 @@ class CheckTest(MetaCase):
         mw._browser_lock.release()
 
 
+class MoTrangLoiMangTest(MetaCase):
+    """Đo thật 24/11/2026: 1 trong 5 lần mở meta.ai liền nhau, cả trang chỉ là "AsyncSocketException: Network error, type = Network error, errno = 104 (Connection
+    reset by peer)". Code cũ chờ đủ 45 giây rồi báo "Không thấy ô nhập... giao diện trang có thể đã đổi"; nay tải lại ngay, tối đa `MO_LAI_LOI_MANG` lần."""
+
+    LOI = {"input": False, "login_cta": False, "loi_mang": "AsyncSocketException: Network error, type = Network error, errno = 104 (Connection reset by peer)"}
+
+    def mo(self, states):
+        cdp, it = mock.Mock(), iter(states)
+        with mock.patch.object(mw, "_state", lambda *a: next(it)), mock.patch.object(mw.time, "sleep", lambda s: None):
+            try:
+                return mw._open_chat(cdp, "sid", force_new=True), cdp
+            finally:
+                self.dieu_huong = [c.args[1]["url"] for c in cdp.call.call_args_list if c.args[0] == "Page.navigate"]
+
+    def test_trang_loi_mang_thi_tai_lai_ngay_va_mo_duoc(self):
+        st, _ = self.mo([self.LOI, {"input": True, "login_cta": False}])
+        self.assertTrue(mw.signed_in(st))
+        self.assertEqual(self.dieu_huong, [mw.URL, mw.URL])
+
+    def test_loi_mang_mai_thi_bao_dung_nguyen_nhan_khong_phai_giao_dien(self):
+        with self.assertRaises(mw.MetaWebError) as cm:
+            self.mo([self.LOI] * 10)
+        loi = str(cm.exception)
+        self.assertIn("lỗi mạng", loi)
+        self.assertIn("Connection reset", loi)
+        self.assertNotIn("giao diện", loi)
+        self.assertEqual(len(self.dieu_huong), 1 + mw.MO_LAI_LOI_MANG)
+        from backend.ai.services import loi_ai_web
+        self.assertNotEqual(loi_ai_web.phan_loai(cm.exception), "giao_dien")
+
+
 class StateScriptTest(unittest.TestCase):
     def test_script_embeds_the_input_selector_and_never_reads_storage(self):
         js = mw._js(mw._STATE_SCRIPT)

@@ -624,7 +624,14 @@ def _go_chu(cdp, sid, noi_dung: str, ghi_chu: str = "") -> None:
                 if ghi_chu and d.get("chips") and not d.get("typed"):
                     _them_ghi_chu(cdp, sid, ghi_chu)
                 return
-    raise ChatGPTWebError("Không gõ được vào ô chat của ChatGPT: trang vẫn đang dựng lại hoặc ô nhập đã đổi.")
+    e = ChatGPTWebError("Không gõ được vào ô chat của ChatGPT: trang vẫn đang dựng lại hoặc ô nhập đã đổi.")
+    try:                                   # lỗi AI web #78 (24/11/2026, 1 lần, chưa rõ nguyên nhân): ghi trạng thái khung soạn (chỉ số đếm và cờ, không có chữ của tin) vào dòng Chẩn đoán
+        d = _doc_soan_tin(cdp, sid)
+        e.chan_doan = (f"đường dẫn {str(chat_web._eval(cdp, sid, 'location.pathname') or '')[:12]}, trang {chat_web._eval(cdp, sid, 'document.readyState')}, lời nhờ "
+                       f"{len(noi_dung)} ký tự, " + (f"ô soạn: {json.dumps(d, ensure_ascii=False)}" if d else "không thấy ô soạn theo CHATGPT_INPUT_SELECTOR"))
+    except Exception:
+        pass
+    raise e
 
 
 MSG_CHUA_SAN_SANG = ("ChatGPT chưa sẵn sàng nhận tin sau {giay} giây (văn bản dán còn đang xử lý hoặc nút Gửi không bật), nên chưa gửi. {chi_tiet}")
