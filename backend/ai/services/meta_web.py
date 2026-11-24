@@ -483,14 +483,16 @@ def _loi_node_cu(e: Exception) -> bool:
     return "could not find node" in s or "node with given id" in s or "no node" in s
 
 
-def _dat_file_vao_o_chon(cdp, sid, job: dict, duong_dan: list) -> None:
+def _dat_file_vao_o_chon(cdp, sid, job: dict, duong_dan: list, cho: float | None = None) -> None:
     """Đặt file vào `input[type=file]` của trang, chờ tối đa `FILE_INPUT_TIMEOUT` giây. Hai điều đã gặp (đều làm hỏng cả nguồn Meta AI):
     (1) `input[type=file]` hiện SAU ô nhập khi trình duyệt còn "lạnh" (lượt đầu của một tiến trình, 14/11/2026), nên chờ nó xuất hiện thay vì hỏi đúng một lần;
     (2) trang vừa mở đoạn chat có thể chuyển hướng hoặc dựng lại giữa lệnh lấy `nodeId` và lệnh dùng nó, DevTools báo "Could not find node with given id" (14/11/2026, video 75 phút
     bị bỏ sang Grok vì đúng lỗi này sau 34 giây). Lỗi là RuntimeError nên `ask_video` coi như "huỷ" và ném thẳng lên; nay lấy `nodeId` và đặt file TRONG CÙNG vòng thử lại và coi lỗi
-    nodeId cũ là "trang chưa ổn định". Huỷ thật (`_kiem_tra_huy`) và mọi RuntimeError khác vẫn bay thẳng ra."""
+    nodeId cũ là "trang chưa ổn định". Huỷ thật (`_kiem_tra_huy`) và mọi RuntimeError khác vẫn bay thẳng ra. `cho`: giây chờ tối đa (mặc định `FILE_INPUT_TIMEOUT`).
+    Lỗi AI web #84 (24/11/2026): `generate_cover` tự lấy `nodeId` rồi đặt file ở hai lệnh rời, không thử lại, nên gặp đúng lỗi (2) ("Could not find node with given id",
+    báo "Không điều khiển được trình duyệt"); nay dùng chung hàm này."""
     from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy
-    han, loi_cu = time.time() + FILE_INPUT_TIMEOUT, None
+    han, loi_cu = time.time() + (FILE_INPUT_TIMEOUT if cho is None else cho), None
     while True:
         _kiem_tra_huy(job)
         try:
@@ -1026,16 +1028,9 @@ def generate_cover(src: Path | None, dst: Path, prompt: str, key: str | None = N
         _open_chat(cdp, sid, force_new=True)
         if src is not None:
             cdp.call("DOM.enable", session=sid)
-            node, han_o = None, time.time() + O_CHON_FILE_CHO
-            while time.time() < han_o:                    # ô nhập hiện trước ô đính kèm: trang vừa mở thì chờ ô chọn file xuất hiện (lần chạy thật 04/11/2026: bỏ cuộc ngay làm hỏng cả lượt)
-                doc = cdp.call("DOM.getDocument", {"depth": 1}, session=sid)
-                node = cdp.call("DOM.querySelector", {"nodeId": doc["root"]["nodeId"], "selector": "input[type=file]"}, session=sid).get("nodeId")
-                if node:
-                    break
-                time.sleep(0.5)
-            if not node:
-                raise MetaWebError(f"Không thấy ô chọn file của {LABEL} sau {O_CHON_FILE_CHO} giây: giao diện trang có thể đã đổi.")
-            cdp.call("DOM.setFileInputFiles", {"files": [str(tep)], "nodeId": node}, session=sid)
+            # Ô nhập hiện trước ô đính kèm: trang vừa mở thì chờ ô chọn file xuất hiện (lần chạy thật 04/11/2026: bỏ cuộc ngay làm hỏng cả lượt); lấy `nodeId` và đặt
+            # file trong cùng vòng thử lại vì trang có thể dựng lại giữa hai lệnh (lỗi AI web #84: "Could not find node with given id").
+            _dat_file_vao_o_chon(cdp, sid, {}, [str(tep)], cho=O_CHON_FILE_CHO)
             t0 = time.time()
             while time.time() - t0 < UPLOAD_TIMEOUT:      # nút Gửi chỉ bật khi ảnh đã tải xong
                 s = chat_web._eval(cdp, sid, _SEND_STATE)

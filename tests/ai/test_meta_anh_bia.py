@@ -129,6 +129,24 @@ class GenerateCoverTest(unittest.TestCase):
         goi = [str(c.args[2]) for c in meta_web.chat_web._eval.call_args_list]
         self.assertNotIn("document.querySelector('textarea').focus()", goi, "textarea của trang là ô ẩn, focus vào nó không có tác dụng")
 
+    def test_trang_dung_lai_giua_hai_lenh_dom_thi_thu_lai_khong_bo_luot(self):
+        """Lỗi AI web #84 (24/11/2026): trang dựng lại giữa lệnh lấy `nodeId` và lệnh đặt file, DevTools báo "Could not find node with given id" và cả lượt bị báo
+        "Không điều khiển được trình duyệt". Nay lấy lại `nodeId` rồi đặt file lần nữa."""
+        goc = self.cdp.call.side_effect
+        lan = {"n": 0}
+
+        def call(ten, tham_so=None, session=None, timeout=None):
+            if ten == "DOM.setFileInputFiles" and lan["n"] == 0:
+                lan["n"] += 1
+                raise RuntimeError("Could not find node with given id")
+            return goc(ten, tham_so, session, timeout)
+        self.cdp.call.side_effect = call
+        self.trang["imgs"] = [self._anh_ket_qua()]
+        meta_web.generate_cover(self.src, self.dst, "p")
+        self.assertEqual(lan["n"], 1)
+        self.assertEqual(len(self.file_goi), 1, "lần thử lại đặt file thành công")
+        self.luu.assert_called_once()
+
     def test_tao_anh_tu_chu_cho_khung_soan_dung_xong_truoc_khi_go(self):
         self.trang["imgs"] = [self._anh_ket_qua()]
         meta_web.generate_cover(None, self.dst, "p")
