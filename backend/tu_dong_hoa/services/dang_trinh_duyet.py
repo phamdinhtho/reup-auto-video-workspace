@@ -787,6 +787,7 @@ def _da_dang_nhap(cua_so: _CuaSo) -> bool:
 def _chay_dang_nhap(nen_tang: str) -> None:
     ten = NEN_TANG[nen_tang]["ten"]
     proc = None
+    da_dong_cua_so = False            # lỗi sau khi người dùng đã đóng cửa sổ là lỗi KIỂM TRA phiên, không phải lỗi mở cửa sổ
     try:
         proc = chat_web._launch_plain(NEN_TANG[nen_tang]["trang_chu"], profile=_thu_muc_ho_so(nen_tang))
         _dat_dang_nhap(nen_tang, "waiting", f"Hãy đăng nhập {ten} trong cửa sổ vừa mở (nên dùng tài khoản phụ), xong thì ĐÓNG cửa sổ đó để hoàn tất.")
@@ -797,6 +798,7 @@ def _chay_dang_nhap(nen_tang: str) -> None:
             chat_web._shutdown(proc, None)
             _dat_dang_nhap(nen_tang, "failed", "Đã huỷ." if _dang_nhap_huy[nen_tang].is_set() else "Hết thời gian chờ (10 phút) mà cửa sổ chưa đóng. Bấm nút để thử lại.")
             return
+        da_dong_cua_so = True
         _dat_dang_nhap(nen_tang, "waiting", "Đang kiểm tra phiên đăng nhập...")
         with _CuaSoGiu(nen_tang) as cs:
             ok = _da_dang_nhap(cs)
@@ -812,7 +814,7 @@ def _chay_dang_nhap(nen_tang: str) -> None:
     except (DangLoi, chat_web.WebChatError) as e:
         _dat_dang_nhap(nen_tang, "failed", str(e))
     except Exception as e:
-        _dat_dang_nhap(nen_tang, "failed", f"Không mở được cửa sổ đăng nhập ({type(e).__name__}).")
+        _dat_dang_nhap(nen_tang, "failed", chat_web.loi_dang_nhap(e, da_dong_cua_so))
     finally:
         if proc is not None and proc.poll() is None:
             try:

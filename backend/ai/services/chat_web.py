@@ -1116,7 +1116,7 @@ def _set_login(state: str, message: str = "") -> None:
 
 def loi_dang_nhap(e: Exception, da_dong_cua_so: bool) -> str:
     """Câu báo lỗi BẤT NGỜ của luồng đăng nhập bằng cửa sổ thường, dùng chung cho mọi AI web chat (DeepSeek, ChatGPT, Claude,
-    Gemini, Grok, Meta AI, Qwen): nêu đúng bước hỏng và kèm nội dung lỗi. Lý do (25/11/2026, người dùng chỉ thấy "Không mở được
+    Gemini, Grok, Meta AI, Qwen) và đăng nhập để đăng bài (`dang_trinh_duyet._chay_dang_nhap`): nêu đúng bước hỏng và kèm nội dung lỗi. Lý do (25/11/2026, người dùng chỉ thấy "Không mở được
     cửa sổ đăng nhập (RuntimeError)" mà không biết vì sao): ở chế độ trình duyệt chung, lệnh DevTools của bước KIỂM TRA phiên sau
     khi người dùng đóng cửa sổ ném RuntimeError trần ("Cửa sổ trình duyệt đã đóng", "Trình duyệt không trả lời (...)") mà câu cũ
     vẫn gọi là lỗi mở cửa sổ, và bỏ mất nội dung lỗi."""
