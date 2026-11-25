@@ -42,7 +42,7 @@ from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _detect_lang
 from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.phu_de.services.phu_de_youtube import lay_phu_de_youtube
 from backend.dung_video.services import anh_bia_moi, bien_tap, chia_video_dai, doan_ket, tach_nhan_vat
-from backend.phu_de.services import che_phu_de, doc_chu, do_phu_loi, hieu_dinh, moc_phu_de, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
+from backend.phu_de.services import cau_lap, che_phu_de, doc_chu, do_phu_loi, hieu_dinh, moc_phu_de, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
 from backend.ai.services import chatgpt_web, dich_som, grok_web, meta_web, chat_web, qwen_web
 from backend.ai.services.dich import (
     META_TITLE_MAX, clip_text, compose_meta_chatgpt, compose_meta_deepseek, guess_language, suggest_hashtags, translate_texts, video_context,
@@ -796,8 +796,41 @@ def _ocr_covers_too_little(cues: list, item: dict) -> bool:
     return dur >= OCR_COVERAGE_FROM and sum(c[1] for c in cues) < dur * OCR_MIN_COVERAGE
 
 
+def _cung_cac_dong(a: list, b: list) -> bool:
+    """Hai danh sách lời gốc là một (so như khi lưu: mốc làm tròn 2 chữ số)."""
+    def k(ds):
+        return [(round(float(c[0]), 2), round(float(c[1]), 2), str(c[2])) for c in ds]
+    try:
+        return k(a) == k(b)
+    except (TypeError, ValueError, IndexError):
+        return False
+
+
 def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None,
                 force_asr: bool = False, hard: dict | None = None, ghi: dict | None = None, dich_som_cfg: dict | None = None) -> tuple:
+    """Như `_gather_cues_goc` (thứ tự các nguồn xem ở đó), rồi GỘP câu lặp liền nhau (`cau_lap.gop_cau_lap`, 25/11/2026: "các câu bình thường không được
+    lặp lại cạnh nhau", trừ cảm thán) cho MỌI nguồn, kể cả bản đã lưu từ trước. Có gộp thì lưu đè bản đã lưu (khi nó chính là các dòng vừa lấy) để lời
+    gốc đã lưu, bản dịch và lồng tiếng cùng một danh sách dòng; ghi bước con `src:gop`."""
+    cues, lang, by = _gather_cues_goc(item, lang_hint, run, job, force_asr, hard, ghi, dich_som_cfg)
+    if not cues:
+        return cues, lang, by
+    gon, bo = cau_lap.gop_cau_lap(cues)
+    if not bo:
+        return cues, lang, by
+    try:
+        da_luu = lib.get_cues(item["id"])
+        if da_luu and _cung_cac_dong(da_luu[1], cues):
+            lib.save_cues(item["id"], da_luu[0], gon)          # giữ nguồn (`by`) và nhãn cảm xúc đã ghi
+    except Exception:
+        pass                                                   # lưu hỏng chỉ làm lần sau gộp lại, không làm hỏng việc đang chạy
+    if ghi is not None:
+        long_tieng._ghi_buoc(ghi, "src:gop", "Gộp câu lặp liền nhau", status="done",
+                             detail=f"Gộp {bo} dòng lặp lại liền nhau (một câu bị cắt thành nhiều dòng): {len(cues)} → {len(gon)} dòng")
+    return gon, lang, by
+
+
+def _gather_cues_goc(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None,
+                     force_asr: bool = False, hard: dict | None = None, ghi: dict | None = None, dich_som_cfg: dict | None = None) -> tuple:
     """Lời gốc của một mục Kho: (các dòng, mã ngôn ngữ, nguồn) hoặc (None, None, None) nếu không có cách nào.
     Thứ tự: bản đã lưu từ lần trước ("saved") → phụ đề YouTube ("subtitles") → chữ in trên hình ("ocr", chỉ khi người dùng BẬT đọc chữ bằng
     AI (`nguon_loi_goc.ocr_ai_bat`, MẶC ĐỊNH TẮT từ 13/11/2026) VÀ video có phụ đề cứng, `hard` = {"pos", "lang"}, qua Grok/DeepSeek) → NGHE, theo

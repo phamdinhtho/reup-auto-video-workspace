@@ -16,6 +16,7 @@ from yt_dlp.networking import Request
 from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
 from backend.ai.services import chat_web, chatgpt_web, grok_web, meta_web, qwen_web
 from backend.database.luu_tru import ghi_rieng_tu
+from backend.phu_de.services import cau_lap
 
 
 # Dịch CHỈ qua AI (người dùng 16/11/2026: "loại bỏ Google translate luôn tôi chỉ có 1 đường làm việc qua AI thôi"; trước đó Google là
@@ -357,18 +358,35 @@ def _hoi_danh_so(hoi, items: list, so: list, system: str, doc=None, duoi: str | 
     return doc(hoi(prompt, done), so)
 
 
+def _nguon_dong(x) -> str:
+    return x.get("src", "") if isinstance(x, dict) else str(x or "")
+
+
+def _bo_dong_lech(items: list, kq: dict) -> set:
+    """Bỏ khỏi `kq` các dòng có thể bị AI dịch LỆCH (hai dòng liền nhau cùng bản dịch mà câu nguồn khác: `cau_lap.nghi_lech_dong`, 25/11/2026); trả các số đã bỏ.
+    Dòng bị bỏ coi như AI bỏ sót: dịch nháp hỏi lại riêng, rà lại giữ bản nháp."""
+    lech = cau_lap.nghi_lech_dong({s: _nguon_dong(items[s - 1]) for s in kq}, kq)
+    for s in lech:
+        kq.pop(s, None)
+    return lech
+
+
 def _dich_danh_so(hoi, items: list, system: str, bo_sung: bool, loi, ten: str, doc=None, duoi: str | None = None) -> list:
     """Dịch cả lô bằng lời nhờ đánh số. Trả [{"text": chữ | None, "src": None}] đúng thứ tự `items`. Dòng AI bỏ sót: `bo_sung` thì hỏi lại RIÊNG các
     dòng đó (giữ đúng số, kèm bản dịch của dòng liền trước/sau làm ngữ cảnh) và vẫn sót thì ném `loi`; không `bo_sung` (bước rà lại: dòng sót giữ bản
-    nháp) thì để `text` là None. `doc`, `duoi`: như `_hoi_danh_so`."""
+    nháp) thì để `text` là None. Dòng nghi dịch LỆCH (`_bo_dong_lech`) được đối xử như dòng bỏ sót; hỏi lại xong mà vẫn trùng thì nhận (hai câu nguồn khác nhau
+    có thể thật sự cùng một nghĩa). `doc`, `duoi`: như `_hoi_danh_so`."""
     so = list(range(1, len(items) + 1))
     kq = _hoi_danh_so(hoi, items, so, system, doc, duoi)
+    lech = _bo_dong_lech(items, kq)
     thieu = [s for s in so if s not in kq]
     if thieu and bo_sung:
-        canh = [[s, items[s - 1] if not isinstance(items[s - 1], dict) else items[s - 1].get("src", ""), kq[s]]
+        canh = [[s, _nguon_dong(items[s - 1]), kq[s]]
                 for s in sorted({k for t in thieu for k in (t - 1, t + 1)}) if s in kq]
-        he = system + (("\n\nThese are lines your previous answer left out. Neighbouring lines and their accepted translations (context only, do not "
-                        "output them): " + json.dumps(canh, ensure_ascii=False)) if canh else "")
+        loai = ("These are lines your previous answer left out" + (" or put on the wrong line number (a translation was shifted onto a neighbouring line, "
+                "then repeated): translate each line again, only the words on its own line" if lech else ""))
+        he = system + (("\n\n" + loai + ". Neighbouring lines and their accepted translations (context only, do not "
+                        "output them): " + json.dumps(canh, ensure_ascii=False)) if canh else ("\n\n" + loai + "." if lech else ""))
         kq.update(_hoi_danh_so(hoi, [items[s - 1] for s in thieu], thieu, he, doc, duoi))
         thieu = [s for s in so if s not in kq]
         if thieu:

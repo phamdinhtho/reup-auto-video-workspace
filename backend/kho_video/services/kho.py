@@ -355,7 +355,9 @@ def _srt_path(item: dict) -> Path | None:
     return p if _inside(p) and p.is_file() else None
 
 
-CUES_MAX = 3000                  # số dòng lời gốc tối đa lưu cạnh một video
+# Số dòng lời gốc tối đa lưu cạnh một video: bằng `long_tieng.DUB_MAX_CUES`. Trước 25/11/2026 là 3000 và CẮT IM LẶNG phần sau: video 3607 dòng (bbbc57fa92cd)
+# chỉ lưu 3000 dòng, lồng tiếng lần đầu đủ (dùng danh sách trong bộ nhớ) nhưng chạy lại từ lời gốc đã lưu thì mất đoạn cuối video.
+CUES_MAX = 6000
 
 
 def _cues_path(item: dict, khoa: str = "cues_rel") -> Path | None:

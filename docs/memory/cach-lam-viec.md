@@ -28,6 +28,7 @@ Người dùng chạy trên Windows, muốn phần mềm cài thêm nằm ở `D
 - Test không được đụng `data/` thật (cô lập `CONFIG_FILE`, `DATA_DIR`). Đừng đọc thư mục `data/`; lấy dữ liệu qua API.
 - `tests/browser/golden.json` đã lỗi thời từ trước và chạy trọn bộ kẹt ở `flowRun library-item` (>240 giây, cả ở HEAD). Dùng `BROWSER_TEST_ONLY=<nhóm>`, `BROWSER_TEST_VERBOSE=1`, `BROWSER_TEST_TIMEOUT=<giây>`, `--against HEAD`; đừng `--update-golden` bừa và đừng coi "khác golden" là do thay đổi mới.
 - So test với bản gốc bằng `git worktree`, không dùng `git stash` (lệnh bị từ chối vẫn có thể đã chạy; kiểm `git stash list`).
+- **Sửa code khi app thật đang chạy (25/11/2026):** server `--reload` theo dõi cả thư mục `autoreup/`, nên viết và test trong `git worktree` ở thư mục tạm (ngoài `autoreup/`), commit trên nhánh, rồi chỉ `git merge --ff-only` vào `main` khi `/api/activity` và `/api/dang` không còn việc chạy (hoặc người dùng cho phép cắt). Bẫy của worktree ở ổ C: công cụ tìm theo ổ của dự án (`<ổ>\Tools\...`) không thấy, `test_theo_vat_the` hỏng giả 2 test (đặt `TRACKER_MODEL_DIR=D:/Tools/tracker`). Script chạy bằng `python -I` bỏ qua `PYTHONUTF8`: in tiếng Việt thì thêm `-X utf8`.
 - Vá file bằng heredoc bash làm mất dấu gạch chéo ngược kép (hỏng regex JS); dùng công cụ Write.
 - Không bao giờ ghi key/cookie người dùng dán trong chat vào file, memory hay commit.
 

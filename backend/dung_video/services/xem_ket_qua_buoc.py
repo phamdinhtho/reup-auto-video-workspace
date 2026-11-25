@@ -104,7 +104,9 @@ def _dich_tu_srt(job: dict, lang: str, source: list) -> list | None:
 def _translate(item: dict) -> dict:
     sach = lib.list_translations(item["id"])
     saved = lib.get_cues(item["id"])
-    source = saved[1] if saved else []
+    # Lồng tiếng XẾP lời gốc theo mốc giờ (ổn định) rồi mới dịch, nên bản dịch đã lưu theo thứ tự đó; lời Meta AI nghe có lúc hai dòng mốc đảo nhau, ghép theo
+    # thứ tự chưa xếp thì trang này hiện bản dịch của hai dòng đổi chỗ cho nhau (video vẫn đúng; đã gặp ở 334ccbcbd119, dbfd42d21103)
+    source = sorted(saved[1], key=lambda c: float(c[0])) if saved else []
     langs = [{"code": c, "name": _lang_name(c), "texts": t} for c, t in sach.items()]
     job = _job_of(item)
     for c in _job_langs(job):
