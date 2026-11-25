@@ -155,6 +155,33 @@ class LoginTest(MetaCase):
         mw._login_cancel.clear()
 
 
+class LoginLoiNeuRoBuocTest(MetaCase):
+    """Lỗi bất ngờ khi đăng nhập (25/11/2026, người dùng chỉ thấy "Không mở được cửa sổ đăng nhập (RuntimeError)"): nói đúng bước hỏng và kèm nội dung lỗi."""
+
+    def _chay(self, launch=None, page=None):
+        proc = mock.Mock()
+        proc.poll.return_value = 0                        # người dùng đã đóng cửa sổ đăng nhập
+        mw._browser_lock.acquire()                        # login_start giữ khoá, _login_run nhả
+        with mock.patch.object(mw.chat_web, "_launch_plain", side_effect=launch, return_value=proc), \
+                mock.patch.object(mw, "_page", side_effect=page, return_value=(mock.Mock(), "sid")), mock.patch.object(mw, "_open_chat"):
+            mw._login_run()
+        self.assertFalse(mw._browser_lock.locked())
+        return mw.status()["login"]
+
+    def test_loi_khi_kiem_tra_phien_sau_khi_dong_cua_so(self):
+        dn = self._chay(page=RuntimeError("Cửa sổ trình duyệt đã đóng"))
+        self.assertEqual(dn["state"], "failed")
+        self.assertIn("Không kiểm tra được phiên đăng nhập", dn["message"])
+        self.assertIn("RuntimeError: Cửa sổ trình duyệt đã đóng", dn["message"])
+
+    def test_loi_khi_mo_cua_so(self):
+        dn = self._chay(launch=OSError("Access is denied"))
+        self.assertIn("Không mở được cửa sổ đăng nhập (OSError: Access is denied)", dn["message"])
+
+    def test_dang_nhap_xong_van_bao_done(self):
+        self.assertEqual(self._chay()["state"], "done")
+
+
 class RouteTest(MetaCase):
     def test_status_and_test_routes(self):
         self.assertEqual(asyncio.run(routes.lay_trang_thai_meta())["label"], "Meta AI")
