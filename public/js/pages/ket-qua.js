@@ -349,8 +349,9 @@ async function kqTaiDs(tuDong = false) {
 
 document.getElementById("kq-q").addEventListener("input", (e) => { kq.tim = e.target.value; kqRenderList(); });
 (async () => {
-  await kqTaiDs();
-  await kqTai(false);
+  // Danh sách và video đang mở tải SONG SONG: chi tiết một video trả về nhanh hơn danh sách cả trăm video nhiều, đừng bắt nó chờ.
+  // Dựng lại danh sách sau cùng vì mở từ mã thành phẩm thì `kqTai` đổi `kq.chon` sang mã video gốc (dòng đang chọn phải theo).
+  await Promise.all([kqTaiDs(), kqTai(false)]);
   kqRenderList();
   // Video đang xử lý thì tự làm mới để thấy tiến độ thật: video đang mở cập nhật 3 giây một lần (danh sách bên trái chỉ 9 giây một lần cho nhẹ);
   // không có video nào đang chạy thì thôi

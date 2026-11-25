@@ -147,6 +147,33 @@ class DanhGiaVaTomTatTest(NenCong):
             self.assertEqual(s.tom_tat(), [])
 
 
+class TomTatNhanhTest(unittest.TestCase):
+    """Danh sách trang Kết quả video (25/11/2026: 236 video mất 12 giây vì video nào cũng tra lại quy trình, mỗi lần đọc lại cả tài liệu quy trình): trong MỘT lần
+    dựng danh sách chỉ tra một lần cho mỗi tên / mã quy trình, và không dựng dòng "Thông tin video" (đọc file lời gốc, file tiếng) mà chỉ trang chi tiết hiện."""
+
+    def test_tra_quy_trinh_mot_lan_moi_ten_va_khong_doc_thong_tin_video(self):
+        from backend.tu_dong_hoa.services import quy_trinh
+        muc = [{"id": f"v{i}", "title": f"V{i}", "flow": {"status": "done", "by": "QT1" if i % 2 else "QT2", "at": f"2026-11-0{i % 9 + 1}T10:00:00"}} for i in range(10)]
+        muc += [{"id": f"g{i}", "title": "Gán", "flow": {"status": "error"}, "workflow_id": "w9"} for i in range(2)]   # dấu flow không ghi tên: theo quy trình được gán
+        tim = mock.Mock(side_effect=lambda ten: {"id": ten, "name": ten, "options": {"langs": ["vi"]}})
+        tra_ma = mock.Mock(side_effect=lambda wf_id=None, name=None: {"id": wf_id, "name": "QT gán", "options": {"langs": ["vi"]}})
+        thong_tin = mock.Mock(return_value="")
+        with mock.patch.object(san_sang.kho, "list_items", return_value=muc), \
+                mock.patch.object(san_sang.kho, "get_item", side_effect=lambda i: next((m for m in muc if m["id"] == i), None)), \
+                mock.patch.object(san_sang, "_tim_quy_trinh", tim), mock.patch.object(quy_trinh, "lookup", tra_ma), \
+                mock.patch.object(quy_trinh, "signature_options", return_value={"x": 1}), \
+                mock.patch.object(san_sang.chuan, "describe", side_effect=lambda it, o: _buoc({})), \
+                mock.patch.object(san_sang, "_thong_tin_video", thong_tin):
+            dong = san_sang.tom_tat()
+            self.assertEqual(len(dong), 12)
+            self.assertEqual(sorted(c.args[0] for c in tim.call_args_list), ["QT1", "QT2"])     # 10 video của 2 quy trình: 2 lần tra
+            self.assertEqual(tra_ma.call_count, 1)                                               # 2 video cùng gán một quy trình: 1 lần tra
+            self.assertEqual({r["quy_trinh"] for r in dong}, {"QT1", "QT2", "QT gán"})
+            thong_tin.assert_not_called()
+            san_sang.danh_gia("v1")                                                              # trang chi tiết vẫn có dòng thông tin video
+            thong_tin.assert_called_once()
+
+
 class TimQuyTrinhTest(unittest.TestCase):
     """Video cũ ghi tên quy trình cũ: tìm gần đúng CHỈ khi duy nhất (quy trình đã đổi tên từ trước khi tên trên video được cập nhật cùng)."""
 

@@ -52,16 +52,28 @@ def _tim_quy_trinh(ten: str):
     return quy_trinh.lookup(wf_id=ung_vien[0]["id"]) if len(ung_vien) == 1 else None
 
 
-def _tuy_chon(nguon: dict, ten_quy_trinh: str | None = None):
+def _nho_hoac_tra(nho: dict | None, khoa: tuple, tra):
+    """Kết quả tra quy trình, nhớ trong `nho` nếu có. `nho` chỉ sống trong MỘT lần dựng danh sách (`tom_tat`): hàng trăm video chỉ thuộc vài quy trình, mà mỗi
+    lần tra phải đọc lại cả tài liệu quy trình (đo 25/11/2026: ~25 ms một lần, 306 lần chiếm 8,5 trong 12 giây của danh sách 236 video)."""
+    if nho is None:
+        return tra()
+    if khoa not in nho:
+        nho[khoa] = tra()
+    return nho[khoa]
+
+
+def _tuy_chon(nguon: dict, ten_quy_trinh: str | None = None, nho: dict | None = None):
     """(tuỳ chọn tính chữ ký của quy trình đã xử lý video | None, tên quy trình | None). Theo tên truyền vào, rồi tên ghi ở dấu `flow.by`, cuối cùng là quy trình
     video được GÁN (`workflow_id`). Dự phòng cuối cần vì dấu `flow` bị xoá khi "Làm lại từ bước này" hoặc khi lưu lời gốc từ bên ngoài (15/11/2026, người dùng:
-    "sao không có tích dấu xanh": không biết quy trình thì công đoạn TẮT như nhận dạng giọng bị coi là "chưa làm" và kéo cả nhóm Lời gốc thành "Chưa làm")."""
+    "sao không có tích dấu xanh": không biết quy trình thì công đoạn TẮT như nhận dạng giọng bị coi là "chưa làm" và kéo cả nhóm Lời gốc thành "Chưa làm").
+    `nho`: xem `_nho_hoac_tra` (kết quả tra chỉ được đọc, không sửa, nên dùng chung giữa các video được)."""
     from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
     from backend.tu_dong_hoa.services import quy_trinh
     ten = ten_quy_trinh or (nguon.get("flow") or {}).get("by")
-    tim = _tim_quy_trinh(ten) if ten else None
+    tim = _nho_hoac_tra(nho, ("ten", ten), lambda: _tim_quy_trinh(ten)) if ten else None
     if not tim and not ten_quy_trinh and nguon.get("workflow_id"):
-        tim = quy_trinh.lookup(wf_id=nguon["workflow_id"])
+        ma = nguon["workflow_id"]
+        tim = _nho_hoac_tra(nho, ("ma", ma), lambda: quy_trinh.lookup(wf_id=ma))
         ten = tim["name"] if tim else ten
     if not tim:
         return None, ten
@@ -303,10 +315,12 @@ def gop_hien_thi(ap_dung: list, nguon: dict | None = None) -> list:
     return out
 
 
-def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None) -> dict:
+def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None, nho: dict | None = None, chi_tiet: bool = True) -> dict:
     """Các bước của video gốc và lý do chưa đủ: {buoc, quy_trinh, ly_do, tong, xong, loi, thieu, tong_giay}. `ly_do` rỗng = đủ mọi bước.
-    `tong_giay` = tổng thời gian các bước đã chạy (None khi chưa có số liệu). Video đang chạy thì các bước phản ánh tiến độ trực tiếp (`_ap_truc_tiep`)."""
-    opts, ten = _tuy_chon(nguon, ten_quy_trinh)
+    `tong_giay` = tổng thời gian các bước đã chạy (None khi chưa có số liệu). Video đang chạy thì các bước phản ánh tiến độ trực tiếp (`_ap_truc_tiep`).
+    `nho`: xem `_nho_hoac_tra`. `chi_tiet` = False khi người gọi chỉ cần số đếm và lý do (danh sách, cổng Studio): bỏ dòng "Thông tin video" của step đầu, vì nó
+    đọc file lời gốc và file tiếng riêng trên đĩa cho TỪNG video (đo 25/11/2026: 1,3 giây cho 236 video) mà chỉ trang chi tiết hiện."""
+    opts, ten = _tuy_chon(nguon, ten_quy_trinh, nho)
     buoc = chuan.describe(nguon, opts)
     if (nguon.get("flow") or {}).get("status") == "running":
         try:
@@ -327,7 +341,7 @@ def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None) -> dict:
         for b in ap_dung:
             if b["state"] != chuan.DONE:
                 ly_do.append(f"Bước «{b['label']}»: {_chu_trang_thai(b)}" + (f" ({b['error']})" if b.get("error") else ""))
-    nhom = gop_hien_thi(ap_dung, nguon)
+    nhom = gop_hien_thi(ap_dung, nguon if chi_tiet else None)
     return {"buoc": buoc, "quy_trinh": ten, "ly_do": ly_do, "tong": len(ap_dung), "xong": sum(1 for b in ap_dung if b["state"] == chuan.DONE),
             "tong_giay": _tong_giay(ap_dung),
             "nhom": nhom, "nhom_tong": len(nhom), "nhom_xong": sum(1 for g in nhom if g["state"] == chuan.DONE),
@@ -371,7 +385,7 @@ def kiem_tra(ma_thanh_pham: str) -> tuple[bool, list]:
     if not muc.get("product"):
         return False, ["Chỉ thành phẩm (video đã xử lý xong) mới vào hàng chờ Studio"]
     nguon, _ = _nguon_va_thanh_pham(ma_thanh_pham)
-    ly_do_nguon = danh_gia_nguon(nguon, (muc.get("product") or {}).get("workflow"))["ly_do"] if nguon else ["Không còn video gốc của thành phẩm này trong Kho"]
+    ly_do_nguon = danh_gia_nguon(nguon, (muc.get("product") or {}).get("workflow"), chi_tiet=False)["ly_do"] if nguon else ["Không còn video gốc của thành phẩm này trong Kho"]
     tp = _thanh_pham(muc, ly_do_nguon)
     return tp["san_sang"], tp["ly_do"]
 
@@ -403,10 +417,11 @@ def tom_tat() -> list:
         if sid:
             theo_nguon.setdefault(sid, []).append(p)
     ra = []
+    nho: dict = {}                                               # tra quy trình một lần cho mỗi tên / mã, dùng chung cho cả danh sách
     for n in muc:
         if n.get("product") or not n.get("flow") or n.get("excluded"):
             continue
-        dg = danh_gia_nguon(n)
+        dg = danh_gia_nguon(n, nho=nho, chi_tiet=False)
         sp = [_thanh_pham(p, dg["ly_do"]) for p in theo_nguon.get(n["id"], [])]
         flow = (n.get("flow") or {}).get("status")
         con_cho = [t for t in sp if t["san_sang"] and not t["da_hoan_thanh"]]
