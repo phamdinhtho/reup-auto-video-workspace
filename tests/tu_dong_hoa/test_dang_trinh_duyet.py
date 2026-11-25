@@ -347,6 +347,18 @@ class DangYoutubeTest(unittest.TestCase):
         with mock.patch.object(dang.time, "sleep"), self.assertRaises(dang.DangChayThu):
             dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True)
         self.assertNotIn(("bam", "#done-button"), cs.nhat_ky)
+        self.assertFalse(getattr(cs, "cho_tai_xong", False))       # chưa bấm Đăng: cửa sổ không cần giữ tới khi tải xong
+
+    def test_danh_dau_giu_cua_so_truoc_khi_bam_dang(self):
+        """YouTube tải tiếp video NGẦM sau khi bấm Đăng: cửa sổ phải được đánh dấu trước cú bấm để `_CuaSoGiu` không đóng nó (25/11/2026)."""
+        class GhiLucBam(CuaSoGia):
+            def bam(self, bo_chon, mo_ta):
+                if bo_chon == "#done-button":
+                    self.co_luc_bam = getattr(self, "cho_tai_xong", False)
+                super().bam(bo_chon, mo_ta)
+        cs = GhiLucBam(next_truoc_khi_thay=0)
+        self.chay(cs)
+        self.assertTrue(cs.co_luc_bam)
 
     def chay_anh_bia(self, cs, anh=Path("bia.jpg")):
         buoc = []

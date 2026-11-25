@@ -307,6 +307,18 @@ _khoa_cua_so_giu = threading.Lock()
 # trong cửa sổ mới của một trình duyệt vừa mở vẫn mất tiêu đề; nguyên nhân thật là ô Mô tả chỉ chép chữ vào bài khi mất focus (xem `_CuaSo.roi_o_soan`).
 # Vẫn giữ cửa sổ mới mỗi lần cho Facebook vì vô hại (trình soạn sạch, cửa sổ cũ vẫn được giữ tới việc sau để xem kết quả).
 NEN_TANG_KHONG_DUNG_LAI_CUA_SO = ("youtube", "facebook")
+# Nền tảng mà cửa sổ ĐÃ BẤM ĐĂNG (`_CuaSo.cho_tai_xong`) được giữ tới khi video TẢI LÊN XONG, việc sau KHÔNG đóng nó mà mở cửa sổ mới bên cạnh.
+# YouTube (25/11/2026, người dùng: "YouTube đăng kênh cần mở cửa sổ mới, tránh dùng lại cửa sổ hiện tại, vì 2 việc đăng thành phẩm chạy cùng lúc thì video
+# trước chưa tải lên xong đã bị ngắt"): Studio cho bấm Đăng khi video CÒN ĐANG tải lên rồi tải tiếp ngầm trong chính cửa sổ đó, nên việc đăng xong (đã có
+# link) mà việc kế tiếp đóng cửa sổ của nó (quy tắc NEN_TANG_KHONG_DUNG_LAI_CUA_SO ở trên) là cắt ngang lần tải lên. Cửa sổ như vậy vào `_cua_so_cho_tai`
+# chứ không vào ô "giữ để xem" `_cua_so_giu`, và chỉ bị đóng khi trang không còn dấu hiệu tải lên (`_cho_tai_con_can`).
+NEN_TANG_GIU_DEN_KHI_TAI_XONG = ("youtube",)
+_cua_so_cho_tai: dict = {}                              # nền tảng -> [cửa sổ đã bấm Đăng, video có thể còn đang tải lên]; sửa trong `_khoa_cua_so_giu`
+# Trang còn báo đang tải video lên? (chữ đang hiện, cả tiếng Việt lẫn tiếng Anh của Studio, hoặc "đã tải lên 45%"). Chỉ là một trong hai dấu hiệu:
+# chưa kiểm với chữ thật của Studio khi tải ngầm, nên `_cho_tai_con_can` còn dựa vào chữ ký tiến độ đổi gần đây.
+YT_JS_DANG_TAI_LEN = ("(()=>{const t=((document.body&&document.body.innerText)||'').normalize('NFC').toLowerCase();"
+                      "return /(đang tải lên|vẫn đang (được )?tải|uploading|keep this (page|tab|window) open|giữ (trang|thẻ|cửa sổ) này|đừng đóng (trang|thẻ|cửa sổ))/.test(t)"
+                      "||/(đã tải lên|tải lên được|uploaded)\\s*\\d{1,2}(?:[.,]\\d+)?\\s*%/.test(t);})()")
 
 
 def _dong_an_toan(cs) -> None:
@@ -316,10 +328,52 @@ def _dong_an_toan(cs) -> None:
         pass
 
 
+def _cho_tai_con_can(cs, bay_gio: float) -> bool:
+    """Cửa sổ đã bấm Đăng còn phải giữ không: còn sống VÀ (trang còn báo đang tải lên, HOẶC chữ ký tiến độ `JS_TIEN_DO` đổi trong `TAI_LEN_DUNG_YEN`
+    giây gần đây), chưa quá `TAI_LEN_TUYET_DOI` từ lúc giữ. Không chắc thì GIỮ: cửa sổ thừa chỉ tốn bộ nhớ, còn đóng nhầm là mất lần tải lên."""
+    if bay_gio - getattr(cs, "giu_tu", bay_gio) > TAI_LEN_TUYET_DOI:
+        return False
+    try:
+        if not cs.con_song():
+            return False                                  # người dùng đóng tay, trình duyệt chung đã tắt (đăng nhập kiểu thường...)
+    except Exception:
+        return False
+    try:
+        dau = cs.js(JS_TIEN_DO, 10)
+    except Exception:
+        dau = None
+    if dau and dau != getattr(cs, "dau_tien_do", None):
+        cs.dau_tien_do, cs.doi_luc = dau, bay_gio
+    try:
+        if cs.js(YT_JS_DANG_TAI_LEN, 10):
+            return True
+    except Exception:
+        pass
+    return bay_gio - getattr(cs, "doi_luc", 0) < TAI_LEN_DUNG_YEN
+
+
+def _don_cua_so_cho_tai(nen_tang: str) -> None:
+    """Đóng các cửa sổ đã bấm Đăng của nền tảng mà video đã tải lên xong; cửa sổ còn đang tải thì để nguyên. Gọi trong `_khoa_trinh_duyet[nền tảng]`
+    (lúc việc mới của nền tảng đó mở cửa sổ), nên không đụng cửa sổ của nền tảng khác."""
+    with _khoa_cua_so_giu:
+        ds = list(_cua_so_cho_tai.get(nen_tang, []))
+    if not ds:
+        return
+    bay_gio = time.time()
+    xong = [cs for cs in ds if not _cho_tai_con_can(cs, bay_gio)]
+    if not xong:
+        return
+    with _khoa_cua_so_giu:
+        _cua_so_cho_tai[nen_tang] = [c for c in _cua_so_cho_tai.get(nen_tang, []) if not any(c is x for x in xong)]
+    for cs in xong:
+        _dong_an_toan(cs)
+
+
 class _CuaSoGiu:
     """Như `_CuaSo`, nhưng khi bật trình duyệt chung thì cửa sổ KHÔNG đóng khi việc xong: nó ở lại (người dùng xem tiến độ, kết quả) và được dùng
     lại cho việc kế tiếp của cùng nền tảng, mỗi nền tảng một cửa sổ. Việc gặp lỗi kết nối / cửa sổ chết thì đóng và lần sau mở lại. Không bật trình
-    duyệt chung thì giống hệt `_CuaSo` (mở rồi đóng). Gọi trong `_khoa_trinh_duyet[nền tảng]` nên mỗi nền tảng chỉ một việc dùng cửa sổ này."""
+    duyệt chung thì giống hệt `_CuaSo` (mở rồi đóng). Gọi trong `_khoa_trinh_duyet[nền tảng]` nên mỗi nền tảng chỉ một việc dùng cửa sổ này.
+    YouTube: cửa sổ đã bấm Đăng không vào ô giữ mà vào `_cua_so_cho_tai` (giữ tới khi tải lên xong), việc sau luôn mở cửa sổ mới."""
 
     def __init__(self, nen_tang: str, kich_thuoc: str = "1280,900"):
         self.nen_tang, self.kich_thuoc, self.cs, self.giu = nen_tang, kich_thuoc, None, False
@@ -339,6 +393,8 @@ class _CuaSoGiu:
                     except Exception:
                         pass
                 _dong_an_toan(cu)                  # hỏng, hoặc nền tảng này luôn dùng cửa sổ mới (xem NEN_TANG_KHONG_DUNG_LAI_CUA_SO)
+            if self.nen_tang in NEN_TANG_GIU_DEN_KHI_TAI_XONG:
+                _don_cua_so_cho_tai(self.nen_tang)   # chỉ đóng cửa sổ đã tải xong; cửa sổ còn đang tải video trước lên thì để nguyên, việc này mở cửa sổ MỚI
         self.cs = _CuaSo(self.nen_tang, self.kich_thuoc)
         return self.cs.__enter__()
 
@@ -349,14 +405,21 @@ class _CuaSoGiu:
         if not self.giu:
             return cs.__exit__(kieu, loi, vet)
         cs.khi_co_tien_do = None
-        # Lỗi do giao diện / nghiệp vụ (DangLoi, DangChayThu) thì cửa sổ vẫn dùng được; lỗi kết nối hay lỗi lạ thì cửa sổ có thể đã hỏng
-        hong = loi is not None and not isinstance(loi, (DangLoi, DangChayThu))
+        cho_tai = bool(getattr(cs, "cho_tai_xong", False)) and self.nen_tang in NEN_TANG_GIU_DEN_KHI_TAI_XONG
+        # Lỗi do giao diện / nghiệp vụ (DangLoi, DangChayThu) thì cửa sổ vẫn dùng được; lỗi kết nối hay lỗi lạ thì cửa sổ có thể đã hỏng.
+        # Cửa sổ đã bấm Đăng thì chỉ xét còn sống không: lỗi gì cũng không đóng nó khi nó còn đó, vì video có thể đang tải lên ngầm trong nó.
+        hong = loi is not None and not isinstance(loi, (DangLoi, DangChayThu)) and not cho_tai
         try:
             song = (not hong) and cs.con_song()
         except Exception:
             song = False
         if not song:
             _dong_an_toan(cs)
+            return False
+        if cho_tai:
+            cs.giu_tu = cs.doi_luc = time.time()
+            with _khoa_cua_so_giu:
+                _cua_so_cho_tai.setdefault(self.nen_tang, []).append(cs)
             return False
         with _khoa_cua_so_giu:
             truoc = _cua_so_giu.get(self.nen_tang)
@@ -436,6 +499,7 @@ class _CuaSo:
         self.nen_tang, self.kich_thuoc = nen_tang, kich_thuoc
         self.proc = self.cdp = self.sid = None
         self.khi_co_tien_do = None             # việc đang chạy đặt vào đây để đồng hồ canh được gia hạn khi còn tiến triển
+        self.cho_tai_xong = False              # bộ đăng đặt True ngay trước khi bấm Đăng: video có thể còn tải lên ngầm, giữ cửa sổ tới khi xong (NEN_TANG_GIU_DEN_KHI_TAI_XONG)
 
     def __enter__(self):
         try:
@@ -1498,6 +1562,7 @@ def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: s
         chan_doan = (" Danh sách phát (" + str((danh_sach_phat or {}).get("ket_qua")) + "): " + " ".join(danh_sach_phat["chan_doan"])) if danh_sach_phat and danh_sach_phat.get("chan_doan") else ""
         raise DangChayThu("Đã tới nút Đăng của YouTube, chưa bấm." + (f" Đã xác nhận Studio đang ở đúng kênh {m.group(1)}." if xac_nhan else "") + chan_doan)
     buoc("Đang bấm Đăng...")
+    cs.cho_tai_xong = True          # YouTube cho bấm Đăng khi video còn đang tải lên và tải tiếp NGẦM trong cửa sổ này: giữ nó tới khi xong, đừng đóng (`_CuaSoGiu`)
     cs.bam("#done-button", "nút Đăng")
     buoc(f"{BUOC_DA_BAM}, đang chờ YouTube xác nhận...")
     # Xác nhận đã đăng: hộp thoại chia sẻ có link, HOẶC hộp thoại tải lên đã đóng (video dọc ngắn thành Shorts nên YouTube có thể không hiện
