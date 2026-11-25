@@ -1114,10 +1114,23 @@ def _set_login(state: str, message: str = "") -> None:
         _login.update(state=state, message=message)
 
 
+def loi_dang_nhap(e: Exception, da_dong_cua_so: bool) -> str:
+    """Câu báo lỗi BẤT NGỜ của luồng đăng nhập bằng cửa sổ thường, dùng chung cho mọi AI web chat (DeepSeek, ChatGPT, Claude,
+    Gemini, Grok, Meta AI, Qwen): nêu đúng bước hỏng và kèm nội dung lỗi. Lý do (25/11/2026, người dùng chỉ thấy "Không mở được
+    cửa sổ đăng nhập (RuntimeError)" mà không biết vì sao): ở chế độ trình duyệt chung, lệnh DevTools của bước KIỂM TRA phiên sau
+    khi người dùng đóng cửa sổ ném RuntimeError trần ("Cửa sổ trình duyệt đã đóng", "Trình duyệt không trả lời (...)") mà câu cũ
+    vẫn gọi là lỗi mở cửa sổ, và bỏ mất nội dung lỗi."""
+    viec = "Không kiểm tra được phiên đăng nhập sau khi đóng cửa sổ" if da_dong_cua_so else "Không mở được cửa sổ đăng nhập"
+    chi_tiet = " ".join(str(e).split())[:120]
+    loai = f"{type(e).__name__}: {chi_tiet}" if chi_tiet else type(e).__name__
+    return f"{viec} ({loai}). Bấm nút để thử lại."
+
+
 def _login_run() -> None:
     """Chạy ở luồng nền, giữ _browser_lock (do login_start lấy) tới khi xong."""
     prov = PROVIDERS[provider()]
     proc = None
+    da_dong_cua_so = False            # lỗi sau khi người dùng đã đóng cửa sổ là lỗi KIỂM TRA phiên, không phải lỗi mở cửa sổ
     try:
         _close_session()    # hồ sơ chỉ mở được một trình duyệt: đóng cửa sổ dịch đang giữ
         proc = _launch_plain(prov["url"])
@@ -1132,6 +1145,7 @@ def _login_run() -> None:
                        "Hết thời gian chờ (10 phút) mà cửa sổ chưa đóng. Bấm nút để thử lại.")
             return
         # Người dùng đã đóng cửa sổ (localStorage đã được ghi xuống hồ sơ): mở lại bằng cửa sổ dịch để kiểm tra phiên
+        da_dong_cua_so = True
         _set_login("waiting", "Đang kiểm tra phiên đăng nhập...")
         cdp, sid = _page()
         cdp.call("Page.navigate", {"url": prov["url"]}, session=sid, timeout=PAGE_TIMEOUT)
@@ -1152,7 +1166,7 @@ def _login_run() -> None:
     except WebChatError as e:
         _set_login("failed", str(e))
     except Exception as e:
-        _set_login("failed", f"Không mở được cửa sổ đăng nhập ({type(e).__name__}).")
+        _set_login("failed", loi_dang_nhap(e, da_dong_cua_so))
     finally:
         if proc is not None and proc.poll() is None:
             try:

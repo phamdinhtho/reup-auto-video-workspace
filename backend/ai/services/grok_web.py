@@ -1557,6 +1557,7 @@ def _set_login(state: str, message: str = "") -> None:
 def _login_run() -> None:
     """Chạy ở luồng nền, giữ _browser_lock (do login_start lấy) tới khi xong."""
     proc = None
+    da_dong_cua_so = False            # lỗi sau khi người dùng đã đóng cửa sổ là lỗi KIỂM TRA phiên, không phải lỗi mở cửa sổ
     try:
         _close_session()
         proc = chat_web._launch_plain(URL, profile=PROFILE)
@@ -1568,6 +1569,7 @@ def _login_run() -> None:
             chat_web._shutdown(proc, None)
             _set_login("failed", "Đã huỷ." if _login_cancel.is_set() else "Hết thời gian chờ (10 phút) mà cửa sổ chưa đóng. Bấm nút để thử lại.")
             return
+        da_dong_cua_so = True
         _set_login("waiting", "Đang kiểm tra phiên đăng nhập...")
         cdp, sid = _page()
         try:
@@ -1586,7 +1588,7 @@ def _login_run() -> None:
     except (GrokWebError, chat_web.WebChatError) as e:
         _set_login("failed", str(e))
     except Exception as e:
-        _set_login("failed", f"Không mở được cửa sổ đăng nhập ({type(e).__name__}).")
+        _set_login("failed", chat_web.loi_dang_nhap(e, da_dong_cua_so))
     finally:
         if proc is not None and proc.poll() is None:
             try:

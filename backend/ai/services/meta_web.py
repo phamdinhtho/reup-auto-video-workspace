@@ -310,10 +310,7 @@ def _login_run() -> None:
     except chat_web.WebChatError as e:
         _set_login("failed", str(e))
     except Exception as e:
-        # Nêu đúng bước hỏng và nội dung lỗi (25/11/2026, người dùng gặp "Không mở được cửa sổ đăng nhập (RuntimeError)" mà không biết vì sao): ở chế độ
-        # trình duyệt chung, lệnh DevTools của bước KIỂM TRA ném RuntimeError trần ("Cửa sổ trình duyệt đã đóng", "Trình duyệt không trả lời (...)")
-        viec = "Không kiểm tra được phiên đăng nhập sau khi đóng cửa sổ" if da_dong_cua_so else "Không mở được cửa sổ đăng nhập"
-        _set_login("failed", f"{viec} ({type(e).__name__}: {str(e)[:120]}). Bấm nút để thử lại.")
+        _set_login("failed", chat_web.loi_dang_nhap(e, da_dong_cua_so))
     finally:
         if proc is not None and proc.poll() is None:
             try:
