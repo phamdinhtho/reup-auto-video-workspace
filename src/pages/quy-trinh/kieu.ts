@@ -1,0 +1,207 @@
+// Kiểu dữ liệu của quy trình theo lịch (/api/workflows), khớp WorkflowOptions / WorkflowSchedule ở backend/tu_dong_hoa/models/quy_trinh.py.
+import { useQuery } from "@tanstack/react-query";
+import { get } from "@/lib/api";
+
+export type Vi = "tl" | "tr" | "bl" | "br";
+export interface SubStyle {
+  font: string;
+  size: number;
+  color: string;
+  outline_color: string;
+  outline: number;
+  box: boolean;
+  box_color: string;
+  box_opacity: number;
+  bold: boolean;
+  position: "bottom" | "middle" | "top";
+  margin: number;
+}
+export interface AutoEdit {
+  trim_start: number;
+  trim_end: number;
+  logo?: { position: Vi; size: number; opacity: number; file?: string } | null;
+  watermark?: { text: string; font: string; color: string; outline_color: string; outline: number; bold: boolean; x: number; y: number; size: number; opacity: number; move_every_min?: number | null } | null;
+  regions: unknown[];
+  format: "original" | "youtube" | "reels" | "square";
+  fit: "blur" | "crop" | "pad";
+  crop?: unknown | null;
+  cover_texts?: { text: string; mode: "blur" | "box"; replace?: unknown | null }[];
+  cover_corners?: { corners: Vi[]; w: number; h: number; mode: "blur" | "box" } | null;
+}
+export interface Options {
+  mode: "dub" | "original";
+  langs: string[];
+  gender: "Female" | "Male";
+  auto_gender: boolean;
+  cut_outro: boolean;
+  multi_voice: boolean;
+  voices: Record<string, string> | null;
+  voices_by: Partial<Record<"Female" | "Male", Record<string, string> | null>> | null;
+  rate: number;
+  emotion: boolean;
+  render: boolean;
+  export_srt: boolean;
+  burn_subs: boolean;
+  sub_credit: string | null;
+  split_over_min: number | null;
+  split_part_min: number;
+  split_keep_original: boolean;
+  srt_facebook: boolean;
+  sub_style: SubStyle | null;
+  genre: string | null;
+  style_note: string | null;
+  orig_volume: number;
+  duck: boolean;
+  vi_keep: boolean;
+  vi_default: string | null;
+  src_lang: string | null;
+  hard_subs: boolean;
+  hard_sub_lang: string | null;
+  cover: { mode: "box" | "blur"; position: "bottom" | "middle" | "top"; height: number; top?: number | null; auto: boolean } | null;
+  auto_edit: AutoEdit | null;
+  save_product: boolean;
+  dang: unknown | null;
+  thumb_vi: boolean;
+  rewrite_meta: boolean;
+  hashtags: boolean;
+  new_cover: boolean;
+  cover_ai: boolean;
+  cover_style: "nhan_vat" | null;
+}
+export interface LichQt {
+  enabled: boolean;
+  mode: "interval" | "daily" | "after_crawl";
+  every_hours: number;
+  at: string;
+  next_run?: number | null;
+  window_on: boolean;
+  window_from: string;
+  window_to: string;
+  in_window?: boolean;
+}
+export interface BuocChay {
+  key: string;
+  name: string;
+  status: string;
+  percent?: number;
+  detail?: string;
+  started?: number;
+  seconds?: number | null;
+}
+export interface VideoChay {
+  id: string;
+  title: string;
+  platform?: string;
+  status: string;
+  job_id?: string | null;
+  percent?: number;
+  stage?: string;
+  error?: string | null;
+  attempt?: number;
+  steps?: BuocChay[];
+}
+export interface LanChayQt {
+  id: string;
+  status: string;
+  trigger: string;
+  started_at: number;
+  finished_at: number | null;
+  items: VideoChay[];
+  ok: number;
+  failed: number;
+  skipped?: number;
+  error?: string | null;
+  stage?: string;
+  note?: string;
+  cancel?: boolean;
+}
+export interface VideoKe {
+  id: string;
+  title: string;
+  platform: string;
+  channel: string;
+  duration: number | null;
+  error: string | null;
+  attempts: number;
+  retry: boolean;
+}
+export interface QuyTrinh {
+  id: string;
+  name: string;
+  options: Options;
+  sources: string[];
+  limit: number;
+  schedule: LichQt;
+  created_at: string;
+  stats: { total: number; pending: number; fresh: number; retry: number; done: number; active: number; finishing: number; failed: number };
+  source_info: { key: string; total: number; pending: number }[];
+  next: VideoKe[];
+  pick: VideoKe[];
+  run: LanChayQt | null;
+  history: LanChayQt[];
+  cho: { id: string; queued_at: number; so_lan?: number } | null;
+  max_attempts: number;
+}
+
+export const useQuyTrinh = () =>
+  useQuery({
+    queryKey: ["quy-trinh"],
+    queryFn: ({ signal }) => get<{ workflows: QuyTrinh[]; active: string | null; hang_cho: unknown[]; ready: { editor: boolean; tts: boolean; stt: boolean } }>("/api/workflows", signal),
+    refetchInterval: (q) => (q.state.data?.workflows.some((w) => w.run?.status === "running") ? 3_000 : 15_000),
+  });
+
+export const SUB_STYLE_MAC_DINH: SubStyle = { font: "Arial", size: 5.5, color: "#FFFFFF", outline_color: "#000000", outline: 2, box: false, box_color: "#000000", box_opacity: 0.6, bold: true, position: "bottom", margin: 6 };
+export const AUTO_EDIT_MAC_DINH: AutoEdit = { trim_start: 0, trim_end: 0, logo: null, watermark: null, regions: [], format: "original", fit: "blur" };
+
+/** Tuỳ chọn mặc định của quy trình mới theo loại (giống waKindOptions của giao diện cũ). */
+export function tuyChonMoi(loai: "dub" | "original"): Options {
+  const goc: Options = {
+    mode: "dub",
+    langs: ["vi"],
+    gender: "Female",
+    auto_gender: true,
+    cut_outro: true,
+    multi_voice: true,
+    voices: null,
+    voices_by: null,
+    rate: 0,
+    emotion: true,
+    render: true,
+    export_srt: true,
+    burn_subs: true,
+    sub_credit: null,
+    split_over_min: null,
+    split_part_min: 80,
+    split_keep_original: false,
+    srt_facebook: false,
+    sub_style: null,
+    genre: null,
+    style_note: null,
+    orig_volume: 0,
+    duck: true,
+    vi_keep: true,
+    vi_default: null,
+    src_lang: null,
+    hard_subs: false,
+    hard_sub_lang: null,
+    cover: null,
+    auto_edit: null,
+    save_product: true,
+    dang: null,
+    thumb_vi: false,
+    rewrite_meta: false,
+    hashtags: true,
+    new_cover: false,
+    cover_ai: false,
+    cover_style: null,
+  };
+  return loai === "original" ? { ...goc, mode: "original", rewrite_meta: true, new_cover: true } : goc;
+}
+
+export function moTaLichQt(s: LichQt | null | undefined): string {
+  if (!s) return "Chưa đặt lịch";
+  const khung = s.window_on ? ` · chỉ ${s.window_from}–${s.window_to}` : "";
+  if (s.mode === "daily") return `Hằng ngày lúc ${s.at}${khung}`;
+  if (s.mode === "after_crawl") return `Sau mỗi lần lấy video xong${khung}`;
+  return `Mỗi ${s.every_hours} giờ${khung}`;
+}

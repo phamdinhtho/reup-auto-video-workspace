@@ -1,0 +1,527 @@
+// Khung sửa một quy trình theo lịch: mọi tuỳ chọn của WorkflowOptions chia theo mục; mục "Nâng cao" sửa thẳng JSON để không thiếu trường nào
+// (vùng che vẽ tay và khung cắt kéo thả vẫn chỉnh bằng khung demo của giao diện cũ). Lưu = PUT /api/workflows/{id} với nguyên options đã gộp.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, ExternalLink } from "lucide-react";
+import { enc, get, put } from "@/lib/api";
+import { legacy } from "@/lib/env";
+import { cn } from "@/lib/cn";
+import { Badge, Button, Field, Seg, Switch } from "@/components/ui/core";
+import { Dialog } from "@/components/ui/Dialog";
+import { useToast } from "@/components/ui/feedback";
+import { AUTO_EDIT_MAC_DINH, SUB_STYLE_MAC_DINH, type LichQt, type Options, type QuyTrinh, type Vi } from "./kieu";
+
+const FONT = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];
+const GOC: { v: Vi; nhan: string }[] = [
+  { v: "tl", nhan: "Trái trên" },
+  { v: "tr", nhan: "Phải trên" },
+  { v: "bl", nhan: "Trái dưới" },
+  { v: "br", nhan: "Phải dưới" },
+];
+
+function Muc({ ten, tom, children, mo: moMacDinh = false }: { ten: string; tom?: string; children: ReactNode; mo?: boolean }) {
+  const [mo, setMo] = useState(moMacDinh);
+  return (
+    <section className="rounded-lg border border-line">
+      <button type="button" onClick={() => setMo((x) => !x)} className="flex w-full items-center gap-2 px-4 py-3 text-left">
+        <ChevronRight className={cn("size-4 text-subtle transition-transform", mo && "rotate-90")} />
+        <span className="text-[13.5px] font-semibold">{ten}</span>
+        {tom && <span className="ml-2 truncate text-[12px] text-subtle">{tom}</span>}
+      </button>
+      {mo && <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line px-4 py-4">{children}</div>}
+    </section>
+  );
+}
+function CongTac({ nhan, goiY, on, set, full = true, danger }: { nhan: string; goiY?: string; on: boolean; set: (v: boolean) => void; full?: boolean; danger?: boolean }) {
+  return (
+    <label className={cn("flex items-start justify-between gap-3 rounded-md bg-surface-2/60 px-3 py-2", full && "col-span-2")}>
+      <span>
+        <span className="block text-[13px]">{nhan}</span>
+        {goiY && <span className="block text-[11.5px] leading-4 text-subtle">{goiY}</span>}
+      </span>
+      <Switch checked={on} onChange={set} label={nhan} danger={danger} />
+    </label>
+  );
+}
+const So = ({ v, set, min, max, step = 1, className }: { v: number; set: (n: number) => void; min?: number; max?: number; step?: number; className?: string }) => (
+  <input type="number" className={cn("o-nhap so", className)} value={Number.isFinite(v) ? v : ""} min={min} max={max} step={step} onChange={(e) => set(Number(e.target.value))} />
+);
+
+function NoiDungSua({ w, onClose }: { w: QuyTrinh; onClose: () => void }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [ten, setTen] = useState(w.name);
+  const [limit, setLimit] = useState(w.limit);
+  const [sources, setSources] = useState<string[]>(w.sources);
+  const [lich, setLich] = useState<LichQt>(() => ({ ...({ enabled: false, mode: "interval", every_hours: 6, at: "03:00", window_on: false, window_from: "22:00", window_to: "06:00" } as LichQt), ...w.schedule }));
+  const [o, setO] = useState<Options>(() => structuredClone(w.options));
+  const [json, setJson] = useState("");
+  const [jsonLoi, setJsonLoi] = useState("");
+  const [dangLuu, setDangLuu] = useState(false);
+  const set = <K extends keyof Options>(k: K, v: Options[K]) => setO((x) => ({ ...x, [k]: v }));
+  const ae = o.auto_edit;
+  const setAe = (p: Partial<NonNullable<Options["auto_edit"]>>) => setO((x) => ({ ...x, auto_edit: { ...(x.auto_edit ?? AUTO_EDIT_MAC_DINH), ...p } }));
+  const ss = o.sub_style ?? SUB_STYLE_MAC_DINH;
+  const setSs = (p: Partial<typeof ss>) => set("sub_style", { ...ss, ...p });
+  const goc = o.mode === "original";
+  // ô JSON đồng bộ theo form, trừ khi chính ô JSON vừa đổi (không định dạng lại làm nhảy con trỏ khi đang gõ)
+  const tuJson = useRef(false);
+  useEffect(() => {
+    if (tuJson.current) {
+      tuJson.current = false;
+      return;
+    }
+    setJson(JSON.stringify(o, null, 2));
+  }, [o]);
+
+  const dub = useQuery({ queryKey: ["dub-status"], queryFn: ({ signal }) => get<{ languages: { code: string; name: string }[] }>("/api/dub/status", signal), staleTime: 300_000 });
+  const giong = useQuery({ queryKey: ["dub-voices"], queryFn: ({ signal }) => get<Record<string, { name: string; label?: string; gender: string; default?: boolean }[]>>("/api/dub/voices", signal), staleTime: 300_000 });
+  const theLoai = useQuery({ queryKey: ["dich-trang-thai"], queryFn: ({ signal }) => get<{ genres: { code: string; label: string }[] }>("/api/translate/status", signal), staleTime: 60_000 });
+  const nhom = useQuery({ queryKey: ["kho-nhom"], queryFn: ({ signal }) => get<{ groups: { platform: string; channel: string; n: number }[] }>("/api/library?tab=source&limit=1", signal), staleTime: 60_000 });
+  const logos = useQuery({ queryKey: ["logo-lib"], queryFn: ({ signal }) => get<{ logos: { id: string; ten: string }[] }>("/api/edit/logos", signal), staleTime: 60_000 });
+  const ngonNgu = dub.data?.languages ?? [{ code: "vi", name: "Tiếng Việt" }];
+  const cacNguon = useMemo(() => {
+    const s = new Set<string>();
+    for (const g of nhom.data?.groups ?? []) {
+      s.add(g.platform);
+      s.add(`${g.platform}/${g.channel}`);
+    }
+    for (const x of sources) s.add(x);
+    return [...s].sort();
+  }, [nhom.data, sources]);
+
+  const luu = async () => {
+    setDangLuu(true);
+    try {
+      await put(`/api/workflows/${enc(w.id)}`, { name: ten.trim(), options: { ...o, dang: null }, sources, limit, schedule: lich });
+      toast(`Đã lưu «${ten}»`, "ok");
+      qc.invalidateQueries({ queryKey: ["quy-trinh"] });
+      qc.invalidateQueries({ queryKey: ["dieu-phoi"] });
+      onClose();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "err");
+    }
+    setDangLuu(false);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
+        <Field label="Tên quy trình">
+          <input className="o-nhap" value={ten} maxLength={60} onChange={(e) => setTen(e.target.value)} />
+        </Field>
+        <Seg
+          size="md"
+          value={o.mode}
+          onChange={(v) => set("mode", v)}
+          items={[
+            { value: "dub", label: "Dịch & lồng tiếng" },
+            { value: "original", label: "Giữ video gốc" },
+          ]}
+        />
+      </div>
+
+      <Muc ten="Nguồn video và lịch" tom={`${sources.length ? sources.join(", ") : "cả Kho"} · ${limit} video/lần`} mo>
+        <Field label="Nguồn (video gốc trong Kho)" className="col-span-2" hint="Không chọn gì = mọi video chưa xử lý trong Kho">
+          <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-line p-2">
+            {cacNguon.map((s) => {
+              const on = sources.includes(s);
+              return (
+                <button key={s} type="button" onClick={() => setSources(on ? sources.filter((x) => x !== s) : [...sources, s])} className={cn("rounded-full border px-2.5 py-0.5 text-[12px]", on ? "border-accent/60 bg-accent-soft text-accent-fg" : "border-line text-muted hover:text-fg", !s.includes("/") && "font-semibold")}>
+                  {s}
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+        <Field label="Số video mỗi lần chạy">
+          <So v={limit} set={setLimit} min={1} max={50} />
+        </Field>
+        <Field label="Lịch tự chạy">
+          <select className="o-nhap" value={lich.mode} onChange={(e) => setLich({ ...lich, mode: e.target.value as LichQt["mode"] })}>
+            <option value="interval">Theo khoảng (mỗi N giờ)</option>
+            <option value="daily">Hằng ngày lúc</option>
+            <option value="after_crawl">Sau mỗi lần lấy video xong</option>
+          </select>
+        </Field>
+        {lich.mode === "interval" && (
+          <Field label="Mỗi (giờ)">
+            <So v={lich.every_hours} set={(n) => setLich({ ...lich, every_hours: n })} min={1} max={168} />
+          </Field>
+        )}
+        {lich.mode === "daily" && (
+          <Field label="Lúc">
+            <input type="time" className="o-nhap so" value={lich.at} onChange={(e) => setLich({ ...lich, at: e.target.value })} />
+          </Field>
+        )}
+        <CongTac nhan="Chỉ tự chạy trong khung giờ" goiY="Ngoài khung giờ thì dời tới lúc khung mở; «Chạy ngay» không bị giới hạn" on={lich.window_on} set={(v) => setLich({ ...lich, window_on: v })} full={false} />
+        {lich.window_on && (
+          <Field label="Từ – đến">
+            <div className="flex gap-2">
+              <input type="time" className="o-nhap so" value={lich.window_from} onChange={(e) => setLich({ ...lich, window_from: e.target.value })} />
+              <input type="time" className="o-nhap so" value={lich.window_to} onChange={(e) => setLich({ ...lich, window_to: e.target.value })} />
+            </div>
+          </Field>
+        )}
+        <CongTac nhan="Bật lịch tự chạy" on={lich.enabled} set={(v) => setLich({ ...lich, enabled: v })} />
+        <CongTac nhan="Tự chia video dài thành nhiều phần" goiY="Video dài hơn ngưỡng được chia đều theo chỗ lặng rồi xử lý từng phần" on={o.split_over_min != null} set={(v) => set("split_over_min", v ? 110 : null)} />
+        {o.split_over_min != null && (
+          <>
+            <Field label="Chia khi dài hơn (phút)">
+              <So v={o.split_over_min} set={(n) => set("split_over_min", n)} min={10} max={3000} />
+            </Field>
+            <Field label="Mỗi phần khoảng (phút)">
+              <So v={o.split_part_min} set={(n) => set("split_part_min", n)} min={10} max={600} />
+            </Field>
+            <CongTac nhan="Giữ file video gốc sau khi chia" goiY="Tắt (mặc định): xoá file gốc, giữ link để quét kênh không tải lại" on={o.split_keep_original} set={(v) => set("split_keep_original", v)} />
+          </>
+        )}
+      </Muc>
+
+      {!goc && (
+        <Muc ten="Âm thanh và dịch" tom={`${o.langs.join(", ")} · ${o.auto_gender ? "giọng theo người nói" : o.gender === "Male" ? "giọng nam" : "giọng nữ"}`}>
+          <Field label="Ngôn ngữ lồng tiếng" className="col-span-2">
+            <div className="flex flex-wrap gap-1.5">
+              {ngonNgu.map((l) => {
+                const on = o.langs.includes(l.code);
+                return (
+                  <button key={l.code} type="button" onClick={() => set("langs", on ? (o.langs.length > 1 ? o.langs.filter((x) => x !== l.code) : o.langs) : [...o.langs, l.code])} className={cn("rounded-full border px-2.5 py-0.5 text-[12px]", on ? "border-accent/60 bg-accent-soft text-accent-fg" : "border-line text-muted hover:text-fg")}>
+                    {l.name}
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+          <Field label="Ngôn ngữ nói của video gốc">
+            <select className="o-nhap" value={o.src_lang ?? ""} onChange={(e) => set("src_lang", e.target.value || null)}>
+              <option value="">Tự nhận diện</option>
+              {[["zh", "Tiếng Trung"], ["en", "Tiếng Anh"], ["ja", "Tiếng Nhật"], ["ko", "Tiếng Hàn"], ["vi", "Tiếng Việt"], ...ngonNgu.map((l) => [l.code, l.name])]
+                .filter((x, i, a) => a.findIndex((y) => y[0] === x[0]) === i)
+                .map(([c, n]) => (
+                  <option key={c} value={c}>
+                    {n}
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <Field label="Thể loại (giúp AI dịch đúng giọng)">
+            <select className="o-nhap" value={o.genre ?? ""} onChange={(e) => set("genre", e.target.value || null)}>
+              <option value="">Chung</option>
+              {(theLoai.data?.genres ?? []).map((g) => (
+                <option key={g.code} value={g.code}>
+                  {g.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Ghi chú cho AI dịch" className="col-span-2">
+            <input className="o-nhap" value={o.style_note ?? ""} maxLength={300} onChange={(e) => set("style_note", e.target.value || null)} placeholder="Ví dụ: xưng hô anh/em, giữ tên nhân vật tiếng Hán Việt" />
+          </Field>
+          <CongTac nhan="Tự nhận giọng nam/nữ theo người nói" on={o.auto_gender} set={(v) => set("auto_gender", v)} full={false} />
+          {o.auto_gender ? (
+            <CongTac nhan="Mỗi câu đọc bằng giọng đúng người nói" on={o.multi_voice} set={(v) => set("multi_voice", v)} full={false} />
+          ) : (
+            <Field label="Giọng đọc">
+              <Seg
+                value={o.gender}
+                onChange={(v) => set("gender", v)}
+                items={[
+                  { value: "Female", label: "Nữ" },
+                  { value: "Male", label: "Nam" },
+                ]}
+              />
+            </Field>
+          )}
+          {!o.auto_gender &&
+            o.langs.map((l) => (
+              <Field key={l} label={`Giọng ${ngonNgu.find((x) => x.code === l)?.name ?? l}`}>
+                <select className="o-nhap" value={o.voices?.[l] ?? ""} onChange={(e) => set("voices", { ...(o.voices ?? {}), [l]: e.target.value } as Record<string, string>)}>
+                  <option value="">Mặc định của máy chủ</option>
+                  {(giong.data?.[l] ?? [])
+                    .filter((g) => g.gender === o.gender)
+                    .map((g) => (
+                      <option key={g.name} value={g.name}>
+                        {g.label ?? g.name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+            ))}
+          <Field label={`Tốc độ đọc (${o.rate > 0 ? "+" : ""}${o.rate}%)`}>
+            <input type="range" min={-50} max={50} step={5} value={o.rate} onChange={(e) => set("rate", Number(e.target.value))} className="w-full accent-[var(--btn)]" />
+          </Field>
+          <Field label={`Âm lượng tiếng gốc (${Math.round(o.orig_volume * 100)}%)`}>
+            <input type="range" min={0} max={1} step={0.05} value={o.orig_volume} onChange={(e) => set("orig_volume", Number(e.target.value))} className="w-full accent-[var(--btn)]" />
+          </Field>
+          <CongTac nhan="Tự hạ tiếng gốc khi có giọng đọc" on={o.duck} set={(v) => set("duck", v)} full={false} />
+          <CongTac nhan="Video gốc tiếng Việt: giữ tiếng gốc làm mặc định" on={o.vi_keep} set={(v) => set("vi_keep", v)} full={false} />
+        </Muc>
+      )}
+
+      <Muc ten="Video và phụ đề" tom={[o.render ? "dựng video" : "không dựng", o.burn_subs ? "in phụ đề" : "", o.hard_subs ? "có phụ đề cứng gốc" : "", o.sub_credit ? `vietsub: ${o.sub_credit}` : ""].filter(Boolean).join(" · ")}>
+        {!goc && <CongTac nhan="Dựng video lồng tiếng" on={o.render} set={(v) => set("render", v)} full={false} />}
+        {!goc && <CongTac nhan="In phụ đề lên hình" on={o.burn_subs} set={(v) => set("burn_subs", v)} full={false} />}
+        {!goc && <CongTac nhan="Xuất file phụ đề .srt" on={o.export_srt} set={(v) => set("export_srt", v)} full={false} />}
+        {!goc && <CongTac nhan="Tên file .srt kiểu Facebook" on={o.srt_facebook} set={(v) => set("srt_facebook", v)} full={false} />}
+        <CongTac nhan="Cắt đoạn kết thẻ kênh (Bilibili)" on={o.cut_outro} set={(v) => set("cut_outro", v)} full={false} />
+        {!goc && (
+          <Field label="Người vietsub (ghi công)" hint="Chèn câu «Phim được thuyết minh bởi ...» vào khoảng lặng, giọng đọc đọc luôn">
+            <input className="o-nhap" value={o.sub_credit ?? ""} maxLength={60} onChange={(e) => set("sub_credit", e.target.value || null)} />
+          </Field>
+        )}
+        <CongTac nhan="Video gốc đã có phụ đề in trên hình" on={o.hard_subs} set={(v) => set("hard_subs", v)} />
+        {o.hard_subs && (
+          <>
+            <Field label="Ngôn ngữ phụ đề gốc">
+              <input className="o-nhap" value={o.hard_sub_lang ?? ""} placeholder="Giống tiếng nói" onChange={(e) => set("hard_sub_lang", e.target.value || null)} />
+            </Field>
+            <CongTac nhan="Che phụ đề gốc" on={!!o.cover} set={(v) => set("cover", v ? { mode: "blur", position: "bottom", height: 0.16, auto: true } : null)} full={false} />
+            {o.cover && (
+              <>
+                <Field label="Cách che">
+                  <select className="o-nhap" value={o.cover.mode} onChange={(e) => set("cover", { ...o.cover!, mode: e.target.value as "box" | "blur" })}>
+                    <option value="blur">Xoá (delogo)</option>
+                    <option value="box">Hộp đen</option>
+                  </select>
+                </Field>
+                <CongTac nhan="Tự dò vị trí phụ đề từng lúc" on={o.cover.auto} set={(v) => set("cover", { ...o.cover!, auto: v })} full={false} />
+                <Field label="Vị trí dải che (khi không dò được)">
+                  <select className="o-nhap" value={o.cover.position} onChange={(e) => set("cover", { ...o.cover!, position: e.target.value as "bottom" })}>
+                    <option value="bottom">Dưới</option>
+                    <option value="middle">Giữa</option>
+                    <option value="top">Trên</option>
+                  </select>
+                </Field>
+                <Field label={`Cao dải che (${Math.round(o.cover.height * 100)}%)`}>
+                  <input type="range" min={0.05} max={0.5} step={0.01} value={o.cover.height} onChange={(e) => set("cover", { ...o.cover!, height: Number(e.target.value) })} className="w-full accent-[var(--btn)]" />
+                </Field>
+              </>
+            )}
+          </>
+        )}
+        {!goc && o.burn_subs && (
+          <>
+            <div className="col-span-2 nhan-nho pt-1">Kiểu phụ đề in trên hình</div>
+            <Field label="Font">
+              <select className="o-nhap" value={ss.font} onChange={(e) => setSs({ font: e.target.value })}>
+                {FONT.map((f) => (
+                  <option key={f}>{f}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Cỡ chữ (% cạnh ngắn)">
+              <So v={ss.size} set={(n) => setSs({ size: n })} min={2} max={12} step={0.5} />
+            </Field>
+            <Field label="Màu chữ · viền">
+              <div className="flex gap-2">
+                <input type="color" className="h-9 w-14 rounded border border-line bg-surface-2" value={ss.color} onChange={(e) => setSs({ color: e.target.value.toUpperCase() })} />
+                <input type="color" className="h-9 w-14 rounded border border-line bg-surface-2" value={ss.outline_color} onChange={(e) => setSs({ outline_color: e.target.value.toUpperCase() })} />
+                <So v={ss.outline} set={(n) => setSs({ outline: n })} min={0} max={6} step={0.5} className="w-20" />
+              </div>
+            </Field>
+            <Field label="Vị trí · cách mép (%)">
+              <div className="flex gap-2">
+                <select className="o-nhap" value={ss.position} onChange={(e) => setSs({ position: e.target.value as "bottom" })}>
+                  <option value="bottom">Dưới</option>
+                  <option value="middle">Giữa</option>
+                  <option value="top">Trên</option>
+                </select>
+                <So v={ss.margin} set={(n) => setSs({ margin: n })} min={0} max={40} className="w-20" />
+              </div>
+            </Field>
+            <CongTac nhan="Chữ đậm" on={ss.bold} set={(v) => setSs({ bold: v })} full={false} />
+            <CongTac nhan="Nền hộp sau chữ" on={ss.box} set={(v) => setSs({ box: v })} full={false} />
+          </>
+        )}
+      </Muc>
+
+      <Muc ten="Chỉnh sửa tự động" tom={ae ? [ae.trim_start || ae.trim_end ? "cắt đầu/cuối" : "", ae.logo ? "logo" : "", ae.watermark ? "watermark" : "", ae.regions?.length ? `${ae.regions.length} vùng che` : "", ae.cover_corners ? "che góc" : "", ae.cover_texts?.length ? "che chữ" : "", ae.format !== "original" ? ae.format : ""].filter(Boolean).join(" · ") || "bật" : "tắt"}>
+        <CongTac nhan="Bật chỉnh sửa tự động sau khi dựng" on={!!ae} set={(v) => set("auto_edit", v ? { ...AUTO_EDIT_MAC_DINH } : null)} />
+        {ae && (
+          <>
+            <Field label="Cắt bỏ đầu (giây)">
+              <So v={ae.trim_start} set={(n) => setAe({ trim_start: n })} min={0} max={600} />
+            </Field>
+            <Field label="Cắt bỏ cuối (giây)">
+              <So v={ae.trim_end} set={(n) => setAe({ trim_end: n })} min={0} max={600} />
+            </Field>
+            <Field label="Khung hình xuất">
+              <select className="o-nhap" value={ae.format} onChange={(e) => setAe({ format: e.target.value as "original" })}>
+                <option value="original">Giữ nguyên</option>
+                <option value="reels">Dọc 9:16 (Reels / Shorts)</option>
+                <option value="youtube">Ngang 16:9</option>
+                <option value="square">Vuông 1:1</option>
+              </select>
+            </Field>
+            {ae.format !== "original" && (
+              <Field label="Cách lấp khung">
+                <select className="o-nhap" value={ae.fit} onChange={(e) => setAe({ fit: e.target.value as "blur" })}>
+                  <option value="blur">Nền mờ</option>
+                  <option value="crop">Cắt cho đầy</option>
+                  <option value="pad">Viền đen</option>
+                </select>
+              </Field>
+            )}
+            <CongTac nhan="Chèn logo" on={!!ae.logo} set={(v) => setAe({ logo: v ? { position: "br", size: 15, opacity: 1 } : null })} />
+            {ae.logo && (
+              <>
+                <Field label="Logo">
+                  <select className="o-nhap" value={ae.logo.file ?? ""} onChange={(e) => setAe({ logo: { ...ae.logo!, file: e.target.value || undefined } })}>
+                    <option value="">Logo mặc định (tab Chỉnh sửa)</option>
+                    {(logos.data?.logos ?? []).map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.ten}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Góc">
+                  <select className="o-nhap" value={ae.logo.position} onChange={(e) => setAe({ logo: { ...ae.logo!, position: e.target.value as Vi } })}>
+                    {GOC.map((g) => (
+                      <option key={g.v} value={g.v}>
+                        {g.nhan}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Cỡ (% chiều rộng)">
+                  <So v={ae.logo.size} set={(n) => setAe({ logo: { ...ae.logo!, size: n } })} min={3} max={60} />
+                </Field>
+                <Field label={`Độ đậm (${Math.round(ae.logo.opacity * 100)}%)`}>
+                  <input type="range" min={0.1} max={1} step={0.05} value={ae.logo.opacity} onChange={(e) => setAe({ logo: { ...ae.logo!, opacity: Number(e.target.value) } })} className="w-full accent-[var(--btn)]" />
+                </Field>
+              </>
+            )}
+            <CongTac nhan="Chèn chữ watermark" on={!!ae.watermark} set={(v) => setAe({ watermark: v ? { text: "AutoReup", font: "Arial", color: "#FFFFFF", outline_color: "#000000", outline: 2, bold: true, x: 0.04, y: 0.95, size: 25, opacity: 0.8, move_every_min: null } : null })} />
+            {ae.watermark && (
+              <>
+                <Field label="Nội dung">
+                  <input className="o-nhap" value={ae.watermark.text} maxLength={80} onChange={(e) => setAe({ watermark: { ...ae.watermark!, text: e.target.value } })} />
+                </Field>
+                <Field label="Cỡ (% chiều rộng) · độ đậm">
+                  <div className="flex gap-2">
+                    <So v={ae.watermark.size} set={(n) => setAe({ watermark: { ...ae.watermark!, size: n } })} min={3} max={80} />
+                    <So v={ae.watermark.opacity} set={(n) => setAe({ watermark: { ...ae.watermark!, opacity: n } })} min={0.1} max={1} step={0.05} />
+                  </div>
+                </Field>
+                <Field label="Vị trí ngang · dọc (0–1)">
+                  <div className="flex gap-2">
+                    <So v={ae.watermark.x} set={(n) => setAe({ watermark: { ...ae.watermark!, x: n } })} min={0} max={1} step={0.01} />
+                    <So v={ae.watermark.y} set={(n) => setAe({ watermark: { ...ae.watermark!, y: n } })} min={0} max={1} step={0.01} />
+                  </div>
+                </Field>
+                <Field label="Dời chỗ mỗi (phút, 0 = đứng yên)">
+                  <input type="number" className="o-nhap so" min={0} max={60} value={ae.watermark.move_every_min ?? ""} placeholder="Mặc định" onChange={(e) => setAe({ watermark: { ...ae.watermark!, move_every_min: e.target.value === "" ? null : Number(e.target.value) } })} />
+                </Field>
+              </>
+            )}
+            <CongTac nhan="Che mọi chữ ở các góc chỉ định" goiY="Tự dò chữ (tên kênh, logo chữ) ở góc rồi che đúng chỗ có chữ" on={!!ae.cover_corners} set={(v) => setAe({ cover_corners: v ? { corners: ["tl", "tr"], w: 0.35, h: 0.15, mode: "blur" } : null })} />
+            {ae.cover_corners && (
+              <>
+                <Field label="Các góc" className="col-span-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {GOC.map((g) => {
+                      const on = ae.cover_corners!.corners.includes(g.v);
+                      return (
+                        <button key={g.v} type="button" onClick={() => { const c = on ? ae.cover_corners!.corners.filter((x) => x !== g.v) : [...ae.cover_corners!.corners, g.v]; if (c.length) setAe({ cover_corners: { ...ae.cover_corners!, corners: c } }); }} className={cn("rounded-full border px-2.5 py-0.5 text-[12px]", on ? "border-accent/60 bg-accent-soft text-accent-fg" : "border-line text-muted")}>
+                          {g.nhan}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Field>
+                <Field label="Ô dò: rộng · cao (tỉ lệ)">
+                  <div className="flex gap-2">
+                    <So v={ae.cover_corners.w} set={(n) => setAe({ cover_corners: { ...ae.cover_corners!, w: n } })} min={0.1} max={0.6} step={0.01} />
+                    <So v={ae.cover_corners.h} set={(n) => setAe({ cover_corners: { ...ae.cover_corners!, h: n } })} min={0.05} max={0.4} step={0.01} />
+                  </div>
+                </Field>
+                <Field label="Cách che">
+                  <select className="o-nhap" value={ae.cover_corners.mode} onChange={(e) => setAe({ cover_corners: { ...ae.cover_corners!, mode: e.target.value as "blur" } })}>
+                    <option value="blur">Xoá</option>
+                    <option value="box">Hộp đen</option>
+                  </select>
+                </Field>
+              </>
+            )}
+            <Field label="Che chữ theo nội dung (mỗi dòng một chữ, tối đa 3)" className="col-span-2" hint="Tự dò chữ này trên hình (OCR) rồi xoá; chữ đè thay thế chỉnh ở mục Nâng cao">
+              <textarea
+                className="o-nhap h-16 py-2"
+                value={(ae.cover_texts ?? []).map((t) => t.text).join("\n")}
+                onChange={(e) => {
+                  const dong = e.target.value.split("\n").slice(0, 3);
+                  setAe({ cover_texts: dong.map((t, i) => ({ ...(ae.cover_texts?.[i] ?? { mode: "blur" as const }), text: t })).filter((t) => t.text.trim().length >= 2 || e.target.value.endsWith("\n")) });
+                }}
+              />
+            </Field>
+            <div className="col-span-2 flex items-center gap-2 rounded-md border border-line bg-surface-2/60 px-3 py-2 text-[12px] text-muted">
+              Vùng che vẽ tay: <b className="text-fg">{ae.regions?.length ?? 0}</b> · khung cắt: <b className="text-fg">{ae.crop ? "có" : "không"}</b>. Vẽ / kéo thả trên khung demo:
+              <a className="ml-auto inline-flex items-center gap-1 text-accent hover:underline" href={legacy(`schedule.html?wf=${encodeURIComponent(w.name)}`)} target="_blank" rel="noreferrer">
+                Mở khung demo <ExternalLink className="size-3" />
+              </a>
+            </div>
+          </>
+        )}
+      </Muc>
+
+      <Muc ten="Thành phẩm" tom={[o.save_product ? "lưu vào Kho" : "không lưu", o.rewrite_meta && goc ? "viết lại tên" : "", o.hashtags ? "hashtag" : "không hashtag", o.new_cover ? (o.cover_style === "nhan_vat" ? "ảnh bìa ghép nhân vật" : "ảnh bìa mới") : "", o.thumb_vi ? "ảnh bìa Việt" : ""].filter(Boolean).join(" · ")}>
+        <CongTac nhan="Lưu thành phẩm vào Kho" goiY="Cần để tầng Studio đăng được" on={o.save_product} set={(v) => set("save_product", v)} />
+        {goc && o.save_product && <CongTac nhan="Viết lại tên và mô tả bằng AI" on={o.rewrite_meta} set={(v) => set("rewrite_meta", v)} />}
+        {o.save_product && (!goc || o.rewrite_meta) && <CongTac nhan="Gợi ý hashtag bằng AI và gắn vào bài đăng" on={o.hashtags} set={(v) => set("hashtags", v)} />}
+        {o.save_product && <CongTac nhan="Tạo ảnh bìa mới bằng AI" goiY="Gemini (dự phòng Meta AI) làm mới ảnh bìa gốc kèm tên thành phẩm" on={o.new_cover} set={(v) => set("new_cover", v)} />}
+        {o.save_product && o.new_cover && (
+          <Field label="Kiểu ảnh bìa mới" className="col-span-2">
+            <Seg
+              value={o.cover_style ?? "goc"}
+              onChange={(v) => set("cover_style", v === "nhan_vat" ? "nhan_vat" : null)}
+              items={[
+                { value: "goc", label: "Làm mới ảnh bìa gốc" },
+                { value: "nhan_vat", label: "Ghép 2–3 nhân vật từ video" },
+              ]}
+            />
+          </Field>
+        )}
+        {o.save_product && !o.new_cover && <CongTac nhan="Ảnh bìa tiếng Việt (thay chữ Trung trên ảnh bìa gốc)" on={o.thumb_vi} set={(v) => set("thumb_vi", v)} />}
+        <p className="col-span-2 text-[11.5px] text-subtle">Quy trình chỉ xử lý video; việc đăng là của tầng Studio (Dây chuyền khép kín → Khép kín, hoặc Việc lịch → Studio).</p>
+      </Muc>
+
+      <Muc ten="Nâng cao: toàn bộ tuỳ chọn (JSON)" tom="sửa trực tiếp mọi trường, kể cả giọng riêng từng giới, vùng che, chữ đè">
+        <textarea
+          className="col-span-2 h-80 w-full rounded-md border border-line bg-surface-2 p-3 font-mono text-[11.5px] leading-5 focus:border-accent focus:outline-none"
+          value={json}
+          spellCheck={false}
+          onChange={(e) => {
+            setJson(e.target.value);
+            try {
+              const moi = JSON.parse(e.target.value);
+              tuJson.current = true;
+              setO(moi);
+              setJsonLoi("");
+            } catch (er) {
+              setJsonLoi((er as Error).message);
+            }
+          }}
+        />
+        {jsonLoi && <p className="col-span-2 text-[12px] text-err">JSON chưa hợp lệ: {jsonLoi}</p>}
+      </Muc>
+
+      <div className="sticky -bottom-4 -mx-5 -mb-4 flex items-center justify-end gap-2 border-t border-line bg-surface px-5 py-3">
+        {jsonLoi && <Badge tone="err" className="mr-auto">JSON lỗi: chưa lưu được</Badge>}
+        <Button variant="ghost" onClick={onClose}>
+          Huỷ
+        </Button>
+        <Button variant="primary" loading={dangLuu} disabled={!ten.trim() || !!jsonLoi || !o.langs?.length} onClick={luu}>
+          Lưu quy trình
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function SuaQuyTrinh({ w, onClose }: { w: QuyTrinh | null; onClose: () => void }) {
+  return (
+    <Dialog open={!!w} onClose={onClose} side size="xl" sticky title={w ? `Sửa quy trình: ${w.name}` : ""} sub="Thay đổi áp dụng cho các lần chạy sau; video đã xử lý chỉ làm lại những bước có tuỳ chọn đổi.">
+      {w && <NoiDungSua key={w.id} w={w} onClose={onClose} />}
+    </Dialog>
+  );
+}

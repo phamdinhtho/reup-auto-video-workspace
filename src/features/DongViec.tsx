@@ -1,12 +1,12 @@
 // Một dòng việc lịch: công tắc, tên, lịch, kết quả lần cuối, thao tác. Dùng ở Dây chuyền và Việc lịch.
-import { ExternalLink, ListX, Pencil, Play, Trash2 } from "lucide-react";
+import { Link } from "react-router";
+import { ListX, Pencil, Play, Trash2 } from "lucide-react";
 import { laLichQuyTrinh, type ViecBatKy, type ViecLich } from "@/api/types";
 import { useThaoTac } from "@/api/thao-tac";
 import { NHAN_LOAI, NHAN_TANG, keTiep, ketQuaViec, LOAI_CONG_KHAI, moTaLich } from "@/api/viec";
 import { cn } from "@/lib/cn";
-import { legacy } from "@/lib/env";
 import { gio } from "@/lib/format";
-import { Badge, Button, Dot, IconButton, IconLink, Switch, Tag } from "@/components/ui/core";
+import { Badge, Button, Dot, IconButton, Switch, Tag } from "@/components/ui/core";
 
 export function KetQuaO({ v }: { v: ViecBatKy }) {
   const kq = laLichQuyTrinh(v)
@@ -52,9 +52,9 @@ export function DongViec({ v, onSua, hienTang, gon }: { v: ViecBatKy; onSua?: (v
           <Button size="xs" icon={<Play className="size-3.5" />} onClick={() => tt.chayQuyTrinh(v.id, v.ten)}>
             Chạy
           </Button>
-          <IconLink label="Bật / tắt lịch và sửa quy trình (giao diện cũ)" href={legacy(`schedule.html?wf=${encodeURIComponent(v.ten)}`)}>
-            <ExternalLink className="size-3.5" />
-          </IconLink>
+          <Link to={`/quy-trinh?sua=${encodeURIComponent(v.id)}`} title="Bật / tắt lịch và sửa quy trình" className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-fg">
+            <Pencil className="size-3.5" />
+          </Link>
         </div>
       </div>
     );

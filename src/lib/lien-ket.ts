@@ -14,6 +14,13 @@ export function chuyenLienKet(href: string | null | undefined): { to?: string; h
   if (trang === "tang.html") return { to: "/day-chuyen" };
   if (trang === "" || trang === "index.html") return { to: "/" };
   if (trang === "noi-dang.html") return { to: "/dang" };
+  if (trang === "schedule.html") return { to: "/quy-trinh" };
+  if (trang === "saved.html") return { to: "/kenh" };
+  if (trang === "log.html") return { to: "/nhat-ky" };
+  if (trang === "health.html") return { to: "/kiem-tra" };
+  if (trang === "ai.html") return { to: "/ai" };
+  if (trang === "reels.html") return { to: "/reels" };
+  if (trang === "noi-dung.html") return { to: "/noi-dung" };
   if (trang === "library.html" && !u.searchParams.get("open") && !u.hash) return { to: "/kho" };
   return { href: legacy(href) };
 }

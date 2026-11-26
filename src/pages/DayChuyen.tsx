@@ -2,14 +2,14 @@
 // Bấm hàng mở ngăn chi tiết: lý do từng khâu, gợi ý sửa của server, việc lịch của khâu (bật / chạy / sửa), nút Khép kín.
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArrowRight, ChevronRight, ExternalLink, Link2, Play, Plus, RotateCcw, Workflow } from "lucide-react";
+import { ArrowRight, ChevronRight, Link2, Play, Plus, RotateCcw, Workflow } from "lucide-react";
 import { useDieuPhoi, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import { laLichQuyTrinh, type HanhDong, type Khau, type QuyTrinhLon, type Tang, type ViecLich } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { legacy } from "@/lib/env";
 import { gio, so } from "@/lib/format";
-import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, LinkButton, PageHeader, Seg, SkeletonRows, Tag } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, PageHeader, Seg, SkeletonRows, Tag } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 import { NHAN_KHAU, TONE_BORDER_L, toneKhau } from "@/components/ui/tone";
 import { VongKhepKin } from "@/components/VongKhepKin";
@@ -150,9 +150,9 @@ function ChiTiet({ q, onTao, onSua, onKhepKin }: { q: QuyTrinhLon; onTao: (tang:
           <Link to={`/ket-qua?qt=${encodeURIComponent(q.ten)}`} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 text-[12.5px] font-medium hover:border-line-strong">
             Kết quả video
           </Link>
-          <LinkButton href={legacy(`schedule.html?wf=${encodeURIComponent(q.ten)}`)} icon={<ExternalLink className="size-3.5" />} className="h-8">
+          <Link to={`/quy-trinh?sua=${encodeURIComponent(q.id)}`} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 text-[12.5px] font-medium hover:border-line-strong">
             Cấu hình quy trình
-          </LinkButton>
+          </Link>
         </div>
       </div>
       <p className="rounded-lg border border-line bg-surface-2 px-3.5 py-2.5 text-[13px] leading-5">{q.ly_do}</p>
