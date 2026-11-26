@@ -26,7 +26,7 @@ Trình duyệt của người dùng là Microsoft Edge, kết nối với Claude
 
 ## Giao diện AutoReup tách thành `autoreup-web/` (React), đặt CẠNH `autoreup/` (26/11/2026)
 
-Người dùng: "nâng cấp giao diện autoreup chuyên nghiệp ... quy trình tự động khép kín ... có thể tách giao diện ra làm autoreup-web", rồi "dùng công nghệ react". `autoreup-web/` là repo riêng (Vite + React + TypeScript), chỉ gọi API của AutoReup qua proxy `/api` → `127.0.0.1:8000`; giao diện cũ `autoreup/public/` vẫn chạy và là nơi chứa các công cụ chưa chuyển.
+Người dùng: "nâng cấp giao diện autoreup chuyên nghiệp ... quy trình tự động khép kín ... có thể tách giao diện ra làm autoreup-web", rồi "dùng công nghệ react". `autoreup-web/` là repo riêng (Vite + React + TypeScript), chỉ gọi API của AutoReup qua proxy `/api` → `127.0.0.1:8000`; ban đầu giao diện cũ `autoreup/public/` chạy song song, tới cuối ngày đã chuyển hết tính năng và GỠ hẳn `public/` (người dùng: "vậy xóa giao diện cũ"), nên giờ `autoreup-web` là giao diện duy nhất: phải chạy cả hai project mới có giao diện.
 
 - **Why đặt cạnh mà không đặt trong `autoreup/`:** server `--reload` của AutoReup theo dõi cả thư mục `autoreup/` và từng cắt ngang quy trình đang chạy; `node_modules` trong đó sẽ làm nặng bộ theo dõi và dễ gây khởi động lại.
 - **How to apply:** chạy AutoReup trước rồi `autoreup-web\run-windows.bat` (cổng 5173). Sửa hiển thị thì sửa `autoreup-web/`; logic, dữ liệu, API mới thì sửa `autoreup/` (rồi cập nhật `autoreup-web/src/api/types.ts`). Kiểm giao diện trên dữ liệu thật bằng `AUTOREUP_READONLY=1` (proxy chặn mọi thao tác ghi). Chi tiết ở `autoreup-web/MEMORY.md`.
