@@ -8,7 +8,7 @@ import { useThaoTac } from "@/api/thao-tac";
 import { laLichQuyTrinh, type HanhDong, type Khau, type QuyTrinhLon, type Tang, type ViecLich } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { gio, so } from "@/lib/format";
-import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, PageHeader, Seg, SkeletonRows, Tag } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, PageHeader, Seg, SkeletonRows, Tag, Xoay } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 import { NHAN_KHAU, TONE_BORDER_L, toneKhau } from "@/components/ui/tone";
 import { VongKhepKin } from "@/components/VongKhepKin";
@@ -50,13 +50,22 @@ function SoKhau({ k }: { k: Khau }) {
   );
 }
 
-function OKhau({ k, chay }: { k: Khau; chay?: boolean }) {
-  const tone = chay && k.ma === "xu_ly" ? "run" : toneKhau(k.trang_thai);
+// Khâu đang chạy ngay lúc này: Xử lý theo cờ của quy trình / khâu, Đăng khi có video đang đăng, khâu nào cũng tính khi một việc lịch của nó đang chạy.
+const NHAN_CHAY: Record<Khau["ma"], string> = { lay_video: "Đang lấy video", xu_ly: "Đang xử lý", dang: "Đang đăng" };
+function khauDangChay(k: Khau, q: QuyTrinhLon): boolean {
+  if (k.ma === "xu_ly" && (q.dang_chay || k.so.dang_chay === true)) return true;
+  if (k.ma === "dang" && Number(k.so.dang_dang) > 0) return true;
+  return k.viec.some((v) => (laLichQuyTrinh(v) ? v.dang_chay : v.lan_cuoi?.trang_thai === "chay"));
+}
+const coKhauChay = (q: QuyTrinhLon) => q.khau.some((k) => khauDangChay(k, q));
+
+function OKhau({ k, chay }: { k: Khau; chay: boolean }) {
+  const tone = chay ? "run" : toneKhau(k.trang_thai);
   return (
-    <div className={cn("min-w-0 border-l-2 pl-3", TONE_BORDER_L[tone])}>
+    <div className={cn("min-w-0 border-l-2 pl-3", TONE_BORDER_L[tone], chay && "-my-1.5 rounded-r-md bg-run/8 py-1.5 pr-2")}>
       <div className="mb-1 flex items-center gap-1.5">
-        <Badge tone={tone} dot pulse={tone === "run"}>
-          {tone === "run" ? "Đang chạy" : NHAN_KHAU[k.trang_thai]}
+        <Badge tone={tone} dot spin={chay} className={cn(chay && "font-semibold")}>
+          {chay ? NHAN_CHAY[k.ma] : NHAN_KHAU[k.trang_thai]}
         </Badge>
         {!k.tu_dong && <Tag title="Khâu này chưa có việc lịch nào đang bật">Chưa tự động</Tag>}
       </div>
@@ -69,19 +78,23 @@ function OKhau({ k, chay }: { k: Khau; chay?: boolean }) {
 }
 
 function HangQuyTrinh({ q, onMo, onKhepKin }: { q: QuyTrinhLon; onMo: () => void; onKhepKin: () => void }) {
-  const tone = q.dang_chay ? "run" : toneKhau(q.trang_thai);
+  const chay = coKhauChay(q);
+  const tone = chay ? "run" : toneKhau(q.trang_thai);
   return (
     <div
       role="button"
       tabIndex={0}
       onClick={onMo}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onMo())}
-      className="group grid cursor-pointer grid-cols-[minmax(220px,1.25fr)_repeat(3,minmax(0,1fr))_150px] items-start gap-4 px-4 py-3.5 transition-colors hover:bg-surface-2"
+      className={cn(
+        "group relative grid cursor-pointer grid-cols-[minmax(220px,1.25fr)_repeat(3,minmax(0,1fr))_150px] items-start gap-4 px-4 py-3.5 transition-colors",
+        chay ? "bg-run/5 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-run hover:bg-run/10" : "hover:bg-surface-2",
+      )}
     >
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          <Dot tone={tone} pulse={q.dang_chay} />
-          <span className="truncate text-[13.5px] font-semibold text-fg group-hover:text-accent-fg" title={q.ten}>
+          {chay ? <Xoay className="-mx-[3px]" /> : <Dot tone={tone} />}
+          <span className={cn("truncate text-[13.5px] font-semibold group-hover:text-accent-fg", chay ? "text-run" : "text-fg")} title={q.ten}>
             {q.ten}
           </span>
         </div>
@@ -100,7 +113,7 @@ function HangQuyTrinh({ q, onMo, onKhepKin }: { q: QuyTrinhLon; onMo: () => void
         )}
       </div>
       {q.khau.map((k) => (
-        <OKhau key={k.ma} k={k} chay={q.dang_chay} />
+        <OKhau key={k.ma} k={k} chay={khauDangChay(k, q)} />
       ))}
       <div className="flex flex-col items-end gap-2">
         <Badge tone={q.tu_dong.du ? "ok" : "warn"}>{q.tu_dong.du ? "Tự động đủ 3 khâu" : `Thiếu ${q.tu_dong.thieu.length} khâu`}</Badge>
@@ -135,8 +148,8 @@ function ChiTiet({ q, onTao, onSua, onKhepKin }: { q: QuyTrinhLon; onTao: (tang:
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={q.dang_chay ? "run" : toneKhau(q.trang_thai)} dot pulse={q.dang_chay}>
-          {q.dang_chay ? "Đang xử lý" : NHAN_KHAU[q.trang_thai]}
+        <Badge tone={coKhauChay(q) ? "run" : toneKhau(q.trang_thai)} dot spin={coKhauChay(q)}>
+          {coKhauChay(q) ? q.khau.filter((k) => khauDangChay(k, q)).map((k) => NHAN_CHAY[k.ma]).join(" · ") : NHAN_KHAU[q.trang_thai]}
         </Badge>
         <Badge tone={q.tu_dong.du ? "ok" : "warn"}>{q.tu_dong.du ? "Tự động đủ 3 khâu" : `Chưa tự động: ${q.tu_dong.thieu.join(", ")}`}</Badge>
         <div className="ml-auto flex flex-wrap gap-1.5">
@@ -165,14 +178,15 @@ function ChiTiet({ q, onTao, onSua, onKhepKin }: { q: QuyTrinhLon; onTao: (tang:
       )}
       <div className="space-y-3">
         {q.khau.map((k, i) => {
-          const tone = q.dang_chay && k.ma === "xu_ly" ? "run" : toneKhau(k.trang_thai);
+          const chay = khauDangChay(k, q);
+          const tone = chay ? "run" : toneKhau(k.trang_thai);
           return (
             <section key={k.ma} className={cn("overflow-hidden rounded-lg border border-l-2 border-line", TONE_BORDER_L[tone])}>
-              <header className="flex flex-wrap items-center gap-2.5 border-b border-line bg-surface-2 px-3.5 py-2.5">
+              <header className={cn("flex flex-wrap items-center gap-2.5 border-b border-line px-3.5 py-2.5", chay ? "bg-run/8" : "bg-surface-2")}>
                 <span className="text-[13px] text-subtle">{ICON_STT[i]}</span>
                 <span className="text-[13.5px] font-semibold">{k.ten}</span>
-                <Badge tone={tone} dot pulse={tone === "run"}>
-                  {tone === "run" ? "Đang chạy" : NHAN_KHAU[k.trang_thai]}
+                <Badge tone={tone} dot spin={chay} className={cn(chay && "font-semibold")}>
+                  {chay ? NHAN_CHAY[k.ma] : NHAN_KHAU[k.trang_thai]}
                 </Badge>
                 {!k.tu_dong && <Tag>Chưa tự động</Tag>}
                 <div className="ml-auto">
@@ -236,6 +250,7 @@ export function DayChuyen() {
   const mo = ds.find((q) => q.id === moId) ?? null;
   const khepKin = ds.find((q) => q.id === khepKinId) ?? null;
   const dem = dp.data?.dem;
+  const soChay = ds.filter(coKhauChay).length;
 
   const moChiTiet = (id: string | null) => {
     setMoId(id);
@@ -262,7 +277,21 @@ export function DayChuyen() {
           <CardHeader
             icon={<Workflow className="size-4" />}
             title="Bảng dây chuyền"
-            sub={dp.data ? `${ds.length} quy trình lớn · cập nhật ${gio(dp.data.luc)}` : "Đang tải..."}
+            sub={
+              dp.data ? (
+                <span className="inline-flex flex-wrap items-center gap-x-1.5">
+                  {ds.length} quy trình lớn
+                  {soChay > 0 && (
+                    <span className="inline-flex items-center gap-1 font-medium text-run">
+                      · <Xoay nho /> {soChay} đang chạy
+                    </span>
+                  )}
+                  · cập nhật {gio(dp.data.luc)}
+                </span>
+              ) : (
+                "Đang tải..."
+              )
+            }
             actions={
               <Seg
                 value={loc}

@@ -6,7 +6,7 @@ import { useThaoTac } from "@/api/thao-tac";
 import { NHAN_LOAI, NHAN_TANG, keTiep, ketQuaViec, LOAI_CONG_KHAI, moTaLich } from "@/api/viec";
 import { cn } from "@/lib/cn";
 import { gio } from "@/lib/format";
-import { Badge, Button, Dot, IconButton, Switch, Tag } from "@/components/ui/core";
+import { Badge, Button, Dot, IconButton, Switch, Tag, Xoay } from "@/components/ui/core";
 
 export function KetQuaO({ v }: { v: ViecBatKy }) {
   const kq = laLichQuyTrinh(v)
@@ -20,8 +20,8 @@ export function KetQuaO({ v }: { v: ViecBatKy }) {
   return (
     <div className="min-w-0">
       <div className="flex items-center gap-1.5 text-[12.5px]">
-        <Dot tone={dangChay ? "run" : kq.tone} pulse={dangChay} />
-        <span className="font-medium text-fg">{dangChay ? "Đang chạy" : kq.text}</span>
+        {dangChay ? <Xoay nho /> : <Dot tone={kq.tone} />}
+        <span className={cn("font-medium", dangChay ? "text-run" : "text-fg")}>{dangChay ? "Đang chạy" : kq.text}</span>
         {v.lan_cuoi?.bat_dau ? <span className="text-subtle">· {gio(v.lan_cuoi.bat_dau)}</span> : null}
       </div>
       {kq.msg && (

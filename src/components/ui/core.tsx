@@ -102,10 +102,15 @@ export function Dot({ tone = "idle", pulse, className }: { tone?: Tone; pulse?: 
   return <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", TONE_DOT[tone], pulse && "nhip", className)} />;
 }
 
-export function Badge({ tone = "idle", children, className, dot, pulse, title }: { tone?: Tone; children: ReactNode; className?: string; dot?: boolean; pulse?: boolean; title?: string }) {
+/** Vòng xoay "đang chạy" (dùng thay chấm trạng thái ở chỗ cần nổi bật; tắt chuyển động khi người dùng chọn giảm chuyển động). */
+export function Xoay({ nho, className }: { nho?: boolean; className?: string }) {
+  return <Loader2 aria-hidden className={cn("shrink-0 animate-spin text-run motion-reduce:animate-none", nho ? "size-3" : "size-3.5", className)} />;
+}
+
+export function Badge({ tone = "idle", children, className, dot, pulse, spin, title }: { tone?: Tone; children: ReactNode; className?: string; dot?: boolean; pulse?: boolean; spin?: boolean; title?: string }) {
   return (
     <span title={title} className={cn("inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-full border px-2 text-[11.5px] font-medium whitespace-nowrap", TONE_SOFT[tone], className)}>
-      {dot && <Dot tone={tone} pulse={pulse} className="size-1.5" />}
+      {spin ? <Xoay nho /> : dot && <Dot tone={tone} pulse={pulse} className="size-1.5" />}
       {children}
     </span>
   );
