@@ -6,7 +6,6 @@ import { useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, ExternalLink, Languages, Plus, Search, Star, Trash2, X } from "lucide-react";
 import { ApiError, del, enc, get, post } from "@/lib/api";
-import { legacy } from "@/lib/env";
 import { gio, ngayGio, so, tuongDoi } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import type { KenhDaLuu as Kenh } from "@/api/types";
@@ -386,11 +385,6 @@ export function KenhDaLuu() {
       <PageHeader
         title="Kênh đã lưu"
         sub="Kênh nguồn của dây chuyền. Xem video của kênh, chọn video để lưu vào Kho, hoặc lưu N video mới nhất; việc lưu chạy nền trên máy chủ."
-        actions={
-          <a href={legacy("saved.html")} target="_blank" rel="noreferrer" className="text-[12px] text-subtle hover:text-muted">
-            Bản cũ
-          </a>
-        }
       />
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
         <Card className="self-start overflow-hidden lg:sticky lg:top-[76px]">

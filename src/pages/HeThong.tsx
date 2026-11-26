@@ -1,12 +1,28 @@
 // AI & hệ thống: từng AI làm việc gì và có sẵn sàng không, máy và công cụ, trình duyệt dùng chung, cơ sở dữ liệu, lỗi gần đây.
-import { Bot, Database, ExternalLink, Globe, HardDriveDownload, ScrollText, ServerCog } from "lucide-react";
+import type { ReactNode } from "react";
+import { Bot, Database, Globe, HardDriveDownload, ScrollText, ServerCog } from "lucide-react";
+import { Link } from "react-router";
+import { chuyenLienKet } from "@/lib/lien-ket";
 import { useCsdl, useLoiAiTomTat, useNhatKyLoi, useQuanTri, useTrinhDuyet } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import { cn } from "@/lib/cn";
-import { legacy } from "@/lib/env";
 import { dungLuong, gio, ngayGio, rutGon, so, tuongDoi } from "@/lib/format";
-import { Badge, Button, Card, CardHeader, Dot, Empty, LinkButton, PageHeader, SkeletonRows, Tag } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, Empty, PageHeader, SkeletonRows, Tag } from "@/components/ui/core";
 import { NHAN_AI, toneAi, toneHeThong } from "@/components/ui/tone";
+
+/** Link do server gợi ý (href kiểu "ai.html#..."): có trang React thì chuyển sang, không thì mở giao diện cũ. */
+function LienKetServer({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
+  const l = chuyenLienKet(href);
+  return l.to ? (
+    <Link to={l.to} className={className}>
+      {children}
+    </Link>
+  ) : (
+    <a href={l.href} target="_blank" rel="noreferrer" className={className}>
+      {children}
+    </a>
+  );
+}
 
 export function HeThong() {
   const qt = useQuanTri();
@@ -24,12 +40,12 @@ export function HeThong() {
         sub="Dây chuyền chỉ chạy trơn khi các AI đang dùng đã đăng nhập và máy đủ chỗ. Đỏ = việc cần AI đó sẽ lỗi."
         actions={
           <>
-            <LinkButton href={legacy("ai.html")} icon={<ExternalLink className="size-3.5" />} className="h-9 px-3 text-[13px]">
+            <Link to="/ai" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong">
               Cài đặt AI
-            </LinkButton>
-            <LinkButton href={legacy("health.html")} icon={<ExternalLink className="size-3.5" />} className="h-9 px-3 text-[13px]">
+            </Link>
+            <Link to="/kiem-tra" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong">
               Kiểm tra tính năng
-            </LinkButton>
+            </Link>
           </>
         }
       />
@@ -85,9 +101,9 @@ export function HeThong() {
                       <div className="text-[12px] text-muted">{h.chi_tiet}</div>
                     </div>
                     {h.href && (
-                      <a href={legacy(h.href)} target="_blank" rel="noreferrer" className="text-[12px] text-accent hover:underline">
+                      <LienKetServer href={h.href} className="text-[12px] text-accent hover:underline">
                         Mở
-                      </a>
+                      </LienKetServer>
                     )}
                   </li>
                 ))}
@@ -143,9 +159,9 @@ export function HeThong() {
             title="Lỗi gần đây"
             sub="Nhật ký lỗi của quy trình, tải video, đăng bài"
             actions={
-              <LinkButton href={legacy("log.html")} icon={<ExternalLink className="size-3" />}>
+              <Link to="/nhat-ky" className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 text-[12px] font-medium hover:border-line-strong">
                 Nhật ký đầy đủ
-              </LinkButton>
+              </Link>
             }
           />
           {loi.isPending ? (

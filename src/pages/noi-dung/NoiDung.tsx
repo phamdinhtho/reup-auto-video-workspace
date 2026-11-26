@@ -2,7 +2,6 @@
 // đăng lên Page Facebook với nhiều lớp chặn. Năm tab: Bài viết, Page, Prompt, Kết nối & lịch, Nhật ký.
 import { useEffect, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import { legacy } from "@/lib/env";
 import { Badge, Card, Empty, PageHeader, Seg, SkeletonRows } from "@/components/ui/core";
 import { BaiViet } from "./BaiViet";
 import { TabKetNoi, TabNhatKy, TabPage, TabPrompt } from "./CauHinh";
@@ -53,9 +52,6 @@ export function NoiDung() {
               </Badge>
             )}
             {(tq.data?.facebook.chua_nhap ?? 0) > 0 && <Badge tone="accent">{tq.data!.facebook.chua_nhap} Page Facebook chưa nhập</Badge>}
-            <a href={legacy("noi-dung.html")} target="_blank" rel="noreferrer" className="text-[12px] text-subtle hover:text-muted">
-              Bản cũ
-            </a>
           </>
         }
       />

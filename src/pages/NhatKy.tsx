@@ -7,7 +7,6 @@ import { Bot, CheckCheck, ClipboardCopy, RefreshCw, ScrollText, Search, Trash2 }
 import { del, get, post } from "@/lib/api";
 import { saoChep } from "@/lib/clipboard";
 import { ngayGio, so } from "@/lib/format";
-import { legacy } from "@/lib/env";
 import { chuyenLienKet } from "@/lib/lien-ket";
 import type { SuKienLoi } from "@/api/types";
 import { Badge, Button, Card, CardHeader, Empty, ErrorBox, PageHeader, Seg, SkeletonRows, Tag } from "@/components/ui/core";
@@ -245,11 +244,6 @@ export function NhatKy() {
       <PageHeader
         title="Nhật ký lỗi"
         sub="Mọi lỗi ở một chỗ: lỗi khi xử lý video và lỗi của các AI web chat."
-        actions={
-          <a href={legacy("log.html")} target="_blank" rel="noreferrer" className="text-[12px] text-subtle hover:text-muted">
-            Bản cũ
-          </a>
-        }
       />
       <Seg
         className="mb-4"

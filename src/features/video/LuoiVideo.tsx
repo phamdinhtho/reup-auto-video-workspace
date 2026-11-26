@@ -1,10 +1,9 @@
 // Lưới video (Khám phá, Kênh đã lưu) + khung chi tiết một video. Ảnh bìa lấy thẳng từ CDN nền tảng (referrerPolicy no-referrer).
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Check, Copy, Download, ExternalLink, Eye, Film, Loader2, Play, Star } from "lucide-react";
 import { post } from "@/lib/api";
 import { saoChep } from "@/lib/clipboard";
-import { legacy } from "@/lib/env";
 import { dongHo, ngayGio, so } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Badge, Button, Card } from "@/components/ui/core";
@@ -29,9 +28,9 @@ function NutKho({ v, trongKho, dangLuu, onLuu }: { v: VideoThe; trongKho: Record
   const d = dangLuu[v.url];
   if (id)
     return (
-      <a href={legacy(`library.html?open=${id}`)} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center gap-1 rounded-md border border-ok/30 bg-ok/10 px-2 text-[12px] font-medium text-ok">
+      <Link to={`/kho?mo=${encodeURIComponent(id)}`} className="inline-flex h-7 items-center gap-1 rounded-md border border-ok/30 bg-ok/10 px-2 text-[12px] font-medium text-ok" title="Mở video này trong Kho">
         <Check className="size-3.5" /> Trong Kho
-      </a>
+      </Link>
     );
   if (d && !d.loi)
     return (

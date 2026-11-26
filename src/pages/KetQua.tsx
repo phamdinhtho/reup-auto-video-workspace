@@ -1,14 +1,13 @@
 // Kết quả video: mỗi video gốc một dòng (tiến độ bước, nhóm), bên phải là dòng thời gian từng bước, lỗi, thành phẩm vào được hàng chờ Studio.
 import { useDeferredValue, useMemo, useState } from "react";
-import { useSearchParams } from "react-router";
-import { AlertTriangle, CheckCircle2, ChevronDown, ExternalLink, ListChecks, PackageCheck, RotateCcw, Search, ShieldCheck } from "lucide-react";
+import { Link, useSearchParams } from "react-router";
+import { AlertTriangle, CheckCircle2, ChevronDown, ListChecks, PackageCheck, RotateCcw, Search, ShieldCheck } from "lucide-react";
 import { useKetQua, useKetQuaChiTiet } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { KetQuaChiTiet, KetQuaDong, NhomBuoc, NhomKetQua } from "@/api/types";
 import { cn } from "@/lib/cn";
-import { legacy } from "@/lib/env";
 import { dongHo, gio, ngayGio, so, thoiLuong } from "@/lib/format";
-import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, LinkButton, Meter, PageHeader, Seg, Skeleton, SkeletonRows, Tag } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Meter, PageHeader, Seg, Skeleton, SkeletonRows, Tag } from "@/components/ui/core";
 import { NHAN_BUOC, toneBuoc, type Tone } from "@/components/ui/tone";
 
 const NHOM: Record<NhomKetQua, { nhan: string; tone: Tone }> = {
@@ -129,9 +128,9 @@ function ChiTiet({ d }: { d: KetQuaChiTiet }) {
             </Badge>
           )}
           <div className="ml-auto flex gap-1.5">
-            <LinkButton href={legacy(`library.html?open=${d.ma}`)} icon={<ExternalLink className="size-3.5" />}>
+            <Link to={`/kho?mo=${encodeURIComponent(d.ma)}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[12.5px] font-medium hover:border-line-strong">
               Mở ở Kho
-            </LinkButton>
+            </Link>
           </div>
         </div>
       </div>

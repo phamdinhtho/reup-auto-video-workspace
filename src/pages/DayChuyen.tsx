@@ -7,7 +7,6 @@ import { useDieuPhoi, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import { laLichQuyTrinh, type HanhDong, type Khau, type QuyTrinhLon, type Tang, type ViecLich } from "@/api/types";
 import { cn } from "@/lib/cn";
-import { legacy } from "@/lib/env";
 import { gio, so } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, PageHeader, Seg, SkeletonRows, Tag } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
@@ -286,9 +285,9 @@ export function DayChuyen() {
           ) : !loc_.length ? (
             <Empty icon={<Workflow className="size-8" />} title={ds.length ? "Không có quy trình nào ở trạng thái này" : "Chưa có quy trình nào"}>
               {!ds.length && (
-                <a className="text-accent hover:underline" href={legacy("schedule.html")} target="_blank" rel="noreferrer">
+                <Link className="text-accent hover:underline" to="/quy-trinh">
                   Tạo quy trình ở trang Cấu hình quy trình
-                </a>
+                </Link>
               )}
             </Empty>
           ) : (

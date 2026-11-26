@@ -1,11 +1,10 @@
 // Tải video: dán link → POST /api/analyze → tải qua server (proxy_url, đặt đúng tên file) hoặc link CDN; video tách hình/tiếng thì tải hai file.
 // Lưu vào Kho: server tự phân tích và tải, hoặc dán link tải xuống (mp4) để server tải đúng file đó. `?url=` tự lấy thông tin.
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { AlertTriangle, ArrowDownToLine, Check, Clock, Copy, ExternalLink, Film, Languages, Link2, Search, Star, Trash2 } from "lucide-react";
 import { ApiError, post } from "@/lib/api";
 import { docLuu, ghiLuu, saoChep } from "@/lib/clipboard";
-import { legacy } from "@/lib/env";
 import { dongHo, slugify, tuongDoi } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Badge, Button, Card, CardHeader, ErrorBox, PageHeader, Skeleton, Tag } from "@/components/ui/core";
@@ -171,11 +170,6 @@ export function TaiVideo() {
       <PageHeader
         title="Tải video"
         sub="Dán link video YouTube, TikTok, Facebook, Douyin hoặc Bilibili để xem thông tin, tải về máy (tối đa 1080p) hoặc lưu vào Kho để dây chuyền xử lý."
-        actions={
-          <a href={legacy("download.html")} target="_blank" rel="noreferrer" className="text-[12px] text-subtle hover:text-muted">
-            Bản cũ
-          </a>
-        }
       />
       <Card className="mb-5 p-4">
         <form
@@ -301,9 +295,9 @@ export function TaiVideo() {
                   </a>
                 )}
                 {khoId ? (
-                  <a href={legacy(`library.html?open=${khoId}`)} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-2 rounded-lg border border-ok/30 bg-ok/10 px-4 text-[13.5px] font-medium text-ok">
+                  <Link to={`/kho?mo=${encodeURIComponent(khoId)}`} className="inline-flex h-10 items-center gap-2 rounded-lg border border-ok/30 bg-ok/10 px-4 text-[13.5px] font-medium text-ok">
                     <Check className="size-4" /> Xem trong Kho
-                  </a>
+                  </Link>
                 ) : (
                   <Button size="md" className="h-10" loading={luu.dang} onClick={() => luuKho()}>
                     {luu.dang ? (luu.pct != null ? `Đang lưu ${luu.pct}%` : "Đang chuẩn bị...") : "Lưu vào Kho (tự động)"}

@@ -3,12 +3,11 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Film, Send } from "lucide-react";
+import { Archive, Film, Send } from "lucide-react";
 import { useDang, useKetQua } from "@/api/queries";
 import { canXuLy, TEN_NEN_TANG, TONE_DANG, trangThaiDang, viecDangChay } from "@/api/dang-trang-thai";
 import type { MucKho } from "@/api/types";
 import { get, post } from "@/lib/api";
-import { legacy } from "@/lib/env";
 import { dongHo, so } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Badge, Button, Card, CardHeader, Empty, PageHeader, Seg, SkeletonRows, Switch } from "@/components/ui/core";
@@ -110,11 +109,6 @@ export function Reels() {
       <PageHeader
         title="Reels · đăng tay"
         sub="Chọn nơi đăng, chọn thành phẩm, bấm Đăng. Chỉ thành phẩm của video đã xử lý ĐỦ các bước mới chọn được. Đăng đủ mọi nơi thì video tự sang Hoàn thành."
-        actions={
-          <a href={legacy("reels.html")} target="_blank" rel="noreferrer" className="text-[12px] text-subtle hover:text-muted">
-            Bản cũ
-          </a>
-        }
       />
       <Card className="mb-5">
         <CardHeader title="① Nơi đăng" sub="Mỗi nền tảng chọn một nơi; không nhớ qua lần mở trang để tránh đăng nhầm kênh." />
@@ -143,9 +137,9 @@ export function Reels() {
                   </select>
                 </div>
                 {(!logged || !ds_.length) && (
-                  <a href={legacy("noi-dang.html")} target="_blank" rel="noreferrer" className="mt-1.5 inline-block text-[11.5px] text-accent hover:underline">
-                    {!logged ? "Chưa đăng nhập" : "Chưa lưu nơi đăng"}: mở trang Nơi đăng
-                  </a>
+                  <Link to="/dang" className="mt-1.5 inline-block text-[11.5px] text-accent hover:underline">
+                    {!logged ? "Chưa đăng nhập" : "Chưa lưu nơi đăng"}: mở trang Đăng
+                  </Link>
                 )}
               </div>
             );
@@ -226,9 +220,9 @@ export function Reels() {
                       )}
                     </div>
                   </div>
-                  <a href={legacy(`library.html?open=${i.id}`)} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[12px] text-muted hover:text-fg" title="Mở ở Kho: đăng lại, ghi nhận đã lên, xem chi tiết">
-                    <ExternalLink className="size-3" /> Kho
-                  </a>
+                  <Link to={`/kho?mo=${encodeURIComponent(i.id)}`} className="inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[12px] text-muted hover:text-fg" title="Mở ở Kho: đăng lại, ghi nhận đã lên, xem chi tiết">
+                    <Archive className="size-3" /> Kho
+                  </Link>
                 </li>
               );
             })}

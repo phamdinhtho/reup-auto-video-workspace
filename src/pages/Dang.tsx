@@ -8,7 +8,6 @@ import { useDang, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { NoiDang, ViecDang, ViecLich } from "@/api/types";
 import { cn } from "@/lib/cn";
-import { legacy } from "@/lib/env";
 import { ngayGio, so, tuongDoi } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Dot, Empty, IconButton, LinkButton, PageHeader, SkeletonRows } from "@/components/ui/core";
 import { useConfirm, useToast } from "@/components/ui/feedback";
@@ -158,9 +157,6 @@ export function Dang() {
             <Link to="/reels" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong">
               <UploadCloud className="size-3.5" /> Đăng tay (Reels)
             </Link>
-            <a href={legacy("noi-dang.html")} target="_blank" rel="noreferrer" className="text-[12px] text-subtle hover:text-muted">
-              Bản cũ
-            </a>
           </>
         }
       />

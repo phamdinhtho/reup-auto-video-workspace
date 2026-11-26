@@ -6,7 +6,6 @@ import { useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Bot, KeyRound, LogIn, Mic, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { del, enc, get, post, put } from "@/lib/api";
-import { legacy } from "@/lib/env";
 import { ngayGio, tuongDoi } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Badge, Button, Card, CardHeader, Dot, ErrorBox, Field, PageHeader, Seg, SkeletonRows, Switch, Tag } from "@/components/ui/core";
@@ -595,11 +594,6 @@ export function AiDich() {
       <PageHeader
         title="AI dịch"
         sub="Các AI mà dây chuyền dùng để nghe lời gốc, dịch, viết tên/mô tả, tạo ảnh bìa. AI web chat chạy trong trình duyệt thật trên máy, đăng nhập một lần bằng tài khoản phụ."
-        actions={
-          <a href={legacy("ai.html")} target="_blank" rel="noreferrer" className="text-[12px] text-subtle hover:text-muted">
-            Bản cũ
-          </a>
-        }
       />
       <Seg
         className="mb-4"
