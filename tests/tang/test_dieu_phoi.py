@@ -119,6 +119,14 @@ class KhauXuLyTest(Nen):
         self.assertEqual(k["trang_thai"], "tot")
         self.assertIn("Video X", k["tom_tat"])
 
+    def test_lan_chay_da_xong_khong_tinh_la_dang_chay(self):
+        # Lỗi thật 26/11/2026: lần chạy tự động kết thúc ngay ("đủ thành phẩm chờ đăng") vẫn hiện "Đang xử lý" vì chỉ xét có `run` hay không
+        for st in ("done", "cancelled", "queued"):
+            k = self.khau(qt(run={"status": st, "items": []}))
+            self.assertFalse(k["so"]["dang_chay"], st)
+        k = self.khau(qt(run={"status": "running", "items": []}))
+        self.assertTrue(k["so"]["dang_chay"])
+
     def test_viec_chay_quy_trinh_bat_cung_tinh_la_tu_chay(self):
         k = self.danh_gia(qt(schedule={"enabled": False}), xu_ly=[viec("x1", "chay_quy_trinh", {"workflow_id": "w1"})], **self.du())["khau"][1]
         self.assertEqual((k["trang_thai"], k["tu_dong"]), ("tot", True))

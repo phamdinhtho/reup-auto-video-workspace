@@ -153,7 +153,9 @@ def _khau_xu_ly(w: dict, active: str | None, viec_xu_ly: list) -> dict:
     lich = w.get("schedule") or {}
     vs = [v for v in viec_xu_ly if v["loai"] == "chay_quy_trinh" and (v.get("tham_so") or {}).get("workflow_id") == w["id"]]
     tu_chay = bool(lich.get("enabled")) or any(v["bat"] for v in vs)
-    dang_chay = active == w["id"] or bool(w.get("run"))
+    # `run` là lần chạy GẦN NHẤT kể cả đã xong (status done / cancelled...), nên chỉ tính khi nó còn "running"; trước 26/11/2026 có `run` là coi
+    # đang chạy, nên một lần chạy tự động vừa kết thúc ngay (đủ thành phẩm chờ đăng) vẫn hiện "Đang xử lý" ở Dây chuyền mãi.
+    dang_chay = active == w["id"] or (w.get("run") or {}).get("status") == "running"
     h = next((x for x in w.get("history") or [] if x.get("status") not in ("running",)), None)
     if (st.get("failed") or 0) > 0:
         loi.append(f"{st['failed']} video lỗi đã hết lượt thử: xem lý do ở trang Kết quả video rồi làm lại hoặc loại bỏ")
