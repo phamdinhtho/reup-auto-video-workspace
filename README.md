@@ -10,10 +10,8 @@ Project này CHỈ là giao diện. Mọi dữ liệu và thao tác đi qua API 
 
 ## Chạy
 
-1. Chạy AutoReup trước: `autoreup\run-windows.bat` (http://127.0.0.1:8000).
-2. Chạy giao diện: `autoreup-web\run-windows.bat` → mở http://127.0.0.1:5173.
-
-Lần đầu `run-windows.bat` tự `npm install` (cần Node.js 20+). Chạy tay:
+1. AutoReup (backend) phải đang chạy, mặc định ở http://127.0.0.1:8000 (`autoreup\run-windows.bat`). Giao diện không tự bật backend.
+2. Ở thư mục này: `npm install` (lần đầu, cần Node.js 20+) rồi `npm run dev` → mở http://127.0.0.1:5173.
 
 ```bash
 npm install
