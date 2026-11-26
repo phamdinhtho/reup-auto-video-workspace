@@ -334,13 +334,44 @@ export interface MucKho {
   /** video gốc đã được chia thành các phần (mã các phần) */
   split_into?: string[];
   flow: { status: string; error: string | null; at: string; by: string; attempts: number; title_vi?: string } | null;
-  publish: { status: string; targets?: string[]; error?: string | null; via?: string } | null;
+  publish: DauDang | null;
   product: string | null;
   source_id?: string | null;
   completed: boolean;
   completed_at: string | null;
+  completed_unit?: boolean;
+  /** video gốc đã có thành phẩm ở đâu đó trong Kho (server tính) */
+  has_product?: boolean;
   excluded: boolean;
   part_of?: { so_phan: number; tong: number } | null;
+  // các trường dưới có ở cả danh sách lẫn chi tiết (GET /api/library/{id})
+  edited?: unknown;
+  audio_ext?: string | null;
+  src_lang?: string | null;
+  /** "set" = người dùng đặt, "platform" = đoán theo nền tảng, "detect" = máy nghe */
+  src_lang_by?: string | null;
+  hard_subs?: boolean;
+  hard_sub_lang?: string | null;
+  hard_sub_pos?: string;
+  workflow_id?: string | null;
+  /** thành phẩm: dấu quy trình và tình trạng file của video gốc (server gửi kèm) */
+  source?: { flow: MucKho["flow"] & { job_id?: string | null }; missing?: boolean } | null;
+  /** chỉ có ở chi tiết: Gemini còn lượt ảnh bìa chưa lấy được */
+  thumb_pending?: boolean;
+}
+/** Dấu đăng / gửi Studio của một thành phẩm (`publish` trong chỉ mục Kho). */
+export interface DauDang {
+  status: "sent" | "partial" | "published" | "error" | string;
+  via?: string;
+  page?: string;
+  targets?: string[];
+  dang?: Record<string, { link?: string }>;
+  error?: string | null;
+  sent_at?: string;
+  attempts?: number;
+  retry_at?: number | null;
+  muc_tieu?: Record<string, string>;
+  dang_do?: Record<string, { dich?: string; da_bam?: boolean }>;
 }
 export interface TrangKho {
   enabled: boolean;
@@ -376,7 +407,7 @@ export interface ViecDang {
   dich_id: string;
   nen_tang: string;
   ten: string;
-  trang_thai: "cho" | "chay" | "done" | "error" | "huy" | string;
+  trang_thai: "queued" | "running" | "done" | "error" | string;
   buoc: string;
   link: string | null;
   loi: string | null;

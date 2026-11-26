@@ -1,25 +1,33 @@
-// Kho video: video gốc / thành phẩm / đã Hoàn thành / đã loại bỏ, lọc theo nền tảng, kênh, trạng thái xử lý.
-// Thao tác chi tiết trên từng video (xem, sửa, loại bỏ, đăng tay) vẫn ở trang Kho của giao diện cũ.
+// Kho video: video gốc / thành phẩm / Hoàn thành / Loại bỏ (lọc nền tảng, kênh, trạng thái), cộng ba khu Danh sách phát, Link đã lưu, Dọn dẹp.
+// Bấm một thẻ mở hộp xem video (features/kho/ChiTietKho.tsx: phát, so sánh với video gốc, đăng từng nơi, mọi thao tác của menu "⋯" cũ).
+// Thanh chọn nhiều: loại bỏ / khôi phục / xoá thành phẩm / dọn Hoàn thành, nối (theo thứ tự chọn) và chia đều thành N phần.
+// ?mo=<mã> mở thẳng một video (link "library.html?open=" của server đi qua chuyenLienKet).
 import { useDeferredValue, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { del, post } from "@/lib/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useSearchParams } from "react-router";
+import { Archive, Film, Link2, ListChecks, ListVideo, Plus, RefreshCw, Scissors, Search, Trash2 } from "lucide-react";
+import { del, get, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
-import { Link } from "react-router";
-import { Archive, ExternalLink, Film, ListChecks, Scissors, Search } from "lucide-react";
 import { useKho } from "@/api/queries";
 import type { MucKho, TabKho } from "@/api/types";
 import { cn } from "@/lib/cn";
-import { legacy } from "@/lib/env";
 import { dongHo, dungLuong, gio, so } from "@/lib/format";
 import { Badge, Button, Card, Empty, ErrorBox, PageHeader, Seg, Skeleton } from "@/components/ui/core";
 import type { Tone } from "@/components/ui/tone";
+import { ChiTietKho } from "@/features/kho/ChiTietKho";
+import { ThemLink } from "@/features/kho/ThemLink";
+import { DanhSachPhat, useSeries } from "./kho/DanhSachPhat";
+import { LinkDaLuu } from "./kho/LinkDaLuu";
+import { DonDep } from "./kho/DonDep";
 
+type Khu = TabKho | "series" | "links" | "don";
 const TAB: { value: TabKho; label: string }[] = [
   { value: "source", label: "Video gốc" },
   { value: "product", label: "Thành phẩm" },
   { value: "completed", label: "Hoàn thành" },
   { value: "excluded", label: "Loại bỏ" },
 ];
+const laTab = (k: string): k is TabKho => TAB.some((t) => t.value === k);
 
 const FLOW: Record<string, { nhan: string; tone: Tone }> = {
   running: { nhan: "Đang xử lý", tone: "run" },
@@ -34,18 +42,19 @@ const PUB: Record<string, { nhan: string; tone: Tone }> = {
   error: { nhan: "Đăng lỗi", tone: "err" },
 };
 
-function TheVideo({ m, tab, chon, onChon }: { m: MucKho; tab: TabKho; chon: boolean; onChon: (on: boolean) => void }) {
+function TheVideo({ m, tab, chon, thuTu, onChon, onMo }: { m: MucKho; tab: TabKho; chon: boolean; thuTu: number; onChon: (on: boolean) => void; onMo: () => void }) {
   const [anhLoi, setAnhLoi] = useState(false);
   const f = m.flow ? FLOW[m.flow.status] : null;
   const p = m.publish ? PUB[m.publish.status] : null;
   return (
     <Card as="article" className={cn("group relative flex flex-col overflow-hidden transition-colors hover:border-line-strong", chon && "border-accent/60 ring-1 ring-accent/30")}>
-      <label className="absolute top-1.5 right-1.5 z-10 flex size-6 items-center justify-center rounded-md bg-black/60" title="Chọn để thao tác hàng loạt">
+      <label className="absolute top-1.5 right-1.5 z-10 flex h-6 min-w-6 items-center justify-center gap-1 rounded-md bg-black/60 px-1" title="Chọn để thao tác hàng loạt (thứ tự chọn là thứ tự nối)">
+        {chon && thuTu > 0 && <span className="so text-[10.5px] font-semibold text-white">{thuTu}</span>}
         <input type="checkbox" className="accent-[var(--btn)]" checked={chon} onChange={(e) => onChon(e.target.checked)} aria-label={`Chọn ${m.title}`} />
       </label>
-      <a href={legacy(`library.html?open=${m.id}`)} target="_blank" rel="noreferrer" className="relative block aspect-video bg-[#0a0a0b]">
+      <button type="button" onClick={onMo} className="relative block aspect-video bg-[#0a0a0b]" aria-label={`Mở ${m.title}`}>
         {m.has_thumb && !anhLoi ? (
-          <img src={`/api/library/${encodeURIComponent(m.id)}/thumb`} alt="" loading="lazy" onError={() => setAnhLoi(true)} className="size-full object-contain" />
+          <img src={`/api/library/${encodeURIComponent(m.id)}/thumb${m.has_thumb_vi ? "?lang=vi" : ""}`} alt="" loading="lazy" onError={() => setAnhLoi(true)} className="size-full object-contain" />
         ) : (
           <div className="flex size-full items-center justify-center text-subtle">
             <Film className="size-7" />
@@ -53,11 +62,11 @@ function TheVideo({ m, tab, chon, onChon }: { m: MucKho; tab: TabKho; chon: bool
         )}
         {m.duration ? <span className="so absolute right-1.5 bottom-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-medium text-white">{dongHo(m.duration)}</span> : null}
         {m.missing && !m.split_into?.length && <span className="absolute top-1.5 left-1.5 rounded bg-err px-1.5 py-0.5 text-[10.5px] font-semibold text-white">Mất file</span>}
-      </a>
+      </button>
       <div className="flex flex-1 flex-col gap-1.5 p-3">
-        <a href={legacy(`library.html?open=${m.id}`)} target="_blank" rel="noreferrer" className="line-clamp-2 text-[12.5px] leading-[18px] font-medium text-fg hover:text-accent-fg" title={m.title}>
+        <button type="button" onClick={onMo} className="line-clamp-2 text-left text-[12.5px] leading-[18px] font-medium text-fg hover:text-accent-fg" title={m.title}>
           {m.flow?.title_vi && tab === "source" ? m.flow.title_vi : m.title}
-        </a>
+        </button>
         <div className="truncate text-[11.5px] text-subtle" title={`${m.platform} · ${m.channel}`}>
           {tab === "product" && m.product ? m.product : `${m.platform} · ${m.channel}`}
         </div>
@@ -69,11 +78,13 @@ function TheVideo({ m, tab, chon, onChon }: { m: MucKho; tab: TabKho; chon: bool
         </div>
         <div className="flex items-center gap-1.5 text-[11px] text-subtle">
           <span className="truncate">Thêm {gio(m.added_at)}</span>
-          <Link to={`/chinh-sua?lib=${m.id}`} className="ml-auto inline-flex items-center gap-1 whitespace-nowrap text-muted hover:text-accent">
-            <Scissors className="size-3" /> Sửa
-          </Link>
-          {tab === "source" && m.flow && (
-            <Link to={`/ket-qua?id=${m.id}`} className="inline-flex items-center gap-1 text-muted hover:text-accent">
+          {!m.missing && !m.excluded && (
+            <Link to={`/chinh-sua?lib=${m.id}`} className="ml-auto inline-flex items-center gap-1 whitespace-nowrap text-muted hover:text-accent">
+              <Scissors className="size-3" /> Sửa
+            </Link>
+          )}
+          {(m.flow || m.product) && (
+            <Link to={`/ket-qua?id=${m.id}`} className={cn("inline-flex items-center gap-1 text-muted hover:text-accent", (m.missing || m.excluded) && "ml-auto")}>
               <ListChecks className="size-3" /> Bước
             </Link>
           )}
@@ -83,8 +94,67 @@ function TheVideo({ m, tab, chon, onChon }: { m: MucKho; tab: TabKho; chon: bool
   );
 }
 
+/** Tab Thành phẩm: page Studio mặc định cho nút "Gửi sang Studio" và nút cập nhật trạng thái Studio (chỉ hiện khi Studio đang chạy). */
+function HangStudio() {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const st = useQuery({
+    queryKey: ["studio"],
+    queryFn: ({ signal }) => get<{ reachable?: boolean; pages?: { slug: string; name?: string }[]; page?: string }>("/api/studio", signal),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const [ban, setBan] = useState(false);
+  if (!st.data?.reachable || !st.data.pages?.length) return null;
+  return (
+    <div className="flex items-center gap-2 text-[12px] text-muted">
+      Page Studio
+      <select
+        className="o-nhap-nho"
+        value={st.data.page ?? ""}
+        onChange={async (e) => {
+          try {
+            await put("/api/studio", { page: e.target.value });
+            toast(e.target.value ? "Đã chọn page Studio" : "Đã bỏ chọn page Studio", "ok");
+          } catch {
+            toast("Không lưu được page Studio", "err");
+          }
+          qc.invalidateQueries({ queryKey: ["studio"] });
+        }}
+      >
+        <option value="">(chưa chọn)</option>
+        {st.data.pages.map((p) => (
+          <option key={p.slug} value={p.slug}>
+            {p.name || p.slug}
+          </option>
+        ))}
+      </select>
+      <Button
+        size="xs"
+        icon={<RefreshCw className="size-3.5" />}
+        loading={ban}
+        onClick={async () => {
+          setBan(true);
+          try {
+            const d = await post<{ updated: number; retried?: number; errors?: string[] }>("/api/studio/sync");
+            toast(d.errors?.length ? `Studio: ${d.errors[0]}` : `Đã cập nhật ${d.updated} video${d.retried ? `, gửi lại ${d.retried}` : ""}`, d.errors?.length ? "warn" : "ok");
+          } catch (e) {
+            toast(e instanceof Error ? e.message : String(e), "err");
+          }
+          setBan(false);
+          qc.invalidateQueries({ queryKey: ["kho"] });
+        }}
+      >
+        Cập nhật trạng thái Studio
+      </Button>
+    </div>
+  );
+}
+
 export function Kho() {
-  const [tab, setTab] = useState<TabKho>("source");
+  const [sp, setSp] = useSearchParams();
+  const [khu, setKhu] = useState<Khu>("source");
+  const tab: TabKho = laTab(khu) ? khu : "source";
   const [tim, setTim] = useState("");
   const q = useDeferredValue(tim.trim());
   const [platform, setPlatform] = useState("");
@@ -93,11 +163,21 @@ export function Kho() {
   const [sort, setSort] = useState("");
   const [limit, setLimit] = useState(48);
   const kho = useKho({ tab, q, platform, channel, status: tab === "source" ? status : "", sort, limit });
+  const series = useSeries();
   const [chon, setChon] = useState<Set<string>>(new Set());
+  const [soPhan, setSoPhan] = useState(2);
+  const [them, setThem] = useState(false);
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
   const ids = [...chon];
+  const mo = sp.get("mo");
+  const datMo = (id: string | null) => {
+    const x = new URLSearchParams(sp);
+    if (id) x.set("mo", id);
+    else x.delete("mo");
+    setSp(x, { replace: true });
+  };
   const lam = async (fn: () => Promise<unknown>, ok: string) => {
     try {
       await fn();
@@ -116,7 +196,7 @@ export function Kho() {
       </Button>
       {tab === "source" && (
         <>
-          <Link to={`/chay-thu-cong`} className="inline-flex h-7 items-center rounded-md border border-line px-2 text-[12px] text-muted hover:text-fg">
+          <Link to={`/chay-thu-cong?ids=${ids.slice(0, 50).join(",")}`} className="inline-flex h-7 items-center rounded-md border border-line px-2 text-[12px] text-muted hover:text-fg">
             Xử lý ở Chạy thủ công
           </Link>
           <Button
@@ -131,6 +211,39 @@ export function Kho() {
           </Button>
         </>
       )}
+      {(tab === "source" || tab === "product") && (
+        <>
+          <span className="mx-1 h-5 w-px bg-line" />
+          <Button
+            size="xs"
+            disabled={chon.size < 2}
+            title="Nối các video đã chọn thành một video mới, theo thứ tự chọn (số trên thẻ). Kết quả vào nhóm AutoReup / Đã xử lý."
+            onClick={() => lam(() => post("/api/library/join", { item_ids: ids }), `Đang nối ${ids.length} video, kết quả sẽ có trong nhóm AutoReup`)}
+          >
+            Nối {chon.size >= 2 ? chon.size : ""} video
+          </Button>
+          <span className="flex items-center gap-1 text-[12px] text-muted">
+            Chia đều
+            <input type="number" min={2} max={20} className="o-nhap-nho h-7 w-14" value={soPhan} onChange={(e) => setSoPhan(Number(e.target.value))} aria-label="Số phần" />
+            phần
+          </span>
+          <Button
+            size="xs"
+            title="Chia mỗi video đã chọn thành N phần bằng nhau; video gốc giữ nguyên, các phần vào nhóm AutoReup / Đã xử lý."
+            onClick={() => {
+              const n = Math.round(soPhan);
+              if (!(n >= 2 && n <= 20)) return toast("Số phần phải từ 2 đến 20", "err");
+              lam(async () => {
+                const loi: string[] = [];
+                for (const id of ids) await post("/api/library/split", { item_id: id, parts: n }).catch((e) => loi.push(e.message));
+                if (loi.length) throw new Error(`${ids.length - loi.length}/${ids.length} video đang chia. ${loi[0]}`);
+              }, `Đang chia ${ids.length} video thành ${n} phần, kết quả sẽ có trong nhóm AutoReup`);
+            }}
+          >
+            Chia
+          </Button>
+        </>
+      )}
       {tab === "excluded" && (
         <Button size="xs" onClick={async () => (await confirm({ title: `Khôi phục ${chon.size} video?`, body: "Xoá hồ sơ giữ chỗ để lịch / lưu link lưu lại được (video tải lại từ link).", confirm: "Khôi phục" })) && lam(() => post("/api/library/restore-excluded", { item_ids: ids }), "Đã khôi phục")}>
           Khôi phục
@@ -140,6 +253,7 @@ export function Kho() {
         <Button
           size="xs"
           variant="danger"
+          icon={<Trash2 className="size-3.5" />}
           onClick={async () =>
             (await confirm({ title: `Xoá ${chon.size} thành phẩm?`, body: "Xoá file thành phẩm và ảnh bìa; video gốc giữ nguyên. Bài đã đăng trên nền tảng KHÔNG bị xoá theo. Thành phẩm đang chờ / đang đăng thì server từ chối.", confirm: "Xoá thành phẩm", danger: true, typeToConfirm: "XOÁ" })) &&
             lam(async () => {
@@ -172,12 +286,13 @@ export function Kho() {
   const d = kho.data;
   const dem = d?.counts ?? {};
   const sc = d?.status_counts ?? {};
-  const doiTab = (t: TabKho) => {
+  const doiKhu = (k: Khu) => {
     setChon(new Set());
-    setTab(t);
+    setKhu(k);
     setStatus("");
     setLimit(48);
   };
+  const soSeries = (series.data ?? []).reduce((n, k) => n + k.series.length, 0);
 
   return (
     <>
@@ -185,19 +300,24 @@ export function Kho() {
         title="Kho video"
         sub={d ? `${so(d.total)} mục · ${dungLuong(d.bytes)} · thư mục ${d.dir}` : "Video gốc tải về, thành phẩm sau xử lý, video đã đăng xong và video đã loại bỏ."}
         actions={
-          <a
-            href={legacy("library.html")}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-surface-2 px-3.5 text-[13px] font-medium hover:border-line-strong"
-          >
-            <ExternalLink className="size-3.5" /> Quản lý chi tiết (giao diện cũ)
-          </a>
+          <Button variant="primary" size="md" icon={<Plus className="size-3.5" />} onClick={() => setThem(true)}>
+            Thêm bằng link
+          </Button>
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Seg value={tab} onChange={doiTab} size="md" items={TAB.map((t) => ({ ...t, count: dem[t.value] }))} />
-        {tab === "source" && (
+        <Seg value={laTab(khu) ? khu : ("" as TabKho)} onChange={doiKhu} size="md" items={TAB.map((t) => ({ ...t, count: dem[t.value] }))} />
+        <Seg
+          value={laTab(khu) ? ("" as Khu) : khu}
+          onChange={doiKhu}
+          size="md"
+          items={[
+            { value: "series" as Khu, label: <span className="inline-flex items-center gap-1.5"><ListVideo className="size-3.5" />Danh sách phát</span>, count: series.data ? soSeries : undefined },
+            { value: "links" as Khu, label: <span className="inline-flex items-center gap-1.5"><Link2 className="size-3.5" />Link đã lưu</span> },
+            { value: "don" as Khu, label: <span className="inline-flex items-center gap-1.5"><Archive className="size-3.5" />Dọn dẹp</span> },
+          ]}
+        />
+        {khu === "source" && (
           <Seg
             value={status}
             onChange={setStatus}
@@ -210,66 +330,93 @@ export function Kho() {
             ]}
           />
         )}
+        {khu === "product" && <div className="ml-auto"><HangStudio /></div>}
       </div>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <label className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
-          <input className="o-nhap-nho w-72 pl-8" placeholder="Tìm tiêu đề..." value={tim} onChange={(e) => setTim(e.target.value)} />
-        </label>
-        <select className="o-nhap-nho" value={platform} onChange={(e) => setPlatform(e.target.value)} aria-label="Nền tảng">
-          <option value="">Mọi nền tảng</option>
-          {(d?.platforms ?? []).map((p) => (
-            <option key={p}>{p}</option>
-          ))}
-        </select>
-        <select className="o-nhap-nho max-w-[240px]" value={channel} onChange={(e) => setChannel(e.target.value)} aria-label="Kênh">
-          <option value="">Mọi kênh</option>
-          {(d?.channels ?? []).map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </select>
-        <select className="o-nhap-nho" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sắp xếp">
-          <option value="">Mới thêm trước</option>
-          <option value="title">Theo tên</option>
-          <option value="duration">Theo độ dài</option>
-          <option value="size">Theo dung lượng</option>
-          <option value="status">Theo trạng thái</option>
-        </select>
-        {d && <span className="ml-auto text-[12px] text-subtle">{`${so(d.tab_total)} mục · ${dungLuong(d.tab_bytes)}`}</span>}
-      </div>
-      {kho.isPending ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
-          {Array.from({ length: 12 }, (_, i) => (
-            <Skeleton key={i} className="aspect-[4/5]" />
-          ))}
-        </div>
-      ) : kho.isError && !d ? (
-        <ErrorBox error={kho.error} onRetry={() => kho.refetch()} />
-      ) : d && !d.enabled ? (
-        <Card>
-          <Empty icon={<Archive className="size-8" />} title="Kho đang tắt (LIBRARY=0)" />
-        </Card>
-      ) : !d?.items.length ? (
-        <Card>
-          <Empty icon={<Archive className="size-8" />} title="Không có video nào khớp bộ lọc" />
-        </Card>
+
+      {khu === "series" ? (
+        <DanhSachPhat onMo={datMo} />
+      ) : khu === "links" ? (
+        <LinkDaLuu />
+      ) : khu === "don" ? (
+        <DonDep />
       ) : (
         <>
-          {thanhChon}
-          <div className={cn("grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6", kho.isPlaceholderData && "opacity-70")}>
-            {d.items.map((m) => (
-              <TheVideo key={m.id} m={m} tab={tab} chon={chon.has(m.id)} onChon={(on) => { const x = new Set(chon); if (on) x.add(m.id); else x.delete(m.id); setChon(x); }} />
-            ))}
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <label className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
+              <input className="o-nhap-nho w-72 pl-8" placeholder="Tìm tiêu đề..." value={tim} onChange={(e) => setTim(e.target.value)} />
+            </label>
+            <select className="o-nhap-nho" value={platform} onChange={(e) => setPlatform(e.target.value)} aria-label="Nền tảng">
+              <option value="">Mọi nền tảng</option>
+              {(d?.platforms ?? []).map((p) => (
+                <option key={p}>{p}</option>
+              ))}
+            </select>
+            <select className="o-nhap-nho max-w-[240px]" value={channel} onChange={(e) => setChannel(e.target.value)} aria-label="Kênh">
+              <option value="">Mọi kênh</option>
+              {(d?.channels ?? []).map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+            <select className="o-nhap-nho" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sắp xếp">
+              <option value="">Mới thêm trước</option>
+              <option value="title">Theo tên</option>
+              <option value="duration">Theo độ dài</option>
+              <option value="size">Theo dung lượng</option>
+              <option value="status">Theo trạng thái</option>
+            </select>
+            {d && <span className="ml-auto text-[12px] text-subtle">{`${so(d.tab_total)} mục · ${dungLuong(d.tab_bytes)}`}</span>}
           </div>
-          {d.has_more && (
-            <div className="mt-5 text-center">
-              <Button onClick={() => setLimit((n) => Math.min(500, n + 48))} loading={kho.isFetching}>
-                Xem thêm ({so(d.tab_total - d.items.length)} mục)
-              </Button>
+          {kho.isPending ? (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
+              {Array.from({ length: 12 }, (_, i) => (
+                <Skeleton key={i} className="aspect-[4/5]" />
+              ))}
             </div>
+          ) : kho.isError && !d ? (
+            <ErrorBox error={kho.error} onRetry={() => kho.refetch()} />
+          ) : d && !d.enabled ? (
+            <Card>
+              <Empty icon={<Archive className="size-8" />} title="Kho đang tắt (LIBRARY=0)" />
+            </Card>
+          ) : !d?.items.length ? (
+            <Card>
+              <Empty icon={<Archive className="size-8" />} title="Không có video nào khớp bộ lọc" />
+            </Card>
+          ) : (
+            <>
+              {thanhChon}
+              <div className={cn("grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6", kho.isPlaceholderData && "opacity-70")}>
+                {d.items.map((m) => (
+                  <TheVideo
+                    key={m.id}
+                    m={m}
+                    tab={tab}
+                    chon={chon.has(m.id)}
+                    thuTu={ids.indexOf(m.id) + 1}
+                    onMo={() => datMo(m.id)}
+                    onChon={(on) => {
+                      const x = new Set(chon);
+                      if (on) x.add(m.id);
+                      else x.delete(m.id);
+                      setChon(x);
+                    }}
+                  />
+                ))}
+              </div>
+              {d.has_more && (
+                <div className="mt-5 text-center">
+                  <Button onClick={() => setLimit((n) => Math.min(500, n + 48))} loading={kho.isFetching}>
+                    Xem thêm ({so(d.tab_total - d.items.length)} mục)
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </>
       )}
+      <ChiTietKho ds={laTab(khu) ? (d?.items ?? []) : []} id={mo} onChon={datMo} />
+      <ThemLink open={them} onClose={() => setThem(false)} />
     </>
   );
 }

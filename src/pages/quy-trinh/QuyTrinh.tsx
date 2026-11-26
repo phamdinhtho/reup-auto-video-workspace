@@ -268,7 +268,8 @@ export function QuyTrinh() {
   const [mo, setMo] = useState<string | null>(null);
   const [tao, setTao] = useState(false);
   const ds = q.data?.workflows ?? [];
-  const sua = ds.find((w) => w.id === sp.get("sua")) ?? null;
+  // ?sua=<mã> hoặc ?ten=<tên quy trình> (Kho chỉ biết tên quy trình đã làm ra video: flow.by / product)
+  const sua = ds.find((w) => w.id === sp.get("sua")) ?? (sp.get("ten") ? ds.find((w) => w.name === sp.get("ten")) : null) ?? null;
   const datSua = (id: string | null) => setSp(id ? { sua: id } : {}, { replace: true });
   return (
     <>

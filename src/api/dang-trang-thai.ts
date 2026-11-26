@@ -1,6 +1,6 @@
 // Trạng thái đăng của một thành phẩm trên từng nền tảng, port đúng `kdStates` của giao diện cũ (autoreup/public/js/shared/dang-trang-thai.js):
 // done | running | stuck (chạy quá lâu) | check (đã bấm Đăng cuối rồi mới lỗi/mất: chưa chắc bài đã lên) | error (chắc chắn chưa có bài) | missing (việc đã mất).
-import type { MucKho, NoiDang, ViecDang } from "./types";
+import type { DauDang, MucKho, NoiDang, ViecDang } from "./types";
 import type { Tone } from "@/components/ui/tone";
 
 export const TEN_NEN_TANG: Record<string, string> = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
@@ -19,6 +19,10 @@ export interface DangNoi {
   link: string;
   live: boolean;
   viecId: string;
+  /** trạng thái việc đang giữ nơi này (queued | running) */
+  viecTT: string;
+  /** đã có bài nhưng lần "Đăng lại" gần nhất lỗi: bài cũ vẫn còn */
+  loiLai: string;
   kenhId: string;
   kenh: string;
 }
@@ -27,16 +31,7 @@ export const quaTrinhDuyet = (i: Pick<MucKho, "publish">) => !!i.publish && (i.p
 export const viecDangChay = (v: ViecDang) => v.trang_thai === "queued" || v.trang_thai === "running";
 export const canXuLy = (s: DangNoi) => s.state === "error" || s.state === "missing" || s.state === "check";
 
-type Publish = {
-  status: string;
-  page?: string;
-  targets?: string[];
-  dang?: Record<string, { link?: string }>;
-  error?: string | null;
-  sent_at?: string;
-  muc_tieu?: Record<string, string>;
-  dang_do?: Record<string, { dich?: string; da_bam?: boolean }>;
-};
+type Publish = DauDang;
 
 export function noiDinh(i: MucKho, nt: string, dsDich: NoiDang[]): string | null {
   if (!quaTrinhDuyet(i)) return null;
@@ -62,6 +57,8 @@ export function trangThaiDang(i: MucKho, viec: ViecDang[], dsDich: NoiDang[], no
       link: "",
       live: false,
       viecId: "",
+      viecTT: "",
+      loiLai: "",
       ...more,
     });
     const mine = viec.filter((v) => v.ma_muc === i.id && v.nen_tang === nt);
@@ -70,10 +67,11 @@ export function trangThaiDang(i: MucKho, viec: ViecDang[], dsDich: NoiDang[], no
     const tienTo = `${ten}: `;
     if (nt in da && !dangChay) {
       const link = da[nt]?.link || "";
-      return out("done", "", link || `Đã đăng lên ${ten} (không đọc được link bài).`, { link });
+      const loiLai = p.error && p.error.startsWith(tienTo) ? p.error.slice(tienTo.length) : v && v.trang_thai === "error" ? v.loi || "" : "";
+      return out("done", "", link || `Đã đăng lên ${ten} (không đọc được link bài).`, { link, loiLai });
     }
     if (dangChay) {
-      const live = { live: true, viecId: v.id, link: da[nt]?.link || "" };
+      const live = { live: true, viecId: v.id, viecTT: v.trang_thai, link: da[nt]?.link || "" };
       const phut = Math.max(0, Math.floor((now - (v.bat_dau || v.luc || now)) / 60));
       if (v.trang_thai === "running" && phut >= TREO_PHUT)
         return out("stuck", "có thể treo", `Đã chạy ${phut} phút, đang ở bước "${v.buoc || "?"}". Có thể đang treo: bấm Dừng để đóng trình duyệt bị kẹt.`, live);

@@ -31,7 +31,8 @@ function XuLyVideo() {
   const qt = useQuyTrinh();
   const [trangThai, setTrangThai] = useState("todo");
   const [tim, setTim] = useState("");
-  const [chon, setChon] = useState<string[]>([]);
+  // ?ids=a,b,c: chọn sẵn video từ thanh chọn nhiều của Kho
+  const [chon, setChon] = useState<string[]>(() => (sp.get("ids") ?? "").split(",").filter(Boolean).slice(0, 50));
   const wfId = sp.get("wf") ?? qt.data?.workflows[0]?.id ?? "";
   const w = qt.data?.workflows.find((x) => x.id === wfId);
   const kho = useQuery({

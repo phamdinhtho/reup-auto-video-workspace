@@ -25,6 +25,9 @@ export function chuyenLienKet(href: string | null | undefined): { to?: string; h
   if (trang === "download.html") return { to: "/tai-video" };
   if (trang === "discover.html") return { to: "/kham-pha" };
   if (trang === "edit.html") return { to: u.searchParams.get("lib") ? `/chinh-sua?lib=${encodeURIComponent(u.searchParams.get("lib")!)}` : "/chinh-sua" };
-  if (trang === "library.html" && !u.searchParams.get("open") && !u.hash) return { to: "/kho" };
+  if (trang === "library.html") {
+    const mo = u.searchParams.get("open") || u.searchParams.get("id");
+    return { to: mo ? `/kho?mo=${encodeURIComponent(mo)}` : "/kho" };
+  }
   return { href: legacy(href) };
 }

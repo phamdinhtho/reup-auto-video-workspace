@@ -3,9 +3,12 @@
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** thân phản hồi lỗi đã đọc JSON (vd 409 kèm `conflict`), null nếu không có */
+  body: unknown;
+  constructor(status: number, message: string, body: unknown = null) {
     super(message);
     this.status = status;
+    this.body = body;
     this.name = "ApiError";
   }
 }
@@ -50,7 +53,7 @@ export async function api<T = unknown>(path: string, init: Tuy = {}): Promise<T>
       body = text;
     }
   }
-  if (!res.ok) throw new ApiError(res.status, loiTuPhanHoi(res.status, body));
+  if (!res.ok) throw new ApiError(res.status, loiTuPhanHoi(res.status, body), body);
   return body as T;
 }
 
