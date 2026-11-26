@@ -213,6 +213,35 @@ def _thanh_pham(cac_tp: list) -> list:
     return ket_qua
 
 
+def _chua_dang_du(cac_tp: list) -> list:
+    """Thành phẩm Hoàn thành mà lần kiểm bài THẬT trên nền tảng gần nhất (`kiem_bai_dang`) chưa thấy đủ bài: việc dọn tự động sẽ không dọn nó, người
+    dùng mở video để đăng lại nền tảng còn thiếu. Mỗi phần tử: {id, title, chi_tiet, chi_khong_kiem}."""
+    ket_qua = []
+    for tp in cac_tp[:MUC_HIEN_RIENG]:
+        tieu_de = ("Chưa kiểm được bài đã đăng: " if tp.get("chi_khong_kiem") else "Chưa đăng đủ nền tảng: ") + (tp.get("title") or "(không có tiêu đề)")
+        ket_qua.append(_muc_chu_y("kiem-dang:" + tp["id"], CANH_BAO, tieu_de,
+                                  f"{tp.get('chi_tiet')}. Video này sẽ KHÔNG được tự dọn cho tới khi lần kiểm sau thấy đủ bài.",
+                                  _mo_muc_kho(tp["id"]), "Mở để đăng lại"))
+    if len(cac_tp) > MUC_HIEN_RIENG:
+        ket_qua.append(_muc_chu_y("kiem-dang:more", CANH_BAO, f"Còn {len(cac_tp) - MUC_HIEN_RIENG} thành phẩm Hoàn thành chưa đăng đủ nền tảng",
+                                  "Xem ở tab Hoàn thành của Kho.", "library.html", "Mở Kho"))
+    return ket_qua
+
+
+def _thu_thap_chua_dang_du() -> list:
+    from backend.tu_dong_hoa.services import kiem_bai_dang
+    con = {m["id"]: m for m in kho.list_items()}
+    ra = []
+    for ma, x in kiem_bai_dang.ket_qua_da_luu().items():
+        muc = con.get(ma)
+        if not muc or x.get("du") or not muc.get("completed") or muc.get("archived"):
+            continue
+        cac_kq = [n.get("kq") for n in (x.get("nen_tang") or {}).values() if n.get("kq") != kiem_bai_dang.CO]
+        ra.append({"id": ma, "title": muc.get("title") or x.get("title"), "chi_tiet": kiem_bai_dang.mo_ta_thieu(x),
+                   "chi_khong_kiem": bool(cac_kq) and all(k == kiem_bai_dang.KHONG_KIEM for k in cac_kq)})
+    return ra
+
+
 def _o_dia(con_trong: int | None) -> list:
     if con_trong is None or con_trong >= DUNG_LUONG_CANH_BAO:
         return []
@@ -221,12 +250,13 @@ def _o_dia(con_trong: int | None) -> list:
 
 
 def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None,
-              viec_loi: list | None = None, cac_tp: list | None = None) -> list:
+              viec_loi: list | None = None, cac_tp: list | None = None, chua_dang_du: list | None = None) -> list:
     """Danh sách việc cần chú ý, lỗi lên trước, tối đa MUC_TOI_DA. `viec_loi`: việc lịch lỗi (`lich_tang.viec_loi_gan_day`); `cac_tp`: thành phẩm chưa đăng đã
-    kiểm cổng Studio (`_thu_thap_thanh_pham`). Hai tham số cuối tuỳ chọn để phần cũ gọi như trước."""
+    kiểm cổng Studio (`_thu_thap_thanh_pham`); `chua_dang_du`: thành phẩm Hoàn thành chưa thấy đủ bài trên nền tảng (`_thu_thap_chua_dang_du`).
+    Các tham số cuối tuỳ chọn để phần cũ gọi như trước."""
     hien_tai = time.time() if hien_tai is None else hien_tai
     ket_qua = (_xu_ly_muc(cac_muc) + _viec_lich_loi(viec_loi) + _cookie(trang_thai_cookie) + _luot_quy_trinh(cac_luot, hien_tai)
-               + _thanh_pham(cac_tp) + _o_dia(dung_luong_con))
+               + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or []) + _o_dia(dung_luong_con))
     ket_qua.sort(key=lambda muc: 0 if muc["level"] == LOI else 1)   # sort ổn định: giữ thứ tự gom trong cùng mức
     return ket_qua[:MUC_TOI_DA]
 
@@ -280,5 +310,6 @@ def chup_trang_thai() -> dict:
     hien_tai = time.time()
     cac_muc_chu_y = gom_chu_y(cac_muc, cookie.trang_thai(), quy_trinh.public_runs(), _dung_luong_con_lai(), hien_tai,
                               viec_loi=_an_toan(lambda: lich_tang.viec_loi_gan_day(LOI_GAN_DAY, hien_tai), []),
-                              cac_tp=_an_toan(lambda: _thu_thap_thanh_pham(hien_tai), []))
+                              cac_tp=_an_toan(lambda: _thu_thap_thanh_pham(hien_tai), []),
+                              chua_dang_du=_an_toan(_thu_thap_chua_dang_du, []))
     return {"entries": cac_muc_chu_y, "errors": sum(1 for muc in cac_muc_chu_y if muc["level"] == LOI), "now": time.time()}

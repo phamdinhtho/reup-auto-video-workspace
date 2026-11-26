@@ -177,9 +177,11 @@ class TuDonSauNNgayTest(CleanCompletedTest):
         from backend.tang.services import tang_luu_tru
         lib._save_index([*self._cum("s1", URL, "2026-11-20T08:00:00", "2026-11-21T09:00:00"),
                          *self._cum("s2", "https://youtu.be/bbb12345678", "2026-11-25T08:00:00", "2026-11-25T09:00:00")])
-        with mock.patch("time.time", return_value=self._luc(self.BAY_GIO)):
+        da_len = {"ps1": {"du": True}, "ps2": {"du": True}}
+        with mock.patch("time.time", return_value=self._luc(self.BAY_GIO)), \
+                mock.patch("backend.tu_dong_hoa.services.kiem_bai_dang.kiem", return_value=da_len):
             kq = tang_luu_tru._don_hoan_thanh({"so_ngay": 7})
-        self.assertEqual((kq["don"], kq["thanh_pham"], kq["chua_du_ngay"]), (1, 1, 1))
+        self.assertEqual((kq["don"], kq["thanh_pham"], kq["chua_du_ngay"], kq["chua_dang_du"]), (1, 1, 1, 0))
         self.assertGreater(kq["giai_phong"], 0)
         self.assertFalse(self._exists("YouTube/Kenh/s1.mp4"))
         self.assertIsNone(lib.get_item("ps1"))
@@ -188,10 +190,39 @@ class TuDonSauNNgayTest(CleanCompletedTest):
         self.assertTrue(self._exists("YouTube/Kenh/s2.mp4"), "chưa đủ 7 ngày: giữ nguyên")
         self.assertIsNotNone(lib.get_item("ps2"))
 
+    def test_chua_thay_bai_tren_nen_tang_thi_khong_don_va_bao(self):
+        """27/11/2026, người dùng: "cần check đủ đăng đủ các nền tảng thì mới được dọn dẹp ... phải mở nền tảng đó lên kiểm tra": cụm đủ ngày mà lần
+        kiểm thật chưa thấy đủ bài (hoặc không kiểm được) thì GIỮ NGUYÊN và kể trong kết quả; cụm kiểm đủ thì dọn."""
+        from backend.tang.services import tang_luu_tru
+        lib._save_index([*self._cum("s1", URL, "2026-11-20T08:00:00", "2026-11-21T09:00:00"),
+                         *self._cum("s2", "https://youtu.be/bbb12345678", "2026-11-20T08:00:00", "2026-11-21T09:00:00")])
+        ket = {"ps1": {"du": True, "nen_tang": {"tiktok": {"kq": "co"}}},
+               "ps2": {"du": False, "nen_tang": {"tiktok": {"kq": "khong_thay"}, "youtube": {"kq": "co"}}}}
+        with mock.patch("time.time", return_value=self._luc(self.BAY_GIO)), \
+                mock.patch("backend.tu_dong_hoa.services.kiem_bai_dang.kiem", return_value=ket) as kiem:
+            kq = tang_luu_tru._don_hoan_thanh({"so_ngay": 7})
+        self.assertEqual(sorted(tp["id"] for tp in kiem.call_args[0][0]), ["ps1", "ps2"], "kiểm mọi thành phẩm Hoàn thành")
+        self.assertEqual((kq["don"], kq["chua_dang_du"]), (1, 1))
+        self.assertEqual(kq["chua_dang_du_ds"][0]["id"], "s2")
+        self.assertIn("TikTok: không thấy bài", kq["chua_dang_du_ds"][0]["ly_do"])
+        self.assertTrue(self._exists("YouTube/Kenh/s2.mp4"), "chưa thấy đủ bài: KHÔNG dọn")
+        self.assertIsNotNone(lib.get_item("ps2"))
+        self.assertIsNone(lib.get_item("ps1"), "đã thấy đủ bài: dọn")
+
+    def test_kiem_khong_duoc_thi_khong_don(self):
+        from backend.tang.services import tang_luu_tru
+        lib._save_index(self._cum("s1", URL, "2026-11-20T08:00:00", "2026-11-21T09:00:00"))
+        ket = {"ps1": {"du": False, "nen_tang": {"facebook": {"kq": "khong_kiem", "chi_tiet": "chưa đăng nhập"}}}}
+        with mock.patch("time.time", return_value=self._luc(self.BAY_GIO)), \
+                mock.patch("backend.tu_dong_hoa.services.kiem_bai_dang.kiem", return_value=ket):
+            kq = tang_luu_tru._don_hoan_thanh({"so_ngay": 7})
+        self.assertEqual((kq["don"], kq["chua_dang_du"]), (0, 1))
+        self.assertTrue(self._exists("YouTube/Kenh/s1.mp4"))
+
     def test_kiem_tra_so_ngay(self):
         from fastapi import HTTPException
         from backend.tang.services import tang_luu_tru
-        self.assertEqual(tang_luu_tru._kiem_tra_don({}), {"so_ngay": 7})
+        self.assertEqual(tang_luu_tru._kiem_tra_don({}), {"so_ngay": 1}, "27/11/2026: mặc định 1 ngày (có kiểm bài trên nền tảng trước khi dọn)")
         for sai in (0, 366, "abc"):
             with self.assertRaises(HTTPException):
                 tang_luu_tru._kiem_tra_don({"so_ngay": sai})

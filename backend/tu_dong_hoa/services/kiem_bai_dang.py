@@ -1,0 +1,466 @@
+"""Kiểm bài đã đăng THẬT trên từng nền tảng trước khi dọn video Hoàn thành (27/11/2026).
+
+Người dùng: "Dọn video Hoàn thành sau 7 ngày giảm xuống còn 1 ngày, nhưng ... cần check đủ đăng đủ các nền tảng thì mới được dọn dẹp, nếu chưa đăng đủ
+thì hiển thị cảnh báo để tôi tự đăng lại", rồi "kiểm tra đăng đủ tức là phải mở nền tảng đó lên kiểm tra các bài đăng chứ không phải là kiểm tra trạng
+thái hiện tại vì có xảy ra trường hợp đăng lỗi hoặc chưa lên bài". Đã chốt: không kiểm được (chưa đăng nhập, Cloudflare, giao diện đổi) thì KHÔNG dọn
+và cảnh báo.
+
+Nền tảng cần có bài của một thành phẩm = nơi lần đăng của nó đã nhắm tới (`publish.muc_tieu`, `publish.targets`) CỘNG nơi của các việc đăng ĐANG BẬT
+cho quy trình đã làm ra nó (`dang_thanh_pham` có `quy_trinh` trùng tên, hoặc không giới hạn quy trình). Dấu `publish` chỉ dùng để biết NƠI cần kiểm
+và link YouTube; kết luận "đã lên" luôn lấy từ chính nền tảng (đã dò thật 27/11/2026, chỉ ĐỌC, không bấm hay gõ gì):
+- YouTube: link công khai của bài qua oEmbed (`www.youtube.com/oembed`): 200 = có bài xem được; 401/403 = riêng tư hoặc bị chặn; 400/404 = không có.
+  Không có link (bộ đăng chưa lấy được) thì không kiểm được.
+- TikTok: TikTok Studio `tiktokstudio/content`. KHÔNG tự gọi API của TikTok (yêu cầu được ký bằng JS riêng, giả chữ ký là né lớp chống bot): gắn
+  script ghi BẢN SAO phản hồi `tiktok/creator/manage/item_list` mà chính trang tự tải. Mỗi bài có `item_id`, `desc`, `status`, `visibility`,
+  `in_review`; đo được: bài đang hiện "Mọi người" có `status=102, visibility=1, in_review=false` (28/28 bài). Chỉ bộ đó mới là "đã lên".
+- Facebook Page: Meta Business Suite `latest/posts/published_posts?asset_id=` (tab "Đã đăng"), bảng `[role=grid]`, mỗi bài một `[role=row]`.
+- Facebook cá nhân (chế độ chuyên nghiệp): `professional_dashboard/content/content_library/` (tab "Đã đăng"), cũng là các `[role=row]`.
+  (Tab thước phim của trang cá nhân chỉ có ảnh + lượt xem, không có chữ nên không dùng được.)
+Khớp bài theo TIÊU ĐỀ: bộ đăng ghép chữ của bài = tiêu đề + (xuống dòng) + mô tả, nên chữ của bài luôn chứa tiêu đề thành phẩm (`khoa_tieu_de`).
+
+Mỗi lần kiểm mở MỘT cửa sổ mới cho mỗi nơi đăng (một TikTok, mỗi Page một lần, cá nhân một lần), giữ `dang_trinh_duyet._khoa_trinh_duyet[nền tảng]`
+nên không giẫm lên việc đăng đang chạy (bận quá `CHO_KHOA` giây thì "không kiểm được"), xong thì đóng cửa sổ. Kết quả lưu ở `KET_QUA_FILE`.
+"""
+
+import json
+import re
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.request
+from urllib.parse import parse_qs, quote, urlparse
+
+from backend.database.luu_tru import doc_json, ghi_json
+from backend.kho_video.services import kho as lib
+from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
+from backend.tu_dong_hoa.services import dang_trinh_duyet as dang
+
+KET_QUA_FILE = THU_MUC_DU_LIEU / "kiem_bai_dang.json"
+
+CO = "co"                          # thấy bài và bài đang công khai
+KHONG_THAY = "khong_thay"          # nền tảng không có bài (đăng lỗi, chưa lên, đã bị gỡ)
+CHUA_CONG_KHAI = "chua_cong_khai"  # có bài nhưng chưa công khai (đang xét duyệt, riêng tư, bị chặn)
+KHONG_KIEM = "khong_kiem"          # không kiểm được (chưa đăng nhập, lỗi mở trang, giao diện đổi, đang bận đăng)
+NHAN = {CO: "đã lên", KHONG_THAY: "không thấy bài", CHUA_CONG_KHAI: "chưa công khai", KHONG_KIEM: "không kiểm được"}
+TEN_NEN_TANG = {"youtube": "YouTube", "facebook": "Facebook", "tiktok": "TikTok"}
+
+CHO_KHOA = 600                     # giây chờ khoá trình duyệt của nền tảng khi đang có việc đăng
+CHO_TRANG = 45                     # giây chờ trang danh sách bài tải xong
+CUON_TOI_DA = 8                    # số lần cuộn bảng để tải thêm bài cũ hơn
+KHOA_TOI_DA = 60                   # ký tự đầu của tiêu đề (đã chuẩn hoá) dùng để khớp bài
+YT_MA = re.compile(r"^[A-Za-z0-9_-]{11}$")
+TT_DA_LEN = {"status": 102, "visibility": 1}
+TT_URL_DS = "https://www.tiktok.com/tiktokstudio/content"
+TT_API_DS = "/tiktok/creator/manage/item_list/"
+FB_URL_PAGE = "https://business.facebook.com/latest/posts/published_posts?asset_id={asset}"
+FB_URL_CA_NHAN = "https://www.facebook.com/professional_dashboard/content/content_library/"
+
+_luu_lock = threading.Lock()
+_trang_thai = {"dang_chay": False, "bat_dau": None, "xong_luc": None, "loi": None, "so_tp": 0}
+_chay_lock = threading.Lock()
+
+
+# ---------------------------------------------------------------- hàm thuần (so khớp, kết luận)
+def chuan(chu: str) -> str:
+    """Chữ để so: NFC, chữ thường, bỏ mọi thứ không phải chữ hay số (dấu câu, emoji, xuống dòng), gộp khoảng trắng."""
+    s = unicodedata.normalize("NFC", str(chu or "")).lower()
+    return re.sub(r"\s+", " ", re.sub(r"[^\w]+", " ", s)).strip()
+
+
+def khoa_tieu_de(tieu_de: str) -> str:
+    """Khoá khớp bài: phần đầu tiêu đề đã chuẩn hoá (chữ của bài trên nền tảng bắt đầu bằng tiêu đề, đuôi có thể bị cắt)."""
+    return chuan(re.sub(r"[<>]", "", tieu_de or ""))[:KHOA_TOI_DA].strip()
+
+
+def khop_dong(cac_dong: list, khoa: str) -> bool:
+    """Có dòng nào (chữ một hàng của bảng bài đăng) chứa khoá tiêu đề không."""
+    return bool(khoa) and any(khoa in chuan(d) for d in cac_dong)
+
+
+def ket_luan_tiktok(cac_bai: list, khoa: str) -> tuple:
+    """(kết quả, chi tiết, mã bài) từ danh sách bài TikTok Studio. Nhiều bài trùng tiêu đề (đăng lại) thì chỉ cần một bài đã lên."""
+    trung = [b for b in cac_bai if khoa and khoa in chuan(b.get("desc"))]
+    if not trung:
+        return KHONG_THAY, "không thấy bài trong TikTok Studio", None
+    for b in trung:
+        if b.get("status") == TT_DA_LEN["status"] and b.get("visibility") == TT_DA_LEN["visibility"] and not b.get("in_review"):
+            return CO, "đang hiện «Mọi người» trên TikTok Studio", str(b.get("item_id") or "") or None
+    b = trung[0]
+    ly_do = "đang xét duyệt" if b.get("in_review") else f"trạng thái lạ (status={b.get('status')}, visibility={b.get('visibility')})"
+    return CHUA_CONG_KHAI, f"có bài nhưng {ly_do}", str(b.get("item_id") or "") or None
+
+
+def ket_luan_youtube(ma_http: int | None) -> tuple:
+    """(kết quả, chi tiết) từ mã HTTP của oEmbed YouTube; None = không gọi được."""
+    if ma_http == 200:
+        return CO, "video xem được công khai"
+    if ma_http in (401, 403):
+        return CHUA_CONG_KHAI, "video riêng tư hoặc bị chặn"
+    if ma_http in (400, 404):
+        return KHONG_THAY, "không có video này trên YouTube (chưa lên hoặc đã bị gỡ)"
+    return KHONG_KIEM, f"YouTube trả mã {ma_http}" if ma_http else "không kết nối được YouTube"
+
+
+def ma_youtube(link: str | None) -> str | None:
+    """Mã video từ link YouTube (youtu.be/<mã>, watch?v=<mã>, shorts/<mã>); không đúng dạng thì None."""
+    if not link:
+        return None
+    u = urlparse(str(link))
+    host = (u.hostname or "").lower()
+    if host == "youtu.be":
+        ma = u.path.strip("/").split("/")[0]
+    elif host.endswith("youtube.com"):
+        ma = (parse_qs(u.query).get("v") or [""])[0] or (u.path.split("/shorts/")[1].split("/")[0] if "/shorts/" in u.path else "")
+    else:
+        return None
+    return ma if YT_MA.match(ma or "") else None
+
+
+def nen_tang_can(tp: dict, viec_dang: list, dich_ds: dict) -> dict:
+    """{nền tảng: mã nơi đăng hoặc None} mà thành phẩm PHẢI có bài: nơi lần đăng của nó đã nhắm tới + nơi của việc đăng đang bật cho quy trình của nó."""
+    pub = tp.get("publish") if isinstance(tp.get("publish"), dict) else {}
+    can: dict = {}
+    for nt, ma in (pub.get("muc_tieu") or {}).items():
+        can[nt] = ma
+    for nt in pub.get("targets") or []:
+        can.setdefault(nt, None)
+    quy_trinh = (tp.get("product") or {}).get("workflow")
+    for v in viec_dang:
+        qt_viec = (v.get("tham_so") or {}).get("quy_trinh")
+        if qt_viec and qt_viec != quy_trinh:
+            continue
+        for ma in (v.get("tham_so") or {}).get("dich_ids") or []:
+            nt = (dich_ds.get(ma) or {}).get("nen_tang")
+            if nt and not can.get(nt):
+                can[nt] = ma
+    return can
+
+
+def du(ket_qua_tp: dict) -> bool:
+    """Thành phẩm đã lên ĐỦ: có ít nhất một nền tảng cần kiểm và mọi nền tảng đều `CO`."""
+    nt = ket_qua_tp.get("nen_tang") or {}
+    return bool(nt) and all(x.get("kq") == CO for x in nt.values())
+
+
+def mo_ta_thieu(ket_qua_tp: dict, dich_ds: dict | None = None) -> str:
+    """Câu ngắn kể các nền tảng chưa ổn, ví dụ "TikTok: không thấy bài · Facebook (Cậu Vàng Review): không kiểm được (chưa đăng nhập)"."""
+    if not (ket_qua_tp.get("nen_tang") or {}):
+        return ket_qua_tp.get("ghi_chu") or "không biết thành phẩm này phải đăng ở đâu"
+    phan = []
+    for nt, x in (ket_qua_tp.get("nen_tang") or {}).items():
+        if x.get("kq") == CO:
+            continue
+        ten_noi = ((dich_ds or {}).get(x.get("dich")) or {}).get("ten") or x.get("ten_noi")
+        ten = TEN_NEN_TANG.get(nt, nt) + (f" ({ten_noi})" if ten_noi else "")
+        phan.append(f"{ten}: {NHAN.get(x.get('kq'), x.get('kq'))}" + (f" ({x['chi_tiet']})" if x.get("chi_tiet") and x.get("kq") != KHONG_THAY else ""))
+    return " · ".join(phan)
+
+
+# ---------------------------------------------------------------- đọc trên nền tảng
+_JS_BANG = """(() => {
+  const hdr = [...document.querySelectorAll('[role="columnheader"]')].map(c => (c.innerText || '').trim()).filter(Boolean);
+  const rows = [...document.querySelectorAll('[role="row"]')].map(r => (r.innerText || '').replace(/\\s+/g, ' ').trim()).filter(Boolean);
+  const body = document.body ? (document.body.innerText || '') : '';
+  const login = /\\/login/.test(location.pathname) || !!document.querySelector('input[name="pass"]');
+  const loi = /Trang này không hiển thị|This content isn't available|Bạn hiện không xem được nội dung này/i.test(body);
+  return JSON.stringify({ ready: hdr.length > 0, rows, login, loi, url: location.host + location.pathname });
+})()"""
+_JS_CUON = ("document.querySelectorAll('*').forEach(e => { if (e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY)) "
+            "e.scrollTop = e.scrollHeight; }); window.scrollTo(0, document.body.scrollHeight); 1")
+# Ghi BẢN SAO phản hồi danh sách bài mà chính trang TikTok Studio tự tải (fetch hoặc XHR); không gửi yêu cầu nào mới
+_JS_TT_GHI = """(() => { if (window.__arKiem) return; window.__arKiem = []; const LOC = '%s';
+  const giu = (u, t) => { try { if (String(u).includes(LOC)) window.__arKiem.push(t); } catch (e) {} };
+  const f = window.fetch; if (f) window.fetch = async function (...a) { const r = await f.apply(this, a);
+    try { const u = (a[0] && a[0].url) || a[0]; if (String(u).includes(LOC)) r.clone().text().then(t => giu(u, t)).catch(() => {}); } catch (e) {} return r; };
+  const o = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u, ...x) { this.__arU = u; return o.call(this, m, u, ...x); };
+  const s = XMLHttpRequest.prototype.send; XMLHttpRequest.prototype.send = function (...a) {
+    this.addEventListener('load', () => { try { giu(this.__arU, this.responseText); } catch (e) {} }); return s.apply(this, a); };
+})()""" % TT_API_DS
+_JS_TT_DOC = ("JSON.stringify({ n: (window.__arKiem || []).length, ds: window.__arKiem || [], "
+              "login: /\\/login/.test(location.pathname), url: location.host + location.pathname })")
+
+
+class _KhongKiem(Exception):
+    """Không đọc được danh sách bài của một nơi đăng; thông báo là lý do hiện cho người dùng."""
+
+
+def _khoa_nen_tang(nt: str):
+    """Khoá trình duyệt của nền tảng (cùng khoá với bộ đăng); bận quá `CHO_KHOA` giây thì không kiểm được."""
+    class _K:
+        def __enter__(self):
+            if not dang._khoa_trinh_duyet[nt].acquire(timeout=CHO_KHOA):
+                raise _KhongKiem(f"đang bận đăng bài {TEN_NEN_TANG[nt]} quá {CHO_KHOA // 60} phút")
+            return self
+
+        def __exit__(self, *_):
+            dang._khoa_trinh_duyet[nt].release()
+            return False
+    return _K()
+
+
+def _doc_bang(url: str, cac_khoa: set) -> list:
+    """Mở trang bảng bài đăng của Facebook (Business Suite hoặc bảng điều khiển cá nhân), cuộn tới khi thấy đủ các khoá hoặc hết bài; trả chữ các hàng."""
+    dang._can_dang_nhap("facebook")
+    with _khoa_nen_tang("facebook"):
+        with dang._CuaSo("facebook") as cs:
+            cs.di_den(url)
+            han, tt = time.time() + CHO_TRANG, {}
+            while time.time() < han:
+                try:
+                    tt = json.loads(cs.js(_JS_BANG) or "{}")
+                except Exception:
+                    tt = {}
+                if tt.get("login"):
+                    raise _KhongKiem("phiên đăng nhập Facebook đã hết hạn: bấm Đăng nhập lại ở mục Nơi đăng")
+                if tt.get("loi"):
+                    raise _KhongKiem(f"Facebook báo không xem được trang ({tt.get('url')})")
+                if tt.get("ready") and len(tt.get("rows") or []) > 1:
+                    break
+                time.sleep(1.0)
+            if not tt.get("ready"):
+                raise _KhongKiem(f"không thấy bảng bài đăng (giao diện Facebook đã đổi hoặc mạng chậm; trang {tt.get('url') or url})")
+            dong = list(tt.get("rows") or [])
+            for _ in range(CUON_TOI_DA):
+                if all(khop_dong(dong, k) for k in cac_khoa):
+                    break
+                cs.js(_JS_CUON)
+                time.sleep(2.5)
+                try:
+                    moi = json.loads(cs.js(_JS_BANG) or "{}").get("rows") or []
+                except Exception:
+                    moi = []
+                truoc = len(set(dong))
+                dong = list(dict.fromkeys([*dong, *moi]))
+                if len(set(dong)) == truoc:
+                    break                                    # cuộn không ra thêm bài nào: đã hết
+            return dong
+
+
+def _doc_tiktok() -> list:
+    """Danh sách bài của tài khoản TikTok đang đăng nhập (từ phản hồi mà TikTok Studio tự tải)."""
+    dang._can_dang_nhap("tiktok")
+    with _khoa_nen_tang("tiktok"):
+        with dang._CuaSo("tiktok") as cs:
+            ma_script = cs.cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": _JS_TT_GHI}, session=cs.sid).get("identifier")
+            try:
+                cs.di_den(TT_URL_DS)
+                han, tt = time.time() + CHO_TRANG, {}
+                while time.time() < han:
+                    try:
+                        tt = json.loads(cs.js(_JS_TT_DOC) or "{}")
+                    except Exception:
+                        tt = {}
+                    if tt.get("login"):
+                        raise _KhongKiem("phiên đăng nhập TikTok đã hết hạn: bấm Đăng nhập lại ở mục Nơi đăng")
+                    if tt.get("n"):
+                        time.sleep(2.0)                      # trang có thể tải thêm một trang danh sách ngay sau trang đầu
+                        tt = json.loads(cs.js(_JS_TT_DOC) or "{}")
+                        break
+                    time.sleep(1.0)
+            finally:
+                try:
+                    cs.cdp.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": ma_script}, session=cs.sid)
+                except Exception:
+                    pass
+    bai, ok = {}, False
+    for tho in tt.get("ds") or []:
+        try:
+            d = json.loads(tho)
+        except Exception:
+            continue
+        if d.get("status_code") not in (0, None):
+            continue
+        ok = True
+        for b in d.get("item_list") or []:
+            bai[str(b.get("item_id"))] = b
+    if not ok:
+        raise _KhongKiem(f"TikTok Studio không trả danh sách bài (giao diện đã đổi hoặc mạng chậm; trang {tt.get('url') or TT_URL_DS})")
+    return list(bai.values())
+
+
+def _oembed_youtube(ma: str) -> int | None:
+    """Mã HTTP của oEmbed YouTube cho video `ma` (địa chỉ do server dựng từ mã đã kiểm dạng, không nhận URL tuỳ ý)."""
+    url = "https://www.youtube.com/oembed?format=json&url=" + quote(f"https://www.youtube.com/watch?v={ma}", safe="")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "AutoReup"}), timeout=20) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except Exception:
+        return None
+
+
+def _asset_page(dich: dict) -> str | None:
+    """asset_id của Page từ link Business Suite đã lưu (chỉ số)."""
+    ma = (parse_qs(urlparse(dich.get("url") or "").query).get("asset_id") or [""])[0]
+    return ma if ma.isdigit() else None
+
+
+def _handle_tiktok(dich: dict) -> str | None:
+    m = dang.TT_HANDLE.match(urlparse(dich.get("url") or "").path)
+    return m.group(1) if m else None
+
+
+# ---------------------------------------------------------------- kiểm
+def _viec_dang_bat() -> list:
+    from backend.he_thong.services import lich_tang      # nhập muộn: lich_tang không cần nạp khi chỉ đọc kết quả đã lưu
+    return [v for v in lich_tang.danh_sach("studio") if v["loai"] == "dang_thanh_pham" and v["bat"]]
+
+
+def kiem(cac_tp: list) -> dict:
+    """Kiểm các thành phẩm trên nền tảng thật. Trả {mã thành phẩm: {"luc", "title", "du", "nen_tang": {nt: {"kq", "chi_tiet", "dich", "link"}}}}
+    và lưu vào `KET_QUA_FILE` (gộp với kết quả cũ). Mỗi nơi đăng chỉ mở trang một lần cho mọi thành phẩm."""
+    dich_ds = {d["id"]: d for d in dang.danh_sach_dich()}
+    viec_dang = _viec_dang_bat()
+    luc = time.time()
+    ke_hoach = {}                                            # mã tp -> {nt: mã nơi đăng}
+    for tp in cac_tp:
+        can = nen_tang_can(tp, viec_dang, dich_ds)
+        for nt, ma in list(can.items()):
+            if not ma:                                       # biết nền tảng mà chưa biết nơi: nền tảng đó chỉ có MỘT nơi đăng thì là nơi đó
+                cung = [d["id"] for d in dich_ds.values() if d.get("nen_tang") == nt]
+                can[nt] = cung[0] if len(cung) == 1 else None
+        ke_hoach[tp["id"]] = can
+    kq = {tp["id"]: {"luc": luc, "title": tp.get("title") or "", "nguon": (tp.get("product") or {}).get("source_id"), "nen_tang": {}} for tp in cac_tp}
+    tp_theo_ma = {tp["id"]: tp for tp in cac_tp}
+
+    def ghi(ma_tp, nt, ket, chi_tiet, dich=None, link=None):
+        kq[ma_tp]["nen_tang"][nt] = {"kq": ket, "chi_tiet": chi_tiet, "dich": dich, "link": link,
+                                    "ten_noi": (dich_ds.get(dich) or {}).get("ten")}
+
+    # YouTube: theo link của từng bài
+    for ma_tp, can in ke_hoach.items():
+        if "youtube" not in can:
+            continue
+        pub = tp_theo_ma[ma_tp].get("publish") or {}
+        link = ((pub.get("dang") or {}).get("youtube") or {}).get("link")
+        ma = ma_youtube(link)
+        if not ma:
+            ghi(ma_tp, "youtube", KHONG_KIEM if "youtube" in (pub.get("dang") or {}) else KHONG_THAY,
+                "AutoReup không có link YouTube của bài để kiểm" if "youtube" in (pub.get("dang") or {}) else "AutoReup chưa ghi nhận đã đăng lên YouTube",
+                can["youtube"])
+            continue
+        ket, chi_tiet = ket_luan_youtube(_oembed_youtube(ma))
+        ghi(ma_tp, "youtube", ket, chi_tiet, can["youtube"], f"https://youtu.be/{ma}")
+
+    # TikTok: một lần đọc cho mọi thành phẩm cần TikTok
+    can_tt = [m for m, c in ke_hoach.items() if "tiktok" in c]
+    if can_tt:
+        try:
+            bai = _doc_tiktok()
+            loi = None
+        except _KhongKiem as e:
+            bai, loi = [], str(e)
+        except dang.DangLoi as e:
+            bai, loi = [], str(e)
+        except Exception as e:
+            bai, loi = [], f"lỗi khi mở TikTok Studio: {e}"[:200]
+        for m in can_tt:
+            dich = ke_hoach[m]["tiktok"]
+            if loi:
+                ghi(m, "tiktok", KHONG_KIEM, loi, dich)
+                continue
+            ket, chi_tiet, ma_bai = ket_luan_tiktok(bai, khoa_tieu_de(tp_theo_ma[m].get("title")))
+            handle = _handle_tiktok(dich_ds.get(dich) or {})
+            ghi(m, "tiktok", ket, chi_tiet, dich, f"https://www.tiktok.com/@{handle}/video/{ma_bai}" if (ma_bai and handle) else None)
+
+    # Facebook: gom theo trang cần mở (mỗi Page một lần, tài khoản cá nhân một lần)
+    nhom: dict = {}
+    for m, can in ke_hoach.items():
+        if "facebook" not in can:
+            continue
+        dich = dich_ds.get(can["facebook"]) if can["facebook"] else None
+        if not dich:
+            ghi(m, "facebook", KHONG_KIEM, "không biết bài Facebook đăng ở Page / tài khoản nào", can["facebook"])
+            continue
+        if dich.get("loai") == "page":
+            asset = _asset_page(dich)
+            url = FB_URL_PAGE.format(asset=asset) if asset else None
+        else:
+            url = FB_URL_CA_NHAN
+        if not url:
+            ghi(m, "facebook", KHONG_KIEM, "link Page đã lưu không có asset_id", dich["id"])
+            continue
+        nhom.setdefault(url, []).append((m, dich["id"]))
+    for url, ds in nhom.items():
+        cac_khoa = {khoa_tieu_de(tp_theo_ma[m].get("title")) for m, _ in ds}
+        try:
+            dong, loi = _doc_bang(url, cac_khoa), None
+        except (_KhongKiem, dang.DangLoi) as e:
+            dong, loi = [], str(e)
+        except Exception as e:
+            dong, loi = [], f"lỗi khi mở trang Facebook: {e}"[:200]
+        for m, dich in ds:
+            if loi:
+                ghi(m, "facebook", KHONG_KIEM, loi, dich)
+            elif khop_dong(dong, khoa_tieu_de(tp_theo_ma[m].get("title"))):
+                ghi(m, "facebook", CO, "có trong mục «Đã đăng»", dich)
+            else:
+                ghi(m, "facebook", KHONG_THAY, "không thấy bài trong mục «Đã đăng»", dich)
+
+    for m, x in kq.items():
+        if not ke_hoach.get(m):
+            x["ghi_chu"] = "không biết thành phẩm này phải đăng ở đâu (chưa từng đăng và quy trình không có việc đăng nào đang bật)"
+        x["du"] = du(x)
+    _luu(kq)
+    return kq
+
+
+# ---------------------------------------------------------------- lưu, đọc, chạy nền
+def _luu(moi: dict) -> None:
+    """Gộp kết quả mới vào file, bỏ kết quả của thành phẩm không còn trong Kho."""
+    with _luu_lock:
+        cu = doc_json(KET_QUA_FILE, "kết quả kiểm bài đã đăng") or {}
+        con = {m["id"] for m in lib.list_items()}
+        ds = {k: v for k, v in {**(cu.get("thanh_pham") or {}), **moi}.items() if k in con}
+        ghi_json(KET_QUA_FILE, {"version": 1, "thanh_pham": ds}, "kết quả kiểm bài đã đăng")
+
+
+def ket_qua_da_luu() -> dict:
+    """{mã thành phẩm: kết quả lần kiểm gần nhất}."""
+    return (doc_json(KET_QUA_FILE, "kết quả kiểm bài đã đăng") or {}).get("thanh_pham") or {}
+
+
+def thanh_pham_hoan_thanh(cac_muc: list | None = None) -> dict:
+    """{mã video gốc: [thành phẩm]} của mọi cụm Hoàn thành còn dọn được (cùng điều kiện với "Dọn Hoàn thành")."""
+    from backend.kho_video.services import don_kho
+    cac_muc = lib.list_items() if cac_muc is None else cac_muc
+    ra = {}
+    for u in don_kho.ung_vien_hoan_thanh(cac_muc)["items"]:
+        don_vi = lib.completed_unit(cac_muc, u["id"])
+        if don_vi is not None:
+            ra[u["id"]] = list(don_vi[1])
+    return ra
+
+
+def trang_thai() -> dict:
+    """Trạng thái lần kiểm bấm tay + kết quả đã lưu (cho giao diện)."""
+    with _chay_lock:
+        tt = dict(_trang_thai)
+    return {**tt, "ket_qua": ket_qua_da_luu()}
+
+
+def chay_nen() -> dict:
+    """Bấm tay "Kiểm tra bài trên nền tảng": kiểm mọi thành phẩm của các video Hoàn thành ở luồng nền (không dọn gì). Đang chạy thì không chạy thêm."""
+    with _chay_lock:
+        if _trang_thai["dang_chay"]:
+            return dict(_trang_thai)
+        _trang_thai.update(dang_chay=True, bat_dau=time.time(), loi=None, so_tp=0)
+
+    def chay():
+        try:
+            tp = [x for ds in thanh_pham_hoan_thanh().values() for x in ds]
+            with _chay_lock:
+                _trang_thai["so_tp"] = len(tp)
+            if tp:
+                kiem(tp)
+        except Exception as e:
+            with _chay_lock:
+                _trang_thai["loi"] = str(e)[:300]
+        finally:
+            with _chay_lock:
+                _trang_thai.update(dang_chay=False, xong_luc=time.time())
+    threading.Thread(target=chay, daemon=True, name="kiem-bai-dang").start()
+    with _chay_lock:
+        return dict(_trang_thai)

@@ -165,7 +165,7 @@ def _crawl_mot_kenh(tham_so: dict) -> dict:
 
 
 # ---------------------------------------------------------------- tự dọn video Hoàn thành (21/11/2026)
-DON_SAU_NGAY_MAC_DINH = 7     # người dùng: "thêm trình dọn dẹp các video đã vào trạng thái hoàn thành sau 7 ngày"
+DON_SAU_NGAY_MAC_DINH = 1     # 21/11/2026 là 7 ngày; 27/11/2026 người dùng giảm còn 1 ngày, kèm điều kiện kiểm bài THẬT trên nền tảng trước khi dọn
 
 
 def _kiem_tra_don(tham_so: dict) -> dict:
@@ -181,15 +181,39 @@ def _kiem_tra_don(tham_so: dict) -> dict:
 def _don_hoan_thanh(tham_so: dict) -> dict:
     """Dọn các video đã Hoàn thành từ `so_ngay` ngày trở lên, đúng như nút "Dọn dẹp Hoàn thành" của Kho (`kho.clean_completed`): XOÁ thành phẩm và mọi
     file của video gốc, GIỮ hồ sơ video gốc (link, khoá, tên, kênh, ảnh bìa) đánh dấu `archived` nên lấy video về Kho sau này bỏ qua, không tải lại
-    (người dùng: "dọn dẹp video nhưng vẫn giữ lại link để sau này crawl video vào kho không bị quét lại"). KHÔNG hoàn tác."""
+    (người dùng: "dọn dẹp video nhưng vẫn giữ lại link để sau này crawl video vào kho không bị quét lại"). KHÔNG hoàn tác.
+    Từ 27/11/2026 chỉ dọn video mà MỌI thành phẩm đã được thấy THẬT trên mọi nền tảng cần đăng (`kiem_bai_dang`: mở YouTube / TikTok Studio /
+    Business Suite để xem bài); thiếu bài, chưa công khai hoặc không kiểm được thì giữ nguyên và kể trong `chua_dang_du_ds` để người dùng đăng lại."""
     from backend.kho_video.services import don_kho
     from backend.kho_video.services import kho
+    from backend.tu_dong_hoa.services import kiem_bai_dang
     so_ngay = int(tham_so.get("so_ngay") or DON_SAU_NGAY_MAC_DINH)
-    ds = don_kho.ung_vien_hoan_thanh_qua(kho.list_items(), so_ngay)
+    cac_muc = kho.list_items()
+    ds = don_kho.ung_vien_hoan_thanh_qua(cac_muc, so_ngay)
     kq = {"trang_thai": "xong", "so_ngay": so_ngay, "don": 0, "thanh_pham": 0, "giai_phong": 0,
-          "chua_du_ngay": ds["chua_du_ngay"], "khong_ro_ngay": ds["khong_ro_ngay"]}
-    if ds["items"]:
-        r = kho.clean_completed([u["id"] for u in ds["items"]])
+          "chua_du_ngay": ds["chua_du_ngay"], "khong_ro_ngay": ds["khong_ro_ngay"], "chua_dang_du": 0, "chua_dang_du_ds": []}
+    # Kiểm bài THẬT trên nền tảng (27/11/2026) cho mọi video Hoàn thành, không chỉ video đủ ngày: video còn mới cũng được cảnh báo sớm để người dùng
+    # kịp đăng lại. Mỗi nơi đăng chỉ mở trang một lần nên kiểm thêm video không tốn thêm lượt mở trang.
+    tp_theo_goc = kiem_bai_dang.thanh_pham_hoan_thanh(cac_muc)
+    ket = kiem_bai_dang.kiem([tp for cac_tp in tp_theo_goc.values() for tp in cac_tp]) if tp_theo_goc else {}
+
+    def da_len_du(ma_goc: str) -> bool:
+        cac_tp = tp_theo_goc.get(ma_goc) or []
+        return bool(cac_tp) and all((ket.get(tp["id"]) or {}).get("du") for tp in cac_tp)
+
+    duoc_don = [u for u in ds["items"] if da_len_du(u["id"])]
+    for u in ds["items"]:
+        if da_len_du(u["id"]):
+            continue
+        cac_tp = tp_theo_goc.get(u["id"]) or []
+        ly_do = " · ".join(f"«{tp.get('title') or ''}»: {kiem_bai_dang.mo_ta_thieu(ket.get(tp['id']) or {})}"
+                           for tp in cac_tp if not (ket.get(tp["id"]) or {}).get("du")) or "không có thành phẩm nào để kiểm bài đăng"
+        kq["chua_dang_du"] += 1
+        if len(kq["chua_dang_du_ds"]) < 20:
+            kq["chua_dang_du_ds"].append({"id": u["id"], "title": u.get("title") or "", "ly_do": ly_do[:400]})
+    kq["da_kiem"] = len(ket)
+    if duoc_don:
+        r = kho.clean_completed([u["id"] for u in duoc_don])
         kq.update(don=r.get("cleaned") or 0, thanh_pham=r.get("products") or 0, giai_phong=r.get("freed") or 0, bo_qua=len(r.get("skipped") or []))
     return kq
 

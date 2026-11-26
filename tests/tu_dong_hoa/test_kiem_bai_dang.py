@@ -1,0 +1,167 @@
+"""Kiểm bài đã đăng THẬT trên nền tảng trước khi dọn video Hoàn thành (`tu_dong_hoa/services/kiem_bai_dang.py`, 27/11/2026).
+
+Không mở trình duyệt, không gọi mạng: các hàm đọc nền tảng (`_doc_tiktok`, `_doc_bang`, `_oembed_youtube`) và danh sách nơi đăng / việc đăng được giả lập.
+Dữ liệu mẫu theo đúng cấu trúc đã dò thật 27/11/2026."""
+
+import unittest
+from unittest import mock
+
+from backend.tu_dong_hoa.services import kiem_bai_dang as kbd
+
+DICH = {
+    "yt1": {"id": "yt1", "nen_tang": "youtube", "ten": "Thơ Phạm Review", "url": "https://studio.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx"},
+    "tt1": {"id": "tt1", "nen_tang": "tiktok", "ten": "AI short film", "url": "https://www.tiktok.com/@ai.short.film88"},
+    "fbp": {"id": "fbp", "nen_tang": "facebook", "loai": "page", "ten": "Cậu Vàng Review",
+            "url": "https://business.facebook.com/latest/reels_composer?asset_id=662001610325359"},
+    "fbc": {"id": "fbc", "nen_tang": "facebook", "loai": "ca_nhan", "ten": "Ăn Gì Hôm Nay", "url": "https://www.facebook.com/reels/create"},
+}
+TIEU_DE = "Cô Em Xinh Đẹp Nhận Việc Làm Theo Ngày, Ai Ngờ Đòi Đủ Thứ Trên Đời"
+
+
+def bai_tt(desc, status=102, visibility=1, in_review=False, item_id="7712438907912064263"):
+    return {"item_id": item_id, "desc": desc, "status": status, "visibility": visibility, "in_review": in_review}
+
+
+def tp(ma="p1", tieu_de=TIEU_DE, muc_tieu=None, dang=None, workflow="QT A"):
+    pub = {"status": "published", "via": "browser", "targets": list((muc_tieu or {}).keys()), "muc_tieu": muc_tieu or {}, "dang": dang or {}}
+    return {"id": ma, "title": tieu_de, "product": {"source_id": "s" + ma, "workflow": workflow}, "publish": pub, "completed": True}
+
+
+class SoKhopTest(unittest.TestCase):
+    def test_chuan_bo_dau_cau_va_xuong_dong(self):
+        self.assertEqual(kbd.chuan("Phần 2 - Cả Cảng Biển,\n\nXuyên Không!"), "phần 2 cả cảng biển xuyên không")
+
+    def test_khoa_khop_chu_cua_bai_bat_dau_bang_tieu_de(self):
+        """Bộ đăng ghép chữ của bài = tiêu đề + xuống dòng + mô tả + hashtag."""
+        khoa = kbd.khoa_tieu_de(TIEU_DE)
+        dong = ["Bản xem trước / Lượt xem", "06:01 / " + TIEU_DE + "\n\nMột nhóm cô em xinh đẹp nhận lời làm thuê... #haihuoc"]
+        self.assertTrue(kbd.khop_dong(dong, khoa))
+        self.assertFalse(kbd.khop_dong(["Phần 3 - Cả Cảng Biển Xuyên Không"], khoa))
+        self.assertFalse(kbd.khop_dong(dong, ""), "khoá rỗng không bao giờ khớp")
+
+    def test_cac_phan_cua_mot_series_khong_khop_nham(self):
+        p2 = kbd.khoa_tieu_de("Phần 2 - Cả Cảng Biển Xuyên Không Vào Thế Giới Đại Tần, Hơn 2000 Người Tìm Đường Sống")
+        self.assertFalse(kbd.khop_dong(["Phần 3 - Cả Cảng Biển Xuyên Không Vào Thế Giới Đại Tần, Hơn 2000 Người Tìm Đường Sống Ba vạn cân muối"], p2))
+
+    def test_tiktok_chi_status_102_visibility_1_khong_xet_duyet_moi_la_da_len(self):
+        khoa = kbd.khoa_tieu_de(TIEU_DE)
+        kq, _, ma = kbd.ket_luan_tiktok([bai_tt(TIEU_DE + " Một nhóm...")], khoa)
+        self.assertEqual((kq, ma), (kbd.CO, "7712438907912064263"))
+        self.assertEqual(kbd.ket_luan_tiktok([bai_tt(TIEU_DE, in_review=True)], khoa)[0], kbd.CHUA_CONG_KHAI)
+        self.assertEqual(kbd.ket_luan_tiktok([bai_tt(TIEU_DE, visibility=2)], khoa)[0], kbd.CHUA_CONG_KHAI)
+        self.assertEqual(kbd.ket_luan_tiktok([bai_tt(TIEU_DE, status=144)], khoa)[0], kbd.CHUA_CONG_KHAI, "trạng thái lạ: không coi là đã lên")
+        self.assertEqual(kbd.ket_luan_tiktok([bai_tt("Bài khác hẳn")], khoa)[0], kbd.KHONG_THAY)
+
+    def test_tiktok_dang_lai_chi_can_mot_bai_da_len(self):
+        ds = [bai_tt(TIEU_DE, in_review=True, item_id="1"), bai_tt(TIEU_DE, item_id="2")]
+        self.assertEqual(kbd.ket_luan_tiktok(ds, kbd.khoa_tieu_de(TIEU_DE))[::2], (kbd.CO, "2"))
+
+    def test_youtube_theo_ma_oembed(self):
+        self.assertEqual(kbd.ket_luan_youtube(200)[0], kbd.CO)
+        self.assertEqual(kbd.ket_luan_youtube(401)[0], kbd.CHUA_CONG_KHAI)
+        self.assertEqual(kbd.ket_luan_youtube(404)[0], kbd.KHONG_THAY)
+        self.assertEqual(kbd.ket_luan_youtube(None)[0], kbd.KHONG_KIEM)
+        self.assertEqual(kbd.ket_luan_youtube(500)[0], kbd.KHONG_KIEM)
+
+    def test_ma_youtube(self):
+        self.assertEqual(kbd.ma_youtube("https://youtu.be/Ds7pUa_75ac"), "Ds7pUa_75ac")
+        self.assertEqual(kbd.ma_youtube("https://www.youtube.com/watch?v=Ds7pUa_75ac&t=3"), "Ds7pUa_75ac")
+        self.assertEqual(kbd.ma_youtube("https://www.youtube.com/shorts/Ds7pUa_75ac"), "Ds7pUa_75ac")
+        for sai in (None, "", "https://evil.example/Ds7pUa_75ac", "https://youtu.be/ngan", "https://youtu.be/../../x"):
+            self.assertIsNone(kbd.ma_youtube(sai), sai)
+
+
+class NenTangCanTest(unittest.TestCase):
+    def test_noi_da_nham_toi_cong_noi_cua_viec_dang_dang_bat_cho_quy_trinh(self):
+        viec = [{"tham_so": {"quy_trinh": "QT A", "dich_ids": ["tt1", "fbp"]}},
+                {"tham_so": {"quy_trinh": "QT khác", "dich_ids": ["fbc"]}},       # quy trình khác: bỏ qua
+                {"tham_so": {"dich_ids": ["yt1"]}}]                                  # không giới hạn quy trình: áp cho mọi thành phẩm
+        can = kbd.nen_tang_can(tp(muc_tieu={"youtube": "yt1"}), viec, DICH)
+        self.assertEqual(can, {"youtube": "yt1", "tiktok": "tt1", "facebook": "fbp"})
+
+    def test_noi_da_dang_giu_nguyen_khong_bi_viec_dang_ghi_de(self):
+        viec = [{"tham_so": {"quy_trinh": "QT A", "dich_ids": ["fbp"]}}]
+        self.assertEqual(kbd.nen_tang_can(tp(muc_tieu={"facebook": "fbc"}), viec, DICH), {"facebook": "fbc"})
+
+
+class KiemTest(unittest.TestCase):
+    """`kiem` gom theo nơi đăng, đọc mỗi nơi một lần, kết luận từng nền tảng; không mở trình duyệt thật."""
+
+    def setUp(self):
+        self.p = [mock.patch.object(kbd.dang, "danh_sach_dich", return_value=list(DICH.values())),
+                  mock.patch.object(kbd, "_viec_dang_bat", return_value=[]),
+                  mock.patch.object(kbd, "_luu")]
+        for x in self.p:
+            x.start()
+
+    def tearDown(self):
+        for x in reversed(self.p):
+            x.stop()
+
+    def test_du_ca_ba_nen_tang(self):
+        muc = tp(muc_tieu={"youtube": "yt1", "tiktok": "tt1", "facebook": "fbp"},
+                 dang={"youtube": {"link": "https://youtu.be/Ds7pUa_75ac"}, "tiktok": {"link": None}, "facebook": {"link": None}})
+        with mock.patch.object(kbd, "_oembed_youtube", return_value=200) as yt, \
+                mock.patch.object(kbd, "_doc_tiktok", return_value=[bai_tt(TIEU_DE + " ...")]) as doc_tt, \
+                mock.patch.object(kbd, "_doc_bang", return_value=["01:13 / " + TIEU_DE + " ... / Thước phim"]) as doc_fb:
+            kq = kbd.kiem([muc])["p1"]
+        self.assertTrue(kq["du"])
+        yt.assert_called_once_with("Ds7pUa_75ac")
+        doc_tt.assert_called_once()
+        self.assertEqual(doc_fb.call_args[0][0], kbd.FB_URL_PAGE.format(asset="662001610325359"))
+        self.assertEqual(kq["nen_tang"]["tiktok"]["link"], "https://www.tiktok.com/@ai.short.film88/video/7712438907912064263")
+
+    def test_trang_thai_ghi_da_dang_nhung_nen_tang_khong_co_bai(self):
+        """Lý do người dùng yêu cầu kiểm trên nền tảng: dấu `publish` có thể nói đã đăng trong khi bài lỗi / chưa lên."""
+        muc = tp(muc_tieu={"tiktok": "tt1", "facebook": "fbc"}, dang={"tiktok": {"link": None}, "facebook": {"link": None}})
+        with mock.patch.object(kbd, "_doc_tiktok", return_value=[bai_tt("Bài khác")]), \
+                mock.patch.object(kbd, "_doc_bang", return_value=["Bài khác"]) as doc_fb:
+            kq = kbd.kiem([muc])["p1"]
+        self.assertFalse(kq["du"])
+        self.assertEqual(kq["nen_tang"]["tiktok"]["kq"], kbd.KHONG_THAY)
+        self.assertEqual(kq["nen_tang"]["facebook"]["kq"], kbd.KHONG_THAY)
+        self.assertEqual(doc_fb.call_args[0][0], kbd.FB_URL_CA_NHAN, "tài khoản cá nhân: bảng điều khiển nội dung")
+        self.assertIn("TikTok", kbd.mo_ta_thieu(kq))
+
+    def test_khong_kiem_duoc_thi_khong_du(self):
+        muc = tp(muc_tieu={"tiktok": "tt1"}, dang={"tiktok": {"link": None}})
+        with mock.patch.object(kbd, "_doc_tiktok", side_effect=kbd._KhongKiem("phiên đăng nhập TikTok đã hết hạn")):
+            kq = kbd.kiem([muc])["p1"]
+        self.assertEqual(kq["nen_tang"]["tiktok"]["kq"], kbd.KHONG_KIEM)
+        self.assertFalse(kq["du"])
+        self.assertIn("hết hạn", kbd.mo_ta_thieu(kq))
+
+    def test_youtube_khong_co_link(self):
+        muc = tp(muc_tieu={"youtube": "yt1"}, dang={"youtube": {"link": None}})
+        with mock.patch.object(kbd, "_oembed_youtube") as yt:
+            kq = kbd.kiem([muc])["p1"]
+        yt.assert_not_called()
+        self.assertEqual(kq["nen_tang"]["youtube"]["kq"], kbd.KHONG_KIEM)
+
+    def test_khong_biet_dang_o_dau_thi_khong_du(self):
+        kq = kbd.kiem([tp()])["p1"]
+        self.assertFalse(kq["du"])
+        self.assertIn("không biết", kbd.mo_ta_thieu(kq))
+
+    def test_moi_noi_dang_chi_mo_mot_lan(self):
+        ds = [tp("p1", "Tiêu đề một", {"tiktok": "tt1", "facebook": "fbp"}), tp("p2", "Tiêu đề hai", {"tiktok": "tt1", "facebook": "fbp"})]
+        with mock.patch.object(kbd, "_doc_tiktok", return_value=[bai_tt("Tiêu đề một ..."), bai_tt("Tiêu đề hai ...", item_id="2")]) as doc_tt, \
+                mock.patch.object(kbd, "_doc_bang", return_value=["Tiêu đề một", "Tiêu đề hai"]) as doc_fb:
+            kq = kbd.kiem(ds)
+        self.assertEqual((doc_tt.call_count, doc_fb.call_count), (1, 1))
+        self.assertTrue(kq["p1"]["du"] and kq["p2"]["du"])
+
+
+class ChuYTest(unittest.TestCase):
+    def test_canh_bao_mo_video_de_dang_lai(self):
+        from backend.he_thong.services import chu_y
+        ra = chu_y._chua_dang_du([{"id": "p1", "title": "Video A", "chi_tiet": "TikTok: không thấy bài", "chi_khong_kiem": False},
+                                  {"id": "p2", "title": "Video B", "chi_tiet": "Facebook: không kiểm được (chưa đăng nhập)", "chi_khong_kiem": True}])
+        self.assertEqual(ra[0]["title"], "Chưa đăng đủ nền tảng: Video A")
+        self.assertEqual(ra[0]["href"], "library.html?open=p1")
+        self.assertEqual(ra[1]["title"], "Chưa kiểm được bài đã đăng: Video B")
+        self.assertIn("KHÔNG được tự dọn", ra[0]["detail"])
+
+
+if __name__ == "__main__":
+    unittest.main()

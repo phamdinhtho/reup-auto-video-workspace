@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from backend.tu_dong_hoa.models.dang_bai import DangNoiDang, YeuCauDaDang, YeuCauDang
 from backend.tang.services import san_sang
 from backend.tu_dong_hoa.services import dang_trinh_duyet as dich_vu_dang
+from backend.tu_dong_hoa.services import kiem_bai_dang
 
 
 bo_dinh_tuyen = APIRouter()
@@ -15,6 +16,18 @@ bo_dinh_tuyen = APIRouter()
 @bo_dinh_tuyen.get("/api/dang")
 async def lay_trang_thai_dang():
     return await run_in_threadpool(dich_vu_dang.trang_thai)
+
+
+@bo_dinh_tuyen.get("/api/kiem-bai-dang")
+async def lay_kiem_bai_dang():
+    """Kết quả kiểm bài đã đăng THẬT trên nền tảng (lần gần nhất) của các thành phẩm, và lần kiểm bấm tay có đang chạy không."""
+    return await run_in_threadpool(kiem_bai_dang.trang_thai)
+
+
+@bo_dinh_tuyen.post("/api/kiem-bai-dang")
+async def chay_kiem_bai_dang():
+    """Kiểm ngay (luồng nền) mọi thành phẩm của video Hoàn thành trên YouTube / TikTok / Facebook. Chỉ XEM danh sách bài, không đăng hay dọn gì."""
+    return await run_in_threadpool(kiem_bai_dang.chay_nen)
 
 
 @bo_dinh_tuyen.post("/api/dang/dich")
