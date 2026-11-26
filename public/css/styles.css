@@ -12288,3 +12288,53 @@ dialog.ai-err-dlg::backdrop { background: rgba(0, 0, 0, .6); }
 .ai-err-detail pre { margin: 6px 0 0; padding: 8px 10px; max-height: 220px; overflow: auto; border-radius: 8px; background: var(--surface); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ai-err-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 @media (max-width: 640px) { .ai-err-when { margin-left: 0; width: 100%; } }
+
+/* =====================================================================================================================
+   DÂY CHUYỀN 26/11/2026 (người dùng: "giao diện chuyên nghiệp kiểu quản lý 1 quy trình sản xuất"): bảng dây chuyền ở Điều phối (`dpBoard` ở
+   pages/tang.js), nút "Làm lại cả N" ở Cần chú ý (Tổng quan), khung Tác vụ nền thu gọn khi rảnh, trang AI dịch cùng độ rộng và lề với các trang khác.
+   ===================================================================================================================== */
+body[data-page="ai"] .wrap { max-width: 1480px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Khung Tác vụ nền khi không còn việc chạy: một dòng gọn ở góc, không che nội dung trang */
+.act.collapsed { width: auto; max-width: min(380px, calc(100vw - 32px)); box-shadow: var(--shadow-sm); }
+
+/* Cần chú ý: nút lệnh kèm theo của server */
+.qt-cy-act { align-self: flex-start; margin-top: 6px; }
+
+/* Bảng dây chuyền: mỗi quy trình một hàng, ba khâu ba cột */
+.dp-board { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); overflow: clip; }
+.dp-b-head, .dp-b-row { display: grid; grid-template-columns: minmax(220px, 1.3fr) repeat(3, minmax(0, 1fr)) 24px; gap: 0 12px; align-items: start; padding: 12px 14px 12px 20px; }
+.dp-b-head { padding-top: 9px; padding-bottom: 9px; background: var(--surface-2); border-bottom: 1px solid var(--border); color: var(--muted); font-size: var(--fs-xs); font-weight: 650; letter-spacing: .02em; }
+.dp-b-head > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.dp-b-head .dp-st-n { width: 18px; height: 18px; font-size: 10px; font-style: normal; }
+.dp-b-row { position: relative; border-top: 1px solid var(--border); cursor: pointer; }
+.dp-b-head + .dp-b-row { border-top: 0; }
+.dp-b-row::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--border-strong); }
+.dp-b-row[data-state="loi"]::before { background: var(--st-err); }
+.dp-b-row[data-state="cho"]::before { background: var(--st-warn); }
+.dp-b-row[data-state="tot"]::before { background: var(--st-ok); }
+.dp-b-row:hover, .dp-b-row[aria-expanded="true"] { background: var(--surface-2); }
+.dp-b-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.dp-b-name { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+.dp-b-title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.dp-b-title b { min-width: 0; font-size: var(--fs-md); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.dp-b-title .tg-live { position: static; }
+.dp-b-why, .dp-b-sub { margin: 0; color: var(--muted); font-size: var(--fs-xs); line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.dp-b-row[data-state="loi"] .dp-b-why { color: var(--error-text); }
+.dp-b-row[data-state="cho"] .dp-b-why { color: var(--warn-text); }
+.dp-b-name .dp-auto { margin-left: 0; }
+.dp-b-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.dp-b-cell[data-state="loi"] { border-color: color-mix(in srgb, var(--st-err) 55%, var(--border)); background: color-mix(in srgb, var(--error-bg) 55%, var(--surface-2)); }
+.dp-b-cell[data-state="cho"] { border-color: color-mix(in srgb, var(--st-warn) 50%, var(--border)); }
+.dp-b-cell[data-state="cho"] .dp-b-sub { color: var(--warn-text); }
+.dp-b-cell-h { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.dp-b-cell-h b { min-width: 0; font-size: var(--fs-sm); font-weight: 650; font-variant-numeric: tabular-nums; }
+.dp-b-x { align-self: center; justify-self: center; color: var(--muted); font-size: 13px; }
+.dp-b-detail { padding: 2px 14px 16px 20px; background: var(--surface-2); }
+.dp-b-detail .dp-card { box-shadow: none; }
+@container tg (max-width: 899px) {
+  .dp-b-head { display: none; }
+  .dp-b-row { grid-template-columns: repeat(3, minmax(0, 1fr)) 20px; gap: 10px; }
+  .dp-b-name { grid-column: 1 / -1; }
+}

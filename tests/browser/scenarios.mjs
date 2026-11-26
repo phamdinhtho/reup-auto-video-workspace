@@ -855,11 +855,22 @@ const activity = {
       toggle().click(); await wait(50);
       return { collapsed, expanded: { body: !!box().querySelector('.act-body'), cls: box().classList.contains('collapsed') },
                stored: localStorage.getItem('autoreup-activity-collapsed') };`)],
+    // 26/11/2026: không còn việc chạy thì khung thu gọn một dòng (bấm ▲ mới thấy thẻ); lần lưu kênh "không có gì mới" không hiện; trùng kênh giữ lần mới nhất
     ["finished-then-dismiss", actRun(`const done = ${actCrawl({ status: "done", done: 20, saved: 17, skipped: 1, failed: 2, current: null, finished_at: ACT_T + 60 })};
       await setAct({ crawls: [done], jobs: [], runs: [], now: ${ACT_T + 70} });
+      const collapsed = { cls: box().classList.contains('collapsed'), cards: box().querySelectorAll('.act-card').length };
+      box().querySelector('.act-head .act-ico').click(); await wait(50);
       const shown = { hidden: box().hidden, head: text('.act-head-t'), chip: text('.act-chip'), actions: text('.act-link') };
       [...box().querySelectorAll('.act-link')].find((b) => b.textContent === 'Ẩn').click(); await wait(50);
-      return { shown, afterDismiss: box().hidden };`)],
+      return { collapsed, shown, afterDismiss: box().hidden };`)],
+    ["quiet-crawls-are-hidden-and-deduped", actRun(`const yen = ${actCrawl({ id: "c-yen", status: "done", done: 2, total: 2, saved: 0, skipped: 2, failed: 0, current: null, finished_at: ACT_T + 60 })};
+      await setAct({ crawls: [yen], jobs: [], runs: [], now: ${ACT_T + 70} });
+      const quiet = box().hidden;
+      const cu = ${actCrawl({ id: "c-cu", status: "done", saved: 3, failed: 0, current: null, finished_at: ACT_T + 10 })};
+      const moi = ${actCrawl({ id: "c-moi", status: "done", saved: 5, failed: 0, current: null, finished_at: ACT_T + 50 })};
+      await setAct({ crawls: [cu, moi, yen], jobs: [], runs: [], now: ${ACT_T + 70} });
+      if (box().classList.contains('collapsed')) { box().querySelector('.act-head .act-ico').click(); await wait(50); }
+      return { quiet, cards: box().querySelectorAll('.act-card').length, head: text('.act-head-t') };`)],
     ["old-results-are-not-shown", actRun(`const old = ${actCrawl({ id: "c-old", status: "done", finished_at: ACT_T - 5000 })};
       await setAct({ crawls: [old], jobs: [], runs: [], now: ${ACT_T} });
       return { hidden: box().hidden };`)],

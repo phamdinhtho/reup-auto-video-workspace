@@ -19,6 +19,7 @@
   let root = null;
   let data = { crawls: [], jobs: [], runs: [], now: 0 };
   let collapsed = false;
+  let moRongKhiXong = false;   // người dùng bấm ▲ để xem kết quả đã xong (mặc định thu gọn khi không có việc đang chạy)
   let timer = null;
   let lastSig = "";            // chữ ký dữ liệu lần dựng gần nhất (xem refresh)
   const dismissed = new Set();
@@ -117,14 +118,21 @@
     document.body.appendChild(root);
   }
 
-  // ---- gom việc: đang chạy + vừa xong (chưa ẩn) -> danh sách thẻ
+  // Lần lưu kênh đã xong mà không có gì mới (0 video lưu, 0 lỗi): thường là việc lịch tự chạy định kỳ. Không hiện thẻ, không báo (26/11/2026:
+  // việc lịch "Lấy video: Lãnh địa phim Hoa" chạy mỗi 6 phút làm khung này lúc nào cũng mở với 4 thẻ "0 đã lưu" giống hệt, che nút "Chạy ngay").
+  const yenLang = (c) => c.status === "done" && !c.saved && !c.failed;
+
+  // ---- gom việc: đang chạy + vừa xong (chưa ẩn, có kết quả đáng xem) -> danh sách thẻ; nhiều lần xong của cùng một kênh chỉ giữ lần mới nhất
   function tasks() {
     const now = data.now || Date.now() / 1000;
     const out = [];
-    for (const c of data.crawls || []) {
+    const daCo = new Set();
+    const crawls = [...(data.crawls || [])].sort((a, b) => (b.finished_at || b.created || 0) - (a.finished_at || a.created || 0));
+    for (const c of crawls) {
       const key = "c:" + c.id;
       const active = ACTIVE_CRAWL.includes(c.status);
-      if (!active && (dismissed.has(key) || !c.finished_at || now - c.finished_at > KEEP_FINISHED)) continue;
+      if (!active && (dismissed.has(key) || !c.finished_at || now - c.finished_at > KEEP_FINISHED || yenLang(c) || daCo.has(c.name))) continue;
+      if (!active) daCo.add(c.name);
       out.push({ kind: "crawl", key, active, c, sort: active ? 1e12 : c.finished_at || 0 });
     }
     for (const r of data.runs || []) {
@@ -336,7 +344,9 @@
     root.hidden = !list.length;
     if (!list.length) { root.textContent = ""; return; }
     const active = list.filter((t) => t.active);
-    root.classList.toggle("collapsed", collapsed);
+    // Không còn việc nào chạy: mặc định chỉ một dòng tóm tắt (không che nội dung trang), bấm ▲ mới mở; đang có việc chạy thì theo lựa chọn đã nhớ
+    const thuGon = active.length ? collapsed : !moRongKhiXong;
+    root.classList.toggle("collapsed", thuGon);
     root.textContent = "";
 
     const hd = el("div", "act-head");
@@ -350,15 +360,16 @@
     } else {
       const ok = list.reduce((n, t) => n + (t.kind === "crawl" ? t.c.saved : t.kind === "run" ? t.r.ok || 0 : 0), 0);
       const bad = list.reduce((n, t) => n + (t.kind === "crawl" ? t.c.failed : t.kind === "run" ? t.r.failed || 0 : 0), 0);
-      title = `Đã xong · ✓ ${ok}${bad ? ` · ✗ ${bad}` : ""}`;
+      title = `Đã xong ${list.length} việc${ok ? ` · ✓ ${ok} video` : ""}${bad ? ` · ✗ ${bad} lỗi` : ""}`;
     }
     hd.appendChild(el("b", "act-head-t", title));
-    const toggle = el("button", "act-ico", collapsed ? "▲" : "▼");
+    const toggle = el("button", "act-ico", thuGon ? "▲" : "▼");
     toggle.type = "button";
-    toggle.title = collapsed ? "Mở rộng" : "Thu gọn";
+    toggle.title = thuGon ? "Mở rộng" : "Thu gọn";
     toggle.setAttribute("aria-label", toggle.title);
-    toggle.setAttribute("aria-expanded", String(!collapsed));
+    toggle.setAttribute("aria-expanded", String(!thuGon));
     toggle.addEventListener("click", () => {
+      if (!active.length) { moRongKhiXong = !moRongKhiXong; render(); return; }      // chỉ trong lần mở trang này
       collapsed = !collapsed;
       try { localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0"); } catch {}
       render();
@@ -374,7 +385,7 @@
     }
     root.appendChild(hd);
 
-    if (!collapsed) {
+    if (!thuGon) {
       const body = el("div", "act-body");
       let jobs = 0;
       for (const t of list) {

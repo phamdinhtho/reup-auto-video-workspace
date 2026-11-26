@@ -15,7 +15,9 @@ async function wfLoadHistory() {
   $("wf-history").hidden = !items.length;
   const count = {};
   for (const it of items) if (it.url) count[it.url] = (count[it.url] || 0) + 1;
-  for (const it of items) {
+  // Chỉ hiện các lần chạy mới nhất (26/11/2026: danh sách đủ mọi lần chạy làm trang cao 17.500px); "Xem thêm" mở thêm từng nấc, nhớ trong lần mở trang
+  const hien = wfLoadHistory.hien || 10;
+  for (const it of items.slice(0, hien)) {
     const row = document.createElement("div");
     row.className = "wf-hist-row";
     if (it.url) row.title = it.url;
@@ -42,6 +44,14 @@ async function wfLoadHistory() {
     del.addEventListener("click", () => wfPurge(it.id));
     row.append(info, open, del);
     box.appendChild(row);
+  }
+  if (items.length > hien) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "btn secondary small wf-hist-more";
+    more.textContent = `Xem thêm (còn ${items.length - hien} lần chạy cũ hơn)`;
+    more.addEventListener("click", () => { wfLoadHistory.hien = hien + 20; wfLoadHistory(); });
+    box.appendChild(more);
   }
 }
 

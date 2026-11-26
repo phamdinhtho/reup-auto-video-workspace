@@ -153,7 +153,33 @@ function qtChuY() {
   document.getElementById("qt-cy-n").textContent = ds.length ? `${ds.length} việc` : "";
   if (!QT.chuY) return box.append(qtEmpty("Chưa đọc được danh sách cần chú ý."));
   if (!ds.length) return box.append(qtEmpty("Không có việc nào cần bạn để mắt."));
-  for (const e of ds.slice(0, 10)) box.append(qtRow(e.level === "error" ? "error" : "paused", e.level === "error" ? "Lỗi" : "Cảnh báo", e.title, e.detail, e.href));
+  // Lệnh kèm theo của server (26/11/2026): "lam_lai_buoc" = làm lại một bước làm TẠI CHỖ được (ảnh bìa) cho cả nhóm thành phẩm kẹt cùng nguyên nhân.
+  // Mỗi video gọi đúng API của nút "Làm lại" ở trang Kết quả video; lần chạy tới của quy trình làm lại bước đó, không dựng lại video.
+  const lamLai = async (lenh, nut) => {
+    const n = lenh.nguon.length;
+    const ok = await confirmDialog(`Làm lại bước «${lenh.nhan_buoc}» cho ${n} video? Kết quả cũ của bước này bị bỏ; lần chạy tới của quy trình làm lại bước này tại chỗ `
+      + "(không dựng lại video, các bước khác giữ nguyên). Nên làm sau khi đã sửa nguyên nhân (ví dụ đăng nhập lại AI).", { title: "Làm lại bước này?", ok: "Làm lại", cancel: "Thôi" });
+    if (!ok) return;
+    nut.disabled = true;
+    let xong = 0;
+    const loi = [];
+    for (const ma of lenh.nguon) {
+      try {
+        const res = await fetch(`/api/library/${encodeURIComponent(ma)}/stages/${encodeURIComponent(lenh.buoc)}/rerun`, { method: "POST" });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(typeof d.detail === "string" ? d.detail : `Lỗi ${res.status}`);
+        xong += 1;
+      } catch (err) { loi.push(err.message); }
+    }
+    toast(`Đã đặt làm lại ${xong}/${n} video: lần chạy tới của quy trình sẽ làm bước «${lenh.nhan_buoc}»` + (loi.length ? `. Lỗi: ${loi[0]}` : ""));
+    qtLoad();
+  };
+  for (const e of ds.slice(0, 10)) {
+    const lenh = e.do && e.do.kieu === "lam_lai_buoc" && Array.isArray(e.do.nguon) && e.do.nguon.length ? e.do : null;
+    const nut = lenh ? qtEl("button", { type: "button", class: "btn small qt-cy-act" }, iconEl("ui-refresh"), lenh.nhan || "Làm lại") : null;
+    if (nut) nut.addEventListener("click", () => lamLai(lenh, nut));
+    box.append(qtRow(e.level === "error" ? "error" : "paused", e.level === "error" ? "Lỗi" : "Cảnh báo", e.title, e.detail, e.href, nut));
+  }
   if (ds.length > 10) box.append(qtEmpty(`... và ${ds.length - 10} việc khác.`));
 }
 

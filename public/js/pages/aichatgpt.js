@@ -12,7 +12,7 @@ function aicSummary(d) {
   if (d.login.state === "waiting") return d.login.message;
   if (d.xac_minh) return "Cloudflare đang đòi xác minh \"bạn là con người\": bấm nút Đăng nhập lại ChatGPT (biểu tượng liên kết bên phải), tick ô xác minh trong cửa sổ vừa mở rồi đóng cửa sổ. Trong lúc chờ, việc dịch chuyển sang AI kế tiếp.";
   if (d.nghi_giay > 0) return `ChatGPT đang nghỉ vì hết lượt (còn khoảng ${Math.ceil(d.nghi_giay / 60)} phút).`;
-  if (d.van_ban) return "Đang dùng ChatGPT để dịch và viết nội dung, thay DeepSeek (lỗi thì rơi về API key hoặc Google).";
+  if (d.van_ban) return "Đang dùng ChatGPT để dịch và viết nội dung (đứng sau Claude trong chuỗi AI dịch; lượt nào lỗi thì AI kế tiếp làm).";
   if (d.logged_in_at) {
     let when = d.logged_in_at;
     try { when = new Date(d.logged_in_at).toLocaleString("vi-VN"); } catch { /* giữ chuỗi gốc */ }

@@ -6,7 +6,7 @@
   const GROUPS = [
     [null, [
       ["overview", "index.html", "Tổng quan", "ui-grid"],
-      ["tang", "tang.html", "Điều phối 3 tầng", "ui-sliders"],
+      ["tang", "tang.html", "Điều phối quy trình", "ui-sliders"],
     ]],
     [{ n: 1, id: "luu_tru", t: "Lưu trữ", s: "Video về Kho" }, [
       ["download", "download.html", "Tải video", "ui-download"],

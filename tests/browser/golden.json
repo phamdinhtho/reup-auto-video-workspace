@@ -9780,7 +9780,7 @@
           ],
           "ckNote": "",
           "ai": {
-            "note": "Chưa có key: dịch bằng ChatGPT / DeepSeek nếu đã bật ở trang",
+            "note": "Chưa có key: dịch bằng các AI đang bật trong chuỗi ở trang A",
             "link": true
           },
           "genres": [
@@ -10165,10 +10165,14 @@
       },
       "finished-then-dismiss": {
         "value": {
+          "collapsed": {
+            "cls": true,
+            "cards": 0
+          },
           "shown": {
             "hidden": false,
             "head": [
-              "Đã xong · ✓ 17 · ✗ 2"
+              "Đã xong 1 việc · ✓ 17 video · ✗ 2 lỗi"
             ],
             "chip": [
               "Xong"
@@ -10178,6 +10182,16 @@
             ]
           },
           "afterDismiss": true
+        },
+        "errors": []
+      },
+      "quiet-crawls-are-hidden-and-deduped": {
+        "value": {
+          "quiet": true,
+          "cards": 1,
+          "head": [
+            "Đã xong 1 việc · ✓ 5 video"
+          ]
         },
         "errors": []
       },

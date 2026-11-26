@@ -16,6 +16,7 @@ const TG = {
   dp: null,             // /api/tang/dieu-phoi
   loc: "",              // lọc bảng quy trình: "" | loi | cho | tot
   mo: new Set(),        // quy trình đang mở phần "việc lịch của 3 khâu" (giữ qua các lần làm mới)
+  moHang: new Set(),    // hàng của bảng dây chuyền đang mở thẻ chi tiết (giữ qua các lần làm mới)
   dangTai: false,
   taiLai: false,
 };
@@ -195,13 +196,72 @@ function dpRender() {
   } else if (!hien.length) {
     list.append(tgEl("p", { class: "dp-empty" }, `Không có quy trình nào ở trạng thái «${DP_STATE[TG.loc][1]}».`));
   }
-  for (const q of hien) list.append(dpCard(q));
+  if (hien.length) list.append(dpBoard(hien));
 
   const le = d.viec_le || [];
   document.getElementById("dp-le").hidden = !le.length;
   const leBox = document.getElementById("dp-le-list");
   leBox.textContent = "";
   for (const v of le) leBox.append(dpJobRow(v));
+}
+
+// ---------------------------------------------------------------- bảng dây chuyền (26/11/2026)
+// Người dùng: "tôi muốn giao diện chuyên nghiệp kiểu quản lý 1 quy trình sản xuất". 7 quy trình dạng thẻ từng cao ~3.100px; nay mỗi quy trình là MỘT HÀNG,
+// ba khâu là ba cột (số liệu chờ / xong / lỗi của khâu, trạng thái và lần chạy kế tiếp), đọc được cả dây chuyền trong một màn hình. Bấm hàng thì mở ngay bên
+// dưới đúng thẻ chi tiết cũ (`dpCard`: lý do, nút sửa nhanh, việc lịch của 3 khâu), nên không mất chức năng nào. Hàng đang mở nhớ ở `TG.moHang`.
+const DP_COT = [["lay_video", "Lấy video vào Kho"], ["xu_ly", "Xử lý video"], ["dang", "Đăng thành phẩm"]];
+
+function dpBoard(ds) {
+  const bang = tgEl("div", { class: "dp-board", role: "table", "aria-label": "Dây chuyền các quy trình" },
+    tgEl("div", { class: "dp-b-head", role: "row" },
+      tgEl("span", { role: "columnheader" }, "Quy trình"),
+      DP_COT.map(([, ten], i) => tgEl("span", { role: "columnheader" }, tgEl("i", { class: "dp-st-n", "aria-hidden": "true" }, String(i + 1)), ten)),
+      tgEl("span", { role: "columnheader", class: "dp-b-x" }, tgEl("span", { class: "sr-only" }, "Mở chi tiết"))));
+  for (const q of ds) {
+    bang.append(dpBoardRow(q));
+    if (TG.moHang.has(q.id)) bang.append(tgEl("div", { class: "dp-b-detail", role: "row" }, dpCard(q)));
+  }
+  return bang;
+}
+
+function dpBoardRow(q) {
+  const [st, nhan] = DP_STATE[q.trang_thai] || DP_STATE.cho;
+  const mo = TG.moHang.has(q.id);
+  const tu = q.tu_dong || { du: false, thieu: [] };
+  const lat = () => { if (TG.moHang.has(q.id)) TG.moHang.delete(q.id); else TG.moHang.add(q.id); dpRender(); };
+  const hang = tgEl("div", { class: "dp-b-row", role: "row", tabindex: "0", dataset: { state: q.trang_thai }, "aria-expanded": String(mo),
+    onclick: (e) => { if (!e.target.closest("a, button")) lat(); },
+    onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); lat(); } } },
+    // lý do gốc của quy trình là lý do của một khâu (đã hiện ở ô khâu đó): chỉ để ở tooltip của tên, không lặp thành dòng
+    tgEl("div", { class: "dp-b-name", role: "cell" },
+      tgEl("div", { class: "dp-b-title" }, stateBadge(st, nhan, "dp-badge"), tgEl("b", { title: q.ly_do ? `${q.ten}\n${q.ly_do}` : q.ten }, q.ten),
+        q.dang_chay ? tgEl("span", { class: "tg-live" }, tgEl("i"), "Đang chạy") : null),
+      tgEl("span", { class: "dp-auto", dataset: { du: tu.du ? "1" : "0" }, title: tu.du ? "Cả ba khâu đều có lịch đang bật" : `Khâu chưa có lịch tự chạy: ${tu.thieu.join(", ")}` },
+        tu.du ? "Tự động đủ 3 khâu" : `Chưa tự động: ${tu.thieu.length} khâu`)),
+    DP_COT.map(([ma]) => dpBoardCell(q.khau.find((k) => k.ma === ma))),
+    tgEl("span", { class: "dp-b-x", role: "cell", "aria-hidden": "true" }, mo ? "▴" : "▾"));
+  hang.title = mo ? "Bấm để thu gọn" : "Bấm để xem lý do, cách sửa và việc lịch của 3 khâu";
+  return hang;
+}
+
+// Một ô khâu: dòng số liệu chính (theo `so` của server), dòng phụ = lý do đầu tiên khi khâu không tốt, không thì lần chạy kế tiếp
+function dpBoardCell(k) {
+  if (!k) return tgEl("div", { class: "dp-b-cell", role: "cell", dataset: { state: "nghi" } }, tgEl("span", { class: "tg-muted" }, "–"));
+  const [st, nhan] = DP_STATE[k.trang_thai] || DP_STATE.cho;
+  const so = k.so || {};
+  const n = (x) => Number(x) || 0;
+  const phan = k.ma === "lay_video" ? [`Kho chờ ${n(so.con_cho)}`, so.luu_gan ? `vừa lưu ${n(so.luu_gan)}` : ""]
+    : k.ma === "xu_ly" ? [`${n(so.cho)} chờ`, `${n(so.xong)} xong`, so.loi ? `${n(so.loi)} lỗi` : ""]
+      : [`${n(so.cho_dang)} chờ đăng`, so.loi_dang ? `${n(so.loi_dang)} lỗi` : "", so.chua_du ? `${n(so.chua_du)} chưa đủ bước` : ""];
+  const chinh = phan.filter(Boolean).join(" · ") || k.tom_tat || "";
+  const viecBat = (k.viec || []).filter((v) => v.bat && v.lan_toi);
+  const keTiep = viecBat.length ? Math.min(...viecBat.map((v) => Number(v.lan_toi))) : 0;
+  const dangChay = so.dang_chay || (k.viec || []).some((v) => v.dang_chay || (v.lan_cuoi && v.lan_cuoi.trang_thai === "chay"));
+  const phu = k.trang_thai !== "tot" && k.ly_do.length ? k.ly_do[0]
+    : dangChay ? "Đang chạy" : keTiep ? `Chạy kế tiếp ${tgTime(keTiep)}` : (k.viec || []).length ? "Lịch đang tắt" : "Chưa có việc lịch";
+  return tgEl("div", { class: "dp-b-cell", role: "cell", dataset: { state: k.trang_thai } },
+    tgEl("div", { class: "dp-b-cell-h" }, stateBadge(st, nhan), tgEl("b", { title: k.tom_tat || chinh }, chinh)),
+    tgEl("span", { class: k.trang_thai === "loi" ? "dp-b-sub tg-err" : "dp-b-sub", title: phu }, phu));
 }
 
 function dpCard(q) {

@@ -265,7 +265,11 @@ function waRow(w) {
   // Kênh nguồn: hiện tên tiếng Việt (`name_vi`, đã dịch và lưu ở kênh) với tên gốc ở dòng phụ; kênh có tên chữ Hán/Hàn/Nhật/Nga mà chưa
   // dịch thì có nút dịch (chuỗi dịch của app, dịch một lần rồi lưu)
   const khacLatin = /[぀-ヿ㐀-鿿가-힯Ѐ-ӿ]/;
-  for (const p of cr) {
+  // Kênh lấy video đã bị xoá khỏi Kênh đã lưu (26/11/2026: hai quy trình hiện "(đã xoá)" ở cột này trong khi nguồn thật theo tên kênh vẫn chạy):
+  // không hiện như một nguồn, mà hiện nguồn thật và một dòng cảnh báo
+  const crCon = cr.filter((p) => !p.missing);
+  const crMat = cr.length - crCon.length;
+  for (const p of crCon) {
     const line = document.createElement("div");
     line.className = "wa-chan";
     const nameEl = document.createElement("b");
@@ -295,14 +299,20 @@ function waRow(w) {
       srcBox.appendChild(goc);
     }
   }
-  if (!cr.length) {
+  if (!crCon.length) {
     const b = document.createElement("b");
     b.textContent = w.sources.length ? w.sources.map((x) => x.replace("/", " / ")).join(", ") : "Cả Kho";
     srcBox.appendChild(b);
   }
   const srcSub = document.createElement("small");
-  srcSub.textContent = `${cr.length ? "Lấy video từ kênh đã lưu" : "Video có sẵn trong Kho"} · ${w.limit} video mỗi lần`;
+  srcSub.textContent = `${crCon.length ? "Lấy video từ kênh đã lưu" : "Video có sẵn trong Kho"} · ${w.limit} video mỗi lần`;
   srcBox.appendChild(srcSub);
+  if (crMat) {
+    const mat = document.createElement("small");
+    mat.className = "wa-chan-mat";
+    mat.textContent = `${crMat} kênh lấy video đã bị xoá khỏi Kênh đã lưu: mở Chỉnh sửa để bỏ hoặc chọn lại`;
+    srcBox.appendChild(mat);
+  }
   waCell(tr, "Nguồn", srcBox, "wa-src");
 
   // Lịch: kiểu chạy ở dòng chính, lần tới ở dòng phụ, khung giờ là một chip (vàng khi đang ngoài khung); câu đầy đủ nằm ở tooltip
