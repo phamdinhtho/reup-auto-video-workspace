@@ -6,43 +6,42 @@ import {
   ArrowRight,
   Bot,
   CalendarClock,
+  Clapperboard,
+  Compass,
+  Download,
   ExternalLink,
+  Languages,
   LayoutDashboard,
   ListChecks,
   Moon,
+  PenLine,
+  PlayCircle,
   RefreshCcw,
+  Scissors,
+  ScrollText,
   Send,
   ShieldAlert,
+  SlidersHorizontal,
+  Star,
+  Stethoscope,
   Sun,
   Workflow,
   WifiOff,
 } from "lucide-react";
-import { useChuY, useDieuPhoi, useHoatDong, useKetQua, useQuanTri, useTang } from "@/api/queries";
+import { useChuY, useDieuPhoi, useHoatDong, useKetQua, useLoiAiTomTat, useQuanTri, useTang } from "@/api/queries";
 import { AUTOREUP_URL, CHI_DOC, legacy } from "@/lib/env";
 import { cn } from "@/lib/cn";
 import { so } from "@/lib/format";
 import { Dot } from "@/components/ui/core";
 
 interface MucNav {
-  to: string;
+  /** Trang React; không có thì `cu` là trang của giao diện cũ (mở tab mới) cho tới khi chuyển xong. */
+  to?: string;
+  cu?: string;
   nhan: string;
   icon: ReactNode;
   dem?: { n: number; tone: "err" | "warn" | "run" } | null;
 }
-
-const CONG_CU_CU: { href: string; nhan: string }[] = [
-  { href: "download.html", nhan: "Tải video" },
-  { href: "discover.html", nhan: "Khám phá" },
-  { href: "saved.html", nhan: "Kênh đã lưu" },
-  { href: "schedule.html", nhan: "Cấu hình quy trình" },
-  { href: "flow.html", nhan: "Chạy thủ công" },
-  { href: "edit.html", nhan: "Chỉnh sửa video" },
-  { href: "reels.html", nhan: "Reels (đăng tay)" },
-  { href: "noi-dung.html", nhan: "Nội dung" },
-  { href: "ai.html", nhan: "AI dịch" },
-  { href: "health.html", nhan: "Kiểm tra tính năng" },
-  { href: "log.html", nhan: "Nhật ký lỗi" },
-];
 
 function useTheme() {
   const [theme, setTheme] = useState<"dark" | "light">(() => (document.documentElement.dataset.theme === "light" ? "light" : "dark"));
@@ -58,6 +57,20 @@ function useTheme() {
 }
 
 function NavItem({ m }: { m: MucNav }) {
+  if (!m.to)
+    return (
+      <a
+        href={legacy(m.cu)}
+        target="_blank"
+        rel="noreferrer"
+        title="Chưa chuyển sang giao diện mới: mở trang của giao diện cũ"
+        className="group flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+      >
+        <span className="text-subtle group-hover:text-muted [&>svg]:size-4">{m.icon}</span>
+        <span className="min-w-0 flex-1 truncate">{m.nhan}</span>
+        <ExternalLink className="size-3 text-subtle" />
+      </a>
+    );
   return (
     <NavLink
       to={m.to}
@@ -96,7 +109,9 @@ function Sidebar() {
   const loiDp = dp.data?.dem.loi ?? 0;
   const choDp = dp.data?.dem.cho ?? 0;
   const loiKq = kq.data?.filter((x) => x.nhom === "loi").length ?? 0;
+  const loiAi = useLoiAiTomTat().data?.moi ?? 0;
 
+  // Thứ tự theo dòng chảy dữ liệu: điều hành → ① nguồn video → ② xử lý → ③ đăng → hệ thống.
   const nhom: { ten: string; muc: MucNav[] }[] = [
     {
       ten: "Điều hành",
@@ -107,14 +122,40 @@ function Sidebar() {
       ],
     },
     {
-      ten: "Sản xuất",
+      ten: "1 · Nguồn video",
       muc: [
-        { to: "/ket-qua", nhan: "Kết quả video", icon: <ListChecks />, dem: loiKq ? { n: loiKq, tone: "err" } : null },
+        { cu: "download.html", nhan: "Tải video", icon: <Download /> },
+        { cu: "discover.html", nhan: "Khám phá", icon: <Compass /> },
+        { cu: "saved.html", nhan: "Kênh đã lưu", icon: <Star /> },
         { to: "/kho", nhan: "Kho video", icon: <Archive /> },
-        { to: "/dang", nhan: "Đăng & nơi đăng", icon: <Send /> },
       ],
     },
-    { ten: "Hệ thống", muc: [{ to: "/he-thong", nhan: "AI & hệ thống", icon: <Bot /> }] },
+    {
+      ten: "2 · Xử lý",
+      muc: [
+        { to: "/ket-qua", nhan: "Kết quả video", icon: <ListChecks />, dem: loiKq ? { n: loiKq, tone: "err" } : null },
+        { cu: "schedule.html", nhan: "Cấu hình quy trình", icon: <SlidersHorizontal /> },
+        { cu: "flow.html", nhan: "Chạy thủ công", icon: <PlayCircle /> },
+        { cu: "edit.html", nhan: "Chỉnh sửa video", icon: <Scissors /> },
+      ],
+    },
+    {
+      ten: "3 · Đăng",
+      muc: [
+        { to: "/dang", nhan: "Đăng & nơi đăng", icon: <Send /> },
+        { to: "/reels", nhan: "Reels · đăng tay", icon: <Clapperboard /> },
+        { cu: "noi-dung.html", nhan: "Nội dung", icon: <PenLine /> },
+      ],
+    },
+    {
+      ten: "Hệ thống",
+      muc: [
+        { to: "/he-thong", nhan: "AI & hệ thống", icon: <Bot /> },
+        { cu: "ai.html", nhan: "AI dịch", icon: <Languages /> },
+        { to: "/kiem-tra", nhan: "Kiểm tra tính năng", icon: <Stethoscope /> },
+        { to: "/nhat-ky", nhan: "Nhật ký lỗi", icon: <ScrollText />, dem: loiAi ? { n: loiAi, tone: "warn" } : null },
+      ],
+    },
   ];
 
   return (
@@ -132,30 +173,11 @@ function Sidebar() {
             <div className="nhan-nho mb-1.5 px-2.5">{g.ten}</div>
             <div className="space-y-0.5">
               {g.muc.map((m) => (
-                <NavItem key={m.to} m={m} />
+                <NavItem key={m.to ?? m.cu} m={m} />
               ))}
             </div>
           </div>
         ))}
-        <div>
-          <div className="nhan-nho mb-1.5 flex items-center gap-1.5 px-2.5">
-            Công cụ <span className="font-normal tracking-normal normal-case">· giao diện cũ</span>
-          </div>
-          <div className="space-y-0.5">
-            {CONG_CU_CU.map((c) => (
-              <a
-                key={c.href}
-                href={legacy(c.href)}
-                target="_blank"
-                rel="noreferrer"
-                className="group flex h-7 items-center gap-2.5 rounded-md px-2.5 text-[12.5px] text-muted transition-colors hover:bg-surface-2 hover:text-fg"
-              >
-                <ExternalLink className="size-3.5 text-subtle group-hover:text-muted" />
-                <span className="truncate">{c.nhan}</span>
-              </a>
-            ))}
-          </div>
-        </div>
       </nav>
       <div className="flex items-center gap-2 border-t border-line px-3 py-2.5">
         <button

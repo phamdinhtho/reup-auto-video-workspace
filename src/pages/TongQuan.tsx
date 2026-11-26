@@ -206,7 +206,7 @@ function DangChay() {
   const crawls = (hd.data?.crawls ?? []).filter((c) => c.status === "running" || c.status === "listing");
   const jobs = hd.data?.jobs ?? [];
   const tangChay = (tang.data ?? []).filter((t) => t.dang_chay || t.dang_cho);
-  const dangBai = (dang.data?.viec ?? []).filter((v) => v.trang_thai === "chay" || v.trang_thai === "cho" || v.trang_thai === "running");
+  const dangBai = (dang.data?.viec ?? []).filter((v) => v.trang_thai === "running" || v.trang_thai === "queued");
   const tong = runs.length + crawls.length + jobs.length + dangBai.length + tangChay.length;
   const ganDay = (hd.data?.runs ?? []).filter((r) => r.status !== "running" && r.status !== "queued").slice(0, 4);
   return (
@@ -256,7 +256,7 @@ function DangChay() {
         {dangBai.map((v) => (
           <div key={v.id} className="px-4 py-2.5">
             <div className="flex items-center gap-2 text-[13px]">
-              <Dot tone={v.trang_thai === "cho" ? "idle" : "run"} pulse={v.trang_thai !== "cho"} />
+              <Dot tone={v.trang_thai === "queued" ? "idle" : "run"} pulse={v.trang_thai !== "queued"} />
               <span className="truncate font-medium">Đăng {v.nen_tang}: {v.ten}</span>
             </div>
             <p className="mt-0.5 truncate pl-4 text-[11.5px] text-subtle">{v.buoc}</p>

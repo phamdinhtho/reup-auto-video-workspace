@@ -14,8 +14,7 @@ import { HopThoaiViec } from "@/features/HopThoaiViec";
 
 const NT: Record<string, string> = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const TT: Record<string, { nhan: string; tone: Tone }> = {
-  cho: { nhan: "Chờ lượt", tone: "idle" },
-  chay: { nhan: "Đang đăng", tone: "run" },
+  queued: { nhan: "Chờ lượt", tone: "idle" },
   running: { nhan: "Đang đăng", tone: "run" },
   done: { nhan: "Đã đăng", tone: "ok" },
   error: { nhan: "Lỗi", tone: "err" },
@@ -31,7 +30,7 @@ function AnhNoi({ id, ten }: { id: string; ten: string }) {
 function DongViecDang({ v }: { v: ViecDang }) {
   const tt = useThaoTac();
   const s = TT[v.trang_thai] ?? { nhan: v.trang_thai, tone: "idle" as Tone };
-  const dangChay = v.trang_thai === "chay" || v.trang_thai === "running" || v.trang_thai === "cho";
+  const dangChay = v.trang_thai === "running" || v.trang_thai === "queued";
   return (
     <li className="grid grid-cols-[110px_minmax(0,1fr)_auto] items-start gap-3 px-4 py-2.5">
       <div>

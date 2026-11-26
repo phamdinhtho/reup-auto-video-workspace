@@ -8,6 +8,9 @@ import { Kho } from "@/pages/Kho";
 import { Dang } from "@/pages/Dang";
 import { HeThong } from "@/pages/HeThong";
 import { KhongThay } from "@/pages/KhongThay";
+import { NhatKy } from "@/pages/NhatKy";
+import { KiemTra } from "@/pages/KiemTra";
+import { Reels } from "@/pages/Reels";
 
 export function App() {
   return (
@@ -20,6 +23,9 @@ export function App() {
         <Route path="kho" element={<Kho />} />
         <Route path="dang" element={<Dang />} />
         <Route path="he-thong" element={<HeThong />} />
+        <Route path="reels" element={<Reels />} />
+        <Route path="kiem-tra" element={<KiemTra />} />
+        <Route path="nhat-ky" element={<NhatKy />} />
         <Route path="*" element={<KhongThay />} />
       </Route>
     </Routes>
