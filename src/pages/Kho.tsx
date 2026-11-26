@@ -42,7 +42,14 @@ const PUB: Record<string, { nhan: string; tone: Tone }> = {
   error: { nhan: "Đăng lỗi", tone: "err" },
 };
 
-function TheVideo({ m, tab, chon, thuTu, onChon, onMo }: { m: MucKho; tab: TabKho; chon: boolean; thuTu: number; onChon: (on: boolean) => void; onMo: () => void }) {
+/** Tab Hoàn thành: một thẻ cho cả CỤM (video gốc + các thành phẩm của nó). */
+interface Cum {
+  tp: number;
+  size: number;
+  onDon?: () => void;
+}
+
+function TheVideo({ m, tab, chon, thuTu, onChon, onMo, cum }: { m: MucKho; tab: TabKho; chon: boolean; thuTu: number; onChon: (on: boolean) => void; onMo: () => void; cum?: Cum }) {
   const [anhLoi, setAnhLoi] = useState(false);
   const f = m.flow ? FLOW[m.flow.status] : null;
   const p = m.publish ? PUB[m.publish.status] : null;
@@ -74,8 +81,14 @@ function TheVideo({ m, tab, chon, thuTu, onChon, onMo }: { m: MucKho; tab: TabKh
           {tab === "source" && (f ? <Badge tone={f.tone}>{f.nhan}</Badge> : m.split_into?.length ? <Badge tone="idle">Đã chia {m.split_into.length} phần</Badge> : <Badge tone="accent">Chờ xử lý</Badge>)}
           {p && <Badge tone={p.tone}>{p.nhan}</Badge>}
           {m.part_of && <Badge tone="idle">Phần {m.part_of.so_phan}/{m.part_of.tong}</Badge>}
-          <span className="so ml-auto text-[11px] text-subtle">{dungLuong(m.size)}</span>
+          {cum && cum.tp > 0 && <Badge tone="idle">kèm {cum.tp} thành phẩm</Badge>}
+          <span className="so ml-auto text-[11px] text-subtle">{dungLuong(cum ? cum.size : m.size)}</span>
         </div>
+        {cum?.onDon && (
+          <Button size="xs" variant="danger" className="w-full" onClick={cum.onDon} title="Xoá file video gốc và mọi thành phẩm, giữ link để quét kênh không tải lại">
+            Dọn (giữ link)
+          </Button>
+        )}
         <div className="flex items-center gap-1.5 text-[11px] text-subtle">
           <span className="truncate">Thêm {gio(m.added_at)}</span>
           {!m.missing && !m.excluded && (
@@ -212,9 +225,9 @@ export function Kho() {
     const bytes = cho.reduce((n, c) => n + (c.size || 0), 0);
     const sp = cho.reduce((n, c) => n + (c.products || 0), 0);
     const ok = await confirm({
-      title: "Dọn dẹp video Hoàn thành?",
-      body: `Dọn ${cho.length} video đã Hoàn thành, lấy lại khoảng ${dungLuong(bytes)}. SẼ XOÁ VĨNH VIỄN: ${sp} thành phẩm, file video và tiếng gốc, lời gốc, bản dịch, bản tiếng đã đọc, phụ đề và các bản dựng. GIỮ LẠI: link video gốc, tên, kênh, ảnh bìa gốc và dấu Hoàn thành, nên quét kênh hay lưu link sau này bỏ qua video, không tải lại. Không khôi phục được.`,
-      confirm: "Xoá và giữ link",
+      title: cho.length === 1 ? "Dọn video này?" : `Dọn ${cho.length} video?`,
+      body: `Xoá file ${cho.length === 1 ? "video gốc" : `${cho.length} video gốc`} và ${sp} thành phẩm, lấy lại khoảng ${dungLuong(bytes)}. Giữ link để quét kênh không tải lại. Không khôi phục được.`,
+      confirm: "Dọn",
       danger: true,
     });
     if (!ok) return;
@@ -322,6 +335,26 @@ export function Kho() {
     </div>
   );
   const d = kho.data;
+  // Tab Hoàn thành: gom video gốc với các thành phẩm của nó thành MỘT thẻ (thẻ đại diện là video gốc, không có thì thành phẩm đầu)
+  const cacThe: { m: MucKho; cum?: Cum }[] = (() => {
+    if (!d) return [];
+    if (tab !== "completed") return d.items.map((m) => ({ m }));
+    const nhom = new Map<string, { goc?: MucKho; tp: MucKho[] }>();
+    for (const m of d.items) {
+      const k = m.product && m.source_id ? m.source_id : m.id;
+      const g = nhom.get(k) ?? { tp: [] };
+      if (m.product && m.source_id) g.tp.push(m);
+      else g.goc = m;
+      nhom.set(k, g);
+    }
+    return [...nhom.entries()].map(([k, g]) => {
+      const ung = duocDon.get(k);
+      return {
+        m: g.goc ?? g.tp[0],
+        cum: { tp: g.tp.length, size: (g.goc?.size ?? 0) + g.tp.reduce((n, x) => n + (x.size || 0), 0), onDon: ung ? () => donDep([ung]) : undefined },
+      };
+    });
+  })();
   const dem = d?.counts ?? {};
   const sc = d?.status_counts ?? {};
   const doiKhu = (k: Khu) => {
@@ -427,7 +460,7 @@ export function Kho() {
                 <Card className="mb-3 flex flex-wrap items-center gap-3 px-4 py-3 text-[12.5px]">
                   <span className="min-w-0 flex-1 text-muted">
                     {donQ.data.count
-                      ? `${donQ.data.count} video có thể dọn (kèm ${donQ.data.products} thành phẩm), lấy lại khoảng ${dungLuong(donQ.data.bytes)}. Muốn dọn một phần thì tick bất kỳ thẻ nào (video gốc hay thành phẩm đều tính cả cụm).`
+                      ? `${donQ.data.count} video có thể dọn (kèm ${donQ.data.products} thành phẩm), lấy lại khoảng ${dungLuong(donQ.data.bytes)}.`
                       : "Chưa có video nào cần dọn: video đã dọn vẫn giữ link để không bị tải lại."}
                   </span>
                   <Button size="xs" variant="danger" disabled={!donQ.data.count} onClick={() => donDep(donQ.data!.items)}>
@@ -437,10 +470,11 @@ export function Kho() {
               )}
               {thanhChon}
               <div className={cn("grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6", kho.isPlaceholderData && "opacity-70")}>
-                {d.items.map((m) => (
+                {cacThe.map(({ m, cum }) => (
                   <TheVideo
                     key={m.id}
                     m={m}
+                    cum={cum}
                     tab={tab}
                     chon={chon.has(m.id)}
                     thuTu={ids.indexOf(m.id) + 1}
