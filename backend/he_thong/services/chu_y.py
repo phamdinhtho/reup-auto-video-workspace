@@ -101,11 +101,104 @@ def _viec_lich_loi(viec_loi: list) -> list:
     return ket_qua
 
 
+# Gom thành phẩm kẹt theo NGUYÊN NHÂN (26/11/2026, người dùng muốn "giao diện chuyên nghiệp kiểu quản lý 1 quy trình sản xuất"): Tổng quan từng lặp nguyên đoạn lỗi
+# dài cho từng video (3 thành phẩm cùng kẹt ở «Ảnh bìa mới bằng AI» vì Gemini chưa đăng nhập, trong khi Gemini đã đăng nhập lại từ tối hôm trước). Nay các thành phẩm
+# cùng kẹt ở một bước thành MỘT dòng: lỗi chung, có ghi khi nguyên nhân đã hết, và lệnh "làm lại cả N" cho bước làm lại TẠI CHỖ được (ảnh bìa).
+BUOC_LAM_LAI_HANG_LOAT = ("cover", "newcover")    # = quy_trinh.BUOC_CUOI_BU_TAI_CHO: làm lại tại chỗ, không dựng lại video, không đụng bước khác
+LOI_CHUNG_TOI_THIEU = 30                          # phần đầu giống nhau ngắn hơn số ký tự này thì không coi là lỗi chung
+_AI_DANG_NHAP = (("Gemini", "gemini_web"), ("ChatGPT", "chatgpt_web"), ("Meta AI", "meta_web"), ("Grok", "grok_web"), ("Qwen", "qwen_web"),
+                 ("DeepSeek", "chat_web"))
+
+
+def _epoch(x) -> float | None:
+    if isinstance(x, (int, float)) and not isinstance(x, bool):
+        return float(x)
+    try:
+        return datetime.fromisoformat(str(x)).timestamp() if x else None
+    except ValueError:
+        return None
+
+
+def _loi_chung(cac_loi: list) -> str:
+    """Phần lỗi giống nhau của các video (cắt ở cuối câu); không có phần chung đủ dài thì lỗi của video đầu, cắt ngắn."""
+    ds = [" ".join(str(x).split()) for x in cac_loi if x]
+    if not ds:
+        return ""
+    chung = ds[0]
+    for x in ds[1:]:
+        n = 0
+        while n < min(len(chung), len(x)) and chung[n] == x[n]:
+            n += 1
+        chung = chung[:n]
+    if len(ds) > 1 and len(chung) >= LOI_CHUNG_TOI_THIEU:
+        cat = max(chung.rfind(". "), chung.rfind("; "))
+        chung = chung[:cat + 1] if cat >= LOI_CHUNG_TOI_THIEU else chung.rstrip(" :,") + "..."
+        return chung.replace("..", ".")
+    return ds[0] if len(ds[0]) <= 220 else ds[0][:217].rstrip() + "..."
+
+
+def _nguyen_nhan_da_het(cac_loi: list, cac_luc: list) -> str:
+    """Lỗi kiểu "<AI>: Chưa đăng nhập <AI>" mà AI đó đã đăng nhập lại SAU lần lỗi gần nhất: câu gợi ý làm lại; không thì chuỗi rỗng."""
+    chu = " ".join(str(x) for x in cac_loi if x)
+    luc = [t for t in (_epoch(x) for x in cac_luc) if t]
+    if not chu or not luc:
+        return ""
+    import importlib
+    for ten, mo_dun in _AI_DANG_NHAP:
+        if f"Chưa đăng nhập {ten}" not in chu:
+            continue
+        try:
+            dn = _epoch((importlib.import_module(f"backend.ai.services.{mo_dun}").status() or {}).get("logged_in_at"))
+        except Exception:
+            dn = None
+        if dn and dn > max(luc):
+            return f"Nguyên nhân có vẻ đã hết: {ten} đã đăng nhập lại lúc {time.strftime('%H:%M %d/%m', time.localtime(dn))}, sau lần lỗi gần nhất."
+    return ""
+
+
+def _nhom_ket(ket: list) -> tuple:
+    """Chia thành phẩm kẹt theo bước chặn ĐẦU TIÊN (`chan` do `_thu_thap_thanh_pham` gắn): ({mã bước: [tp...]} theo thứ tự gặp, [tp không rõ bước])."""
+    nhom, le = {}, []
+    for tp in ket:
+        buoc = ((tp.get("chan") or {}).get("buoc") or [])
+        if buoc:
+            nhom.setdefault(buoc[0]["key"], []).append(tp)
+        else:
+            le.append(tp)
+    return nhom, le
+
+
+def _muc_nhom_ket(ma_buoc: str, ds: list) -> dict:
+    buoc = [tp["chan"]["buoc"][0] for tp in ds]
+    nhan = buoc[0].get("label") or ma_buoc
+    cac_loi = [b.get("error") for b in buoc]
+    goi_y = _nguyen_nhan_da_het(cac_loi, [b.get("at") for b in buoc])
+    nguon = list(dict.fromkeys(tp["chan"]["nguon"] for tp in ds if tp["chan"].get("nguon")))
+    lenh = None
+    if ma_buoc in BUOC_LAM_LAI_HANG_LOAT and nguon:
+        lenh = {"kieu": "lam_lai_buoc", "buoc": ma_buoc, "nhan_buoc": nhan, "nguon": nguon,
+                "nhan": "Làm lại bước này" if len(ds) == 1 else f"Làm lại cả {len(ds)}"}
+    if len(ds) == 1:
+        tp = ds[0]
+        chi_tiet = "; ".join(str(x) for x in tp["ly_do"][:2]) + ". " + (goi_y + " " if goi_y else "") + "Làm lại bước thiếu hoặc duyệt thủ công ở trang Kết quả video."
+        return _muc_chu_y("tp-ket:" + tp["id"], CANH_BAO, "Thành phẩm chưa vào được hàng chờ Studio: " + (tp.get("title") or "(không có tiêu đề)"),
+                          chi_tiet, "ket-qua.html", "Mở Kết quả video", lenh)
+    ten = [(t if len(t) <= 45 else t[:44].rstrip() + "…") for t in (tp.get("title") or "(không có tiêu đề)" for tp in ds)]
+    loi = _loi_chung(cac_loi)
+    chi_tiet = (f"Lỗi chung: {loi} " if loi else f"Bước «{nhan}» chưa xong. ") + (goi_y + " " if goi_y else "") \
+        + "Video: " + "; ".join(ten[:3]) + (f" và {len(ten) - 3} video khác." if len(ten) > 3 else ".")
+    return _muc_chu_y("tp-ket:buoc:" + ma_buoc, CANH_BAO, f"{len(ds)} thành phẩm kẹt ở bước «{nhan}», chưa vào được hàng chờ Studio", chi_tiet,
+                      "ket-qua.html", "Mở Kết quả video", lenh)
+
+
 def _thanh_pham(cac_tp: list) -> list:
-    """Thành phẩm chưa đăng cần người để mắt: (1) chưa vào được hàng chờ Studio vì thiếu bước, mà quy trình đã hết lượt tự bù hoặc chưa chạy lại; (2) đủ điều kiện
-    nhưng chờ đăng quá `CHO_DANG_QUA_GIO` giờ mà không có việc đăng nào đang bật cho quy trình của nó (không ai sẽ đăng nó)."""
+    """Thành phẩm chưa đăng cần người để mắt: (1) chưa vào được hàng chờ Studio vì thiếu bước, mà quy trình đã hết lượt tự bù hoặc chưa chạy lại: GOM theo bước chặn
+    (`_nhom_ket`, một dòng mỗi bước), thành phẩm không rõ bước thì mỗi cái một dòng; (2) đủ điều kiện nhưng chờ đăng quá `CHO_DANG_QUA_GIO` giờ mà không có việc
+    đăng nào đang bật cho quy trình của nó (không ai sẽ đăng nó)."""
     ket_qua = []
-    ket = [tp for tp in cac_tp or [] if not tp["san_sang"]]
+    nhom, ket = _nhom_ket([tp for tp in cac_tp or [] if not tp["san_sang"]])
+    for ma_buoc, ds in nhom.items():
+        ket_qua.append(_muc_nhom_ket(ma_buoc, ds))
     for tp in ket[:MUC_HIEN_RIENG]:
         ket_qua.append(_muc_chu_y("tp-ket:" + tp["id"], CANH_BAO, "Thành phẩm chưa vào được hàng chờ Studio: " + (tp.get("title") or "(không có tiêu đề)"),
                                   "; ".join(str(x) for x in tp["ly_do"][:2]) + ". Làm lại bước thiếu hoặc duyệt thủ công ở trang Kết quả video.", "ket-qua.html", "Mở Kết quả video"))
@@ -163,7 +256,14 @@ def _thu_thap_thanh_pham(hien_tai: float) -> list:
         except (KeyError, TypeError, ValueError):
             tuoi_gio = 0.0
         co_viec = any(not viec["tham_so"].get("quy_trinh") or viec["tham_so"].get("quy_trinh") == quy_trinh_tp for viec in viec_dang)
-        ket_qua.append({"id": muc["id"], "title": muc.get("title"), "quy_trinh": quy_trinh_tp, "san_sang": ok, "ly_do": ly_do, "tuoi_gio": tuoi_gio, "co_viec_dang_bat": co_viec})
+        chan = None
+        if not ok:                                       # bước đang chặn, để Tổng quan gom theo nguyên nhân; lỗi thì để nguyên một dòng như trước
+            try:
+                chan = san_sang.buoc_chan(muc["id"])
+            except Exception:
+                chan = None
+        ket_qua.append({"id": muc["id"], "title": muc.get("title"), "quy_trinh": quy_trinh_tp, "san_sang": ok, "ly_do": ly_do, "tuoi_gio": tuoi_gio, "co_viec_dang_bat": co_viec,
+                        "chan": chan})
     return ket_qua
 
 

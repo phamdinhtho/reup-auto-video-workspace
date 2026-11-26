@@ -390,6 +390,23 @@ def kiem_tra(ma_thanh_pham: str) -> tuple[bool, list]:
     return tp["san_sang"], tp["ly_do"]
 
 
+def buoc_chan(ma_thanh_pham: str) -> dict:
+    """Các bước của video gốc đang chặn một thành phẩm vào hàng chờ Studio, để Tổng quan GOM các thành phẩm kẹt theo nguyên nhân (26/11/2026):
+    {"nguon": mã video gốc | None, "buoc": [{key, label, state, error, at}]} theo thứ tự quy trình. Rỗng khi không biết quy trình, mất video gốc hay thành phẩm
+    đã duyệt tay (lý do khác: Tổng quan để nguyên từng dòng)."""
+    muc = kho.get_item(ma_thanh_pham)
+    if not muc or not muc.get("product") or isinstance(muc.get("studio_duyet"), dict):
+        return {"nguon": None, "buoc": []}
+    nguon, _ = _nguon_va_thanh_pham(ma_thanh_pham)
+    if not nguon:
+        return {"nguon": None, "buoc": []}
+    opts, _ten = _tuy_chon(nguon, (muc.get("product") or {}).get("workflow"), None)
+    if opts is None:
+        return {"nguon": nguon["id"], "buoc": []}
+    return {"nguon": nguon["id"], "buoc": [{"key": b["key"], "label": b["label"], "state": b["state"], "error": b.get("error"), "at": b.get("at")}
+                                           for b in chuan.describe(nguon, opts) if b["state"] not in (chuan.OFF, chuan.DONE) and b["key"] not in BO_QUA]}
+
+
 def yeu_cau(ma_thanh_pham: str) -> None:
     """Ném 409 nếu thành phẩm chưa đủ điều kiện vào hàng chờ Studio."""
     ok, ly_do = kiem_tra(ma_thanh_pham)

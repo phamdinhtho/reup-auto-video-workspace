@@ -1,5 +1,6 @@
 """Tổng quan "Cần chú ý" (he_thong/services/chu_y.py): gom việc cần người để mắt tới."""
 
+from datetime import datetime
 import time
 import unittest
 from unittest import mock
@@ -177,6 +178,68 @@ class ThuThapThanhPhamTest(unittest.TestCase):
     def test_added_at_hong_thi_tuoi_bang_0(self):
         tp = {"id": "a", "title": "a", "product": {"workflow": "QT", "source_id": "g"}, "added_at": "không phải ngày"}
         self.assertEqual(self._chay([tp], {"a": (True, [])}, [])[0]["tuoi_gio"], 0.0)
+
+    def test_chi_doc_buoc_chan_cua_thanh_pham_ket(self):
+        tp = {"id": "a", "title": "a", "product": {"workflow": "QT", "source_id": "g"}, "added_at": "2020-01-01T00:00:00"}
+        chan = {"nguon": "g", "buoc": [{"key": "newcover", "label": "Ảnh bìa", "state": "failed", "error": "x", "at": 1.0}]}
+        with mock.patch("backend.tang.services.san_sang.buoc_chan", return_value=chan) as goi:
+            self.assertEqual(self._chay([tp], {"a": (False, ["x"])}, [])[0]["chan"], chan)
+            self.assertIsNone(self._chay([tp], {"a": (True, [])}, [])[0]["chan"])
+        self.assertEqual(goi.call_count, 1, "thành phẩm đủ điều kiện thì không tốn công tìm bước chặn")
+
+
+LOI_GEMINI = ("AI không tạo được ảnh bìa mới: Gemini: Chưa đăng nhập Gemini hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại.. Meta AI: Meta AI không tạo ảnh mà "
+              "trả lời bằng chữ: “Hôm nay Đã xảy ra lỗi”")
+
+
+def _ket(ma, nguon, buoc="newcover", loi=LOI_GEMINI, luc=100.0, nhan="Ảnh bìa mới bằng AI"):
+    return _tp(ma, san_sang=False, ly_do=[f"Bước «{nhan}»: lỗi ({loi})"], chan={"nguon": nguon, "buoc": [{"key": buoc, "label": nhan, "state": "failed", "error": loi, "at": luc}]})
+
+
+class GomTheoNguyenNhanTest(unittest.TestCase):
+    """26/11/2026: thành phẩm kẹt cùng một bước thành MỘT dòng (lỗi chung, nguyên nhân đã hết chưa, lệnh làm lại cả nhóm cho bước làm lại tại chỗ)."""
+
+    def gom(self, cac_tp):
+        with mock.patch.object(chu_y, "_nguyen_nhan_da_het", return_value=""):
+            return chu_y.gom_chu_y([], {"platforms": []}, [], 50 * GIB, 1000.0, viec_loi=[], cac_tp=list(cac_tp))
+
+    def test_ba_thanh_pham_cung_ket_o_anh_bia_thanh_mot_dong_co_lenh_lam_lai(self):
+        loi_meta_khac = LOI_GEMINI.replace("trả lời bằng chữ", "tạo xong ảnh sau 240 giây")
+        ket_qua = self.gom([_ket("p1", "g1"), _ket("p2", "g2", loi=loi_meta_khac), _ket("p3", "g2")])
+        self.assertEqual([m["key"] for m in ket_qua], ["tp-ket:buoc:newcover"])
+        muc = ket_qua[0]
+        self.assertIn("3 thành phẩm kẹt ở bước «Ảnh bìa mới bằng AI»", muc["title"])
+        self.assertIn("Lỗi chung: AI không tạo được ảnh bìa mới: Gemini: Chưa đăng nhập Gemini hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại.", muc["detail"])
+        self.assertNotIn("240 giây", muc["detail"], "chỉ phần lỗi giống nhau, không lặp phần riêng của từng video")
+        self.assertEqual(muc["do"], {"kieu": "lam_lai_buoc", "buoc": "newcover", "nhan_buoc": "Ảnh bìa mới bằng AI", "nguon": ["g1", "g2"], "nhan": "Làm lại cả 3"})
+
+    def test_mot_thanh_pham_giu_dong_cu_kem_lenh(self):
+        muc = self.gom([_ket("p1", "g1")])[0]
+        self.assertEqual(muc["key"], "tp-ket:p1")
+        self.assertEqual(muc["do"]["nhan"], "Làm lại bước này")
+
+    def test_buoc_lam_lai_keo_theo_ca_video_thi_khong_co_nut_hang_loat(self):
+        muc = self.gom([_ket("p1", "g1", buoc="translate", nhan="Dịch"), _ket("p2", "g2", buoc="translate", nhan="Dịch")])[0]
+        self.assertEqual(muc["key"], "tp-ket:buoc:translate")
+        self.assertIsNone(muc["do"], "làm lại bước Dịch xoá kết quả các bước sau: không làm hàng loạt từ Tổng quan")
+
+    def test_khac_buoc_thi_khac_dong_va_khong_ro_buoc_thi_dong_rieng(self):
+        ket_qua = self.gom([_ket("p1", "g1"), _ket("p2", "g2", buoc="translate", nhan="Dịch"), _tp("p3", san_sang=False, ly_do=["Thành phẩm không còn file video trong Kho"])])
+        self.assertEqual([m["key"] for m in ket_qua], ["tp-ket:p1", "tp-ket:p2", "tp-ket:p3"])
+        self.assertIsNone(ket_qua[2]["do"])
+
+    def test_loi_chung_khong_co_phan_giong_thi_lay_loi_dau(self):
+        self.assertEqual(chu_y._loi_chung(["Lỗi A hoàn toàn khác", "Chuyện B"]), "Lỗi A hoàn toàn khác")
+        self.assertEqual(chu_y._loi_chung([None, ""]), "")
+
+    def test_nguyen_nhan_da_het_khi_ai_dang_nhap_lai_sau_lan_loi(self):
+        gemini = mock.Mock()
+        gemini.status.return_value = {"logged_in_at": "2026-11-25T21:04:24"}
+        sau = datetime(2026, 11, 25, 21, 4, 24).timestamp()
+        with mock.patch("importlib.import_module", return_value=gemini):
+            self.assertIn("Gemini đã đăng nhập lại lúc 21:04 25/11", chu_y._nguyen_nhan_da_het([LOI_GEMINI], [sau - 3600]))
+            self.assertEqual(chu_y._nguyen_nhan_da_het([LOI_GEMINI], [sau + 60]), "", "lỗi xảy ra SAU lần đăng nhập: chưa hết")
+            self.assertEqual(chu_y._nguyen_nhan_da_het(["Meta AI lỗi"], [sau - 3600]), "")
 
 
 if __name__ == "__main__":
