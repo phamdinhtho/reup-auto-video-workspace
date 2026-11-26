@@ -13,7 +13,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-from tests.browser.run import Server
+from tests.ho_tro.may_chu_thu import Server
 
 FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
