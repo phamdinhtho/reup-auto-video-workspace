@@ -40,3 +40,10 @@ Người dùng: "chuyển tiếp các trang còn lại sang React". Đã chuyể
 - Kéo chuột (vẽ vùng che) phải giữ trạng thái kéo ở `useRef`: pointermove / pointerup đến trước khi React vẽ lại thì đọc state cũ và mất vùng vừa vẽ (lộ ra khi thử bằng sự kiện giả qua CDP).
 - Vá file bằng heredoc / chuỗi JS trong bash làm mất dấu gạch chéo ngược của regex (regex `^https:` + hai dấu `\/` bị đổi thành ba dấu `/` liền nhau, vỡ cú pháp JSX): sửa regex bằng công cụ Edit, hoặc tránh regex khi so tiền tố (`startsWith`).
 - Backend bận (quy trình đang dịch / dựng) thì `/api/tang/dieu-phoi` mất ~3 giây và `/api/workflows` (~570 KB vì kèm lịch sử) chậm hơn; ảnh chụp kiểm thử cần chờ 15 đến 20 giây, khung "đang tải" lúc đó không phải lỗi.
+
+## Màu chính đổi sang xanh dương của logo, thanh bên tối navy (26/11/2026)
+
+Người dùng: "design menu navbar tối màu chuyên nghiệp hơn xịn hơn", rồi "màu chính là màu xanh giống logo". Thay quyết định cũ "than chì + nhấn cam đất, không xanh dương" CHO RIÊNG `autoreup-web` (giao diện cũ `autoreup/public/` giữ nguyên màu cũ, chưa ai yêu cầu đổi).
+- **Đã làm:** token ở `src/index.css` lấy màu đo từ `public/logo.png` (nền navy #0d1335, chữ "Reup" #3067fd, mũi tên #2b99fd–#33d3fe); nút #2f67f6, nhấn #4d8dff (tối) / #2459e8 (sáng), "đang chạy" xanh sáng #44aefc để khác màu nút. Thanh bên luôn tối (`--nav-bg` navy, cả khi giao diện sáng) bằng cách đặt `data-theme="dark"` trên `<aside>`; số liệu từng trạm trên tiêu đề nhóm 1-2-3, thu gọn còn icon (`autoreup-web-nav-gon`), ô tìm trang Ctrl K (`components/layout/TimTrang.tsx`, cấu hình menu chung ở `dieu-huong.tsx`).
+- **Why:** đồng bộ nhận diện với logo; thanh bên tối tách vùng điều hướng khỏi nội dung.
+- **How to apply:** vẫn KHÔNG gradient / glow / đổ bóng và không tím (logo có chuyển màu xanh → tím nhưng giao diện dùng màu đặc). Biến `--nav-*` phải khai báo ở `:root`, KHÔNG trong khối `[data-theme]`, nếu không `<aside data-theme="dark">` sẽ tự đè giá trị navy của giao diện sáng.

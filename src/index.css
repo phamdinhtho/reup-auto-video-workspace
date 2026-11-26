@@ -1,5 +1,7 @@
 /* autoreup-web — hệ thống thiết kế.
-   Đã chốt với người dùng (xem MEMORY.md): nền than chì trung tính + nhấn cam đất; KHÔNG xanh dương/tím, KHÔNG gradient, glow, đổ bóng.
+   Màu chính là XANH DƯƠNG của logo (người dùng chốt 26/11/2026: "màu chính là màu xanh giống logo"; thay nhấn cam đất cũ):
+   nút #3067fd của chữ "Reup", xanh sáng #2b99fd–#33d3fe của mũi tên, nền navy #0d1335 cho thanh bên. Nền trung tính ngả xanh navy nhẹ.
+   Vẫn KHÔNG gradient, glow, đổ bóng (logo có chuyển màu nhưng giao diện dùng màu đặc).
    Phân lớp bằng viền 1px và độ sáng nền, trạng thái bằng 5 màu cố định (ok/run/warn/err/idle). */
 @import "tailwindcss";
 
@@ -8,51 +10,71 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0e0e0f;
-  --surface: #151516;
-  --surface-2: #1b1b1d;
-  --surface-3: #232326;
-  --line: #27272a;
-  --line-strong: #37373c;
-  --fg: #ececed;
-  --muted: #a3a3aa;
-  --subtle: #6f6f77;
-  --accent: #e38d68;
-  --accent-fg: #f1b799;
-  --accent-soft: #2a1f1a;
-  --btn: #bf5a35;
-  --btn-hover: #d0653d;
-  --ok: #4cc38a;
-  --run: #e38d68;
+  --bg: #0a0d14;
+  --surface: #10141c;
+  --surface-2: #151a24;
+  --surface-3: #1c2230;
+  --line: #222a38;
+  --line-strong: #303a4d;
+  --fg: #e9edf5;
+  --muted: #9ba5b7;
+  --subtle: #687387;
+  --accent: #4d8dff;
+  --accent-fg: #a3c4ff;
+  --accent-soft: #111d36;
+  --btn: #2f67f6;
+  --btn-hover: #4479ff;
+  --ok: #3fc483;
+  --run: #44aefc;
   --warn: #e3b341;
   --err: #f0716b;
-  --idle: #86868e;
+  --idle: #858fa1;
 }
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f6f5f3;
+  --bg: #f4f6fa;
   --surface: #ffffff;
-  --surface-2: #f2f1ee;
-  --surface-3: #e9e7e3;
-  --line: #e4e1dc;
-  --line-strong: #cfccc5;
-  --fg: #1a1a1b;
-  --muted: #5d5c58;
-  --subtle: #8c8a85;
-  --accent: #b4532f;
-  --accent-fg: #963e1d;
-  --accent-soft: #faebe3;
-  --btn: #bf5a35;
-  --btn-hover: #a84b29;
+  --surface-2: #eef1f6;
+  --surface-3: #e4e8f0;
+  --line: #dde2ea;
+  --line-strong: #c7cedb;
+  --fg: #141824;
+  --muted: #545d6e;
+  --subtle: #8790a0;
+  --accent: #2459e8;
+  --accent-fg: #1b46bd;
+  --accent-soft: #e7eeff;
+  --btn: #2a62f0;
+  --btn-hover: #1f51d6;
   --ok: #15803d;
-  --run: #b4532f;
+  --run: #0b78c9;
   --warn: #a16207;
   --err: #b42318;
-  --idle: #77766f;
+  --idle: #727b8b;
+}
+
+/* Thanh bên LUÔN tối, nền navy của logo (cả khi giao diện sáng), tách hẳn vùng điều hướng khỏi nội dung.
+   Phần tử <aside> đặt data-theme="dark" nên mọi biến bên trong (chữ, viền, 5 màu trạng thái) dùng bộ tối;
+   riêng --nav-* khai báo ở :root (không ở [data-theme]) để <aside> thừa hưởng đúng giá trị theo giao diện của trang. */
+:root {
+  --nav-bg: #080c1f;
+  --nav-line: #161c35;
+  --nav-hover: #0f1530;
+  --nav-active: #16204a;
+}
+:root[data-theme="light"] {
+  --nav-bg: #0c1230;
+  --nav-line: #1c2449;
+  --nav-hover: #141b3d;
+  --nav-active: #1c2856;
 }
 
 @theme inline {
+  --color-nav: var(--nav-bg);
+  --color-nav-line: var(--nav-line);
+  --color-nav-hover: var(--nav-hover);
+  --color-nav-active: var(--nav-active);
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
@@ -125,6 +147,10 @@
   }
   .o-nhap-nho {
     @apply h-8 rounded-md border border-line bg-surface-2 px-2.5 text-[12.5px] text-fg transition-colors hover:border-line-strong focus:border-accent focus:outline-none;
+  }
+  /* Phím tắt hiển thị (Ctrl K, Enter, Esc) */
+  .phim {
+    @apply inline-flex h-[18px] items-center rounded border border-line-strong bg-surface-3 px-1 font-sans text-[10.5px] leading-none font-medium text-muted;
   }
   /* Đường nối kiểu dây chuyền giữa các trạm */
   .day-noi {

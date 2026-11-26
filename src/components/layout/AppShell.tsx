@@ -1,100 +1,57 @@
 // Khung ứng dụng: thanh bên theo dòng chảy dữ liệu + thanh trạng thái dây chuyền chung cho MỌI trang.
+// Thanh bên luôn tối (nền navy của logo, data-theme="dark" riêng), thu gọn được còn icon (nhớ ở localStorage), Ctrl K để tìm trang.
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
-import {
-  Archive,
-  ArrowRight,
-  Bot,
-  CalendarClock,
-  Clapperboard,
-  Compass,
-  Download,
-  ExternalLink,
-  Languages,
-  LayoutDashboard,
-  ListChecks,
-  Moon,
-  PenLine,
-  PlayCircle,
-  RefreshCcw,
-  Scissors,
-  ScrollText,
-  Send,
-  ShieldAlert,
-  SlidersHorizontal,
-  Star,
-  Stethoscope,
-  Sun,
-  Workflow,
-  WifiOff,
-} from "lucide-react";
+import { ArrowRight, Bot, ExternalLink, Moon, PanelLeftClose, PanelLeftOpen, RefreshCcw, Search, ShieldAlert, Sun, WifiOff } from "lucide-react";
 import { useChuY, useDieuPhoi, useHoatDong, useKetQua, useLoiAiTomTat, useQuanTri, useTang } from "@/api/queries";
-import { AUTOREUP_URL, CHI_DOC, legacy } from "@/lib/env";
+import { AUTOREUP_URL, CHI_DOC } from "@/lib/env";
+import { docLuu, ghiLuu } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 import { so } from "@/lib/format";
 import { Dot } from "@/components/ui/core";
+import type { Tone } from "@/components/ui/tone";
+import { NAV, type MucNav } from "./dieu-huong";
+import { TimTrang } from "./TimTrang";
 
-interface MucNav {
-  /** Trang React; không có thì `cu` là trang của giao diện cũ (mở tab mới) cho tới khi chuyển xong. */
-  to?: string;
-  cu?: string;
-  nhan: string;
-  icon: ReactNode;
-  dem?: { n: number; tone: "err" | "warn" | "run" } | null;
-}
+type Dem = { n: number; tone: "err" | "warn" | "run" } | null;
 
 function useTheme() {
   const [theme, setTheme] = useState<"dark" | "light">(() => (document.documentElement.dataset.theme === "light" ? "light" : "dark"));
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem("autoreup-web-theme", theme);
-    } catch {
-      /* chế độ riêng tư: bỏ qua */
-    }
+    ghiLuu("autoreup-web-theme", theme);
   }, [theme]);
   return [theme, () => setTheme((t) => (t === "dark" ? "light" : "dark"))] as const;
 }
 
-function NavItem({ m }: { m: MucNav }) {
-  if (!m.to)
-    return (
-      <a
-        href={legacy(m.cu)}
-        target="_blank"
-        rel="noreferrer"
-        title="Chưa chuyển sang giao diện mới: mở trang của giao diện cũ"
-        className="group flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] text-muted transition-colors hover:bg-surface-2 hover:text-fg"
-      >
-        <span className="text-subtle group-hover:text-muted [&>svg]:size-4">{m.icon}</span>
-        <span className="min-w-0 flex-1 truncate">{m.nhan}</span>
-        <ExternalLink className="size-3 text-subtle" />
-      </a>
-    );
+const MAU_DEM = { err: "bg-err/20 text-err", warn: "bg-warn/20 text-warn", run: "bg-run/20 text-run" } as const;
+const CHAM_DEM = { err: "bg-err", warn: "bg-warn", run: "bg-run" } as const;
+
+function NavItem({ m, dem, gon }: { m: MucNav; dem: Dem; gon: boolean }) {
   return (
     <NavLink
       to={m.to}
       end={m.to === "/"}
+      title={gon ? m.nhan + (dem?.n ? ` (${dem.n})` : "") : undefined}
       className={({ isActive }) =>
         cn(
-          "group flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] transition-colors",
-          isActive ? "bg-surface-3 font-medium text-fg" : "text-muted hover:bg-surface-2 hover:text-fg",
+          "group relative flex h-8 items-center rounded-md text-[13px] transition-colors",
+          gon ? "justify-center" : "gap-2.5 px-2.5",
+          isActive
+            ? "bg-nav-active font-medium text-fg before:absolute before:top-1.5 before:bottom-1.5 before:-left-3 before:w-[3px] before:rounded-r-full before:bg-accent"
+            : "text-muted hover:bg-nav-hover hover:text-fg",
         )
       }
     >
       {({ isActive }) => (
         <>
-          <span className={cn("[&>svg]:size-4", isActive ? "text-accent" : "text-subtle group-hover:text-muted")}>{m.icon}</span>
-          <span className="min-w-0 flex-1 truncate">{m.nhan}</span>
-          {m.dem && m.dem.n > 0 && (
-            <span
-              className={cn(
-                "so inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10.5px] font-semibold",
-                m.dem.tone === "err" ? "bg-err/15 text-err" : m.dem.tone === "warn" ? "bg-warn/15 text-warn" : "bg-run/15 text-run",
-              )}
-            >
-              {m.dem.n}
-            </span>
+          <span className={cn("relative [&>svg]:size-[17px]", isActive ? "text-accent" : "text-subtle group-hover:text-muted")}>
+            {m.icon}
+            {gon && dem && dem.n > 0 && <span className={cn("absolute -top-1 -right-1.5 size-2 rounded-full ring-2 ring-[var(--nav-bg)]", CHAM_DEM[dem.tone])} />}
+          </span>
+          {!gon && <span className="min-w-0 flex-1 truncate">{m.nhan}</span>}
+          {!gon && dem && dem.n > 0 && (
+            <span className={cn("so inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10.5px] font-semibold", MAU_DEM[dem.tone])}>{dem.n}</span>
           )}
         </>
       )}
@@ -102,96 +59,137 @@ function NavItem({ m }: { m: MucNav }) {
   );
 }
 
-function Sidebar() {
+function NutDuoi({ label, onClick, href, children }: { label: string; onClick?: () => void; href?: string; children: ReactNode }) {
+  const cls = "inline-flex size-8 items-center justify-center rounded-md text-subtle transition-colors hover:bg-nav-hover hover:text-fg";
+  return href ? (
+    <a href={href} target="_blank" rel="noreferrer" title={label} aria-label={label} className={cls}>
+      {children}
+    </a>
+  ) : (
+    <button type="button" onClick={onClick} title={label} aria-label={label} className={cls}>
+      {children}
+    </button>
+  );
+}
+
+function Sidebar({ onTim }: { onTim: () => void }) {
   const dp = useDieuPhoi();
   const kq = useKetQua();
+  const tang = useTang();
   const [theme, doiTheme] = useTheme();
+  const [gon, setGon] = useState(() => docLuu("autoreup-web-nav-gon", false));
+  useEffect(() => ghiLuu("autoreup-web-nav-gon", gon), [gon]);
   const loiDp = dp.data?.dem.loi ?? 0;
   const choDp = dp.data?.dem.cho ?? 0;
   const loiKq = kq.data?.filter((x) => x.nhom === "loi").length ?? 0;
   const loiAi = useLoiAiTomTat().data?.moi ?? 0;
-
-  // Thứ tự theo dòng chảy dữ liệu: điều hành → ① nguồn video → ② xử lý → ③ đăng → hệ thống.
-  const nhom: { ten: string; muc: MucNav[] }[] = [
-    {
-      ten: "Điều hành",
-      muc: [
-        { to: "/", nhan: "Trung tâm điều hành", icon: <LayoutDashboard /> },
-        { to: "/day-chuyen", nhan: "Dây chuyền khép kín", icon: <Workflow />, dem: loiDp ? { n: loiDp, tone: "err" } : choDp ? { n: choDp, tone: "warn" } : null },
-        { to: "/lich", nhan: "Việc lịch", icon: <CalendarClock /> },
-      ],
-    },
-    {
-      ten: "1 · Nguồn video",
-      muc: [
-        { to: "/tai-video", nhan: "Tải video", icon: <Download /> },
-        { to: "/kham-pha", nhan: "Khám phá", icon: <Compass /> },
-        { to: "/kenh", nhan: "Kênh đã lưu", icon: <Star /> },
-        { to: "/kho", nhan: "Kho video", icon: <Archive /> },
-      ],
-    },
-    {
-      ten: "2 · Xử lý",
-      muc: [
-        { to: "/ket-qua", nhan: "Kết quả video", icon: <ListChecks />, dem: loiKq ? { n: loiKq, tone: "err" } : null },
-        { to: "/quy-trinh", nhan: "Cấu hình quy trình", icon: <SlidersHorizontal /> },
-        { to: "/chay-thu-cong", nhan: "Chạy thủ công", icon: <PlayCircle /> },
-        { to: "/chinh-sua", nhan: "Chỉnh sửa video", icon: <Scissors /> },
-      ],
-    },
-    {
-      ten: "3 · Đăng",
-      muc: [
-        { to: "/dang", nhan: "Đăng & nơi đăng", icon: <Send /> },
-        { to: "/reels", nhan: "Reels · đăng tay", icon: <Clapperboard /> },
-        { to: "/noi-dung", nhan: "Nội dung", icon: <PenLine /> },
-      ],
-    },
-    {
-      ten: "Hệ thống",
-      muc: [
-        { to: "/he-thong", nhan: "AI & hệ thống", icon: <Bot /> },
-        { to: "/ai", nhan: "AI dịch", icon: <Languages /> },
-        { to: "/kiem-tra", nhan: "Kiểm tra tính năng", icon: <Stethoscope /> },
-        { to: "/nhat-ky", nhan: "Nhật ký lỗi", icon: <ScrollText />, dem: loiAi ? { n: loiAi, tone: "warn" } : null },
-      ],
-    },
-  ];
+  const dem: Record<string, Dem> = {
+    "/day-chuyen": loiDp ? { n: loiDp, tone: "err" } : choDp ? { n: choDp, tone: "warn" } : null,
+    "/ket-qua": loiKq ? { n: loiKq, tone: "err" } : null,
+    "/nhat-ky": loiAi ? { n: loiAi, tone: "warn" } : null,
+  };
+  // số liệu từng trạm ngay trên tiêu đề nhóm: nhìn thanh bên là biết dây chuyền đang dồn ở đâu
+  const tk = (t: string) => tang.data?.find((x) => x.tang === t)?.thong_ke;
+  const tram: Record<string, { n?: number; nhan: string; tone: Tone } | undefined> = {
+    nguon: { n: tk("luu_tru")?.chua_xu_ly, nhan: "video chờ xử lý", tone: tk("luu_tru")?.chua_xu_ly ? "ok" : "warn" },
+    "xu-ly": { n: tk("xu_ly")?.dang_xu_ly, nhan: "video đang xử lý", tone: tk("xu_ly")?.dang_xu_ly ? "run" : "idle" },
+    dang: { n: tk("studio")?.cho_dang, nhan: "thành phẩm chờ đăng", tone: tk("studio")?.cho_dang ? "ok" : "idle" },
+  };
+  const matKetNoi = tang.isError && !tang.data;
+  const cong = new URL(AUTOREUP_URL).port || "80";
 
   return (
-    <aside className="sticky top-0 flex h-dvh w-[248px] shrink-0 flex-col border-r border-line bg-surface">
-      <div className="flex h-14 items-center gap-2.5 border-b border-line px-4">
-        <img src="/logo.png" alt="" className="size-7 rounded-md" />
-        <div className="min-w-0 leading-tight">
-          <div className="text-[14px] font-semibold tracking-tight">AutoReup</div>
-          <div className="text-[11px] text-subtle">Dây chuyền reup tự động</div>
-        </div>
-      </div>
-      <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
-        {nhom.map((g) => (
-          <div key={g.ten}>
-            <div className="nhan-nho mb-1.5 px-2.5">{g.ten}</div>
-            <div className="space-y-0.5">
-              {g.muc.map((m) => (
-                <NavItem key={m.to ?? m.cu} m={m} />
-              ))}
+    <aside
+      data-theme="dark"
+      className={cn("sticky top-0 flex h-dvh shrink-0 flex-col border-r border-nav-line bg-nav text-fg transition-[width] duration-200", gon ? "w-[64px]" : "w-[256px]")}
+    >
+      <div className={cn("flex h-14 shrink-0 items-center gap-2.5 border-b border-nav-line", gon ? "justify-center" : "px-3.5")}>
+        <img src="/logo.png" alt="AutoReup" className="size-8 shrink-0 rounded-lg" />
+        {!gon && (
+          <>
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="text-[15px] font-semibold tracking-tight">
+                Auto<span className="text-accent">Reup</span>
+              </div>
+              <div className="truncate text-[11px] text-subtle">Dây chuyền reup tự động</div>
             </div>
-          </div>
-        ))}
-      </nav>
-      <div className="flex items-center gap-2 border-t border-line px-3 py-2.5">
+            <span
+              className={cn("inline-flex h-5 items-center gap-1.5 rounded-full border px-1.5 text-[10.5px] font-medium", matKetNoi ? "border-err/40 text-err" : "border-nav-line text-muted")}
+              title={matKetNoi ? `Không kết nối được AutoReup (${AUTOREUP_URL})` : `Đã kết nối AutoReup (${AUTOREUP_URL})`}
+            >
+              <Dot tone={matKetNoi ? "err" : "ok"} className="size-1.5" />:{cong}
+            </span>
+          </>
+        )}
+      </div>
+
+      <div className="shrink-0 px-3 pt-3">
         <button
           type="button"
-          onClick={doiTheme}
-          className="inline-flex h-8 items-center gap-2 rounded-md px-2 text-[12px] text-muted hover:bg-surface-2 hover:text-fg"
-          aria-label="Đổi giao diện sáng / tối"
+          onClick={onTim}
+          title="Tìm trang (Ctrl K)"
+          aria-label="Tìm trang"
+          className={cn(
+            "flex h-8 w-full items-center gap-2 rounded-md border border-nav-line bg-nav-hover text-[12.5px] text-subtle transition-colors hover:border-line-strong hover:text-muted",
+            gon ? "justify-center" : "px-2.5",
+          )}
         >
-          {theme === "dark" ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-          {theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}
+          <Search className="size-3.5" />
+          {!gon && (
+            <>
+              <span className="flex-1 text-left">Tìm trang...</span>
+              <kbd className="phim">Ctrl K</kbd>
+            </>
+          )}
         </button>
-        <a href={AUTOREUP_URL} target="_blank" rel="noreferrer" className="ml-auto text-[11px] text-subtle hover:text-muted" title="Mở giao diện cũ của AutoReup">
-          :{new URL(AUTOREUP_URL).port || "80"}
-        </a>
+      </div>
+
+      <nav className="flex-1 overflow-x-hidden overflow-y-auto px-3 pt-2 pb-4" aria-label="Điều hướng chính">
+        {NAV.map((g, gi) => {
+          const t = tram[g.ma];
+          return (
+            <div key={g.ma} className={gi > 0 ? "mt-4" : "mt-2"}>
+              {gon ? (
+                gi > 0 && <div className="mx-1.5 mb-3 h-px bg-nav-line" />
+              ) : (
+                <div className="mb-1 flex h-6 items-center gap-2 px-2.5">
+                  {g.buoc && <span className="so inline-flex size-[18px] items-center justify-center rounded-[5px] bg-accent/15 text-[10.5px] font-bold text-accent">{g.buoc}</span>}
+                  <span className="text-[11px] font-semibold tracking-[0.08em] text-subtle uppercase">{g.ten}</span>
+                  {t && t.n != null && (
+                    <span className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-muted" title={`${so(t.n)} ${t.nhan}`}>
+                      <Dot tone={t.tone} pulse={t.tone === "run"} className="size-1.5" />
+                      <span className="so font-semibold">{so(t.n)}</span>
+                    </span>
+                  )}
+                </div>
+              )}
+              <div className="space-y-px">
+                {g.muc.map((m) => (
+                  <NavItem key={m.to} m={m} dem={dem[m.to] ?? null} gon={gon} />
+                ))}
+              </div>
+              {g.ma === "dang" && !gon && (
+                <div className="mt-2 flex items-center gap-2 rounded-md border border-dashed border-nav-line px-2.5 py-1.5 text-[11px] leading-4 text-subtle">
+                  <RefreshCcw className="size-3.5 shrink-0 text-accent" />
+                  Hoàn thành → dọn kho → lấy video mới
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+
+      <div className={cn("flex shrink-0 items-center gap-0.5 border-t border-nav-line p-2", gon && "flex-col")}>
+        <NutDuoi label={theme === "dark" ? "Chuyển giao diện sáng" : "Chuyển giao diện tối"} onClick={doiTheme}>
+          {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </NutDuoi>
+        <NutDuoi label={`Mở giao diện cũ của AutoReup (:${cong})`} href={AUTOREUP_URL}>
+          <ExternalLink className="size-4" />
+        </NutDuoi>
+        {!gon && <span className="flex-1" />}
+        <NutDuoi label={gon ? "Mở rộng thanh bên" : "Thu gọn thanh bên"} onClick={() => setGon(!gon)}>
+          {gon ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+        </NutDuoi>
       </div>
     </aside>
   );
@@ -281,6 +279,18 @@ function Topbar() {
 
 export function AppShell() {
   const loc = useLocation();
+  const [tim, setTim] = useState(false);
+  // Ctrl K (Cmd K) mở ô tìm trang ở mọi nơi
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setTim(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     if (loc.hash) {
       const el = document.getElementById(loc.hash.slice(1));
@@ -293,7 +303,8 @@ export function AppShell() {
   }, [loc.pathname, loc.hash]);
   return (
     <div className="flex min-h-dvh">
-      <Sidebar />
+      <Sidebar onTim={() => setTim(true)} />
+      <TimTrang open={tim} onClose={() => setTim(false)} />
       <div className="min-w-0 flex-1">
         <Topbar />
         <main className="mx-auto w-full max-w-[1560px] px-6 pt-6 pb-16">
