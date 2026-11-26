@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
 import { del, enc, post, put } from "@/lib/api";
+import { useTang } from "@/api/queries";
 import { dongHo, gio, ngayGio, rutGon, thoiLuong } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Badge, Button, Card, Dot, Empty, ErrorBox, Field, PageHeader, Seg, SkeletonRows, Switch, Tag } from "@/components/ui/core";
@@ -63,6 +64,7 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
+  const tang = useTang();
   const chay = w.run?.status === "running";
   const lam = async (fn: () => Promise<unknown>, ok: string) => {
     try {
@@ -75,6 +77,27 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
     qc.invalidateQueries({ queryKey: ["dieu-phoi"] });
   };
   const lanCuoi = w.history.find((h) => h.status !== "running");
+  // Việc lịch của 3 tầng đang trỏ tới quy trình này (chạy quy trình theo mã, đăng thành phẩm theo tên): xoá quy trình thì chúng không chạy được nữa
+  const lienQuan = (tang.data ?? []).flatMap((t) => t.viec).filter((v) => v.tham_so?.workflow_id === w.id || v.tham_so?.quy_trinh === w.name);
+  const xoa = async () => {
+    const ok = await confirm({
+      title: `Xoá quy trình «${w.name}»?`,
+      body: (
+        <>
+          <p>Xoá hẳn cấu hình và lịch tự chạy của quy trình, không khôi phục được. Video và thành phẩm trong Kho giữ nguyên; video đã gán vào quy trình này sẽ được chọn lại theo nguồn của các quy trình khác.</p>
+          {w.cho && <p>Lần chạy đang chờ trong hàng đợi của quy trình này sẽ bị bỏ.</p>}
+          {lienQuan.length > 0 && (
+            <p className="text-warn">
+              {lienQuan.length} việc lịch đang dùng quy trình này sẽ không chạy được nữa: {lienQuan.map((v) => `«${v.ten}»`).join(", ")}. Xoá hoặc sửa chúng ở trang Việc lịch.
+            </p>
+          )}
+        </>
+      ),
+      confirm: "Xoá quy trình",
+      danger: true,
+    });
+    if (ok) lam(() => del(`/api/workflows/${enc(w.id)}`), `Đã xoá quy trình «${w.name}»`);
+  };
   return (
     <Card className={cn(mo && "border-line-strong")}>
       <div className="grid cursor-pointer grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_140px_auto] items-center gap-4 px-4 py-3 hover:bg-surface-2/50" onClick={onMo}>
@@ -124,6 +147,17 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
           )}
           <Button size="xs" variant="ghost" icon={<Pencil className="size-3" />} onClick={onSua}>
             Sửa
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            className="hover:bg-err/10 hover:text-err"
+            icon={<Trash2 className="size-3" />}
+            disabled={chay}
+            title={chay ? "Quy trình đang chạy: bấm Huỷ trước khi xoá" : "Xoá quy trình"}
+            onClick={xoa}
+          >
+            Xoá
           </Button>
         </div>
       </div>
@@ -187,11 +221,6 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
             ) : (
               <p className="text-[12px] text-subtle">Chưa có lần chạy nào.</p>
             )}
-            <div className="flex justify-end">
-              <Button size="xs" variant="ghost" className="hover:text-err" icon={<Trash2 className="size-3" />} onClick={async () => (await confirm({ title: `Xoá quy trình «${w.name}»?`, body: "Video và thành phẩm trong Kho giữ nguyên. Việc lịch chạy quy trình này sẽ không chạy được nữa.", confirm: "Xoá quy trình", danger: true, typeToConfirm: w.name })) && lam(() => del(`/api/workflows/${enc(w.id)}`), "Đã xoá quy trình")}>
-                Xoá quy trình
-              </Button>
-            </div>
           </div>
         </div>
       )}

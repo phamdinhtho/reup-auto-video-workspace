@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useDang, useDieuPhoi, useKenh, useTang } from "@/api/queries";
 import { useThaoTac, type ViecMoi } from "@/api/thao-tac";
-import { KHUNG_GOI_Y, KHUNG_NHANH, LOAI_CONG_KHAI, NHAN_LOAI, NHAN_TANG } from "@/api/viec";
+import { KHUNG_GOI_Y, LOAI_CONG_KHAI, NHAN_LOAI, NHAN_TANG } from "@/api/viec";
+import { LichChay } from "@/features/LichChay";
 import type { Tang, ViecLich } from "@/api/types";
 import { cn } from "@/lib/cn";
-import { Button, Field, Seg, Switch } from "@/components/ui/core";
+import { Button, Field, Switch } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 
 export interface MauViec {
@@ -70,7 +71,6 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
   const dat = (k: string, v: unknown) => setTs((o) => ({ ...o, [k]: v }));
   const lay = <T,>(k: string, mac: T): T => (k in ts ? (ts[k] as T) : k in mauTs && !String(mauTs[k]).startsWith("<") ? (mauTs[k] as T) : mac);
 
-  const khungId = !khungBat ? "ca_ngay" : KHUNG_NHANH.find((k) => k.bat && k.tu === khungTu && k.den === khungDen)?.id ?? "tu_chon";
   const quyTrinh = dp.data?.quy_trinh ?? [];
   const noiDang = dang.data?.dich ?? [];
 
@@ -236,52 +236,17 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
 
         {/* ---------------- lịch chạy ---------------- */}
         <div className="space-y-3 rounded-lg border border-line p-3.5">
-          <div className="flex items-center gap-3">
-            <span className="text-[12px] font-medium text-muted">Lịch chạy</span>
-            <Seg
-              value={cheDo}
-              onChange={setCheDo}
-              items={[
-                { value: "khoang", label: "Theo khoảng" },
-                { value: "hang_ngay", label: "Hằng ngày" },
-              ]}
-            />
-            {cheDo === "khoang" ? (
-              <label className="flex items-center gap-2 text-[12.5px] text-muted">
-                Mỗi
-                <input type="number" step={0.1} min={0.05} max={720} className="o-nhap-nho so w-20" value={moiGio} onChange={(e) => setMoiGio(e.target.value)} />
-                giờ
-              </label>
-            ) : (
-              <label className="flex items-center gap-2 text-[12.5px] text-muted">
-                Lúc
-                <input type="time" className="o-nhap-nho so" value={luc} onChange={(e) => setLuc(e.target.value)} />
-              </label>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-[12px] font-medium text-muted">Khung giờ tự chạy</span>
-            <Seg
-              value={khungId}
-              onChange={(id) => {
-                if (id === "tu_chon") {
-                  setKhungBat(true);
-                  return;
-                }
-                const k = KHUNG_NHANH.find((x) => x.id === id)!;
-                setKhungBat(k.bat);
-                setKhungTu(k.tu);
-                setKhungDen(k.den);
-              }}
-              items={[...KHUNG_NHANH.map((k) => ({ value: k.id as string, label: k.nhan })), { value: "tu_chon", label: "Tự chọn" }]}
-            />
-            {khungId === "tu_chon" && (
-              <span className="flex items-center gap-1.5 text-[12.5px] text-muted">
-                <input type="time" className="o-nhap-nho so" value={khungTu} onChange={(e) => setKhungTu(e.target.value)} />–
-                <input type="time" className="o-nhap-nho so" value={khungDen} onChange={(e) => setKhungDen(e.target.value)} />
-              </span>
-            )}
-          </div>
+          <LichChay
+            v={{ che_do: cheDo, moi_gio: moiGio, luc, khung_bat: khungBat, khung_tu: khungTu, khung_den: khungDen }}
+            onChange={(x) => {
+              setCheDo(x.che_do);
+              setMoiGio(x.moi_gio);
+              setLuc(x.luc);
+              setKhungBat(x.khung_bat);
+              setKhungTu(x.khung_tu);
+              setKhungDen(x.khung_den);
+            }}
+          />
           <p className="text-[11.5px] text-subtle">Đến hạn ngoài khung giờ thì dời tới lúc khung mở. Bấm «Chạy» luôn chạy ngay.</p>
         </div>
 

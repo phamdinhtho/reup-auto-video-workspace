@@ -6,9 +6,11 @@
 // Lúc chạy: từng việc có trạng thái riêng (đang làm / xong / lỗi kèm lý do); việc đã xong không bị làm lại khi bấm "Thử lại việc lỗi".
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Archive, CheckCircle2, Clock, Cog, Download, Hand, Send, XCircle } from "lucide-react";
+import { AlertTriangle, Archive, CheckCircle2, Clock, Cog, Download, Hand, Pencil, Play, Send, XCircle } from "lucide-react";
 import { useDang, useQuanTri, useTang } from "@/api/queries";
+import { useThaoTac } from "@/api/thao-tac";
 import { enc, post, put } from "@/lib/api";
+import { LichChay, loiLich, type GiaTriLich } from "@/features/LichChay";
 import { slugify } from "@/lib/format";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { KHUNG_GOI_Y, moTaLich } from "@/api/viec";
@@ -141,14 +143,14 @@ function dungDeXuat(q: QuyTrinhLon, viecLuuTru: ViecLich[]): DeXuat[] {
   return ra;
 }
 
-/** Lịch sẽ áp (việc tạo mới: lịch + khung giờ gợi ý của tầng) hoặc lịch đang có (việc bật / sửa), cùng cách viết với trang Việc lịch. */
-function lichCua(d: DeXuat): string | null {
-  if (d.kieu === "tao" && d.body) {
-    const g = KHUNG_GOI_Y[d.tang];
-    return moTaLich({ loai: d.body.loai, che_do: d.body.che_do, moi_gio: d.body.moi_gio, luc: d.body.luc, khung_bat: g.bat, khung_tu: g.tu, khung_den: g.den } as unknown as ViecLich);
-  }
-  return d.viec ? moTaLich(d.viec) : null;
+/** Lịch gợi ý của một việc sẽ tạo: lịch của đề xuất + khung giờ gợi ý của tầng. */
+function lichGoiY(d: DeXuat): GiaTriLich {
+  const g = KHUNG_GOI_Y[d.tang];
+  return { che_do: d.body?.che_do ?? "khoang", moi_gio: String(d.body?.moi_gio ?? 3), luc: d.body?.luc ?? "08:00", khung_bat: g.bat, khung_tu: g.tu, khung_den: g.den };
 }
+
+/** Mô tả lịch theo đúng cách viết của trang Việc lịch. */
+const moTa = (l: GiaTriLich) => moTaLich({ loai: "", ...l, moi_gio: Number(l.moi_gio) || 0 } as unknown as ViecLich);
 
 function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
   const tang = useTang();
@@ -157,6 +159,7 @@ function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
+  const tt = useThaoTac();
   const viecLuuTru = tang.data?.find((t) => t.tang === "luu_tru")?.viec ?? [];
   const dxSong = useMemo(() => dungDeXuat(q, viecLuuTru), [q, viecLuuTru]);
   // Chốt danh sách khi bắt đầu làm: dữ liệu làm mới sau mỗi việc không được làm biến mất dòng vừa xong hay dòng lỗi đang cần thử lại
@@ -167,8 +170,16 @@ function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
   const [kq, setKq] = useState<Record<string, KetQua>>({});
   const [noi, setNoi] = useState<string[]>([]);
   const [dangLam, setDangLam] = useState(false);
+  // Lịch người dùng chỉnh lại trước khi tạo (không có = lịch gợi ý) và dòng đang mở ô chỉnh lịch
+  const [lichRieng, setLichRieng] = useState<Record<string, GiaTriLich>>({});
+  const [moLich, setMoLich] = useState<string | null>(null);
+  // Việc đã tạo / bật thành công (theo mã đề xuất), để sau khi xong mời "Chạy ngay khâu ①"
+  const [viecXong, setViecXong] = useState<Record<string, ViecLich>>({});
+  const [daChayNgay, setDaChayNgay] = useState(false);
   const noiDang = dang.data?.dich ?? [];
   const oDia = qt.data?.he_thong.find((h) => h.ma === "o_dia");
+  const lichTao = (d: DeXuat) => lichRieng[d.id] ?? lichGoiY(d);
+  const lichCua = (d: DeXuat): string | null => (d.kieu === "tao" && d.body ? moTa(lichTao(d)) : d.viec ? moTaLich(d.viec) : null);
 
   const lamDuoc = (d: DeXuat) => d.kieu !== "tay";
   const daXong = (d: DeXuat) => kq[d.id]?.tt === "xong";
@@ -180,6 +191,10 @@ function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
   const soXong = dx.filter(daXong).length;
   const soLoi = dx.filter((d) => kq[d.id]?.tt === "loi").length;
   const thieuNoi = dx.some((d) => d.kieu === "tao" && d.congKhai && duocChon(d)) && !noi.length;
+  const lichSai = dx.find((d) => d.kieu === "tao" && duocChon(d) && loiLich(lichTao(d)));
+  // Khâu ① vừa được tạo / bật xong: mời chạy ngay để có video luôn, khỏi chờ tới lượt đầu theo lịch
+  const viecKhau1 = Object.entries(viecXong).find(([id]) => dx.find((d) => d.id === id)?.khau === 0)?.[1];
+  const xongHet = !dangLam && soXong > 0 && soLoi === 0 && !canLam.length;
   // Nơi đăng trùng tên quy trình / kênh nguồn lên đầu (chỉ gợi ý, không chọn sẵn: đăng công khai phải do người dùng chọn)
   const goc = slugify(`${q.ten} ${q.kenh.join(" ")}`, 400);
   const khopTen = (ten: string) => {
@@ -190,7 +205,8 @@ function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
 
   const lam = async () => {
     const viec = canLam;
-    if (!viec.length || thieuNoi) return;
+    if (!viec.length || thieuNoi || lichSai) return;
+    setMoLich(null);
     const batCongKhai = viec.filter((d) => d.congKhai && batNgay(d));
     if (batCongKhai.length) {
       const ok = await confirm({
@@ -208,10 +224,11 @@ function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
     for (const d of viec) {
       setKq((o) => ({ ...o, [d.id]: { tt: "dang" } }));
       try {
+        let v: ViecLich | undefined = d.viec;
         if (d.kieu === "tao" && d.body) {
-          const g = KHUNG_GOI_Y[d.tang];
+          const l = lichTao(d);
           const tham_so = d.congKhai ? { ...d.body.tham_so, dich_ids: noi } : d.body.tham_so;
-          await post(`/api/tang/${d.tang}/viec`, { ...d.body, tham_so, bat: batNgay(d), khung_bat: g.bat, khung_tu: g.tu, khung_den: g.den });
+          v = await post<ViecLich>(`/api/tang/${d.tang}/viec`, { ...d.body, tham_so, bat: batNgay(d), ...l, moi_gio: Number(l.moi_gio) });
         } else if (d.kieu === "bat" && d.viec) {
           await put(`/api/tang/${d.tang}/viec/${enc(d.viec.id)}`, { bat: true });
         } else if (d.kieu === "sua" && d.viec && d.sua) {
@@ -219,6 +236,7 @@ function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
         }
         ok++;
         setKq((o) => ({ ...o, [d.id]: { tt: "xong" } }));
+        if (v?.id) setViecXong((o) => ({ ...o, [d.id]: v! }));
       } catch (e) {
         setKq((o) => ({ ...o, [d.id]: { tt: "loi", loi: e instanceof Error ? e.message : String(e) } }));
       }
@@ -227,7 +245,8 @@ function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
     for (const k of ["tang", "dieu-phoi", "chu-y"]) qc.invalidateQueries({ queryKey: [k] });
     if (ok === viec.length) {
       toast(`Đã khép kín «${q.ten}»: ${ok} việc đã tạo / bật${soTay ? ` · còn ${soTay} việc cần làm tay` : ""}`, "ok");
-      if (!soTay) onClose();
+      // Còn việc làm tay hoặc vừa có việc khâu ① (mời chạy ngay) thì giữ hộp thoại để người dùng thấy bước tiếp theo
+      if (!soTay && !viec.some((d) => d.khau === 0)) onClose();
     } else toast(`Xong ${ok}/${viec.length} việc, ${viec.length - ok} việc lỗi: xem lý do ở từng dòng rồi thử lại`, "err");
   };
 
@@ -254,6 +273,39 @@ function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
           <span>
             {oDia.ten}: <b>{oDia.chi_tiet}</b>. Bật lấy video tự động khi ổ gần đầy có thể làm tải video lỗi; nên bật cả việc dọn kho.
           </span>
+        </div>
+      )}
+      {xongHet && (
+        <div className="flex items-start gap-3 rounded-lg border border-ok/30 bg-ok/8 p-3.5">
+          <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-ok" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-medium text-fg">Đã khép kín: {soXong} việc đã tạo / bật</div>
+            <p className="mt-0.5 text-[12px] leading-5 text-muted">
+              {viecKhau1
+                ? `Khâu ① sẽ tự chạy theo lịch (${moTaLich(viecKhau1)}). Muốn có video trong Kho ngay thì chạy khâu ① luôn bây giờ.`
+                : "Các khâu sẽ tự chạy theo lịch của từng việc."}
+              {soTay ? ` Còn ${soTay} việc cần làm tay bên dưới.` : ""}
+            </p>
+          </div>
+          {viecKhau1 &&
+            (daChayNgay ? (
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-[12.5px] font-medium text-ok">
+                <CheckCircle2 className="size-4" /> Đã xếp chạy ngay
+              </span>
+            ) : (
+              <Button
+                size="sm"
+                variant="primary"
+                className="shrink-0"
+                icon={<Play className="size-3.5" />}
+                onClick={async () => {
+                  const r = await tt.chayViecNgay(viecKhau1);
+                  if (r !== undefined) setDaChayNgay(true);
+                }}
+              >
+                Chạy ngay khâu ①
+              </Button>
+            ))}
         </div>
       )}
       {[0, 1, 2, 3].map((k) => {
@@ -315,9 +367,54 @@ function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
                             {d.congKhai && <Badge tone="err">Công khai</Badge>}
                           </div>
                           <p className="mt-0.5 text-[12px] leading-5 text-muted">{d.giaiThich}</p>
-                          {lich && (
-                            <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[11.5px] text-muted" title={d.kieu === "tao" ? "Lịch sẽ áp cho việc mới (sửa được sau ở trang Việc lịch)" : "Lịch hiện có của việc"}>
-                              <Clock className="size-3" /> {lich}
+                          {lich &&
+                            (d.kieu === "tao" && !khoa ? (
+                              <button
+                                type="button"
+                                onClick={() => setMoLich(moLich === d.id ? null : d.id)}
+                                title="Chỉnh lịch trước khi tạo"
+                                className={cn(
+                                  "mt-1.5 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11.5px] transition-colors",
+                                  loiLich(lichTao(d))
+                                    ? "border-err/50 text-err"
+                                    : moLich === d.id
+                                      ? "border-accent/50 bg-accent-soft text-accent-fg"
+                                      : "border-line bg-surface-2 text-muted hover:border-line-strong hover:text-fg",
+                                )}
+                              >
+                                <Clock className="size-3" /> {lich}
+                                {lichRieng[d.id] && <span className="text-subtle">· đã chỉnh</span>}
+                                <Pencil className="size-3 opacity-70" />
+                              </button>
+                            ) : (
+                              <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[11.5px] text-muted" title={d.kieu === "tao" ? "Lịch của việc đã tạo (sửa ở trang Việc lịch)" : "Lịch hiện có của việc"}>
+                                <Clock className="size-3" /> {lich}
+                              </div>
+                            ))}
+                          {moLich === d.id && d.kieu === "tao" && !khoa && (
+                            <div className="mt-2 space-y-2.5 rounded-lg border border-line bg-surface-2/60 p-3">
+                              <LichChay key={lichRieng[d.id] ? "rieng" : "goi-y"} v={lichTao(d)} onChange={(l) => setLichRieng((o) => ({ ...o, [d.id]: l }))} />
+                              <div className="flex items-center gap-2 border-t border-line pt-2.5">
+                                <span className="mr-auto text-[11.5px] text-subtle">Đến hạn ngoài khung giờ thì dời tới lúc khung mở; sửa lại được sau ở trang Việc lịch.</span>
+                                {lichRieng[d.id] && (
+                                  <Button
+                                    size="xs"
+                                    variant="ghost"
+                                    onClick={() =>
+                                      setLichRieng((o) => {
+                                        const n = { ...o };
+                                        delete n[d.id];
+                                        return n;
+                                      })
+                                    }
+                                  >
+                                    Về lịch gợi ý
+                                  </Button>
+                                )}
+                                <Button size="xs" variant="secondary" disabled={!!loiLich(lichTao(d))} onClick={() => setMoLich(null)}>
+                                  Xong
+                                </Button>
+                              </div>
                             </div>
                           )}
                           {r?.tt === "loi" && <p className="mt-1.5 text-[12px] leading-5 text-err">Lỗi: {r.loi}</p>}
@@ -385,12 +482,14 @@ function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
         );
       })}
       <div className="sticky -bottom-4 -mx-5 -mb-4 flex items-center gap-2 border-t border-line bg-surface px-5 py-3">
-        <span className={cn("mr-auto text-[12px]", thieuNoi ? "text-warn" : "text-muted")}>
+        <span className={cn("mr-auto text-[12px]", thieuNoi ? "text-warn" : lichSai ? "text-err" : "text-muted")}>
           {dangLam
             ? `Đang làm ${soXong + soLoi + 1}/${soXong + soLoi + canLam.length}...`
             : thieuNoi
               ? "Chọn nơi đăng cho việc đăng (hoặc bỏ tick việc đó) để tiếp tục"
-              : soXong || soLoi
+              : lichSai
+                ? `Lịch của «${lichSai.nhan}»: ${loiLich(lichTao(lichSai))}`
+                : soXong || soLoi
                 ? `Đã xong ${soXong} việc${soLoi ? ` · ${soLoi} việc lỗi` : ""}${soTay ? ` · còn ${soTay} việc cần làm tay` : ""}`
                 : tongLamDuoc
                   ? `${canLam.length}/${tongLamDuoc} việc sẽ được tạo / bật${soTay ? ` · ${soTay} việc cần làm tay` : ""}`
@@ -399,8 +498,8 @@ function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
         <Button variant="ghost" onClick={onClose} disabled={dangLam}>
           {(soXong && !canLam.length) || !tongLamDuoc ? "Đóng" : "Để sau"}
         </Button>
-        {tongLamDuoc > 0 && (soXong < tongLamDuoc || dangLam) && (
-          <Button variant="primary" loading={dangLam} disabled={!canLam.length || thieuNoi} onClick={lam}>
+        {(canLam.length > 0 || dangLam || (tongLamDuoc > 0 && !soXong && !soLoi)) && (
+          <Button variant="primary" loading={dangLam} disabled={!canLam.length || thieuNoi || !!lichSai} onClick={lam}>
             {soLoi && !dangLam ? `Thử lại ${canLam.length} việc` : "Khép kín dây chuyền"}
           </Button>
         )}
