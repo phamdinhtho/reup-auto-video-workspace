@@ -1,11 +1,11 @@
-// Chạy thủ công: (1) xử lý NGAY các video chọn từ Kho bằng một quy trình có sẵn (POST /api/workflows/{id}/run {item_ids}: cùng logic
-// với chạy theo lịch, máy bận thì xếp hàng), theo dõi từng bước; (2) Reup bài đăng ảnh + chữ của kênh YouTube lên Facebook (POST /api/bai-dang/chay).
+// Chạy thủ công: (1) xử lý NGAY các video chọn từ Kho, hoặc bằng một quy trình có sẵn (POST /api/workflows/{id}/run {item_ids}: cùng logic
+// với chạy theo lịch, máy bận thì xếp hàng), hoặc bằng TUỲ CHỌN RIÊNG từng lần (chay-thu-cong/TuyChonRieng.tsx: duyệt phụ đề tay, nhạc nền);
+// (2) Ghép tiếng vào video khác (chay-thu-cong/GhepTieng.tsx); (3) Reup bài đăng ảnh + chữ của kênh YouTube lên Facebook (POST /api/bai-dang/chay).
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, RotateCcw, Search, Send } from "lucide-react";
 import { del, enc, get, post } from "@/lib/api";
-import { legacy } from "@/lib/env";
 import { dongHo, gio, so } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import type { MucKho } from "@/api/types";
@@ -14,6 +14,8 @@ import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Field, PageHeade
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { useQuyTrinh } from "./quy-trinh/kieu";
 import { KhoiChay } from "./quy-trinh/QuyTrinh";
+import { TuyChonRieng } from "./chay-thu-cong/TuyChonRieng";
+import { GhepTieng } from "./chay-thu-cong/GhepTieng";
 
 // ---------------------------------------------------------------- 1. Xử lý video đã chọn
 const TT_FLOW: Record<string, { nhan: string; tone: "idle" | "run" | "warn" | "ok" | "err" }> = {
@@ -34,6 +36,7 @@ function XuLyVideo() {
   // ?ids=a,b,c: chọn sẵn video từ thanh chọn nhiều của Kho
   const [chon, setChon] = useState<string[]>(() => (sp.get("ids") ?? "").split(",").filter(Boolean).slice(0, 50));
   const wfId = sp.get("wf") ?? qt.data?.workflows[0]?.id ?? "";
+  const kieu = sp.get("kieu") === "rieng" ? "rieng" : "co-san";
   const w = qt.data?.workflows.find((x) => x.id === wfId);
   const kho = useQuery({
     queryKey: ["kho-chay-tay", trangThai, tim],
@@ -124,10 +127,28 @@ function XuLyVideo() {
         )}
       </Card>
       <div className="space-y-5">
+        <Seg
+          size="md"
+          value={kieu}
+          onChange={(v) => {
+            const x = new URLSearchParams(sp);
+            if (v === "rieng") x.set("kieu", "rieng");
+            else x.delete("kieu");
+            setSp(x, { replace: true });
+          }}
+          items={[
+            { value: "co-san", label: "Theo quy trình có sẵn" },
+            { value: "rieng", label: "Tuỳ chọn riêng (duyệt phụ đề, nhạc nền)" },
+          ]}
+        />
+        {kieu === "rieng" ? (
+          <TuyChonRieng ids={chon} ds={ds} onXong={() => setChon([])} />
+        ) : (
+          <>
         <Card>
           <CardHeader title="② Chọn quy trình và chạy" sub="Dùng đúng bộ tuỳ chọn của quy trình (sửa ở Cấu hình quy trình)." />
           <div className="space-y-3 p-4">
-            <select className="o-nhap" value={wfId} onChange={(e) => setSp({ wf: e.target.value }, { replace: true })}>
+            <select className="o-nhap" value={wfId} onChange={(e) => { const x = new URLSearchParams(sp); x.set("wf", e.target.value); setSp(x, { replace: true }); }}>
               {(qt.data?.workflows ?? []).map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.name} ({x.options.mode === "original" ? "giữ video gốc" : `dịch → ${x.options.langs.join(", ")}`})
@@ -157,6 +178,8 @@ function XuLyVideo() {
               <KhoiChay r={w.run} />
             </div>
           </Card>
+        )}
+          </>
         )}
       </div>
     </div>
@@ -314,20 +337,17 @@ function ReupBaiDang() {
 
 export function ChayThuCong() {
   const [sp, setSp] = useSearchParams();
-  const tab = sp.get("tab") === "bai" ? "bai" : "video";
+  const tab = sp.get("tab") === "bai" ? "bai" : sp.get("tab") === "ghep" ? "ghep" : "video";
   const qt = useQuyTrinh();
   const dangChay = useMemo(() => (qt.data?.workflows ?? []).filter((w) => w.run?.status === "running").length, [qt.data]);
   return (
     <>
       <PageHeader
         title="Chạy thủ công"
-        sub="Xử lý ngay những video bạn chọn (không chờ lịch), hoặc reup bài đăng ảnh + chữ. Cùng logic với dây chuyền tự động."
+        sub="Xử lý ngay video bạn chọn (theo quy trình có sẵn hoặc tuỳ chọn riêng), ghép tiếng vào video khác, hoặc reup bài đăng ảnh + chữ. Cùng logic với dây chuyền tự động."
         actions={
           <>
             {dangChay > 0 && <Badge tone="run" dot pulse>{so(dangChay)} quy trình đang chạy</Badge>}
-            <a href={legacy("flow.html")} target="_blank" rel="noreferrer" className="text-[12px] text-subtle hover:text-muted" title="Bản cũ có thêm: tuỳ chọn tự do không cần quy trình, duyệt phụ đề tay, nhạc nền, ghép tiếng vào video khác">
-              Bản cũ (tuỳ chọn tự do, duyệt phụ đề, ghép tiếng)
-            </a>
           </>
         }
       />
@@ -335,13 +355,14 @@ export function ChayThuCong() {
         className="mb-4"
         size="md"
         value={tab}
-        onChange={(v) => setSp(v === "bai" ? { tab: "bai" } : {}, { replace: true })}
+        onChange={(v) => setSp(v === "video" ? {} : { tab: v }, { replace: true })}
         items={[
           { value: "video", label: "Xử lý video đã chọn" },
+          { value: "ghep", label: "Ghép tiếng vào video khác" },
           { value: "bai", label: "Reup bài đăng" },
         ]}
       />
-      {tab === "bai" ? <ReupBaiDang /> : <XuLyVideo />}
+      {tab === "bai" ? <ReupBaiDang /> : tab === "ghep" ? <GhepTieng /> : <XuLyVideo />}
     </>
   );
 }

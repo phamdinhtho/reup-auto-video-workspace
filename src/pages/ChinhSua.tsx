@@ -119,6 +119,19 @@ export function ChinhSua() {
         .catch((e) => setLoi(e instanceof Error ? e.message : String(e)));
   }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ?tai=<mã file tải lên>&xem=<đường dẫn /api/...>&ten=: mở video lồng tiếng của Chạy thủ công
+  // (POST /api/dub/jobs/{id}/files/video/as-source đã chép nó thành file tải lên của trình chỉnh sửa)
+  useEffect(() => {
+    const id = sp.get("tai");
+    const xem = sp.get("xem") ?? "";
+    if (!id || nguon?.id === id || !xem.startsWith("/api/")) return;
+    datLai();
+    const t = sp.get("ten") || "video";
+    setNguon({ kind: "upload", id, title: t, url: xem });
+    setTen(slugify(t) || "video");
+    setLuuKho(false);
+  }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const datLai = () => {
     setBatDau(0);
     setKetThuc(null);
