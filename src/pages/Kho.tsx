@@ -188,6 +188,51 @@ export function Kho() {
     }
     for (const k of ["kho", "tang", "ket-qua", "dieu-phoi"]) qc.invalidateQueries({ queryKey: [k] });
   };
+  // Dọn video Hoàn thành THEO CỤM (video gốc + mọi thành phẩm của nó): server nhận mã video gốc (`kho.clean_completed`), nên thẻ thành phẩm đang chọn
+  // được quy về video gốc của nó; chỉ giữ mã server liệt kê là dọn được (GET /api/library/cleanup-completed), server vẫn tự kiểm lại từng mã.
+  const donQ = useQuery({
+    queryKey: ["kho-don-hoan-thanh"],
+    enabled: tab === "completed",
+    queryFn: ({ signal }) => get<{ count: number; products: number; bytes: number; items: { id: string; title: string; size: number; products: number }[] }>("/api/library/cleanup-completed", signal),
+    refetchInterval: 60_000,
+  });
+  const duocDon = new Map((donQ.data?.items ?? []).map((c) => [c.id, c]));
+  const donChon = [
+    ...new Set(
+      ids.map((id) => {
+        const m = kho.data?.items.find((x) => x.id === id);
+        return m?.product && m.source_id ? m.source_id : id;
+      }),
+    ),
+  ]
+    .filter((id) => duocDon.has(id))
+    .map((id) => duocDon.get(id)!);
+  const donDep = async (cho: { id: string; size: number; products: number }[]) => {
+    if (!cho.length) return;
+    const bytes = cho.reduce((n, c) => n + (c.size || 0), 0);
+    const sp = cho.reduce((n, c) => n + (c.products || 0), 0);
+    const ok = await confirm({
+      title: "Dọn dẹp video Hoàn thành?",
+      body: `Dọn ${cho.length} video đã Hoàn thành, lấy lại khoảng ${dungLuong(bytes)}. SẼ XOÁ VĨNH VIỄN: ${sp} thành phẩm, file video và tiếng gốc, lời gốc, bản dịch, bản tiếng đã đọc, phụ đề và các bản dựng. GIỮ LẠI: link video gốc, tên, kênh, ảnh bìa gốc và dấu Hoàn thành, nên quét kênh hay lưu link sau này bỏ qua video, không tải lại. Không khôi phục được.`,
+      confirm: "Xoá và giữ link",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      let n = 0;
+      let giai = 0;
+      for (let i = 0; i < cho.length; i += 400) {
+        const r = await post<{ cleaned: number; freed: number }>("/api/library/cleanup-completed", { item_ids: cho.slice(i, i + 400).map((c) => c.id) });
+        n += r.cleaned || 0;
+        giai += r.freed || 0;
+      }
+      toast(`Đã dọn ${n} video (kèm thành phẩm), lấy lại ${dungLuong(giai)}`, "ok");
+      setChon(new Set());
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "err");
+    }
+    for (const k of ["kho", "kho-don-hoan-thanh", "tang", "ket-qua", "quan-tri", "gioi-han-kho"]) qc.invalidateQueries({ queryKey: [k] });
+  };
   const thanhChon = chon.size > 0 && (
     <div className="sticky top-[60px] z-20 mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-accent/40 bg-surface px-3 py-2">
       <span className="text-[12.5px]">Đã chọn {chon.size}</span>
@@ -267,15 +312,8 @@ export function Kho() {
         </Button>
       )}
       {tab === "completed" && (
-        <Button
-          size="xs"
-          variant="danger"
-          onClick={async () =>
-            (await confirm({ title: `Dọn ${chon.size} video đã Hoàn thành?`, body: "Xoá file (video gốc và thành phẩm), GIỮ link để lấy video sau không tải lại. Không hoàn tác được; server kiểm lại từng mã còn đủ điều kiện.", confirm: "Dọn dẹp", danger: true })) &&
-            lam(() => post("/api/library/cleanup-completed", { item_ids: ids }), "Đã dọn")
-          }
-        >
-          Dọn dẹp
+        <Button size="xs" variant="danger" disabled={!donChon.length} title={donChon.length ? undefined : "Các mục đang chọn chưa đủ điều kiện dọn"} onClick={() => donDep(donChon)}>
+          Dọn dẹp {donChon.length} video (kèm thành phẩm)
         </Button>
       )}
       <Button size="xs" variant="ghost" className="ml-auto" onClick={() => setChon(new Set())}>
@@ -385,6 +423,18 @@ export function Kho() {
             </Card>
           ) : (
             <>
+              {tab === "completed" && donQ.data && (
+                <Card className="mb-3 flex flex-wrap items-center gap-3 px-4 py-3 text-[12.5px]">
+                  <span className="min-w-0 flex-1 text-muted">
+                    {donQ.data.count
+                      ? `${donQ.data.count} video có thể dọn (kèm ${donQ.data.products} thành phẩm), lấy lại khoảng ${dungLuong(donQ.data.bytes)}. Muốn dọn một phần thì tick bất kỳ thẻ nào (video gốc hay thành phẩm đều tính cả cụm).`
+                      : "Chưa có video nào cần dọn: video đã dọn vẫn giữ link để không bị tải lại."}
+                  </span>
+                  <Button size="xs" variant="danger" disabled={!donQ.data.count} onClick={() => donDep(donQ.data!.items)}>
+                    Dọn dẹp tất cả ({donQ.data.count})
+                  </Button>
+                </Card>
+              )}
               {thanhChon}
               <div className={cn("grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6", kho.isPlaceholderData && "opacity-70")}>
                 {d.items.map((m) => (

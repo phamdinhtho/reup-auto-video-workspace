@@ -61,3 +61,9 @@ Người dùng: "chuyển nốt các phần còn ở bản cũ sang React". Đã
 Người dùng: "vậy xóa giao diện cũ" (ngay sau khi được báo autoreup-web đủ tính năng nhưng thao tác ghi chưa chạy thật). Repo autoreup xoá `public/` và các bộ test giao diện cũ; `backend/dev.py` chuyển `/` và `<trang>.html` sang route tương ứng ở đây (`AUTOREUP_WEB_URL`, mặc định cổng 5173). Ở repo này: bỏ `legacy()`, `AUTOREUP_PUBLIC_URL`, nút ↗ "giao diện cũ" ở chân thanh bên.
 - **Why:** một giao diện duy nhất.
 - **How to apply:** không còn đường lui sang giao diện cũ trên máy: tính năng nào hỏng ở đây thì sửa ở đây (hoặc xem bản cũ bằng `git show 8fa0eab:public/...` trong repo autoreup). Giao diện cần AutoReup (API) ĐANG CHẠY; nếu nó đã chạy sẵn (nên luôn bật để lịch tự chạy) thì chỉ cần `npm run dev` ở đây, `.env` chỉ cần khi API không ở `http://127.0.0.1:8000` (`AUTOREUP_API`). `.env` chỉ chỉ ĐỊA CHỈ, không bật backend.
+
+## Dọn video Hoàn thành theo CỤM (26/11/2026)
+
+Người dùng: "mỗi lần dọn phải chọn video gốc với video thành phẩm hoàn thành? rất cồng kềnh". `POST /api/library/cleanup-completed` nhận MÃ VIDEO GỐC và xoá luôn mọi thành phẩm của nó (`kho.clean_completed`); mã thành phẩm gửi riêng bị bỏ qua, nên bản đầu (gửi nguyên các mục đang chọn) buộc người dùng tick cả hai thẻ.
+- **Đã làm:** tab Hoàn thành của Kho đọc `GET /api/library/cleanup-completed` (danh sách cụm dọn được, dung lượng); thẻ thành phẩm đang chọn được quy về `source_id`, chỉ giữ mã có trong danh sách đó; nút "Dọn dẹp N video (kèm thành phẩm)" và "Dọn dẹp tất cả" (gửi theo lô 400 mã), giống `cleanup.js` của bản cũ.
+- **How to apply:** thao tác hàng loạt nào mà server làm theo video gốc thì quy thẻ thành phẩm về `source_id` trước khi gửi.
