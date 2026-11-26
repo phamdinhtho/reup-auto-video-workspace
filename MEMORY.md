@@ -55,3 +55,9 @@ Người dùng: "chuyển nốt các phần còn ở bản cũ sang React". Đã
 - **Why:** người dùng muốn bỏ hẳn giao diện cũ trong việc thường ngày; các luồng ghi đều gọi đúng API mà bản cũ gọi, không đổi backend.
 - **How to apply:** thao tác ghi của các phần này CHƯA chạy thật lần nào (chỉ thử ở chế độ chỉ đọc, bước lời gốc được giả lập trong trang). Lần đầu dùng thật nên thử thao tác vô hại trước (chạy thử đăng, gán quy trình, theo dõi vật thể một vùng ngắn).
 - **Bẫy:** React 19 chặn `href="javascript:..."` trong JSX (dấu trang Douyin): gắn `href` bằng DOM trong `useEffect`; mã dấu trang giữ ở CHUỖI cố định (không `Function.toString`, bản build rút gọn tên biến). Vá file qua heredoc / chuỗi JS vẫn làm mất `\` của regex (lần này ở `ChinhSua.tsx`): dùng công cụ Edit hoặc tránh regex. Trang tải ~200 ảnh bìa cùng lúc có thể gặp `ERR_NO_BUFFER_SPACE` (giới hạn socket của Windows), không phải lỗi JS.
+
+## Đã gỡ giao diện cũ autoreup/public/ (26/11/2026, cùng ngày)
+
+Người dùng: "vậy xóa giao diện cũ" (ngay sau khi được báo autoreup-web đủ tính năng nhưng thao tác ghi chưa chạy thật). Repo autoreup xoá `public/` và các bộ test giao diện cũ; `backend/dev.py` chuyển `/` và `<trang>.html` sang route tương ứng ở đây (`AUTOREUP_WEB_URL`, mặc định cổng 5173). Ở repo này: bỏ `legacy()`, `AUTOREUP_PUBLIC_URL`, nút ↗ "giao diện cũ" ở chân thanh bên.
+- **Why:** một giao diện duy nhất.
+- **How to apply:** không còn đường lui sang giao diện cũ trên máy: tính năng nào hỏng ở đây thì sửa ở đây (hoặc xem bản cũ bằng `git show 8fa0eab:public/...` trong repo autoreup). Muốn dùng giao diện thì phải chạy CẢ HAI: `autoreup\run-windows.bat` (API) và `autoreup-web\run-windows.bat`.

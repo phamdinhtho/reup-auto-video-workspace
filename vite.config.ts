@@ -55,8 +55,8 @@ export default defineConfig(({ mode }) => {
     plugins: [cheDoChiDoc(chiDoc), react(), tailwindcss()],
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
     define: {
-      // Địa chỉ AutoReup gốc: mở các trang công cụ cũ (public/*.html) chưa chuyển sang React.
-      __AUTOREUP_URL__: JSON.stringify(env.AUTOREUP_PUBLIC_URL || api),
+      // Địa chỉ API của AutoReup: chỉ để hiện trạng thái kết nối (giao diện cũ public/ đã gỡ 26/11/2026).
+      __AUTOREUP_URL__: JSON.stringify(api),
       __CHI_DOC__: JSON.stringify(chiDoc),
     },
     server: { host: "127.0.0.1", port, strictPort: true, proxy },

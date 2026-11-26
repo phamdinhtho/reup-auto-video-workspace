@@ -2,7 +2,7 @@
 // Thanh bên luôn tối (nền navy của logo, data-theme="dark" riêng), thu gọn được còn icon (nhớ ở localStorage), Ctrl K để tìm trang.
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
-import { ArrowRight, Bot, ExternalLink, Moon, PanelLeftClose, PanelLeftOpen, RefreshCcw, Search, ShieldAlert, Sun, WifiOff } from "lucide-react";
+import { ArrowRight, Bot, Moon, PanelLeftClose, PanelLeftOpen, RefreshCcw, Search, ShieldAlert, Sun, WifiOff } from "lucide-react";
 import { useChuY, useDieuPhoi, useHoatDong, useKetQua, useLoiAiTomTat, useQuanTri, useTang } from "@/api/queries";
 import { AUTOREUP_URL, CHI_DOC } from "@/lib/env";
 import { docLuu, ghiLuu } from "@/lib/clipboard";
@@ -182,9 +182,6 @@ function Sidebar({ onTim }: { onTim: () => void }) {
       <div className={cn("flex shrink-0 items-center gap-0.5 border-t border-nav-line p-2", gon && "flex-col")}>
         <NutDuoi label={theme === "dark" ? "Chuyển giao diện sáng" : "Chuyển giao diện tối"} onClick={doiTheme}>
           {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
-        </NutDuoi>
-        <NutDuoi label={`Mở giao diện cũ của AutoReup (:${cong})`} href={AUTOREUP_URL}>
-          <ExternalLink className="size-4" />
         </NutDuoi>
         {!gon && <span className="flex-1" />}
         <NutDuoi label={gon ? "Mở rộng thanh bên" : "Thu gọn thanh bên"} onClick={() => setGon(!gon)}>

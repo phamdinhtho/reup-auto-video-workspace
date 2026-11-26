@@ -22,7 +22,7 @@ npm run build        # kiểm tra kiểu TypeScript + đóng gói vào dist/
 npm run preview      # phục vụ bản dist/ (cùng proxy /api)
 ```
 
-Biến môi trường (xem `.env.example`): `AUTOREUP_API` (địa chỉ AutoReup), `WEB_PORT`, `AUTOREUP_PUBLIC_URL` (địa chỉ mở trang công cụ cũ), `AUTOREUP_READONLY=1` (chỉ đọc: proxy chặn mọi thao tác ghi, để xem hay chụp trên dữ liệu thật mà không sợ đăng nhầm).
+Biến môi trường (xem `.env.example`): `AUTOREUP_API` (địa chỉ AutoReup), `WEB_PORT`, `AUTOREUP_READONLY=1` (chỉ đọc: proxy chặn mọi thao tác ghi, để xem hay chụp trên dữ liệu thật mà không sợ đăng nhầm).
 
 ## Các trang
 
@@ -50,7 +50,7 @@ Biến môi trường (xem `.env.example`): `AUTOREUP_API` (địa chỉ AutoReu
 
 Thanh trên cùng của mọi trang là **trạng thái dây chuyền**: chờ xử lý → đang xử lý → chờ đăng → hoàn thành, số việc đang chạy, số việc cần chú ý, số AI sẵn sàng.
 
-Mọi tính năng của giao diện cũ (`autoreup/public/`) đã có ở đây; giao diện cũ vẫn chạy ở cổng 8000 (nút ↗ ở chân thanh bên).
+Đây là giao diện duy nhất của AutoReup: giao diện cũ `autoreup/public/` đã gỡ 26/11/2026 sau khi mọi tính năng của nó có ở đây. Mở thẳng cổng 8000 (hay link `*.html` cũ) thì AutoReup tự chuyển sang trang tương ứng ở đây.
 
 ## An toàn
 

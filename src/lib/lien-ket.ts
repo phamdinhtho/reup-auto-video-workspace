@@ -1,5 +1,4 @@
-// Link do server gợi ý (trỏ tới trang của giao diện cũ) → trang React tương ứng nếu đã có, không thì mở giao diện cũ.
-import { legacy } from "./env";
+// Link do server gợi ý (dạng trang của giao diện cũ, vd "ket-qua.html?id=") → route React tương ứng.
 
 export function chuyenLienKet(href: string | null | undefined): { to?: string; href?: string } {
   if (!href) return {};
@@ -29,5 +28,7 @@ export function chuyenLienKet(href: string | null | undefined): { to?: string; h
     const mo = u.searchParams.get("open") || u.searchParams.get("id");
     return { to: mo ? `/kho?mo=${encodeURIComponent(mo)}` : "/kho" };
   }
-  return { href: legacy(href) };
+  // link ngoài (trang nền tảng) giữ nguyên; trang cũ khác không còn (giao diện public/ đã gỡ 26/11/2026): về Trung tâm điều hành
+  if (/^https?:\/\//i.test(href)) return { href };
+  return { to: "/" };
 }

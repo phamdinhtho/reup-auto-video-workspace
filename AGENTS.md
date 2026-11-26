@@ -4,9 +4,9 @@ Giao diện React của AutoReup (trung tâm điều hành dây chuyền tự đ
 
 ## Kiến trúc
 
-- **Chỉ là giao diện.** Không có backend; mọi dữ liệu qua API của AutoReup bằng đường dẫn tương đối `/api/...`. Vite proxy `/api` → `AUTOREUP_API` (mặc định `http://127.0.0.1:8000`, `vite.config.ts`), nên backend không cần CORS và không phải sửa gì ở `autoreup/`. Không import code, không đọc file, không giả định đường dẫn của `autoreup/` (quy tắc workspace). Ngoại lệ duy nhất là `public/logo.png` được CHÉP từ `autoreup/public/img/logo.png`.
+- **Chỉ là giao diện.** Không có backend; mọi dữ liệu qua API của AutoReup bằng đường dẫn tương đối `/api/...`. Vite proxy `/api` → `AUTOREUP_API` (mặc định `http://127.0.0.1:8000`, `vite.config.ts`), nên backend không cần CORS và không phải sửa gì ở `autoreup/`. Không import code, không đọc file, không giả định đường dẫn của `autoreup/` (quy tắc workspace). `public/logo.png` là bản chép logo từ giao diện cũ của AutoReup (nay đã gỡ), thuộc hẳn repo này.
 - Hợp đồng API do `autoreup/` quyết định; kiểu TypeScript ở `src/api/types.ts` được đo từ phản hồi thật. Backend đổi tên trường thì sửa `types.ts` rồi `npm run build` để TypeScript chỉ ra chỗ hỏng.
-- Mọi tính năng của giao diện cũ đã có bản React (26/11/2026), không trang nào còn link "Bản cũ"; giao diện cũ chỉ còn mở từ nút ↗ ở chân thanh bên. `legacy()` (`src/lib/env.ts`) chỉ dùng cho link server gợi ý mà chưa có route tương ứng. Link do server gợi ý (`href: "ket-qua.html?id=..."`) đi qua `chuyenLienKet()` (`src/lib/lien-ket.ts`): có trang React tương ứng thì chuyển sang, không thì mở giao diện cũ.
+- Đây là giao diện DUY NHẤT của AutoReup: giao diện cũ `autoreup/public/` đã gỡ 26/11/2026 (bản cuối ở commit `8fa0eab` của repo autoreup); mở cổng 8000 hay link `*.html` cũ thì `autoreup/backend/dev.py` chuyển sang route tương ứng ở đây. Link do server gợi ý (`href: "ket-qua.html?id=..."`) đi qua `chuyenLienKet()` (`src/lib/lien-ket.ts`): trang có route React thì chuyển sang, link http(s) ngoài giữ nguyên, trang cũ lạ về Trung tâm điều hành. Thêm route mới thì thêm vào cả bảng đó và `TRANG_CU` của `autoreup/backend/dev.py` nếu server có gợi ý link tới nó.
 
 ```
 src/
