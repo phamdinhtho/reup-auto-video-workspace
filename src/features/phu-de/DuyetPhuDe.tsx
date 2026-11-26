@@ -13,6 +13,9 @@ interface Hoi {
   tieuDe: string;
   ngonNgu?: string | null;
   video?: string;
+  /** nhãn nút xác nhận / huỷ (mặc định theo luồng Chạy thủ công) */
+  nutXong?: string;
+  nutHuy?: string;
   resolve: (c: Cue[]) => void;
   reject: (e: Error) => void;
 }
@@ -20,7 +23,7 @@ interface Hoi {
 export function useDuyetPhuDe() {
   const [hoi, setHoi] = useState<Hoi | null>(null);
   const mo = useCallback(
-    (cues: Cue[], tuy: { tieuDe: string; ngonNgu?: string | null; video?: string }) =>
+    (cues: Cue[], tuy: { tieuDe: string; ngonNgu?: string | null; video?: string; nutXong?: string; nutHuy?: string }) =>
       new Promise<Cue[]>((resolve, reject) => setHoi({ cues: chepCue(cues), ...tuy, resolve, reject })),
     [],
   );
@@ -70,8 +73,8 @@ function DuyetPhuDe({ hoi, onXong, onHuy }: { hoi: Hoi; onXong: (c: Cue[]) => vo
       onClose={onHuy}
       size="xl"
       sticky
-      title={`Duyệt phụ đề gốc (${cues.length} dòng)`}
-      sub={`${hoi.tieuDe}${hoi.ngonNgu ? ` · ngôn ngữ: ${hoi.ngonNgu}` : ""}. Sửa xong bấm Tiếp tục để dịch và lồng tiếng.`}
+      title={`${hoi.nutXong ? "Sửa phụ đề" : "Duyệt phụ đề gốc"} (${cues.length} dòng)`}
+      sub={`${hoi.tieuDe}${hoi.ngonNgu ? ` · ngôn ngữ: ${hoi.ngonNgu}` : ""}. Sửa xong bấm ${hoi.nutXong ?? "Tiếp tục để dịch và lồng tiếng"}.`}
       footer={
         <>
           <Button variant="ghost" icon={<Undo2 className="size-3.5" />} disabled={!lichSu.length} onClick={() => { setCues(lichSu[lichSu.length - 1]); setLichSu((h) => h.slice(0, -1)); }}>
@@ -79,10 +82,10 @@ function DuyetPhuDe({ hoi, onXong, onHuy }: { hoi: Hoi; onXong: (c: Cue[]) => vo
           </Button>
           <span className="mr-auto" />
           <Button variant="ghost" onClick={onHuy}>
-            Huỷ quy trình
+            {hoi.nutHuy ?? "Huỷ quy trình"}
           </Button>
           <Button variant="primary" disabled={!cues.length} onClick={() => onXong(cues.filter((c) => c[2].trim()))}>
-            Tiếp tục: dịch và lồng tiếng
+            {hoi.nutXong ?? "Tiếp tục: dịch và lồng tiếng"}
           </Button>
         </>
       }

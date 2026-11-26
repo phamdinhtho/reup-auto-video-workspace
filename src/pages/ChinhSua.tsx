@@ -1,27 +1,27 @@
-// Chỉnh sửa video: nguồn là mục Kho (?lib=<mã>) hoặc file tải lên (POST /api/edit/upload); cắt đoạn, tắt tiếng, vẽ vùng che trên khung hình
-// (kéo chuột), khung xuất 9:16 / 16:9 / 1:1, logo, chữ watermark, chia phần; xuất bằng POST /api/edit/jobs rồi theo dõi /api/edit/jobs/{id}.
+// Chỉnh sửa video: nguồn là mục Kho (?lib=<mã>), file tải lên (POST /api/edit/upload) hoặc video lồng tiếng / ghép của Chạy thủ công (?tai=&xem=);
+// cắt đoạn trên timeline, tắt tiếng, vẽ vùng che trên khung hình (đoạn áp dụng riêng, theo dõi vật thể, tự nhận diện chữ / logo, lưu vùng cho video Kho),
+// phụ đề (có sẵn / dịch / nhận dạng giọng / file; mềm, cứng hoặc file riêng), khung xuất 9:16 / 16:9 / 1:1, logo, chữ watermark, chia phần;
+// xuất bằng POST /api/edit/jobs rồi theo dõi /api/edit/jobs/{id}.
 // Server dựng lệnh ffmpeg bằng danh sách đối số; nguồn chỉ là mã Kho / mã file tải lên, không bao giờ là URL hay đường dẫn tuỳ ý.
 import { useEffect, useRef, useState, type PointerEvent as PE } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownToLine, Film, FolderOpen, Scissors, Square, Trash2, Upload } from "lucide-react";
-import { ApiError, api, enc, get, post } from "@/lib/api";
-import { legacy } from "@/lib/env";
+import { ArrowDownToLine, Crosshair, Film, FolderOpen, Save, Scissors, Square, Trash2, Upload, Wand2, X } from "lucide-react";
+import { ApiError, api, del, enc, get, post } from "@/lib/api";
 import { dongHo, dungLuong, slugify } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import type { MucKho } from "@/api/types";
 import { Badge, Button, Card, CardHeader, Empty, ErrorBox, Field, Meter, PageHeader, Seg, SkeletonRows, Switch } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
-import { useToast } from "@/components/ui/feedback";
+import { useConfirm, useToast } from "@/components/ui/feedback";
+import { SUB_STYLE_MAC_DINH } from "./quy-trinh/kieu";
+import { Timeline } from "@/features/chinh-sua/Timeline";
+import { PhuDeChinhSua, type PhuDe } from "@/features/chinh-sua/PhuDeChinhSua";
+import { khungLuc, theoDoiVatThe, vungGui, type VungSua } from "@/features/chinh-sua/theo-doi";
 
-type Nguon = { kind: "library"; id: string; title: string; split: boolean } | { kind: "upload"; id: string; title: string; url: string };
-interface Vung {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  mode: "blur" | "box" | "delogo";
-}
+type Nguon = { kind: "library"; id: string; title: string; split: boolean; trang?: string } | { kind: "upload"; id: string; title: string; url: string };
+type Vung = VungSua;
+const PD_MOI: PhuDe = { cues: [], lang: "vi", mode: "soft", style: SUB_STYLE_MAC_DINH };
 interface TacVu {
   id: string;
   status: string;
@@ -74,8 +74,14 @@ function ChonTuKho({ open, onClose, onChon }: { open: boolean; onClose: () => vo
 
 export function ChinhSua() {
   const toast = useToast();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
+  const [tg, setTg] = useState(0);
+  const [pd, setPd] = useState<PhuDe>(PD_MOI);
+  const [dangTheo, setDangTheo] = useState<{ idx: number; jobId?: string; chu: string; pct: number | null } | null>(null);
+  const [ghiChuVung, setGhiChuVung] = useState("");
+  const [dangDo, setDangDo] = useState(false);
   const status = useQuery({ queryKey: ["edit-status"], queryFn: ({ signal }) => get<{ enabled: boolean }>("/api/edit/status", signal), staleTime: 300_000 });
   const logoDaLuu = useQuery({ queryKey: ["edit-logo"], queryFn: ({ signal }) => get<{ exists: boolean }>("/api/edit/logo", signal), staleTime: 60_000 });
   const [nguon, setNguon] = useState<Nguon | null>(null);
@@ -139,10 +145,23 @@ export function ChinhSua() {
     setTv(null);
     setLoi(null);
     setKt(null);
+    setPd(PD_MOI);
+    setTg(0);
+    setGhiChuVung("");
   };
   const chonKho = (m: MucKho) => {
     datLai();
-    setNguon({ kind: "library", id: m.id, title: m.title, split: m.split });
+    setNguon({ kind: "library", id: m.id, title: m.title, split: m.split, trang: (m.url || "").startsWith("http") ? m.url : undefined });
+    // vùng che theo vật thể đã lưu cho video này (GET /api/library/{id}/track-regions)
+    get<{ regions: Vung[] }>(`/api/library/${enc(m.id)}/track-regions`)
+      .then((d) => {
+        const ds = (d.regions ?? []).filter((r) => r.track?.length);
+        if (ds.length) {
+          setVung(ds.slice(0, 6));
+          setGhiChuVung(`Đã nạp ${ds.length} vùng che theo vật thể đã lưu cho video này.`);
+        }
+      })
+      .catch(() => {});
     setTen(slugify(m.title) || "video");
     setLuuKho(true);
     if (sp.get("lib") !== m.id) setSp({ lib: m.id }, { replace: true });
@@ -193,6 +212,62 @@ export function ChinhSua() {
     return { left: (r.width - w) / 2, top: (r.height - h) / 2, w, h };
   })();
 
+  const nguonVideo = () => (nguon ? { kind: nguon.kind, ref: nguon.id } : null);
+  // Tự nhận diện vùng chữ / logo từ khung hình mẫu (POST /api/edit/detect-regions): chỉ là gợi ý, người dùng chỉnh lại
+  const tuNhanDien = async () => {
+    const v = nguonVideo();
+    if (!v) return;
+    setDangDo(true);
+    try {
+      const d = await post<{ regions: { x: number; y: number; w: number; h: number; mode: Vung["mode"]; label?: string }[] }>("/api/edit/detect-regions", { video: v });
+      const them = (d.regions ?? []).slice(0, 6 - vung.length).map((r): Vung => ({ x: r.x, y: r.y, w: r.w, h: r.h, mode: r.mode, label: r.label, start: 0, end: null }));
+      setVung((l) => [...l, ...them]);
+      setGhiChuVung(them.length ? `Đã thêm ${them.length} vùng đoán được (chữ / logo). Kiểm tra và chỉnh lại nếu lệch.` : "Không thấy vùng chữ / logo nào rõ ràng.");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "err");
+    }
+    setDangDo(false);
+  };
+  const batTheoDoi = async (i: number) => {
+    const v = nguonVideo();
+    const r = vung[i];
+    if (!v || !r) return;
+    if (thoiLuong && tg >= thoiLuong - 0.4) return toast("Đang ở cuối video, không còn gì để theo dõi. Tua về lúc vật thể xuất hiện rồi bấm lại.", "info");
+    video.current?.pause();
+    setDangTheo({ idx: i, chu: "Đang bắt đầu theo dõi...", pct: null });
+    try {
+      const kq = await theoDoiVatThe(
+        v,
+        r,
+        tg,
+        (chu, pct) => setDangTheo((x) => (x ? { ...x, chu, pct } : x)),
+        (jobId) => setDangTheo((x) => (x ? { ...x, jobId } : x)),
+      );
+      setVung((l) => l.map((x, j) => (j === i ? kq.vung : x)));
+      setGhiChuVung(kq.ghiChu);
+      if (video.current) video.current.currentTime = kq.vung.start;
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "err");
+    }
+    setDangTheo(null);
+  };
+  const huyTheoDoi = () => {
+    const id = dangTheo?.jobId;
+    if (id) del(`/api/edit/jobs/${enc(id)}`).catch(() => {});
+  };
+  // Lưu vùng theo vật thể cho video Kho (PUT /api/library/{id}/track-regions): lần sau mở lại tự nạp
+  const luuVungTheoDoi = async () => {
+    if (nguon?.kind !== "library") return;
+    const ds = vung.filter((v) => v.track?.length);
+    if (!(await confirm({ title: "Lưu vùng theo vật thể?", body: `Lưu ${ds.length} vùng che theo vật thể cho video này; lần sau mở video trong Chỉnh sửa sẽ tự nạp. Vùng đã lưu trước đó bị thay.`, confirm: "Lưu" }))) return;
+    try {
+      const d = await api<{ count?: number }>(`/api/library/${enc(nguon.id)}/track-regions`, { method: "PUT", json: { regions: vungGui(ds) } });
+      setGhiChuVung(`Đã lưu ${d.count ?? ds.length} vùng cho video này.`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "err");
+    }
+  };
+
   const xuat = async () => {
     if (!nguon) return;
     setLoi(null);
@@ -202,6 +277,7 @@ export function ChinhSua() {
         const r = await post<{ id: string }>("/api/edit/logo/use");
         logoBody = { source: { kind: "upload", ref: r.id }, ...logoCfg };
       } else if (logo === "file" && logoFile) logoBody = { source: { kind: "upload", ref: logoFile.id }, ...logoCfg };
+      if (chiaPhan && dau === "mp4" && pd.cues.length && pd.mode !== "burn") throw new Error("Chia thành nhiều phần chỉ dùng với phụ đề cứng (in lên hình) hoặc không phụ đề. Đổi cách dùng phụ đề hoặc bỏ chia phần.");
       const body = {
         video: nguon.kind === "library" ? { kind: "library", ref: nguon.id } : { kind: "upload", ref: nguon.id },
         audio: nguon.kind === "library" && nguon.split ? { kind: "library", ref: nguon.id, track: "audio" } : null,
@@ -213,7 +289,8 @@ export function ChinhSua() {
         mute: dau === "mp4" && tatTieng,
         logo: dau === "mp4" ? logoBody : null,
         watermark: dau === "mp4" && wm.bat && wm.text.trim() ? { text: wm.text.trim(), font: "Arial", color: "#FFFFFF", outline_color: "#000000", outline: 2, bold: true, x: wm.x, y: wm.y, size: wm.size, opacity: wm.opacity } : null,
-        regions: dau === "mp4" ? vung.map((v) => ({ ...v, start: 0, end: null })) : [],
+        regions: dau === "mp4" ? vungGui(vung) : [],
+        subtitles: pd.cues.length ? { mode: pd.mode, lang: pd.lang, facebook_name: false, cues: pd.cues, ...(pd.mode === "burn" ? { style: pd.style } : {}) } : null,
         name: ten,
         format: dau === "mp4" ? khung : "original",
         fit,
@@ -252,9 +329,6 @@ export function ChinhSua() {
         sub="Cắt đoạn, che chữ / logo gốc, đổi khung hình cho Reels / Shorts, chèn logo và watermark, xuất ra file hoặc lưu thành phẩm vào Kho."
         actions={
           <>
-            <a href={legacy(nguon?.kind === "library" ? `edit.html?lib=${nguon.id}` : "edit.html")} target="_blank" rel="noreferrer" className="text-[12px] text-subtle hover:text-muted" title="Bản cũ có thêm: phụ đề (nạp, dịch, sửa, đốt lên hình), timeline, theo dõi vật thể, khung cắt">
-              Bản cũ (phụ đề, timeline, theo dõi vật thể)
-            </a>
             <Button icon={<FolderOpen className="size-3.5" />} onClick={() => setMoKho(true)}>
               Chọn từ Kho
             </Button>
@@ -293,6 +367,8 @@ export function ChinhSua() {
                   src={srcVideo}
                   controls={!veVung}
                   className="size-full object-contain"
+                  onTimeUpdate={(e) => setTg(e.currentTarget.currentTime)}
+                  onSeeked={(e) => setTg(e.currentTarget.currentTime)}
                   onLoadedMetadata={(e) => {
                     const v = e.currentTarget;
                     setThoiLuong(v.duration || 0);
@@ -331,19 +407,60 @@ export function ChinhSua() {
                         const y = Math.min(keo.y0, keo.y);
                         const w = Math.abs(keo.x - keo.x0);
                         const h = Math.abs(keo.y - keo.y0);
-                        if (w > 0.01 && h > 0.01) setVung((l) => [...l, { x, y, w, h, mode: "delogo" as const }].slice(0, 6));
+                        if (w > 0.01 && h > 0.01) setVung((l) => [...l, { x, y, w, h, mode: "delogo" as const, start: 0, end: null }].slice(0, 6));
                         setKeo(null);
                         setVeVung(false);
                       }
                     }}
                   >
-                    {[...vung, ...(keo ? [{ x: Math.min(keo.x0, keo.x), y: Math.min(keo.y0, keo.y), w: Math.abs(keo.x - keo.x0), h: Math.abs(keo.y - keo.y0), mode: "box" as const }] : [])].map((v, i) => (
-                      <div key={i} className={cn("absolute border-2", v.mode === "box" ? "border-err bg-black/70" : "border-warn bg-warn/15")} style={{ left: `${v.x * 100}%`, top: `${v.y * 100}%`, width: `${v.w * 100}%`, height: `${v.h * 100}%` }}>
-                        <span className="absolute -top-5 left-0 rounded bg-black/80 px-1 text-[10px] text-white">{i + 1}</span>
-                      </div>
-                    ))}
+                    {[...vung, ...(keo ? [{ x: Math.min(keo.x0, keo.x), y: Math.min(keo.y0, keo.y), w: Math.abs(keo.x - keo.x0), h: Math.abs(keo.y - keo.y0), mode: "box" as const, start: 0, end: null }] : [])].map((v, i) => {
+                      const k = khungLuc(v, tg);
+                      const r = k ?? v;
+                      return (
+                        <div
+                          key={i}
+                          className={cn("absolute border-2", !k ? "border-dashed border-subtle/60" : v.track?.length ? "border-ok bg-ok/15" : v.mode === "box" ? "border-err bg-black/70" : "border-warn bg-warn/15")}
+                          style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}
+                          title={!k ? "Vùng này không có tác dụng ở thời điểm đang xem" : undefined}
+                        >
+                          <span className="absolute -top-5 left-0 rounded bg-black/80 px-1 text-[10px] text-white">{i + 1}</span>
+                        </div>
+                      );
+                    })}
+                    {pd.cues.length > 0 && dau === "mp4" && (() => {
+                      const c = pd.cues.find((x) => tg >= x[0] && tg < x[0] + x[1]);
+                      if (!c) return null;
+                      const ss = pd.style;
+                      const cao = (khungVe?.h ?? 360) * (pd.mode === "burn" ? ss.size : 5.5) / 100;
+                      return (
+                        <div
+                          className={cn("pointer-events-none absolute inset-x-[6%] text-center leading-tight", ss.position === "top" ? "top-[6%]" : ss.position === "middle" ? "top-1/2 -translate-y-1/2" : "bottom-[6%]")}
+                          style={{ fontSize: cao, fontWeight: pd.mode === "burn" && !ss.bold ? 400 : 700, color: pd.mode === "burn" ? ss.color : "#fff", textShadow: `0 0 3px ${pd.mode === "burn" ? ss.outline_color : "#000"}` }}
+                        >
+                          <span className={pd.mode === "burn" && ss.box ? "bg-black/60 px-1" : undefined}>{c[2]}</span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
+              </div>
+              <div className="border-t border-line">
+                <Timeline
+                  thoiLuong={thoiLuong}
+                  tg={tg}
+                  batDau={batDau}
+                  ketThuc={ketThuc}
+                  cues={pd.cues}
+                  vung={vung}
+                  onTua={(t) => {
+                    if (video.current) video.current.currentTime = t;
+                    setTg(t);
+                  }}
+                  onCat={(bd, k) => {
+                    setBatDau(Math.max(0, bd));
+                    setKetThuc(k);
+                  }}
+                />
               </div>
               <div className="grid grid-cols-2 gap-3 border-t border-line p-4">
                 <Field label="Bắt đầu (giây)">
@@ -368,32 +485,108 @@ export function ChinhSua() {
                 </p>
               </div>
             </Card>
-            {vung.length > 0 && (
+            {dau === "mp4" && (
               <Card>
-                <CardHeader title={`Vùng che (${vung.length}/6)`} sub="Áp dụng suốt đoạn video; toạ độ theo khung hình gốc." />
-                <ul className="divide-y divide-line">
-                  {vung.map((v, i) => (
-                    <li key={i} className="flex items-center gap-3 px-4 py-2 text-[12.5px]">
-                      <b className="so">{i + 1}</b>
-                      <span className="so text-subtle">
-                        {Math.round(v.x * 100)}%, {Math.round(v.y * 100)}% · {Math.round(v.w * 100)}×{Math.round(v.h * 100)}%
-                      </span>
-                      <select className="o-nhap-nho ml-auto" value={v.mode} onChange={(e) => setVung(vung.map((x, j) => (j === i ? { ...x, mode: e.target.value as Vung["mode"] } : x)))}>
-                        <option value="delogo">Xoá (nội suy từ viền)</option>
-                        <option value="blur">Làm mờ</option>
-                        <option value="box">Hộp đen</option>
-                      </select>
-                      <button type="button" className="text-subtle hover:text-err" onClick={() => setVung(vung.filter((_, j) => j !== i))} aria-label="Xoá vùng">
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <CardHeader
+                  title={`Vùng che (${vung.length}/6)`}
+                  sub="Mỗi vùng có đoạn áp dụng riêng; bấm Theo dõi để khung che bám theo vật thể chuyển động (bắt đầu từ vị trí đang xem)."
+                  actions={
+                    <div className="flex gap-1.5">
+                      <Button size="xs" icon={<Wand2 className="size-3.5" />} loading={dangDo} disabled={vung.length >= 6} onClick={tuNhanDien} title="Đoán vùng chữ / logo từ khung hình mẫu; chỉ là gợi ý, kéo chỉnh lại sau">
+                        Tự nhận diện
+                      </Button>
+                      {nguon.kind === "library" && vung.some((v) => v.track?.length) && (
+                        <Button size="xs" icon={<Save className="size-3.5" />} onClick={luuVungTheoDoi} title="Lưu các vùng theo vật thể cho video này: lần sau mở lại tự nạp">
+                          Lưu vùng theo vật thể
+                        </Button>
+                      )}
+                    </div>
+                  }
+                />
+                {!vung.length ? (
+                  <p className="px-4 py-3 text-[12.5px] text-subtle">Chưa có vùng nào. Bấm "Vẽ vùng che" trên khung video rồi kéo, hoặc "Tự nhận diện".</p>
+                ) : (
+                  <ul className="divide-y divide-line">
+                    {vung.map((v, i) => {
+                      const theo = dangTheo?.idx === i;
+                      const doi = (p: Partial<Vung>) => setVung(vung.map((x, j) => (j === i ? { ...x, ...p } : x)));
+                      return (
+                        <li key={i} className="space-y-1.5 px-4 py-2.5 text-[12.5px]">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <b className="so">{i + 1}</b>
+                            {v.track?.length ? (
+                              <Badge tone="ok">theo vật thể · {v.track.length} điểm</Badge>
+                            ) : (
+                              <span className="so text-subtle">
+                                {Math.round(v.x * 100)}%, {Math.round(v.y * 100)}% · {Math.round(v.w * 100)}×{Math.round(v.h * 100)}%
+                              </span>
+                            )}
+                            {v.label && <span className="text-subtle">{v.label}</span>}
+                            <select className="o-nhap-nho ml-auto" value={v.mode} onChange={(e) => doi({ mode: e.target.value as Vung["mode"] })}>
+                              <option value="delogo">Xoá (nội suy từ viền)</option>
+                              <option value="blur">Làm mờ</option>
+                              <option value="box">Hộp đen</option>
+                            </select>
+                            <button type="button" className="text-subtle hover:text-err" onClick={() => setVung(vung.filter((_, j) => j !== i))} aria-label="Xoá vùng">
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-muted">
+                            Từ
+                            <input type="number" min={0} step={0.1} className="o-nhap-nho so h-7 w-20" value={v.start} disabled={!!v.track?.length} onChange={(e) => doi({ start: Math.max(0, Number(e.target.value)) })} aria-label={`Vùng ${i + 1}: bắt đầu`} />
+                            <Button size="xs" variant="ghost" disabled={!!v.track?.length} onClick={() => doi({ start: Math.round(tg * 10) / 10 })} title="Lấy vị trí đang xem">
+                              Lấy
+                            </Button>
+                            đến
+                            <input type="number" min={0} step={0.1} className="o-nhap-nho so h-7 w-20" value={v.end ?? ""} placeholder="hết" disabled={!!v.track?.length} onChange={(e) => doi({ end: e.target.value === "" ? null : Number(e.target.value) })} aria-label={`Vùng ${i + 1}: kết thúc`} />
+                            <Button size="xs" variant="ghost" disabled={!!v.track?.length} onClick={() => doi({ end: Math.round(tg * 10) / 10 })} title="Lấy vị trí đang xem">
+                              Lấy
+                            </Button>
+                            <span className="ml-auto" />
+                            {theo ? (
+                              <Button size="xs" variant="danger" icon={<X className="size-3" />} onClick={huyTheoDoi}>
+                                Huỷ theo dõi
+                              </Button>
+                            ) : v.track?.length ? (
+                              <Button size="xs" variant="ghost" onClick={() => doi({ track: undefined, trackInfo: undefined })} title="Bỏ dấu vết, vùng trở lại đứng yên ở khung ban đầu">
+                                Bỏ theo dõi
+                              </Button>
+                            ) : (
+                              <Button size="xs" icon={<Crosshair className="size-3" />} disabled={!!dangTheo} onClick={() => batTheoDoi(i)} title="Bám theo vật thể trong khung này, bắt đầu từ vị trí đang xem">
+                                Theo dõi vật thể
+                              </Button>
+                            )}
+                          </div>
+                          {theo && (
+                            <div className="space-y-1">
+                              <p className="text-run">{dangTheo?.chu}</p>
+                              {dangTheo?.pct != null && <Meter value={dangTheo.pct / 100} tone="run" />}
+                            </div>
+                          )}
+                          {v.trackInfo?.weak && <p className="text-warn">Dấu vết yếu: kiểm tra kỹ đoạn cuối, chỗ lệch thì bỏ theo dõi và khoanh lại.</p>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {ghiChuVung && <p className="border-t border-line px-4 py-2 text-[12px] text-muted">{ghiChuVung}</p>}
               </Card>
             )}
           </div>
 
           <div className="space-y-3">
+            {dau === "mp4" && (
+              <Card className="p-4">
+                <PhuDeChinhSua
+                  pd={pd}
+                  setPd={setPd}
+                  video={nguon.kind === "library" ? (nguon.split ? { audio: { kind: "library", ref: nguon.id, track: "audio" } } : { video: { kind: "library", ref: nguon.id } }) : { video: { kind: "upload", ref: nguon.id } }}
+                  trang={nguon.kind === "library" ? nguon.trang : undefined}
+                  xem={srcVideo}
+                  ten={nguon.title}
+                />
+              </Card>
+            )}
             <Card className="space-y-3 p-4">
               <Field label="Đầu ra">
                 <Seg value={dau} onChange={setDau} items={[{ value: "mp4", label: "Video MP4" }, { value: "mp3", label: "Âm thanh MP3" }, { value: "m4a", label: "Âm thanh M4A" }]} />

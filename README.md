@@ -39,7 +39,7 @@ Biến môi trường (xem `.env.example`): `AUTOREUP_API` (địa chỉ AutoReu
 | Kết quả video | `/ket-qua?id=&nhom=&qt=` | Mỗi video gốc: dòng thời gian từng bước (bước con, thời gian, lỗi), làm lại bước, thành phẩm vào được hàng chờ đăng chưa, duyệt tay |
 | Cấu hình quy trình | `/quy-trinh?sua=` | Danh sách quy trình (bật lịch, chạy / huỷ, bước từng video, video sẽ chạy, lịch sử), tạo theo loại, sửa mọi tuỳ chọn (kèm mục JSON nâng cao), khung demo kéo thả vùng che / khung cắt trên ảnh mẫu (ảnh nền riêng của quy trình hoặc ảnh bìa trong Kho), xoá |
 | Chạy thủ công | `/chay-thu-cong?tab=ghep|bai&kieu=rieng&ids=` | Xử lý ngay video chọn từ Kho bằng một quy trình có sẵn (cùng logic chạy theo lịch) hoặc bằng tuỳ chọn riêng từng lần (chép từ một quy trình rồi sửa mọi tuỳ chọn, dừng duyệt phụ đề gốc, nhạc nền, tạm dừng / huỷ, tải file hoặc mở Chỉnh sửa, tác vụ gần đây chạy tiếp / xoá); Ghép tiếng vào video khác; Reup bài đăng ảnh + chữ YouTube → Facebook |
-| Chỉnh sửa video | `/chinh-sua?lib=` | Nguồn từ Kho hoặc file tải lên; cắt đoạn, vẽ vùng che bằng chuột, khung 9:16 / 16:9 / 1:1, logo, watermark, chia phần, xuất có tiến độ, lưu thành phẩm vào Kho |
+| Chỉnh sửa video | `/chinh-sua?lib=` (hoặc `?tai=&xem=`) | Nguồn từ Kho, file tải lên, hoặc video lồng tiếng / đã ghép của Chạy thủ công; timeline (kéo hai đầu để cắt, phím I / O, làn phụ đề và vùng che); vùng che vẽ bằng chuột có đoạn áp dụng riêng, theo dõi vật thể chuyển động, tự nhận diện chữ / logo, lưu vùng cho video Kho; phụ đề (có sẵn, dịch AI, nhận dạng giọng nói, file .srt / .vtt; sửa, mềm / cứng / file riêng); khung 9:16 / 16:9 / 1:1, logo, watermark, chia phần, xuất có tiến độ, lưu thành phẩm vào Kho |
 | Đăng & nơi đăng | `/dang` | Đăng nhập từng nền tảng, thêm / làm mới / xoá nơi đăng, việc đăng tự động, hàng đợi đăng bằng trình duyệt (dừng việc) |
 | Reels · đăng tay | `/reels` | Chọn nơi đăng mỗi nền tảng, chọn thành phẩm đủ điều kiện, đăng thật (gõ ĐĂNG) hoặc chạy thử |
 | Nội dung | `/noi-dung?tab=&page=` | Kế hoạch bài đăng cho từng Page: bài theo ngày, viết / tạo ảnh hàng loạt, hộp thoại bài (sửa chữ, ảnh, phiên bản, đăng Facebook), Page, Prompt, Kết nối & lịch, Nhật ký |
@@ -50,7 +50,7 @@ Biến môi trường (xem `.env.example`): `AUTOREUP_API` (địa chỉ AutoReu
 
 Thanh trên cùng của mọi trang là **trạng thái dây chuyền**: chờ xử lý → đang xử lý → chờ đăng → hoàn thành, số việc đang chạy, số việc cần chú ý, số AI sẵn sàng.
 
-**Còn ở giao diện cũ** (mở bằng link "Bản cũ" trên từng trang): phụ đề, timeline, theo dõi vật thể, khung cắt (Chỉnh sửa).
+Mọi tính năng của giao diện cũ (`autoreup/public/`) đã có ở đây; giao diện cũ vẫn chạy ở cổng 8000 (nút ↗ ở chân thanh bên).
 
 ## An toàn
 
