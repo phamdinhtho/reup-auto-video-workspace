@@ -14,6 +14,7 @@ import { Reels } from "@/pages/Reels";
 import { TaiVideo } from "@/pages/TaiVideo";
 import { KhamPha } from "@/pages/KhamPha";
 import { KenhDaLuu } from "@/pages/KenhDaLuu";
+import { AiDich } from "@/pages/AiDich";
 
 export function App() {
   return (
@@ -29,6 +30,7 @@ export function App() {
         <Route path="tai-video" element={<TaiVideo />} />
         <Route path="kham-pha" element={<KhamPha />} />
         <Route path="kenh" element={<KenhDaLuu />} />
+        <Route path="ai" element={<AiDich />} />
         <Route path="reels" element={<Reels />} />
         <Route path="kiem-tra" element={<KiemTra />} />
         <Route path="nhat-ky" element={<NhatKy />} />

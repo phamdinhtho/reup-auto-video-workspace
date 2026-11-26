@@ -151,7 +151,7 @@ function Sidebar() {
       ten: "Hệ thống",
       muc: [
         { to: "/he-thong", nhan: "AI & hệ thống", icon: <Bot /> },
-        { cu: "ai.html", nhan: "AI dịch", icon: <Languages /> },
+        { to: "/ai", nhan: "AI dịch", icon: <Languages /> },
         { to: "/kiem-tra", nhan: "Kiểm tra tính năng", icon: <Stethoscope /> },
         { to: "/nhat-ky", nhan: "Nhật ký lỗi", icon: <ScrollText />, dem: loiAi ? { n: loiAi, tone: "warn" } : null },
       ],
