@@ -10,6 +10,7 @@ import { gio, so, thoiLuong } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, PageHeader, SkeletonRows } from "@/components/ui/core";
 import { DongViec } from "@/features/DongViec";
 import { HopThoaiViec } from "@/features/HopThoaiViec";
+import { GioiHanKho } from "@/features/GioiHanKho";
 
 const NHAN_TK: Record<string, string> = {
   video_goc: "video gốc",
@@ -123,6 +124,7 @@ export function ViecLichTrang() {
         })}
       </div>
 
+      {(tang === "luu_tru" || tang === "xu_ly") && <GioiHanKho tang={tang} />}
       <div className="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1.6fr)_minmax(360px,1fr)]">
         <Card>
           <CardHeader
