@@ -15,6 +15,8 @@ export interface VideoThe {
   channel_url?: string | null;
   url: string;
   members_only?: boolean;
+  /** chữ phụ (Douyin qua dấu trang: "1,2 triệu thích · 3 ngày trước") */
+  extra?: string;
 }
 
 export interface ThemLuu {

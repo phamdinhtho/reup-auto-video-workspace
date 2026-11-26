@@ -33,7 +33,7 @@ Biến môi trường (xem `.env.example`): `AUTOREUP_API` (địa chỉ AutoReu
 | Việc lịch | `/lich?tang=luu_tru\|xu_ly\|studio` | Việc lịch theo 3 tầng: bật / tắt, chạy ngay, sửa, xoá, khung giờ, lịch sử chạy |
 | Kết quả video | `/ket-qua?id=&nhom=&qt=` | Mỗi video gốc: dòng thời gian từng bước (bước con, thời gian, lỗi), làm lại bước, thành phẩm vào được hàng chờ đăng chưa, duyệt tay |
 | Tải video | `/tai-video?url=` | Lấy thông tin link, tải qua server đúng tên file (tiêu đề chữ Hán tự dịch), video tách hình/tiếng, các bản tiếng, lưu Kho tự động hoặc bằng link tải xuống |
-| Khám phá | `/kham-pha` | Tìm theo chủ đề (YouTube Việt Nam, Bilibili Trung Quốc), dịch tiêu đề, xem trước bằng trình phát nhúng, lưu vào Kho, lưu kênh |
+| Khám phá | `/kham-pha` | Tìm theo chủ đề (YouTube Việt Nam, Bilibili Trung Quốc; Douyin qua dấu trang "Lấy từ Douyin" rồi dán danh sách), dịch tiêu đề, xem trước bằng trình phát nhúng, lưu vào Kho, lưu kênh |
 | Kênh đã lưu | `/kenh?id=` | Thêm kênh từ link kênh hoặc link video, video của kênh (mới / lượt xem / lượt lưu, theo năm), chọn nhiều để lưu, lưu N video mới nhất / lấy thêm video cũ có tiến độ và huỷ, dịch tên, xoá |
 | Kho video | `/kho?mo=` | Video gốc / thành phẩm / Hoàn thành / Loại bỏ, lọc; bấm thẻ mở hộp xem video (phát, so sánh với video gốc, Trước / Sau bằng `[` `]`, thông số ngôn ngữ / phụ đề in hình, các bước, đăng từng nơi: đăng lại, đã lên rồi, dừng việc; chạy thử đăng, gửi Studio, Hoàn thành, ảnh bìa Việt, chuyển vào quy trình, chia phần ~80 phút, loại bỏ, xoá); chọn nhiều để loại bỏ, khôi phục, nối, chia N phần, xoá thành phẩm, dọn Hoàn thành; thêm bằng link (50 link / lần); Danh sách phát (series), Link đã lưu (xoá file giữ link), Dọn dẹp (file gốc đã xử lý, file AutoReup tự tạo) |
 | Kết quả video | `/ket-qua?id=&nhom=&qt=` | Mỗi video gốc: dòng thời gian từng bước (bước con, thời gian, lỗi), làm lại bước, thành phẩm vào được hàng chờ đăng chưa, duyệt tay |
@@ -50,7 +50,7 @@ Biến môi trường (xem `.env.example`): `AUTOREUP_API` (địa chỉ AutoReu
 
 Thanh trên cùng của mọi trang là **trạng thái dây chuyền**: chờ xử lý → đang xử lý → chờ đăng → hoàn thành, số việc đang chạy, số việc cần chú ý, số AI sẵn sàng.
 
-**Còn ở giao diện cũ** (mở bằng link "Bản cũ" trên từng trang): tuỳ chọn tự do không cần quy trình, duyệt phụ đề tay, nhạc nền và ghép tiếng vào video khác (Chạy thủ công); phụ đề, timeline, theo dõi vật thể, khung cắt (Chỉnh sửa); khung demo vẽ vùng che của quy trình; nhập video Douyin bằng dấu trang (Khám phá).
+**Còn ở giao diện cũ** (mở bằng link "Bản cũ" trên từng trang): tuỳ chọn tự do không cần quy trình, duyệt phụ đề tay, nhạc nền và ghép tiếng vào video khác (Chạy thủ công); phụ đề, timeline, theo dõi vật thể, khung cắt (Chỉnh sửa); khung demo vẽ vùng che của quy trình.
 
 ## An toàn
 

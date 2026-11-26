@@ -1,13 +1,14 @@
 // Khám phá: tìm video theo chủ đề, khu vực, nền tảng (GET /api/discover, URL tìm kiếm do server tự dựng). Chỉ YouTube (Việt Nam)
-// và Bilibili (Trung Quốc) tìm được từ máy chủ; Douyin mở trang tìm kiếm của Douyin ở tab mới. Bấm video mở khung chi tiết.
+// và Bilibili (Trung Quốc) tìm được từ máy chủ; Douyin mở trang tìm kiếm của Douyin ở tab mới rồi nhập danh sách bằng dấu trang
+// (features/video/NhapDouyin.tsx). Bấm video mở khung chi tiết.
 import { useState } from "react";
 import { Compass, Languages, Search } from "lucide-react";
 import { ApiError, get, post } from "@/lib/api";
-import { legacy } from "@/lib/env";
 import { Button, Card, Empty, ErrorBox, PageHeader, Seg, Skeleton } from "@/components/ui/core";
 import { useToast } from "@/components/ui/feedback";
 import { useLuuKho, useTrongKho, type VideoThe } from "@/features/video/kho-luu";
 import { ChiTietVideo, LuoiVideo } from "@/features/video/LuoiVideo";
+import { NhapDouyin } from "@/features/video/NhapDouyin";
 
 type KhuVuc = "vn" | "cn";
 const NEN_TANG: Record<KhuVuc, { value: string; label: string; duoc: boolean }[]> = {
@@ -17,7 +18,7 @@ const NEN_TANG: Record<KhuVuc, { value: string; label: string; duoc: boolean }[]
   ],
   cn: [
     { value: "bilibili", label: "Bilibili", duoc: true },
-    { value: "douyin", label: "Douyin (mở trang Douyin)", duoc: true },
+    { value: "douyin", label: "Douyin (qua dấu trang)", duoc: true },
   ],
 };
 const CHU_DE: Record<KhuVuc, string[]> = {
@@ -56,7 +57,7 @@ export function KhamPha() {
     setLoi(null);
     if (nt === "douyin") {
       window.open(`https://www.douyin.com/search/${encodeURIComponent(tu)}?type=video`, "_blank", "noopener");
-      setGhiChu("Đã mở Douyin ở tab mới. Lấy video từ Douyin bằng dấu trang «Lấy từ Douyin» ở trang Khám phá của giao diện cũ.");
+      setGhiChu("Đã mở Douyin ở tab mới. Bấm dấu trang «Lấy từ Douyin» ở trang kết quả, rồi quay lại đây bấm Dán danh sách.");
       return;
     }
     const p = them && thamSo ? thamSo : { q: tu, region: kv, platform: nt, sort, period, query_lang: lang };
@@ -102,11 +103,6 @@ export function KhamPha() {
       <PageHeader
         title="Khám phá"
         sub="Tìm video theo chủ đề trên YouTube (Việt Nam) hoặc Bilibili (Trung Quốc), xem trước, rồi lưu vào Kho để dây chuyền xử lý."
-        actions={
-          <a href={legacy("discover.html")} target="_blank" rel="noreferrer" className="text-[12px] text-subtle hover:text-muted">
-            Bản cũ (có nhập từ Douyin)
-          </a>
-        }
       />
       <Card className="mb-5 space-y-3.5 p-4">
         <form
@@ -196,6 +192,21 @@ export function KhamPha() {
         </div>
       </Card>
 
+      {nt === "douyin" && (
+        <div className="mb-5">
+          <NhapDouyin
+            onNhan={(tu, ds) => {
+              if (!q.trim() && tu) setQ(tu);
+              setLoi(null);
+              setGhiChu("");
+              setItems(ds);
+              setConNua(false);
+              setThamSo({ platform: "douyin", q: tu });
+              setDich({});
+            }}
+          />
+        </div>
+      )}
       {loi && <ErrorBox error={loi} className="mb-4" />}
       {ghiChu && <p className="mb-3 text-[12.5px] text-muted">{ghiChu}</p>}
       {items.length > 0 && (

@@ -81,6 +81,7 @@ export function LuoiVideo(p: LuoiProps & { onMo: (v: VideoThe) => void }) {
               <div className="flex flex-wrap gap-x-2 text-[11.5px] text-subtle">
                 {v.channel && <span className="truncate">{v.channel}</span>}
                 {v.view_count != null && <span>{so(v.view_count)} lượt xem</span>}
+                {v.extra && <span className="truncate">{v.extra}</span>}
                 {v.published ? <span>{ngayGio(v.published).slice(6)}</span> : null}
               </div>
               <div className="mt-auto pt-1.5">
