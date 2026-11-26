@@ -11,7 +11,7 @@ Người dùng muốn memory nằm trong các file `MEMORY.md` của project (c�
 
 ## Cấu trúc workspace
 
-Thư mục gốc có repo git riêng nhưng chỉ theo dõi các file ngữ cảnh chung (README, CLAUDE, AGENTS, MEMORY); `autoreup/` và `social-content-studio/` là hai repo riêng, bị `.gitignore` ở gốc. Không gộp code hay commit của project vào repo gốc; commit file ngữ cảnh chung từ thư mục gốc, code từ trong từng project. (Đối chiếu với `.git` và lịch sử commit thật 14/11/2026: câu cũ "gốc không phải repo git" là sai.)
+Thư mục gốc có repo git riêng nhưng chỉ theo dõi các file ngữ cảnh chung (README, CLAUDE, AGENTS, MEMORY); `autoreup/`, `autoreup-web/` (từ 26/11/2026) và `social-content-studio/` là các repo riêng, bị `.gitignore` ở gốc. Không gộp code hay commit của project vào repo gốc; commit file ngữ cảnh chung từ thư mục gốc, code từ trong từng project. (Đối chiếu với `.git` và lịch sử commit thật 14/11/2026: câu cũ "gốc không phải repo git" là sai.)
 
 - **Why:** hai project khác nhau hoàn toàn (tool tải video và xưởng đăng bài lên Facebook / YouTube), người dùng gom vào một workspace chỉ để tiện làm việc.
 - **How to apply:** chạy git và lệnh chạy app từ bên trong thư mục từng project.
@@ -23,3 +23,10 @@ Trình duyệt của người dùng là Microsoft Edge, kết nối với Claude
 - **Why:** có hai trình duyệt cùng kết nối vào một tài khoản; chọn nhầm sẽ thao tác trên máy/profile của người khác, và Studio ở đó báo "không có quyền xem trang này".
 - **How to apply:** khi `tabs_context_mcp` báo nhiều trình duyệt thì hỏi người dùng, rồi `select_browser` đúng "Personal" (dùng `list_connected_browsers` để lấy `deviceId`, tên hiển thị có thể là "Browser 1"). Không bao giờ chọn "THUYLINH". `run-windows.bat` tự mở trình duyệt mặc định của Windows, nên đặt `NO_OPEN=1` rồi tự mở `http://127.0.0.1:8000` bằng tool điều khiển.
 - **Tên "Browser 1/2" không đủ để biết cái nào là máy này (02/11/2026):** cả hai đều báo `isLocal: true` (chỉ là gợi ý yếu: cùng hệ điều hành). Người dùng chọn "Browser 1" nhưng tab mở `http://127.0.0.1:8000` ra `chrome-error://chromewebdata/`, tức trình duyệt đó KHÔNG thấy server trên máy này (nhiều khả năng là máy khác, có thể là "THUYLINH") hoặc người dùng chọn nhầm. Lần sau: ngay sau `select_browser` hãy mở `http://127.0.0.1:8000` làm phép thử, thấy lỗi thì dừng, đóng tab đã mở, báo người dùng và KHÔNG điều khiển thêm gì trên trình duyệt đó. Muốn xem giao diện mà không chắc trình duyệt nào: dùng bản app cách ly + Edge ẩn riêng qua CDP (xem `autoreup/MEMORY.md`, mục Reup bài đăng).
+
+## Giao diện AutoReup tách thành `autoreup-web/` (React), đặt CẠNH `autoreup/` (26/11/2026)
+
+Người dùng: "nâng cấp giao diện autoreup chuyên nghiệp ... quy trình tự động khép kín ... có thể tách giao diện ra làm autoreup-web", rồi "dùng công nghệ react". `autoreup-web/` là repo riêng (Vite + React + TypeScript), chỉ gọi API của AutoReup qua proxy `/api` → `127.0.0.1:8000`; giao diện cũ `autoreup/public/` vẫn chạy và là nơi chứa các công cụ chưa chuyển.
+
+- **Why đặt cạnh mà không đặt trong `autoreup/`:** server `--reload` của AutoReup theo dõi cả thư mục `autoreup/` và từng cắt ngang quy trình đang chạy; `node_modules` trong đó sẽ làm nặng bộ theo dõi và dễ gây khởi động lại.
+- **How to apply:** chạy AutoReup trước rồi `autoreup-web\run-windows.bat` (cổng 5173). Sửa hiển thị thì sửa `autoreup-web/`; logic, dữ liệu, API mới thì sửa `autoreup/` (rồi cập nhật `autoreup-web/src/api/types.ts`). Kiểm giao diện trên dữ liệu thật bằng `AUTOREUP_READONLY=1` (proxy chặn mọi thao tác ghi). Chi tiết ở `autoreup-web/MEMORY.md`.
