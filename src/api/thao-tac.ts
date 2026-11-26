@@ -1,0 +1,201 @@
+// Các thao tác GHI lên AutoReup, gom một chỗ để mọi trang dùng chung một quy tắc an toàn:
+// - việc ĐĂNG CÔNG KHAI (dang_thanh_pham) hỏi xác nhận kiểu nguy hiểm trước khi bật hoặc chạy;
+// - làm lại một bước nói rõ bước nào bị xoá kết quả theo;
+// - xong thì làm mới đúng các truy vấn liên quan và báo bằng toast.
+import { useCallback } from "react";
+import { createElement as h } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { del, enc, post, put } from "@/lib/api";
+import { useConfirm, useToast } from "@/components/ui/feedback";
+import { LOAI_CONG_KHAI, NHAN_TANG } from "./viec";
+import type { Tang, ViecLich } from "./types";
+
+export interface ViecMoi {
+  loai: string;
+  ten: string;
+  bat: boolean;
+  che_do: "khoang" | "hang_ngay";
+  moi_gio: number;
+  luc: string;
+  tham_so: Record<string, unknown>;
+  khung_bat: boolean;
+  khung_tu: string;
+  khung_den: string;
+}
+
+const CANH_BAO_DANG = h(
+  "div",
+  { className: "space-y-2" },
+  h("p", null, "Việc này ĐĂNG CÔNG KHAI thành phẩm lên các nơi đăng đã chọn (YouTube / Facebook / TikTok). Bài đã lên rất khó thu hồi."),
+  h("p", null, "Chỉ bật khi đã chạy thử và chắc chắn đúng kênh, đúng quy trình."),
+);
+
+export function useThaoTac() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+
+  const lamMoi = useCallback(
+    (...keys: string[]) => {
+      const ks = keys.length ? keys : ["tang", "dieu-phoi", "chu-y", "hoat-dong"];
+      for (const k of ks) qc.invalidateQueries({ queryKey: [k] });
+    },
+    [qc],
+  );
+
+  const chay = useCallback(
+    async <T,>(fn: () => Promise<T>, ok: string | ((r: T) => string), keys: string[] = []): Promise<T | undefined> => {
+      try {
+        const r = await fn();
+        toast(typeof ok === "function" ? ok(r) : ok, "ok");
+        lamMoi(...keys);
+        return r;
+      } catch (e) {
+        toast(e instanceof Error ? e.message : String(e), "err");
+        return undefined;
+      }
+    },
+    [toast, lamMoi],
+  );
+
+  /** Bật / tắt một việc lịch. Bật việc đăng công khai phải gõ xác nhận. */
+  const batTatViec = useCallback(
+    async (v: ViecLich, bat: boolean) => {
+      if (bat && LOAI_CONG_KHAI.has(v.loai)) {
+        const ok = await confirm({ title: `Bật việc đăng công khai «${v.ten}»?`, body: CANH_BAO_DANG, confirm: "Bật đăng tự động", danger: true, typeToConfirm: "ĐĂNG" });
+        if (!ok) return;
+      }
+      return chay(() => put(`/api/tang/${v.tang}/viec/${enc(v.id)}`, { bat }), bat ? `Đã bật «${v.ten}»` : `Đã tắt «${v.ten}»`);
+    },
+    [chay, confirm],
+  );
+
+  const chayViecNgay = useCallback(
+    async (v: ViecLich) => {
+      if (LOAI_CONG_KHAI.has(v.loai)) {
+        const ok = await confirm({ title: `Chạy ngay «${v.ten}»?`, body: CANH_BAO_DANG, confirm: "Chạy và đăng", danger: true });
+        if (!ok) return;
+      }
+      return chay(() => post(`/api/tang/${v.tang}/viec/${enc(v.id)}/chay`), `Đã xếp «${v.ten}» chạy ngay`);
+    },
+    [chay, confirm],
+  );
+
+  const boKhoiHangCho = useCallback(
+    (v: ViecLich) => chay(() => del(`/api/tang/${v.tang}/viec/${enc(v.id)}/cho`), `Đã bỏ «${v.ten}» khỏi hàng đợi`),
+    [chay],
+  );
+
+  const xoaViec = useCallback(
+    async (v: ViecLich) => {
+      const ok = await confirm({
+        title: `Xoá việc «${v.ten}»?`,
+        body: `Việc lịch của tầng ${NHAN_TANG[v.tang]} sẽ bị xoá cùng lịch sử chạy. Video, Kho và quy trình không bị đụng tới.`,
+        confirm: "Xoá việc",
+        danger: true,
+      });
+      if (!ok) return;
+      return chay(() => del(`/api/tang/${v.tang}/viec/${enc(v.id)}`), `Đã xoá «${v.ten}»`);
+    },
+    [chay, confirm],
+  );
+
+  /** Tạo việc mới. Việc đăng công khai mà bật ngay thì phải xác nhận. */
+  const taoViec = useCallback(
+    async (tang: Tang, body: ViecMoi, { hoi = true }: { hoi?: boolean } = {}) => {
+      if (hoi && body.bat && LOAI_CONG_KHAI.has(body.loai)) {
+        const ok = await confirm({ title: `Tạo và BẬT ngay «${body.ten}»?`, body: CANH_BAO_DANG, confirm: "Tạo và bật", danger: true, typeToConfirm: "ĐĂNG" });
+        if (!ok) return;
+      }
+      return chay(() => post<ViecLich>(`/api/tang/${tang}/viec`, body), `Đã tạo «${body.ten}»${body.bat ? " (đang bật)" : " (đang tắt)"}`);
+    },
+    [chay, confirm],
+  );
+
+  const suaViec = useCallback(
+    async (v: ViecLich, body: Partial<ViecMoi>) => {
+      if (body.bat && !v.bat && LOAI_CONG_KHAI.has(v.loai)) {
+        const ok = await confirm({ title: `Bật việc đăng công khai «${v.ten}»?`, body: CANH_BAO_DANG, confirm: "Lưu và bật", danger: true, typeToConfirm: "ĐĂNG" });
+        if (!ok) return;
+      }
+      return chay(() => put<ViecLich>(`/api/tang/${v.tang}/viec/${enc(v.id)}`, body), `Đã lưu «${body.ten ?? v.ten}»`);
+    },
+    [chay, confirm],
+  );
+
+  /** Chạy ngay một quy trình (máy bận thì server xếp vào hàng đợi). */
+  const chayQuyTrinh = useCallback(
+    (id: string, ten: string) =>
+      chay(
+        () => post<{ status?: string; vi_tri?: number }>(`/api/workflows/${enc(id)}/run`),
+        (r) => (r?.status === "queued" ? `Máy đang chạy quy trình khác: «${ten}» đã vào hàng đợi (vị trí ${r.vi_tri ?? "?"})` : `Đã bắt đầu chạy «${ten}»`),
+      ),
+    [chay],
+  );
+
+  /** Làm lại một bước của video: bước sau phụ thuộc nó bị xoá kết quả theo. */
+  const lamLaiBuoc = useCallback(
+    async (ma: string, key: string, nhan: string, keoTheo: boolean) => {
+      const ok = await confirm({
+        title: `Làm lại bước «${nhan}»?`,
+        body: keoTheo
+          ? "Kết quả của bước này VÀ các bước đứng sau phụ thuộc vào nó sẽ bị xoá; lần chạy kế tiếp của quy trình làm lại từ đây. Lời gốc và video gốc không bị xoá."
+          : "Chỉ bước này được làm lại tại chỗ, các bước khác giữ nguyên.",
+        confirm: "Làm lại",
+        danger: keoTheo,
+      });
+      if (!ok) return;
+      return chay(() => post(`/api/library/${enc(ma)}/stages/${enc(key)}/rerun`), `Đã đặt làm lại «${nhan}»`, ["ket-qua", "chu-y", "dieu-phoi"]);
+    },
+    [chay, confirm],
+  );
+
+  /** Làm lại cùng một bước (làm tại chỗ được, ví dụ ảnh bìa) cho cả nhóm thành phẩm kẹt cùng nguyên nhân. */
+  const lamLaiNhom = useCallback(
+    async (nguon: string[], buoc: string, nhanBuoc: string) => {
+      const ok = await confirm({ title: `Làm lại «${nhanBuoc}» cho ${nguon.length} video?`, body: "Bước này làm lại tại chỗ, không dựng lại video.", confirm: `Làm lại cả ${nguon.length}` });
+      if (!ok) return;
+      let loi = 0;
+      for (const ma of nguon) {
+        try {
+          await post(`/api/library/${enc(ma)}/stages/${enc(buoc)}/rerun`);
+        } catch {
+          loi++;
+        }
+      }
+      toast(loi ? `Đặt làm lại xong, ${loi}/${nguon.length} video lỗi` : `Đã đặt làm lại ${nguon.length} video`, loi ? "warn" : "ok");
+      lamMoi("chu-y", "ket-qua", "dieu-phoi");
+    },
+    [confirm, toast, lamMoi],
+  );
+
+  /** Duyệt tay: bỏ qua lý do về BƯỚC để thành phẩm vào hàng chờ đăng (việc đăng tự động có thể đăng nó công khai). */
+  const duyetTay = useCallback(
+    async (ma: string, bat: boolean, ghiChu = "Duyệt từ autoreup-web") => {
+      if (bat) {
+        const ok = await confirm({
+          title: "Duyệt tay thành phẩm này?",
+          body: "Thành phẩm sẽ vào hàng chờ Studio dù còn bước chưa xong. Nếu có việc đăng tự động đang bật cho quy trình này, nó có thể được ĐĂNG CÔNG KHAI ở lần chạy kế tiếp.",
+          confirm: "Duyệt tay",
+          danger: true,
+        });
+        if (!ok) return;
+      }
+      return chay(() => put(`/api/tang/ket-qua/${enc(ma)}/duyet`, { bat, ghi_chu: ghiChu }), bat ? "Đã duyệt thủ công vào hàng chờ Studio" : "Đã bỏ duyệt thủ công", ["ket-qua", "dieu-phoi"]);
+    },
+    [chay, confirm],
+  );
+
+  const saoLuuCsdl = useCallback(() => chay(() => post("/api/csdl/sao-luu"), "Đã sao lưu cơ sở dữ liệu", ["csdl", "quan-tri"]), [chay]);
+
+  const dungViecDang = useCallback(
+    async (id: string, ten: string) => {
+      const ok = await confirm({ title: `Dừng việc đăng «${ten}»?`, body: "Nếu đã bấm nút Đăng cuối, bài có thể đã lên: kiểm tra lại trên nền tảng trước khi đăng lại.", confirm: "Dừng", danger: true });
+      if (!ok) return;
+      return chay(() => post(`/api/dang/viec/${enc(id)}/dung`), "Đã gửi lệnh dừng", ["dang"]);
+    },
+    [chay, confirm],
+  );
+
+  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, lamMoi, chay };
+}

@@ -1,0 +1,181 @@
+// AI & hệ thống: từng AI làm việc gì và có sẵn sàng không, máy và công cụ, trình duyệt dùng chung, cơ sở dữ liệu, lỗi gần đây.
+import { Bot, Database, ExternalLink, Globe, HardDriveDownload, ScrollText, ServerCog } from "lucide-react";
+import { useCsdl, useLoiAiTomTat, useNhatKyLoi, useQuanTri, useTrinhDuyet } from "@/api/queries";
+import { useThaoTac } from "@/api/thao-tac";
+import { cn } from "@/lib/cn";
+import { legacy } from "@/lib/env";
+import { dungLuong, gio, ngayGio, rutGon, so, tuongDoi } from "@/lib/format";
+import { Badge, Button, Card, CardHeader, Dot, Empty, LinkButton, PageHeader, SkeletonRows, Tag } from "@/components/ui/core";
+import { NHAN_AI, toneAi, toneHeThong } from "@/components/ui/tone";
+
+export function HeThong() {
+  const qt = useQuanTri();
+  const td = useTrinhDuyet();
+  const csdl = useCsdl();
+  const loi = useNhatKyLoi();
+  const loiAi = useLoiAiTomTat();
+  const tt = useThaoTac();
+  const ai = qt.data?.ai ?? [];
+
+  return (
+    <>
+      <PageHeader
+        title="AI & hệ thống"
+        sub="Dây chuyền chỉ chạy trơn khi các AI đang dùng đã đăng nhập và máy đủ chỗ. Đỏ = việc cần AI đó sẽ lỗi."
+        actions={
+          <>
+            <LinkButton href={legacy("ai.html")} icon={<ExternalLink className="size-3.5" />} className="h-9 px-3 text-[13px]">
+              Cài đặt AI
+            </LinkButton>
+            <LinkButton href={legacy("health.html")} icon={<ExternalLink className="size-3.5" />} className="h-9 px-3 text-[13px]">
+              Kiểm tra tính năng
+            </LinkButton>
+          </>
+        }
+      />
+      <div className="space-y-5">
+        <Card>
+          <CardHeader icon={<Bot className="size-4" />} title="AI đang dùng" sub="Vai trò theo công tắc thật; «Lần gọi» chỉ tính từ lúc server khởi động" actions={loiAi.data?.moi ? <Badge tone="warn">{loiAi.data.moi} lỗi AI web chưa xem</Badge> : null} />
+          {qt.isPending ? (
+            <SkeletonRows n={4} />
+          ) : (
+            <div className="grid grid-cols-1 gap-px bg-line md:grid-cols-2 2xl:grid-cols-3">
+              {ai.map((a) => {
+                const tone = toneAi(a.trang_thai);
+                return (
+                  <div key={a.ma} className={cn("bg-surface p-4", !a.bat && "opacity-70")}>
+                    <div className="flex items-center gap-2">
+                      <Dot tone={tone} />
+                      <span className="text-[13.5px] font-semibold">{a.ten}</span>
+                      <Badge tone={tone} className="ml-auto">
+                        {NHAN_AI[a.trang_thai] ?? a.trang_thai}
+                      </Badge>
+                    </div>
+                    {a.trang_thai !== "san_sang" && <p className={cn("mt-1.5 text-[12px] leading-5", tone === "err" ? "text-err" : "text-muted")}>{a.ly_do}</p>}
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {a.vai_tro.length ? a.vai_tro.map((v) => <Tag key={v}>{v}</Tag>) : <span className="text-[12px] text-subtle">Không dùng cho việc nào</span>}
+                    </div>
+                    <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11.5px] text-subtle">
+                      <span>Đăng nhập: {a.dang_nhap ? (a.dang_nhap_luc === "CLI" ? "qua CLI" : gio(a.dang_nhap_luc)) : "chưa"}</span>
+                      <span className="text-right">
+                        Lần gọi: {a.lan_cuoi.luc ? `${tuongDoi(a.lan_cuoi.luc)} · ${a.lan_cuoi.ok ? "tốt" : "lỗi"}` : "chưa có"}
+                      </span>
+                    </div>
+                    {a.nghi_giay > 0 && <p className="mt-1.5 text-[11.5px] text-warn">Đang nghỉ vì hết lượt thêm {Math.ceil(a.nghi_giay / 60)} phút</p>}
+                    {a.lan_cuoi.loi && <p className="mt-1.5 line-clamp-2 text-[11.5px] text-err/90">{a.lan_cuoi.loi}</p>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          <Card>
+            <CardHeader icon={<ServerCog className="size-4" />} title="Máy và công cụ" />
+            {qt.isPending ? (
+              <SkeletonRows n={6} />
+            ) : (
+              <ul className="divide-y divide-line">
+                {(qt.data?.he_thong ?? []).map((h) => (
+                  <li key={h.ma} className="flex items-start gap-3 px-4 py-2.5">
+                    <Dot tone={toneHeThong(h.trang_thai)} className="mt-1.5" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-medium">{h.ten}</div>
+                      <div className="text-[12px] text-muted">{h.chi_tiet}</div>
+                    </div>
+                    {h.href && (
+                      <a href={legacy(h.href)} target="_blank" rel="noreferrer" className="text-[12px] text-accent hover:underline">
+                        Mở
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <div className="space-y-5">
+            <Card>
+              <CardHeader icon={<Globe className="size-4" />} title="Trình duyệt dùng chung" sub="Một Edge / Chrome cho mọi AI web và việc đăng; mỗi tính năng là một cửa sổ" />
+              {td.data ? (
+                <div className="space-y-3 px-4 py-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge tone={td.data.running ? "ok" : "idle"} dot>
+                      {td.data.running ? "Đang chạy" : "Chưa mở"}
+                    </Badge>
+                    <Badge tone="idle">{td.data.enabled ? "Dùng chung: bật" : "Dùng chung: tắt"}</Badge>
+                    <Badge tone="idle">{td.data.visible ? "Hiện cửa sổ" : "Chạy ẩn"}</Badge>
+                    {td.data.login_window && <Badge tone="warn">Đang mở cửa sổ đăng nhập</Badge>}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {td.data.windows.map((w, i) => (
+                      <Tag key={i}>
+                        {w.owner === "autoreup" ? "AutoReup" : "Bạn"} · {w.host || "trống"}
+                      </Tag>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <SkeletonRows n={2} />
+              )}
+            </Card>
+            <Card>
+              <CardHeader
+                icon={<Database className="size-4" />}
+                title="Cơ sở dữ liệu"
+                sub={csdl.data ? `${csdl.data.file} · ${dungLuong(csdl.data.bytes)}` : undefined}
+                actions={
+                  <Button size="sm" icon={<HardDriveDownload className="size-3.5" />} onClick={() => tt.saoLuuCsdl()}>
+                    Sao lưu ngay
+                  </Button>
+                }
+              />
+              <p className="px-4 py-3 text-[12px] text-muted">
+                {qt.data?.he_thong.find((h) => h.ma === "csdl")?.chi_tiet ?? "Sao lưu tự động mỗi ngày, giữ 7 bản."}
+              </p>
+            </Card>
+          </div>
+        </div>
+
+        <Card>
+          <CardHeader
+            icon={<ScrollText className="size-4" />}
+            title="Lỗi gần đây"
+            sub="Nhật ký lỗi của quy trình, tải video, đăng bài"
+            actions={
+              <LinkButton href={legacy("log.html")} icon={<ExternalLink className="size-3" />}>
+                Nhật ký đầy đủ
+              </LinkButton>
+            }
+          />
+          {loi.isPending ? (
+            <SkeletonRows n={4} />
+          ) : !loi.data?.length ? (
+            <Empty title="Không có lỗi nào được ghi" />
+          ) : (
+            <ul className="divide-y divide-line">
+              {loi.data.slice(0, 12).map((e, i) => (
+                <li key={i} className="grid grid-cols-[120px_minmax(0,1fr)] gap-3 px-4 py-2.5">
+                  <div className="text-[11.5px] text-subtle">
+                    <div className="so">{ngayGio(e.at)}</div>
+                    <Tag className="mt-1">{e.kind}</Tag>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-medium" title={e.title}>
+                      {e.title}
+                    </div>
+                    <p className="mt-0.5 line-clamp-2 text-[12px] leading-5 text-muted" title={e.detail}>
+                      {rutGon(e.detail, 400)}
+                    </p>
+                    {e.by && <p className="text-[11.5px] text-subtle">{e.by}</p>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {loi.data && loi.data.length > 12 && <p className="border-t border-line px-4 py-2 text-[12px] text-subtle">Và {so(loi.data.length - 12)} lỗi cũ hơn</p>}
+        </Card>
+      </div>
+    </>
+  );
+}

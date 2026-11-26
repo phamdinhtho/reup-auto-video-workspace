@@ -1,0 +1,124 @@
+// Diễn giải việc lịch: tên loại, lịch chạy, kết quả lần chạy cuối (giữ đúng nghĩa với tgKetQua của giao diện cũ).
+import { docJson } from "@/lib/api";
+import { gio } from "@/lib/format";
+import type { Tone } from "@/components/ui/tone";
+import type { LanChay, Tang, ViecBatKy, ViecLich } from "./types";
+
+export const NHAN_TANG: Record<Tang, string> = { luu_tru: "Lưu trữ", xu_ly: "Xử lý video", studio: "Studio" };
+export const STT_TANG: Record<Tang, number> = { luu_tru: 1, xu_ly: 2, studio: 3 };
+
+export const NHAN_LOAI: Record<string, string> = {
+  quet_kenh: "Quét kênh đã bật",
+  crawl_mot_kenh: "Lấy video một kênh",
+  don_hoan_thanh: "Dọn video Hoàn thành",
+  chay_quy_trinh: "Chạy quy trình",
+  dang_thanh_pham: "Đăng thành phẩm",
+  quet_noi_dung: "Quét tab Nội dung",
+  lich_quy_trinh: "Lịch của quy trình",
+};
+
+/** Loại việc ĐĂNG CÔNG KHAI: bật / chạy phải hỏi xác nhận kiểu nguy hiểm. */
+export const LOAI_CONG_KHAI = new Set(["dang_thanh_pham"]);
+
+/** Khung giờ gợi ý theo tầng (giữ đúng TG_KHUNG_GOI_Y của giao diện cũ). */
+export const KHUNG_GOI_Y: Record<Tang, { bat: boolean; tu: string; den: string }> = {
+  luu_tru: { bat: false, tu: "06:00", den: "21:00" },
+  xu_ly: { bat: true, tu: "22:00", den: "06:00" },
+  studio: { bat: true, tu: "06:00", den: "21:00" },
+};
+
+export const KHUNG_NHANH = [
+  { id: "ca_ngay", nhan: "Cả ngày", bat: false, tu: "06:00", den: "21:00" },
+  { id: "ngay", nhan: "Ban ngày 6h–21h", bat: true, tu: "06:00", den: "21:00" },
+  { id: "dem", nhan: "Ban đêm 22h–6h", bat: true, tu: "22:00", den: "06:00" },
+] as const;
+
+export function moTaLich(v: ViecBatKy): string {
+  if (v.loai === "lich_quy_trinh") {
+    const w = v as Extract<ViecBatKy, { loai: "lich_quy_trinh" }>;
+    if (w.mode === "daily" && w.at) return `Hằng ngày lúc ${w.at}`;
+    if (w.mode === "after_crawl") return "Sau mỗi lần lấy video xong";
+    if (w.every_hours) return `Mỗi ${w.every_hours} giờ`;
+    return "Theo lịch của quy trình";
+  }
+  const x = v as ViecLich;
+  const khung = x.khung_bat ? ` · chỉ ${x.khung_tu}–${x.khung_den}` : "";
+  if (x.che_do === "hang_ngay") return `Hằng ngày lúc ${x.luc}${khung}`;
+  const g = Number(x.moi_gio);
+  const s = g < 1 ? `Mỗi ${Math.round(g * 60)} phút` : `Mỗi ${g % 1 ? g.toFixed(1).replace(".", ",") : g} giờ`;
+  return s + khung;
+}
+
+export interface KetQuaViec {
+  tone: Tone;
+  text: string;
+  msg: string;
+}
+
+function tomTatChuoi(raw: unknown): string {
+  const o = docJson<Record<string, unknown>>(raw);
+  if (o && "ke_hoach" in o) {
+    const parts = (
+      [
+        ["ke_hoach", "kế hoạch"],
+        ["viet_bai", "viết bài"],
+        ["anh", "ảnh"],
+        ["dang", "đăng bài"],
+        ["trang_moi", "Page mới"],
+      ] as const
+    )
+      .filter(([k]) => o[k])
+      .map(([k, t]) => `${t} ${o[k]}`);
+    return parts.length ? `Đã xếp: ${parts.join(", ")}` : "Không có việc nào tới hạn";
+  }
+  if (typeof raw === "string") return raw.length > 160 ? `${raw.slice(0, 159)}…` : raw;
+  return "";
+}
+
+/** Kết quả lần chạy cuối → nhãn ngắn + ghi chú, cùng quy tắc với tgKetQua (public/js/pages/tang.js). */
+export function ketQuaViec(loai: string, l: LanChay | ViecBatKy["lan_cuoi"] | null | undefined): KetQuaViec {
+  if (!l) return { tone: "idle", text: "Chưa chạy", msg: "" };
+  const lc = l as LanChay;
+  if (lc.trang_thai === "loi") return { tone: "err", text: "Lỗi", msg: lc.loi || "" };
+  if (lc.trang_thai === "chay") return { tone: "run", text: "Đang chạy", msg: "" };
+  const o = docJson<Record<string, any>>(lc.ket_qua);
+  if (!o) return { tone: "ok", text: "Xong", msg: tomTatChuoi(lc.ket_qua) };
+  if (o.trang_thai === "van_chay") return { tone: "run", text: "Vẫn đang chạy", msg: o.ghi_chu || "" };
+  if (o.trang_thai === "van_cho") return { tone: "idle", text: "Vẫn trong hàng đợi", msg: o.ghi_chu || "" };
+  if (o.trang_thai === "du_video") return { tone: "ok", text: "Đủ video, không lấy", msg: o.ghi_chu || "" };
+  if (o.trang_thai === "da_huy") return { tone: "idle", text: "Đã huỷ", msg: o.ghi_chu || "" };
+  if (loai === "don_hoan_thanh" && "don" in o) {
+    const gb = (Number(o.giai_phong) || 0) / 1e9;
+    const con = [o.chua_du_ngay ? `${o.chua_du_ngay} video chưa đủ ${o.so_ngay} ngày` : "", o.khong_ro_ngay ? `${o.khong_ro_ngay} video không rõ ngày Hoàn thành` : ""]
+      .filter(Boolean)
+      .join(" · ");
+    return o.don
+      ? { tone: "ok", text: `Dọn ${o.don} video`, msg: [`giải phóng ${gb.toFixed(1).replace(".", ",")} GB`, con].filter(Boolean).join(" · ") }
+      : { tone: "idle", text: "Chưa có gì để dọn", msg: con };
+  }
+  if (o.status === "running") return { tone: "idle", text: "Đã bắt đầu", msg: "Kết quả của lần đó xem ở trang Quy trình" };
+  if (loai === "crawl_mot_kenh" || loai === "quet_kenh" || "luu" in o) {
+    const bs = o.bo_sung && typeof o.bo_sung === "object" ? o.bo_sung : null;
+    const cu = bs ? bs.luu || 0 : 0;
+    const ghiBs = bs ? (bs.loi ? `lấy thêm video cũ lỗi: ${bs.loi}` : cu ? `lấy thêm ${cu} video cũ` : bs.het ? "đã quét hết kênh" : "") : "";
+    if (o.loi) return { tone: "err", text: `Lỗi ${o.loi} video`, msg: [`lưu ${o.luu || 0}, bỏ qua ${o.bo_qua || 0}`, ghiBs].filter(Boolean).join(" · ") };
+    if (o.luu || cu) return { tone: "ok", text: `Lưu ${(o.luu || 0) + cu} video`, msg: [o.luu ? `${o.luu} video mới` : "", ghiBs].filter(Boolean).join(" · ") };
+    return { tone: "idle", text: "Không có video mới", msg: ghiBs || (o.bo_qua ? `${o.bo_qua} video mới nhất đã có trong Kho` : "") };
+  }
+  if ("xep" in o) {
+    if (o.loi && o.loi.length) return { tone: "err", text: "Lỗi đăng", msg: String(o.loi[0]) };
+    if (o.xep) return { tone: "ok", text: `Xếp đăng ${o.xep} video`, msg: o.chua_du ? `${o.chua_du} thành phẩm chưa đủ điều kiện` : "" };
+    if (o.chua_du) return { tone: "warn", text: "Chưa đủ điều kiện", msg: `${o.chua_du} thành phẩm chưa xử lý đủ các bước` };
+    return { tone: "idle", text: "Không có gì để đăng", msg: o.bo_qua ? `${o.bo_qua} thành phẩm đã đăng hoặc đang đăng` : "Không có thành phẩm chờ đăng" };
+  }
+  if ("ok" in o && "failed" in o) {
+    if (o.failed) return { tone: "err", text: `Lỗi ${o.failed} video`, msg: o.ok ? `xong ${o.ok} video` : "" };
+    return o.ok ? { tone: "ok", text: `Xong ${o.ok} video`, msg: "" } : { tone: "idle", text: "Không có video", msg: "" };
+  }
+  return { tone: "ok", text: "Xong", msg: tomTatChuoi(lc.ket_qua) };
+}
+
+export function keTiep(v: ViecBatKy): string {
+  if (!v.bat) return "Đang tắt";
+  return v.lan_toi ? `Kế tiếp ${gio(v.lan_toi)}` : "Chờ lịch";
+}

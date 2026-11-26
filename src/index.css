@@ -1,0 +1,168 @@
+/* autoreup-web — hệ thống thiết kế.
+   Đã chốt với người dùng (xem MEMORY.md): nền than chì trung tính + nhấn cam đất; KHÔNG xanh dương/tím, KHÔNG gradient, glow, đổ bóng.
+   Phân lớp bằng viền 1px và độ sáng nền, trạng thái bằng 5 màu cố định (ok/run/warn/err/idle). */
+@import "tailwindcss";
+
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e0e0f;
+  --surface: #151516;
+  --surface-2: #1b1b1d;
+  --surface-3: #232326;
+  --line: #27272a;
+  --line-strong: #37373c;
+  --fg: #ececed;
+  --muted: #a3a3aa;
+  --subtle: #6f6f77;
+  --accent: #e38d68;
+  --accent-fg: #f1b799;
+  --accent-soft: #2a1f1a;
+  --btn: #bf5a35;
+  --btn-hover: #d0653d;
+  --ok: #4cc38a;
+  --run: #e38d68;
+  --warn: #e3b341;
+  --err: #f0716b;
+  --idle: #86868e;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f5f3;
+  --surface: #ffffff;
+  --surface-2: #f2f1ee;
+  --surface-3: #e9e7e3;
+  --line: #e4e1dc;
+  --line-strong: #cfccc5;
+  --fg: #1a1a1b;
+  --muted: #5d5c58;
+  --subtle: #8c8a85;
+  --accent: #b4532f;
+  --accent-fg: #963e1d;
+  --accent-soft: #faebe3;
+  --btn: #bf5a35;
+  --btn-hover: #a84b29;
+  --ok: #15803d;
+  --run: #b4532f;
+  --warn: #a16207;
+  --err: #b42318;
+  --idle: #77766f;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-btn: var(--btn);
+  --color-btn-hover: var(--btn-hover);
+  --color-ok: var(--ok);
+  --color-run: var(--run);
+  --color-warn: var(--warn);
+  --color-err: var(--err);
+  --color-idle: var(--idle);
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    font-size: 14px;
+  }
+  body {
+    @apply bg-bg text-fg font-sans antialiased;
+    font-feature-settings: "tnum" 0;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    outline-offset: 2px;
+  }
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  /* Thanh cuộn mảnh, cùng tông nền */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  dialog::backdrop {
+    background: color-mix(in srgb, #000 58%, transparent);
+  }
+  input,
+  select,
+  textarea {
+    color: inherit;
+  }
+}
+
+@layer components {
+  .so {
+    font-variant-numeric: tabular-nums;
+  }
+  .nhan-nho {
+    @apply text-[11px] font-semibold uppercase tracking-[0.06em] text-subtle;
+  }
+  .o-nhap {
+    @apply h-9 w-full rounded-lg border border-line bg-surface-2 px-3 text-[13px] text-fg placeholder:text-subtle transition-colors hover:border-line-strong focus:border-accent focus:outline-none;
+  }
+  .o-nhap-nho {
+    @apply h-8 rounded-md border border-line bg-surface-2 px-2.5 text-[12.5px] text-fg transition-colors hover:border-line-strong focus:border-accent focus:outline-none;
+  }
+  /* Đường nối kiểu dây chuyền giữa các trạm */
+  .day-noi {
+    background-image: linear-gradient(90deg, var(--line-strong) 50%, transparent 50%);
+    background-size: 8px 1px;
+    background-repeat: repeat-x;
+    background-position: center;
+  }
+}
+
+/* Chấm trạng thái đang chạy: nhịp nhẹ (không glow) */
+@keyframes nhip {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.nhip {
+  animation: nhip 1.4s ease-in-out infinite;
+}
+@keyframes chay-day {
+  to {
+    background-position: 16px center;
+  }
+}
+.day-chay {
+  background-image: linear-gradient(90deg, var(--run) 50%, transparent 50%);
+  background-size: 8px 2px;
+  background-repeat: repeat-x;
+  background-position: 0 center;
+  animation: chay-day 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nhip,
+  .day-chay {
+    animation: none;
+  }
+}

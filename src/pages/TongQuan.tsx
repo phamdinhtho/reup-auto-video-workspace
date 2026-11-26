@@ -1,0 +1,458 @@
+// Trung tâm điều hành: vòng khép kín, sản lượng, việc cần chú ý, việc đang chạy, sức khoẻ AI và hệ thống, hiệu quả từng công đoạn.
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router";
+import {
+  Activity,
+  AlertTriangle,
+  ArrowUpRight,
+  Bot,
+  CheckCircle2,
+  Clock,
+  Download,
+  Film,
+  Gauge,
+  HardDrive,
+  PackageCheck,
+  RotateCcw,
+  Send,
+  ServerCog,
+  TriangleAlert,
+  Workflow,
+} from "lucide-react";
+import { useChuY, useDang, useDieuPhoi, useHoatDong, useQuanTri, useTang } from "@/api/queries";
+import { useThaoTac } from "@/api/thao-tac";
+import { NHAN_TANG } from "@/api/viec";
+import type { ChuY, CongDoan } from "@/api/types";
+import { cn } from "@/lib/cn";
+import { gio, phanTram, rutGon, so, thoiLuong, tuongDoi } from "@/lib/format";
+import { chuyenLienKet } from "@/lib/lien-ket";
+import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Meter, PageHeader, Seg, Skeleton, SkeletonRows } from "@/components/ui/core";
+import { NHAN_AI, NHAN_KHAU, toneAi, toneHeThong, toneKhau, type Tone } from "@/components/ui/tone";
+import { VongKhepKin } from "@/components/VongKhepKin";
+
+function LinkLienKet({ href, children, className }: { href: string | null; children: ReactNode; className?: string }) {
+  const l = chuyenLienKet(href);
+  if (l.to)
+    return (
+      <Link to={l.to} className={className}>
+        {children}
+      </Link>
+    );
+  return (
+    <a href={l.href} target="_blank" rel="noreferrer" className={className}>
+      {children}
+    </a>
+  );
+}
+
+function Kpi({ icon, nhan, gia, phu, tone }: { icon: ReactNode; nhan: string; gia: string; phu?: string; tone?: Tone }) {
+  return (
+    <Card className="p-4">
+      <div className="flex items-center gap-2 text-muted [&>svg]:size-4">
+        {icon}
+        <span className="text-[12px]">{nhan}</span>
+      </div>
+      <div className={cn("so mt-2 text-[24px] leading-none font-semibold tracking-tight", tone === "err" ? "text-err" : "text-fg")}>{gia}</div>
+      {phu && <div className="mt-1.5 truncate text-[11.5px] text-subtle">{phu}</div>}
+    </Card>
+  );
+}
+
+function SanLuong({ soNgay }: { soNgay: number }) {
+  const qt = useQuanTri(soNgay);
+  const s = qt.data?.san_luong;
+  if (qt.isPending)
+    return (
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {Array.from({ length: 6 }, (_, i) => (
+          <Skeleton key={i} className="h-[92px]" />
+        ))}
+      </div>
+    );
+  if (!s) return qt.isError ? <ErrorBox error={qt.error} onRetry={() => qt.refetch()} /> : null;
+  return (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <Kpi icon={<Download />} nhan="Video lấy về" gia={so(s.lay_ve)} phu={`${soNgay} ngày qua`} />
+      <Kpi icon={<Film />} nhan="Xử lý xong" gia={so(s.xu_ly_xong)} phu="lượt video qua đủ bước" />
+      <Kpi icon={<PackageCheck />} nhan="Thành phẩm" gia={so(s.thanh_pham)} phu="đã lưu vào Kho" />
+      <Kpi icon={<Send />} nhan="Đã đăng xong" gia={so(s.da_dang)} phu="Hoàn thành mọi nơi đăng" />
+      <Kpi icon={<TriangleAlert />} nhan="Đang lỗi" gia={so(s.loi)} phu="video cần người xem" tone={s.loi ? "err" : undefined} />
+      <Kpi
+        icon={<Clock />}
+        nhan="Thời gian / video"
+        gia={s.giay_moi_video ? `${(s.giay_moi_video / 60).toFixed(s.giay_moi_video < 600 ? 1 : 0).replace(".", ",")} phút` : "–"}
+        phu={s.giay_moi_video ? `máy làm việc TB · ${thoiLuong(s.giay_moi_video)}` : "thời gian máy làm việc TB"}
+      />
+    </div>
+  );
+}
+
+function DongChuY({ e }: { e: ChuY }) {
+  const tt = useThaoTac();
+  const tone: Tone = e.level === "error" ? "err" : e.level === "warn" ? "warn" : "accent";
+  return (
+    <li className="flex gap-3 px-4 py-3">
+      <Dot tone={tone} className="mt-1.5" />
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] font-medium text-fg">{e.title}</div>
+        {e.detail && <p className="mt-0.5 line-clamp-3 text-[12px] leading-5 text-muted">{e.detail}</p>}
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {e.do?.kieu === "lam_lai_buoc" && (
+            <Button size="xs" variant="subtle" icon={<RotateCcw className="size-3.5" />} onClick={() => tt.lamLaiNhom(e.do!.nguon, e.do!.buoc, e.do!.nhan_buoc)}>
+              {e.do.nhan}
+            </Button>
+          )}
+          {e.href && (
+            <LinkLienKet
+              href={e.href}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface-2 px-2 text-[12px] font-medium text-fg hover:border-line-strong"
+            >
+              {e.action || "Xem"} <ArrowUpRight className="size-3.5 text-subtle" />
+            </LinkLienKet>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function CanChuY() {
+  const q = useChuY();
+  const ds = q.data?.entries ?? [];
+  return (
+    <Card>
+      <CardHeader
+        icon={<AlertTriangle className="size-4" />}
+        title={
+          <span id="chu-y" className="scroll-mt-24">
+            Cần chú ý
+          </span>
+        }
+        sub="Việc dây chuyền không tự gỡ được: cần bạn quyết định hoặc bấm làm lại"
+        actions={ds.length ? <Badge tone="warn">{ds.length}</Badge> : <Badge tone="ok">Không có</Badge>}
+      />
+      {q.isPending ? (
+        <SkeletonRows n={3} />
+      ) : !ds.length ? (
+        <Empty icon={<CheckCircle2 className="size-7 text-ok" />} title="Dây chuyền không có gì cần bạn can thiệp" />
+      ) : (
+        <ul className="divide-y divide-line">
+          {ds.map((e) => (
+            <DongChuY key={e.key} e={e} />
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function DayChuyenGon() {
+  const dp = useDieuPhoi();
+  const ds = dp.data?.quy_trinh ?? [];
+  return (
+    <Card>
+      <CardHeader
+        icon={<Workflow className="size-4" />}
+        title="Quy trình lớn"
+        sub="Mỗi hàng: tình trạng ba khâu Lấy video · Xử lý · Đăng"
+        actions={
+          <Link to="/day-chuyen" className="text-[12.5px] font-medium text-accent hover:underline">
+            Mở bảng
+          </Link>
+        }
+      />
+      {dp.isPending ? (
+        <SkeletonRows n={4} />
+      ) : (
+        <ul className="divide-y divide-line">
+          {ds.map((q) => (
+            <li key={q.id}>
+              <Link to={`/day-chuyen?qt=${q.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Dot tone={q.dang_chay ? "run" : toneKhau(q.trang_thai)} pulse={q.dang_chay} />
+                    <span className="truncate text-[13px] font-medium">{q.ten}</span>
+                  </div>
+                  <p className="truncate pl-4 text-[11.5px] text-subtle" title={q.ly_do}>
+                    {q.ly_do}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1" aria-label="Ba khâu">
+                  {q.khau.map((k) => (
+                    <span
+                      key={k.ma}
+                      title={`${k.ten}: ${NHAN_KHAU[k.trang_thai]}`}
+                      className={cn(
+                        "h-2 w-7 rounded-full",
+                        k.trang_thai === "loi" ? "bg-err" : k.trang_thai === "cho" ? "bg-warn" : k.trang_thai === "tot" ? "bg-ok" : "bg-idle/50",
+                      )}
+                    />
+                  ))}
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function DangChay() {
+  const hd = useHoatDong();
+  const tang = useTang();
+  const dang = useDang();
+  const runs = (hd.data?.runs ?? []).filter((r) => r.status === "running" || r.status === "queued");
+  const crawls = (hd.data?.crawls ?? []).filter((c) => c.status === "running" || c.status === "listing");
+  const jobs = hd.data?.jobs ?? [];
+  const tangChay = (tang.data ?? []).filter((t) => t.dang_chay || t.dang_cho);
+  const dangBai = (dang.data?.viec ?? []).filter((v) => v.trang_thai === "chay" || v.trang_thai === "cho" || v.trang_thai === "running");
+  const tong = runs.length + crawls.length + jobs.length + dangBai.length + tangChay.length;
+  const ganDay = (hd.data?.runs ?? []).filter((r) => r.status !== "running" && r.status !== "queued").slice(0, 4);
+  return (
+    <Card>
+      <CardHeader icon={<Activity className="size-4" />} title="Đang chạy" sub="Việc nền của cả ba tầng" actions={<Badge tone={tong ? "run" : "idle"} dot pulse={!!tong}>{tong ? `${tong} việc` : "Rảnh"}</Badge>} />
+      <div className="divide-y divide-line">
+        {hd.isPending && <SkeletonRows n={2} />}
+        {runs.map((r) => {
+          const it = r.items?.find((i) => i.status === "running");
+          return (
+            <div key={String(r.id ?? r.workflow_id)} className="px-4 py-2.5">
+              <div className="flex items-center gap-2 text-[13px]">
+                <Dot tone="run" pulse />
+                <span className="truncate font-medium">{String(r.name ?? "Quy trình")}</span>
+                <Badge tone={r.status === "queued" ? "idle" : "run"} className="ml-auto">
+                  {r.status === "queued" ? "Chờ lượt" : "Xử lý"}
+                </Badge>
+              </div>
+              {it && (
+                <p className="mt-0.5 truncate pl-4 text-[11.5px] text-subtle" title={it.title}>
+                  {rutGon(it.title, 70)}
+                  {it.stage ? ` · ${it.stage}` : ""}
+                </p>
+              )}
+            </div>
+          );
+        })}
+        {crawls.map((c) => (
+          <div key={c.id} className="px-4 py-2.5">
+            <div className="flex items-center gap-2 text-[13px]">
+              <Dot tone="run" pulse />
+              <span className="truncate font-medium">Lấy video: {c.name}</span>
+              <span className="so ml-auto text-[12px] text-muted">
+                {c.done}/{c.total || "?"}
+              </span>
+            </div>
+            {c.current && <p className="mt-0.5 truncate pl-4 text-[11.5px] text-subtle">{c.current}</p>}
+          </div>
+        ))}
+        {jobs.map((j) => (
+          <div key={j.id} className="flex items-center gap-2 px-4 py-2.5 text-[13px]">
+            <Dot tone="run" pulse />
+            <span className="truncate">{String(j.title ?? j.kind ?? "Tải vào Kho")}</span>
+            {j.percent != null && <span className="so ml-auto text-[12px] text-muted">{Math.round(Number(j.percent))}%</span>}
+          </div>
+        ))}
+        {dangBai.map((v) => (
+          <div key={v.id} className="px-4 py-2.5">
+            <div className="flex items-center gap-2 text-[13px]">
+              <Dot tone={v.trang_thai === "cho" ? "idle" : "run"} pulse={v.trang_thai !== "cho"} />
+              <span className="truncate font-medium">Đăng {v.nen_tang}: {v.ten}</span>
+            </div>
+            <p className="mt-0.5 truncate pl-4 text-[11.5px] text-subtle">{v.buoc}</p>
+          </div>
+        ))}
+        {tangChay.map((t) => (
+          <div key={t.tang} className="flex items-center gap-2 px-4 py-2.5 text-[13px]">
+            <Dot tone="run" pulse={t.dang_chay} />
+            <span>Tầng {NHAN_TANG[t.tang]}</span>
+            <span className="ml-auto text-[12px] text-muted">{t.dang_chay ? "đang chạy việc lịch" : `${t.dang_cho} việc chờ lượt`}</span>
+          </div>
+        ))}
+        {!hd.isPending && !tong && (
+          <div className="px-4 py-3 text-[12.5px] text-muted">
+            Không có việc nào đang chạy.
+            {ganDay.length > 0 && (
+              <ul className="mt-2 space-y-1">
+                {ganDay.map((r) => (
+                  <li key={String(r.id ?? r.workflow_id)} className="flex items-center gap-2 text-[12px]">
+                    <Dot tone={r.status === "error" || Number(r.failed) > 0 ? "err" : "ok"} />
+                    <span className="truncate">{String(r.name)}</span>
+                    <span className="ml-auto text-subtle">{r.finished_at ? tuongDoi(r.finished_at as number) : ""}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function SucKhoeAi() {
+  const qt = useQuanTri();
+  const ds = qt.data?.ai ?? [];
+  return (
+    <Card>
+      <CardHeader
+        icon={<Bot className="size-4" />}
+        title="AI"
+        sub="Đăng nhập, lần gọi gần nhất, đang nghỉ vì hết lượt"
+        actions={
+          <Link to="/he-thong" className="text-[12.5px] font-medium text-accent hover:underline">
+            Chi tiết
+          </Link>
+        }
+      />
+      {qt.isPending ? (
+        <SkeletonRows n={4} />
+      ) : (
+        <ul className="divide-y divide-line">
+          {ds.map((a) => (
+            <li key={a.ma} className="flex items-center gap-2.5 px-4 py-2" title={a.vai_tro.join(" · ")}>
+              <Dot tone={toneAi(a.trang_thai)} />
+              <span className="min-w-0 flex-1 truncate text-[13px]">{a.ten}</span>
+              <span className={cn("max-w-[55%] truncate text-right text-[11.5px]", a.trang_thai === "san_sang" ? "text-subtle" : "text-muted")} title={a.ly_do}>
+                {a.trang_thai === "san_sang" ? (a.vai_tro[0] ?? NHAN_AI[a.trang_thai]) : a.ly_do}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function HeThongGon() {
+  const qt = useQuanTri();
+  const ds = qt.data?.he_thong ?? [];
+  return (
+    <Card>
+      <CardHeader icon={<ServerCog className="size-4" />} title="Hệ thống" sub="Trình duyệt, ổ đĩa, cơ sở dữ liệu, cookie, đăng nhập nơi đăng" />
+      {qt.isPending ? (
+        <SkeletonRows n={4} />
+      ) : (
+        <ul className="divide-y divide-line">
+          {ds.map((h) => (
+            <li key={h.ma} className="flex items-start gap-2.5 px-4 py-2">
+              {h.ma === "o_dia" ? <HardDrive className={cn("mt-0.5 size-3.5", h.trang_thai === "ok" ? "text-ok" : h.trang_thai === "loi" ? "text-err" : "text-warn")} /> : <Dot tone={toneHeThong(h.trang_thai)} className="mt-1.5" />}
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px]">{h.ten}</div>
+                <div className="truncate text-[11.5px] text-subtle" title={h.chi_tiet}>
+                  {h.chi_tiet}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function HieuQuaCongDoan({ soNgay }: { soNgay: number }) {
+  const qt = useQuanTri(soNgay);
+  const ds: CongDoan[] = qt.data?.cong_doan.cong_doan.filter((c) => c.lan > 0) ?? [];
+  const max = Math.max(1, ...ds.map((c) => c.ty_trong));
+  return (
+    <Card>
+      <CardHeader
+        icon={<Gauge className="size-4" />}
+        title="Hiệu quả từng công đoạn"
+        sub={`Thời gian máy làm việc thật và tỉ lệ lỗi, ${soNgay} ngày qua. Thanh = tỉ trọng trong tổng thời gian xử lý.`}
+      />
+      {qt.isPending ? (
+        <SkeletonRows n={6} />
+      ) : !ds.length ? (
+        <Empty title="Chưa có công đoạn nào chạy trong khoảng này" />
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="border-b border-line text-left">
+                {["Công đoạn", "Tỉ trọng thời gian", "Lượt", "Trung bình", "Trung vị", "Lâu nhất", "Lỗi"].map((h, i) => (
+                  <th key={h} className={cn("nhan-nho px-3 py-2 font-semibold whitespace-nowrap first:pl-4 last:pr-4", i > 1 && "text-right")}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {ds.map((c) => (
+                <tr key={c.ma} className="hover:bg-surface-2/60">
+                  <td className="px-4 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-fg">{c.ten}</span>
+                      {c.cham_nhat && <Badge tone="warn">Chậm nhất</Badge>}
+                      {c.hay_loi_nhat && <Badge tone="err">Hay lỗi nhất</Badge>}
+                    </div>
+                    {c.loi_gan && (
+                      <p className="mt-0.5 max-w-[520px] truncate text-[11.5px] text-err/90" title={c.loi_gan.loi}>
+                        Lỗi gần nhất {gio(c.loi_gan.luc)}: {c.loi_gan.loi}
+                      </p>
+                    )}
+                  </td>
+                  <td className="w-[24%] min-w-[150px] px-3 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <Meter value={c.ty_trong / max} tone={c.cham_nhat ? "warn" : "accent"} className="flex-1" />
+                      <span className="so w-10 text-right text-muted">{phanTram(c.ty_trong)}</span>
+                    </div>
+                  </td>
+                  <td className="so px-3 py-2.5 text-right whitespace-nowrap text-muted">{so(c.lan)}</td>
+                  <td className="so px-3 py-2.5 text-right whitespace-nowrap">{thoiLuong(c.tb, true)}</td>
+                  <td className="so px-3 py-2.5 text-right whitespace-nowrap text-muted">{thoiLuong(c.trung_vi, true)}</td>
+                  <td className="so px-3 py-2.5 text-right whitespace-nowrap text-muted">{thoiLuong(c.lau_nhat, true)}</td>
+                  <td className={cn("so px-3 py-2.5 pr-4 text-right whitespace-nowrap", c.loi ? "font-semibold text-err" : "text-subtle")}>{c.loi ? `${c.loi} · ${phanTram(c.ti_le_loi)}` : "0"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+export function TongQuan() {
+  const [soNgay, setSoNgay] = useState<"7" | "30">("7");
+  const n = Number(soNgay);
+  const qt = useQuanTri(n);
+  return (
+    <>
+      <PageHeader
+        title="Trung tâm điều hành"
+        sub="Toàn cảnh dây chuyền reup tự động: video vào, video ra, chỗ nào đang nghẽn và việc gì cần bạn quyết."
+        actions={
+          <>
+            {qt.data && <span className="text-[12px] text-subtle">Cập nhật {gio(qt.data.luc)}</span>}
+            <Seg
+              value={soNgay}
+              onChange={setSoNgay}
+              items={[
+                { value: "7", label: "7 ngày" },
+                { value: "30", label: "30 ngày" },
+              ]}
+            />
+          </>
+        }
+      />
+      <div className="space-y-5">
+        <VongKhepKin />
+        <SanLuong soNgay={n} />
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
+          <div className="min-w-0 space-y-5">
+            <CanChuY />
+            <DayChuyenGon />
+          </div>
+          <div className="min-w-0 space-y-5">
+            <DangChay />
+            <SucKhoeAi />
+            <HeThongGon />
+          </div>
+        </div>
+        <HieuQuaCongDoan soNgay={n} />
+      </div>
+    </>
+  );
+}

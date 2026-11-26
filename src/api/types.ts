@@ -1,0 +1,426 @@
+// Kiểu dữ liệu của API AutoReup, đo từ phản hồi thật (26/11/2026). Trường nào backend có thể bỏ thì để tuỳ chọn.
+
+export type Tang = "luu_tru" | "xu_ly" | "studio";
+export const CAC_TANG: Tang[] = ["luu_tru", "xu_ly", "studio"];
+
+// ---------------------------------------------------------------- /api/quan-tri
+export type TrangThaiAi = "san_sang" | "canh_bao" | "nghi" | "loi" | "tat";
+export interface AiTrangThai {
+  ma: string;
+  ten: string;
+  vai_tro: string[];
+  bat: boolean;
+  dang_nhap: boolean;
+  dang_nhap_luc: string;
+  nghi_giay: number;
+  lan_cuoi: { ok: boolean | null; luc: number | null; loi: string };
+  loi_moi: number;
+  trang_thai: TrangThaiAi;
+  ly_do: string;
+  href: string | null;
+}
+export interface HeThongMuc {
+  ma: string;
+  ten: string;
+  trang_thai: "ok" | "canh_bao" | "loi" | string;
+  chi_tiet: string;
+  href: string | null;
+}
+export interface CongDoan {
+  ma: string;
+  ten: string;
+  lan: number;
+  loi: number;
+  loi_gan: { luc: number; loi: string; video: string; id: string } | null;
+  ti_le_loi: number;
+  so_do: number;
+  tb: number | null;
+  trung_vi: number | null;
+  lau_nhat: number | null;
+  tong: number;
+  ty_trong: number;
+  cham_nhat: boolean;
+  hay_loi_nhat: boolean;
+}
+export interface SanLuong {
+  so_ngay: number;
+  lay_ve: number;
+  xu_ly_xong: number;
+  loi: number;
+  thanh_pham: number;
+  da_dang: number;
+  giay_moi_video: number | null;
+}
+export interface QuanTri {
+  so_ngay: number;
+  luc: number;
+  ai: AiTrangThai[];
+  he_thong: HeThongMuc[];
+  cong_doan: { so_ngay: number; cong_doan: CongDoan[]; tong_giay: number };
+  san_luong: SanLuong;
+  loi: Record<string, string>;
+}
+
+// ---------------------------------------------------------------- việc lịch theo tầng (/api/tang)
+export interface LanChay {
+  id?: string;
+  viec_id?: string;
+  tang?: Tang;
+  kieu?: string;
+  bat_dau: number | null;
+  ket_thuc?: number | null;
+  trang_thai: "xong" | "loi" | "chay" | string;
+  ket_qua?: string | Record<string, unknown> | null;
+  loi?: string;
+}
+export interface ViecLich {
+  id: string;
+  tang: Tang;
+  loai: string;
+  ten: string;
+  bat: boolean;
+  che_do: "khoang" | "hang_ngay";
+  moi_gio: number;
+  luc: string;
+  tham_so: Record<string, unknown>;
+  lan_toi: number | null;
+  tao_luc?: number;
+  sua_luc?: number;
+  khung_bat: boolean;
+  khung_tu: string;
+  khung_den: string;
+  lan_cuoi: LanChay | null;
+  cho: unknown | null;
+}
+/** Lịch riêng của một quy trình (khâu Xử lý), dieu_phoi dựng giả thành một "việc". */
+export interface LichQuyTrinh {
+  id: string;
+  ten: string;
+  loai: "lich_quy_trinh";
+  bat: boolean;
+  every_hours: number | null;
+  mode: string | null;
+  at: string | null;
+  lan_toi: number | null;
+  dang_chay: boolean;
+  lan_cuoi: { trang_thai: string; bat_dau: number | null; ket_qua: { ok: number; failed: number } } | null;
+  tang?: Tang;
+}
+export type ViecBatKy = ViecLich | LichQuyTrinh;
+export const laLichQuyTrinh = (v: ViecBatKy): v is LichQuyTrinh => v.loai === "lich_quy_trinh";
+
+export interface LoaiViec {
+  loai: string;
+  mo_ta: string;
+  tham_so_mau: Record<string, unknown>;
+}
+export interface TangTongQuan {
+  tang: Tang;
+  ten: string;
+  tom_tat: string;
+  vao: string;
+  ra: string;
+  stt: number;
+  dang_chay: boolean;
+  dang_cho: number;
+  thong_ke: Record<string, number> | null;
+  loai_viec: LoaiViec[];
+  viec: ViecLich[];
+}
+
+// ---------------------------------------------------------------- /api/tang/dieu-phoi
+export type TrangThaiKhau = "loi" | "cho" | "nghi" | "tot";
+export type HanhDong =
+  | { kieu: "lien_ket"; nhan: string; href: string }
+  | { kieu: "tao_viec"; nhan: string; tang: Tang; loai: string; ten: string; tham_so: Record<string, unknown> }
+  | { kieu: "sua_viec"; nhan: string; tang: Tang; id: string };
+export interface Khau {
+  ma: "lay_video" | "xu_ly" | "dang";
+  ten: string;
+  trang_thai: TrangThaiKhau;
+  ly_do: string[];
+  tom_tat: string;
+  viec: ViecBatKy[];
+  hanh_dong: HanhDong[];
+  so: Record<string, number | boolean>;
+  tu_dong: boolean;
+}
+export interface QuyTrinhLon {
+  id: string;
+  ten: string;
+  nguon: string[];
+  kenh: string[];
+  trang_thai: "loi" | "cho" | "tot";
+  ly_do: string;
+  tu_dong: { du: boolean; thieu: string[] };
+  dang_chay: boolean;
+  khau: Khau[];
+}
+export interface DieuPhoi {
+  quy_trinh: QuyTrinhLon[];
+  dem: { tot: number; cho: number; loi: number };
+  viec_le: ViecLich[];
+  luc: number;
+}
+
+// ---------------------------------------------------------------- /api/attention, /api/activity
+export interface ChuY {
+  key: string;
+  level: "warn" | "error" | "info" | string;
+  title: string;
+  detail: string;
+  href: string | null;
+  action: string | null;
+  do: { kieu: "lam_lai_buoc"; buoc: string; nhan_buoc: string; nguon: string[]; nhan: string } | null;
+}
+export interface ChuYPhanHoi {
+  entries: ChuY[];
+  errors: number;
+  now: number;
+}
+export interface Crawl {
+  id: string;
+  name: string;
+  platform: string;
+  status: string;
+  total: number;
+  done: number;
+  saved: number;
+  skipped: number;
+  failed: number;
+  current: string | null;
+  error: string | null;
+  created: number;
+  finished_at: number | null;
+}
+export interface TacVu {
+  id: string;
+  kind?: string;
+  status: string;
+  title?: string;
+  stage?: string;
+  percent?: number;
+  [k: string]: unknown;
+}
+export interface LanChayQuyTrinh {
+  id?: string;
+  wf_id?: string;
+  name?: string;
+  status: string;
+  started_at?: number;
+  items?: { id: string; title: string; status: string; stage?: string; job_id?: string | null }[];
+  [k: string]: unknown;
+}
+export interface HoatDong {
+  crawls: Crawl[];
+  jobs: TacVu[];
+  runs: LanChayQuyTrinh[];
+  now: number;
+}
+
+// ---------------------------------------------------------------- /api/tang/ket-qua
+export type NhomKetQua = "dang_xu_ly" | "loi" | "thieu" | "chua_co_tp" | "san_sang" | "da_dang";
+export interface KetQuaDong {
+  ma: string;
+  tieu_de: string;
+  nen_tang: string;
+  kenh: string;
+  quy_trinh: string | null;
+  flow: string | null;
+  tong: number;
+  xong: number;
+  loi: number;
+  thieu: number;
+  nhom_tong: number;
+  nhom_xong: number;
+  so_thanh_pham: number;
+  so_san_sang: number;
+  thanh_pham: { id: string; san_sang: boolean; da_hoan_thanh: boolean }[];
+  nhom: NhomKetQua;
+  luc: string | null;
+}
+export interface BuocCon {
+  key?: string;
+  name: string;
+  status: string;
+  detail?: string;
+  seconds?: number | null;
+  percent?: number | null;
+  phases?: { name?: string; text?: string; status?: string; seconds?: number }[];
+}
+export interface Buoc {
+  key: string;
+  label: string;
+  state: "done" | "failed" | "stale" | "pending" | "running" | "skip" | string;
+  needs: string[];
+  at: string | null;
+  error: string | null;
+  job_id: string | null;
+  manual: boolean;
+  steps: BuocCon[];
+  seconds: number | null;
+  started: string | null;
+  work: number | null;
+  overlap: number | null;
+  stale_why: "tuy_chon" | "buoc_truoc" | null;
+  stale_by: string | null;
+  tien_do?: string;
+  phan_tram?: number;
+}
+export interface NhomBuoc extends Buoc {
+  thanh_vien: Buoc[];
+  lam_lai: { key: string; label: string; keo_theo: boolean }[];
+  doan: "noi_tiep" | "doc_lap";
+  nhom: string;
+  can?: string[];
+}
+export interface ThanhPhamKetQua {
+  id: string;
+  tieu_de: string;
+  mat_file: boolean;
+  da_hoan_thanh: boolean;
+  duyet_tay: { at: string; ghi_chu: string } | null;
+  san_sang: boolean;
+  ly_do: string[];
+  tao_luc: string | null;
+}
+export interface KetQuaChiTiet {
+  ma: string;
+  tieu_de: string;
+  nen_tang: string;
+  kenh: string;
+  thoi_luong: number | null;
+  flow: string | null;
+  flow_loi: string | null;
+  flow_luc: string | null;
+  buoc: Buoc[];
+  quy_trinh: string | null;
+  ly_do: string[];
+  tong: number;
+  xong: number;
+  tong_giay: number | null;
+  nhom: NhomBuoc[];
+  nhom_tong: number;
+  nhom_xong: number;
+  nhom_loi: number;
+  nhom_thieu: number;
+  loi: number;
+  thieu: number;
+  biet_quy_trinh: boolean;
+  thanh_pham: ThanhPhamKetQua[];
+}
+
+// ---------------------------------------------------------------- /api/library
+export type TabKho = "source" | "product" | "completed" | "excluded";
+export interface MucKho {
+  id: string;
+  key: string;
+  url: string;
+  title: string;
+  platform: string;
+  channel: string;
+  duration: number | null;
+  width: number | null;
+  height: number | null;
+  ext: string;
+  size: number;
+  added_at: string;
+  has_thumb: boolean;
+  has_thumb_vi: boolean;
+  missing: boolean;
+  archived: boolean;
+  split: boolean;
+  flow: { status: string; error: string | null; at: string; by: string; attempts: number; title_vi?: string } | null;
+  publish: { status: string; targets?: string[]; error?: string | null; via?: string } | null;
+  product: string | null;
+  source_id?: string | null;
+  completed: boolean;
+  completed_at: string | null;
+  excluded: boolean;
+  part_of?: { so_phan: number; tong: number } | null;
+}
+export interface TrangKho {
+  enabled: boolean;
+  items: MucKho[];
+  offset: number;
+  limit: number;
+  total: number;
+  bytes: number;
+  has_more: boolean;
+  tab_total: number;
+  tab_bytes: number;
+  counts: Record<string, number>;
+  status_counts: Record<string, number>;
+  platforms: string[];
+  channels: string[];
+  groups: { platform: string; channel: string; n: number; bytes: number }[];
+  dir: string;
+}
+
+// ---------------------------------------------------------------- /api/dang, /api/profiles
+export interface NoiDang {
+  id: string;
+  nen_tang: "youtube" | "facebook" | "tiktok" | string;
+  ten: string;
+  url?: string;
+  ten_kenh?: string;
+  anh_luc?: number | null;
+  loai?: string;
+}
+export interface ViecDang {
+  id: string;
+  ma_muc: string;
+  dich_id: string;
+  nen_tang: string;
+  ten: string;
+  trang_thai: "cho" | "chay" | "done" | "error" | "huy" | string;
+  buoc: string;
+  link: string | null;
+  loi: string | null;
+  luc: number;
+  chay_thu: boolean;
+  bat_dau: number | null;
+  cap_nhat: number | null;
+  da_bam: boolean;
+}
+export interface DangPhanHoi {
+  trinh_duyet: boolean;
+  dich: NoiDang[];
+  nen_tang: Record<string, { ten: string; dang_nhap_luc: string | null; dang_nhap: { state: string; message: string } }>;
+  viec: ViecDang[];
+}
+export interface KenhDaLuu {
+  id: string;
+  platform: string;
+  name: string;
+  name_vi?: string;
+  url: string;
+  avatar?: string;
+  crawled_to?: number;
+  crawl_complete?: boolean;
+}
+
+// ---------------------------------------------------------------- hệ thống khác
+export interface TrinhDuyet {
+  enabled: boolean;
+  visible: boolean;
+  profile: string;
+  running: boolean;
+  windows: { owner: string; host: string }[];
+  login_window: boolean;
+}
+export interface Csdl {
+  enabled: boolean;
+  file: string;
+  bytes: number;
+  sao_luu?: { file: string; luc?: string | number; bytes?: number }[] | Record<string, unknown>;
+  [k: string]: unknown;
+}
+export interface SuKienLoi {
+  kind: string;
+  at: number;
+  title: string;
+  detail: string;
+  by?: string;
+  href?: string | null;
+}

@@ -1,0 +1,144 @@
+// Các truy vấn dữ liệu (TanStack Query). Mỗi truy vấn tự làm mới theo nhịp riêng khi tab đang xem;
+// structural sharing giữ nguyên đối tượng không đổi nên React chỉ vẽ lại phần dữ liệu đổi, không xoá trắng khung,
+// và ô người dùng đang gõ (state cục bộ) không bị mất như kiểu "xoá rồi dựng lại cả khung" của giao diện cũ.
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { enc, get } from "@/lib/api";
+import type {
+  ChuYPhanHoi,
+  Csdl,
+  DangPhanHoi,
+  DieuPhoi,
+  HoatDong,
+  KenhDaLuu,
+  KetQuaChiTiet,
+  KetQuaDong,
+  LanChay,
+  QuanTri,
+  SuKienLoi,
+  TabKho,
+  Tang,
+  TangTongQuan,
+  TrangKho,
+  TrinhDuyet,
+} from "./types";
+
+export const khoa = {
+  quanTri: (n: number) => ["quan-tri", n] as const,
+  tang: ["tang"] as const,
+  dieuPhoi: ["dieu-phoi"] as const,
+  chuY: ["chu-y"] as const,
+  hoatDong: ["hoat-dong"] as const,
+  ketQua: ["ket-qua"] as const,
+  ketQuaChiTiet: (ma: string) => ["ket-qua", ma] as const,
+  kho: (p: Record<string, unknown>) => ["kho", p] as const,
+  dang: ["dang"] as const,
+  kenh: ["kenh"] as const,
+  lichSu: (tang: Tang, viec?: string) => ["lich-su", tang, viec ?? ""] as const,
+  trinhDuyet: ["trinh-duyet"] as const,
+  csdl: ["csdl"] as const,
+  loi: ["loi"] as const,
+  loiAi: ["loi-ai"] as const,
+  quyTrinhNhe: ["quy-trinh-nhe"] as const,
+};
+
+export const useQuanTri = (soNgay = 7) =>
+  useQuery({ queryKey: khoa.quanTri(soNgay), queryFn: ({ signal }) => get<QuanTri>(`/api/quan-tri?so_ngay=${soNgay}`, signal), refetchInterval: 30_000 });
+
+export const useTang = () =>
+  useQuery({ queryKey: khoa.tang, queryFn: ({ signal }) => get<TangTongQuan[]>("/api/tang", signal), refetchInterval: 12_000 });
+
+export const useDieuPhoi = () =>
+  useQuery({ queryKey: khoa.dieuPhoi, queryFn: ({ signal }) => get<DieuPhoi>("/api/tang/dieu-phoi", signal), refetchInterval: 12_000 });
+
+export const useChuY = () =>
+  useQuery({ queryKey: khoa.chuY, queryFn: ({ signal }) => get<ChuYPhanHoi>("/api/attention", signal), refetchInterval: 15_000 });
+
+export const useHoatDong = () =>
+  useQuery({
+    queryKey: khoa.hoatDong,
+    queryFn: ({ signal }) => get<HoatDong>("/api/activity", signal),
+    // có việc đang chạy thì hỏi dày hơn
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      const dangChay = !!d && (d.runs.some((r) => r.status === "running") || d.jobs.length > 0 || d.crawls.some((c) => c.status === "running" || c.status === "listing"));
+      return dangChay ? 4_000 : 10_000;
+    },
+  });
+
+export const useKetQua = () =>
+  useQuery({ queryKey: khoa.ketQua, queryFn: ({ signal }) => get<KetQuaDong[]>("/api/tang/ket-qua", signal), refetchInterval: 15_000 });
+
+export const useKetQuaChiTiet = (ma: string | null) =>
+  useQuery({
+    queryKey: khoa.ketQuaChiTiet(ma ?? ""),
+    enabled: !!ma,
+    queryFn: ({ signal }) => get<KetQuaChiTiet>(`/api/tang/ket-qua/${enc(ma!)}`, signal),
+    refetchInterval: (q) => (q.state.data?.flow === "running" ? 3_000 : 20_000),
+  });
+
+export interface ThamSoKho {
+  tab: TabKho;
+  q?: string;
+  platform?: string;
+  channel?: string;
+  status?: string;
+  sort?: string;
+  limit?: number;
+}
+export const useKho = (p: ThamSoKho) =>
+  useQuery({
+    queryKey: khoa.kho(p as unknown as Record<string, unknown>),
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => {
+      const s = new URLSearchParams();
+      s.set("tab", p.tab);
+      if (p.q) s.set("q", p.q);
+      if (p.platform) s.set("platform", p.platform);
+      if (p.channel) s.set("channel", p.channel);
+      if (p.status) s.set("status", p.status);
+      if (p.sort) s.set("sort", p.sort);
+      s.set("limit", String(p.limit ?? 48));
+      return get<TrangKho>(`/api/library?${s}`, signal);
+    },
+    refetchInterval: 30_000,
+  });
+
+export const useDang = () =>
+  useQuery({ queryKey: khoa.dang, queryFn: ({ signal }) => get<DangPhanHoi>("/api/dang", signal), refetchInterval: 10_000 });
+
+export const useKenh = () =>
+  useQuery({
+    queryKey: khoa.kenh,
+    queryFn: async ({ signal }) => (await get<{ profiles: KenhDaLuu[] }>("/api/profiles", signal)).profiles,
+    staleTime: 60_000,
+  });
+
+export const useLichSu = (tang: Tang, viecId?: string, gioiHan = 30) =>
+  useQuery({
+    queryKey: khoa.lichSu(tang, viecId),
+    queryFn: ({ signal }) => {
+      const s = new URLSearchParams({ gioi_han: String(gioiHan) });
+      if (viecId) s.set("viec_id", viecId);
+      return get<LanChay[]>(`/api/tang/${tang}/lich-su?${s}`, signal);
+    },
+    refetchInterval: 15_000,
+  });
+
+export const useTrinhDuyet = () =>
+  useQuery({ queryKey: khoa.trinhDuyet, queryFn: ({ signal }) => get<TrinhDuyet>("/api/browser", signal), refetchInterval: 15_000 });
+
+export const useCsdl = () => useQuery({ queryKey: khoa.csdl, queryFn: ({ signal }) => get<Csdl>("/api/csdl", signal), refetchInterval: 60_000 });
+
+export const useNhatKyLoi = () =>
+  useQuery({
+    queryKey: khoa.loi,
+    queryFn: async ({ signal }) => (await get<{ events: SuKienLoi[] }>("/api/errors", signal)).events,
+    refetchInterval: 30_000,
+  });
+
+export const useLoiAiTomTat = () =>
+  useQuery({
+    queryKey: khoa.loiAi,
+    queryFn: ({ signal }) => get<{ moi: number; theo_nguon: Record<string, number> }>("/api/ai-errors/summary", signal),
+    refetchInterval: 20_000,
+  });
