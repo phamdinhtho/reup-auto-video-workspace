@@ -1,6 +1,6 @@
 @echo off
 rem Chạy ClipNest trên Windows: tìm Python 3.10+, tạo .venv nếu chưa có, cài thư viện, mở server local.
-rem   run-windows.bat                  (http://127.0.0.1:8000, hoặc bấm đúp vào file)
+rem   run-windows.bat                  (API http://127.0.0.1:8000, hoặc bấm đúp vào file; giao diện là autoreup-web, cổng 5173)
 rem   set "PORT=9000" && run-windows.bat     đổi cổng
 rem   set "NO_OPEN=1" && run-windows.bat     không tự mở trình duyệt
 rem   set "PYTHON=py -3.12" && run-windows.bat    chỉ định Python muốn dùng
@@ -75,6 +75,7 @@ if not defined NO_OPEN (
   start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 2; Start-Process 'http://127.0.0.1:%PORT%'"
 )
 echo Đang chạy tại http://127.0.0.1:%PORT% ^(bấm Ctrl + C để dừng^)
+echo Giao diện: chạy autoreup-web\run-windows.bat rồi mở http://127.0.0.1:5173 ^(mở cổng %PORT% cũng tự chuyển sang đó^)
 "%VPY%" -m uvicorn backend.dev:app --host 127.0.0.1 --port %PORT% --reload
 exit /b %errorlevel%
 

@@ -11,7 +11,7 @@ Mục lục memory của project. Memory lưu trong repo (không dùng `~/.claud
 - **Chạy local, không Vercel;** Windows, phần mềm cài thêm ở `D:\Tools\...`, dữ liệu lớn qua `DATA_DIR`.
 - **Kiểm thử an toàn:** dùng bản app cách ly (`DATA_DIR` tạm, cổng khác 8000, tắt các bộ hẹn giờ) vì app thật có thể tự ĐĂNG CÔNG KHAI; không đọc `data/` (lấy dữ liệu qua API); chạy test với `DATA_DIR` tạm và `PYTHONUTF8=1`; test nào chạm AI/thumbnail phải vá cả Gemini LẪN Meta AI. Sửa file backend khi có lần chạy đang diễn ra sẽ cắt nó (server `--reload`): kiểm `GET /api/activity` trước. Chi tiết ở [cach-lam-viec.md](docs/memory/cach-lam-viec.md).
 - **Không bao giờ** ghi key/cookie người dùng dán trong chat vào file, memory hay commit. Đăng công khai khó thu hồi: chỉ đăng thật khi người dùng cho phép ĐÚNG video và nơi đăng.
-- **Giao diện:** theme tối than chì + nhấn cam đất, tránh xanh dương/tím, gradient, glow; chỉ dùng `textContent` cho dữ liệu từ server.
+- **Giao diện:** là project `autoreup-web` (React, màu chính xanh dương của logo, quy ước ở `autoreup-web/AGENTS.md`); giao diện cũ `public/` đã gỡ 26/11/2026, tên file `public/js/...` còn trong `docs/memory/` là lịch sử.
 
 ## Mục lục chủ đề
 
@@ -30,7 +30,7 @@ Mục lục memory của project. Memory lưu trong repo (không dùng `~/.claud
 
 ## Cấu trúc tài liệu của repo
 
-- `AGENTS.md` là nội dung chính của mỗi thư mục có tài liệu cho agent (gốc, `backend/`, `public/`); `CLAUDE.md` cùng thư mục chỉ chứa `@AGENTS.md`. Đừng viết nội dung vào `CLAUDE.md`.
+- `AGENTS.md` là nội dung chính của mỗi thư mục có tài liệu cho agent (gốc, `backend/`); `CLAUDE.md` cùng thư mục chỉ chứa `@AGENTS.md`. Đừng viết nội dung vào `CLAUDE.md`.
 - `docs/` là tài liệu cho người dùng và người bảo trì (tính năng, API, cài đặt, kiến trúc); [docs/README.md](docs/README.md) là mục lục. `docs/chua-lam.md` giữ việc đã cân nhắc nhưng chưa làm, kèm điều kiện để làm lại.
 - Tài liệu kế hoạch (lộ trình, plan) chỉ tồn tại khi còn việc: làm xong thì chuyển phần giá trị lâu dài (số liệu, bẫy, "đừng làm X") vào `docs/memory/`, việc còn mở vào `docs/chua-lam.md`, rồi XOÁ file kế hoạch (người dùng yêu cầu 14/11/2026, lộ trình tối ưu quy trình là ví dụ đầu tiên).
 - Tài liệu phải khớp code: mỗi tên file, hàm, endpoint nhắc trong tài liệu phải còn tồn tại; gỡ code thì sửa hay xoá phần tài liệu nhắc tới nó cùng lúc.

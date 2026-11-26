@@ -3,7 +3,7 @@ nguồn riêng (nền tảng/kênh trong Kho) và lịch riêng.
 
 Mỗi lần chạy lấy các video đã có file trong Kho và CHƯA xử lý thành công (chưa có dấu `flow`, hoặc dấu lỗi mà chưa thử
 quá MAX_ATTEMPTS lần; xem kho_video/services/kho.py) khớp nguồn, tối đa `limit` video, cũ nhất trước, rồi lần lượt từng video: nhận diện ngôn ngữ → dịch tên/mô tả → tạo tác vụ lồng tiếng (`dub.create_dub_job`).
-Các bước giống quy trình 1 chạy tay ở tab Quy trình (public/js/pages/flow.js: wfRunOne), chỉ khác là chạy ở server nên
+Các bước giống Chạy thủ công kiểu tuỳ chọn riêng của giao diện (gọi /api/library/{id}/transcript rồi /process), chỉ khác là chạy ở server nên
 không cần mở trình duyệt; không có bước duyệt phụ đề (cần người ngồi duyệt) và nhạc nền (file tải lên hết hạn).
 Mỗi lần chỉ một quy trình chạy (ffmpeg và nhận dạng giọng nặng trên máy cá nhân); quy trình đến hạn mà máy đang bận thì
 chờ tới lượt. Cấu hình lưu ở data/workflows.json (WORKFLOWS_FILE), không commit; bộ định giờ là luồng nền chạy cùng

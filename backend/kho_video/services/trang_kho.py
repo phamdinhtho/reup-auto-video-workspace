@@ -1,7 +1,7 @@
 """Trang Kho theo TỪNG TRANG: lọc, đếm, sắp xếp và phân trang chỉ mục Kho bằng SQL trên bảng `ban_ghi` (cột suy ra ở database/csdl_chinh.py),
 để trình duyệt chỉ nhận các video đang xem thay vì cả Kho (người dùng 20/11/2026: "trang Kho đang bị lag, cần thiết kế là db và phân trang dữ liệu").
 
-Quy tắc chia tab giữ đúng như giao diện trước khi phân trang (public/js/pages/library/core.js):
+Quy tắc chia tab giữ đúng như giao diện Kho trước khi phân trang (giao diện cũ public/, đã gỡ 26/11/2026; autoreup-web dùng cùng quy tắc):
 - thành phẩm: có `product` hoặc nền tảng AutoReup / ClipNest;
 - hoàn thành: dấu `completed`, hoặc video gốc đã xử lý xong (flow done) có thành phẩm và MỌI thành phẩm đều Hoàn thành;
 - tab Video gốc = không phải thành phẩm, chưa hoàn thành, chưa loại bỏ; Thành phẩm tương tự; Hoàn thành ẩn mục đã dọn (`archived`) trừ khi `cleaned`;
@@ -23,7 +23,7 @@ from backend.kho_video.services import kho
 TABS = ("source", "product", "completed", "excluded")
 STATUS_FILTERS = {"todo": ("none", "error"), "active": ("running", "paused"), "done": ("done",), "error": ("error",)}
 SORTS = ("", "added", "title", "duration", "size", "status")
-PRODUCT_PLATFORMS = ("AutoReup", "ClipNest")    # khớp PRODUCT_PLATFORMS ở public/js/shared/core.js
+PRODUCT_PLATFORMS = ("AutoReup", "ClipNest")    # giao diện (autoreup-web) nhận cả hai tên
 KHAC = "Khác"
 KHONG_RO_KENH = "Không rõ kênh"
 TRANG_MAC_DINH = 60

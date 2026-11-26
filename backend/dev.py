@@ -1,49 +1,65 @@
-"""Chạy local: ứng dụng FastAPI kèm phục vụ giao diện trong public/.
+"""Chạy local: ứng dụng FastAPI (chỉ API).
 
     uvicorn backend.dev:app --reload
-"""
-from fastapi.staticfiles import StaticFiles
 
-from backend.shared.constants.cau_hinh import THU_MUC_GOC
+Giao diện là project riêng `autoreup-web` (React, cổng 5173, gọi API này qua proxy `/api`); giao diện cũ `public/`
+đã gỡ 26/11/2026. Ai mở thẳng cổng của AutoReup (trình duyệt tự mở khi chạy run-windows.bat, dấu trang cũ, link
+`ket-qua.html?id=...` do server gợi ý) được chuyển sang đúng trang tương ứng của giao diện React tại `AUTOREUP_WEB_URL`.
+"""
+import os
+from urllib.parse import urlsplit
+
+from fastapi import Request
+from fastapi.responses import RedirectResponse
+
 from backend.main import app
 
-PUBLIC_DIR = THU_MUC_GOC / "public"
-COOKIE_NAME = "ar_static"
+# Địa chỉ giao diện React. Chỉ nhận http(s) tới máy này (không chuyển người dùng sang máy lạ do biến môi trường gõ sai).
+_MAC_DINH = "http://127.0.0.1:5173"
 
 
-def _static_version() -> str:
-    """Dấu của bộ giao diện hiện tại: thời điểm sửa gần nhất của mọi tệp trong public/. Đổi mỗi khi giao diện đổi."""
-    try:
-        return str(int(max(f.stat().st_mtime for f in PUBLIC_DIR.rglob("*") if f.is_file())))
-    except (OSError, ValueError):
-        return "0"
+def dia_chi_giao_dien() -> str:
+    url = (os.environ.get("AUTOREUP_WEB_URL") or _MAC_DINH).strip().rstrip("/")
+    p = urlsplit(url)
+    if p.scheme not in ("http", "https") or p.hostname not in ("127.0.0.1", "localhost") or p.username or p.password:
+        return _MAC_DINH
+    return url
 
 
-STATIC_VERSION = _static_version()
-
-class NoCacheStaticFiles(StaticFiles):
-    """Giao diện thay đổi liên tục khi phát triển: yêu cầu trình duyệt luôn hỏi lại server (ETag, nhận 304 nếu chưa đổi).
-    Không có Cache-Control thì trình duyệt tự giữ JS/CSS cũ theo Last-Modified và người dùng thấy bản lỗi thời."""
-
-    async def get_response(self, path, scope):
-        response = await super().get_response(path, scope)
-        response.headers["Cache-Control"] = "no-cache"
-        return response
-
-
-@app.middleware("http")
-async def flush_stale_browser_cache(request, call_next):
-    """Trình duyệt đã giữ JS/CSS cũ từ lúc server chưa gửi Cache-Control sẽ không tự hỏi lại. Một lần cho mỗi bản giao
-    diện, trả header `Clear-Site-Data: "cache"` (kèm cookie đánh dấu) để trình duyệt bỏ bộ nhớ đệm của địa chỉ này; lần
-    tải trang kế tiếp lấy bản mới. Chỉ gắn vào yêu cầu GET trang/API, không phải mỗi tệp tĩnh."""
-    response = await call_next(request)
-    if request.method == "GET" and request.cookies.get(COOKIE_NAME) != STATIC_VERSION:
-        path = request.url.path
-        if path == "/" or path.startswith("/api/") or path.endswith(".html"):
-            response.headers["Clear-Site-Data"] = '"cache"'
-            response.set_cookie(COOKIE_NAME, STATIC_VERSION, max_age=365 * 24 * 3600, samesite="lax", path="/")
-    return response
+# Trang của giao diện cũ → route của autoreup-web (cùng bảng với chuyenLienKet ở autoreup-web/src/lib/lien-ket.ts)
+TRANG_CU = {
+    "index.html": "/",
+    "tang.html": "/day-chuyen",
+    "schedule.html": "/quy-trinh",
+    "ket-qua.html": "/ket-qua",
+    "library.html": "/kho",
+    "noi-dang.html": "/dang",
+    "reels.html": "/reels",
+    "noi-dung.html": "/noi-dung",
+    "download.html": "/tai-video",
+    "discover.html": "/kham-pha",
+    "saved.html": "/kenh",
+    "flow.html": "/chay-thu-cong",
+    "edit.html": "/chinh-sua",
+    "ai.html": "/ai",
+    "health.html": "/kiem-tra",
+    "log.html": "/nhat-ky",
+}
 
 
-# Gắn sau các router để /api/* được ưu tiên; html=True để "/" trả về index.html
-app.mount("/", NoCacheStaticFiles(directory=PUBLIC_DIR, html=True), name="public")
+def dich_den(trang: str, query: str) -> str:
+    """Địa chỉ trang React cho một trang cũ (giữ query: `library.html?open=` đổi thành `/kho?mo=`); trang lạ về Trung tâm điều hành."""
+    route = TRANG_CU.get(trang, "/")
+    if trang == "library.html" and query.startswith("open="):
+        query = "mo=" + query[len("open="):]
+    return dia_chi_giao_dien() + route + (f"?{query}" if query else "")
+
+
+@app.get("/", include_in_schema=False)
+async def trang_chu():
+    return RedirectResponse(dia_chi_giao_dien() + "/", status_code=307)
+
+
+@app.get("/{trang}.html", include_in_schema=False)
+async def trang_cu(trang: str, request: Request):
+    return RedirectResponse(dich_den(f"{trang}.html", request.url.query), status_code=307)

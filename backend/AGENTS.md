@@ -1,13 +1,13 @@
 # backend/
 
-Backend FastAPI. Ngữ cảnh chung xem [../AGENTS.md](../AGENTS.md). Chạy local bằng `uvicorn backend.dev:app` (`dev.py` = `main.app` + phục vụ `public/`); không còn deploy Vercel/serverless.
+Backend FastAPI. Ngữ cảnh chung xem [../AGENTS.md](../AGENTS.md). Chạy local bằng `uvicorn backend.dev:app` (`dev.py` = `main.app` + chuyển trang chủ / link `*.html` cũ sang giao diện `autoreup-web`); không còn deploy Vercel/serverless.
 
 ## Cấu trúc
 
 ```
 backend/
 ├── main.py          # tạo app, include các router của mọi domain
-├── dev.py           # bản chạy local: main.app + phục vụ public/
+├── dev.py           # bản chạy local: main.app + chuyển sang giao diện autoreup-web
 ├── <domain>/        # kiến trúc theo DOMAIN: mỗi domain nghiệp vụ tự có routes và services của nó (bảng bên dưới)
 │   ├── __init__.py  #   rỗng (riêng `tang` chứa mã của chính domain: MO_TA, thong_ke, dang_ky_tat_ca)
 │   ├── routes/      #   chỉ chứa route: nhận yêu cầu, kiểm tra, gọi service, trả JSON/HTTPException
@@ -148,7 +148,7 @@ Quy ước: route mỏng, logic nằm ở `<domain>/services/`; services không 
 
 ## Khi sửa
 
-- Thêm nền tảng: thêm vào `NEN_TANG` trong `tai_ve/services/nen_tang.py` **và** vào `PLATFORMS` trong `../public/js/shared/core.js` (bản frontend chỉ để gợi ý UI).
+- Thêm nền tảng: thêm vào `NEN_TANG` trong `tai_ve/services/nen_tang.py` (giao diện autoreup-web không giữ danh sách domain riêng).
 - Giữ format string không có dấu `+` (`/api/analyze` trả một `direct_url`; luồng hình và tiếng tách riêng đi qua `split`/`_chon_luong_tach`). Trần 1080p nằm ở `GIOI_HAN_CHIEU_CAO_TOI_DA` (`tai_ve/services/phan_tich_video.py`).
 - Giữ `cachedir: False` ở mọi lệnh gọi yt-dlp (không để yt-dlp ghi cache ra đĩa).
 - Phần phân tích (`phan_tich_video`, `/api/analyze`) không đọc/ghi file video; việc ghi file chỉ nằm ở Kho, chỉnh sửa và lồng tiếng. Cookie chỉ lấy qua `tuy_chon_cookie(platform)`; không in, không log, không đưa giá trị cookie vào response hay thông báo lỗi.

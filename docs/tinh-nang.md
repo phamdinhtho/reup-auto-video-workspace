@@ -359,10 +359,6 @@ Lưu ý: phụ đề cố định trên video cần ffmpeg có libass (`ffmpeg -
 
 API (đều trả 503 nếu tắt): `GET /api/edit/status`, `POST /api/edit/upload?name=` (thân là nội dung file), `POST /api/edit/jobs`, `GET|DELETE /api/edit/jobs/{id}`, `GET /api/edit/jobs/{id}/file`, `GET /api/edit/jobs/{id}/subtitles`. Logo nhận `x`, `y` (0..1) để đặt vị trí tuỳ ý, hoặc `position` (4 góc). `POST /api/edit/jobs` nhận thêm `format` (`original`, `youtube`, `reels`, `square`), `fit` (`blur`, `crop`, `pad`), `split_seconds` (10..600, chia phần; trạng thái tác vụ có thêm `parts`, tải từng phần ở `GET /api/edit/jobs/{id}/part/{n}`) và `save_to_library`; nguồn `{ kind: "library", ref, track }` là mục Kho. Xuất xong từ nguồn Kho thì server ghi dấu qua `GET|DELETE /api/library/{id}/edit` (`edit.params` là thông số lần gần nhất, `edited` có trong từng mục của `GET /api/library`).
 
-## Biểu tượng nền tảng
-
-Biểu tượng YouTube, TikTok, Facebook, Bilibili trong `public/img/icons.svg` lấy từ [Simple Icons](https://simpleicons.org) (CC0 1.0). Logo là nhãn hiệu của chủ sở hữu, chỉ dùng để chỉ ra nền tảng được hỗ trợ và không hàm ý được các nền tảng này bảo trợ. Douyin không có trong bộ icon nên dùng chữ "抖"; Kuaishou dùng chữ "快".
-
 ## Gửi sang Studio
 
 Thành phẩm trong Kho (nhóm AutoReup / Thành phẩm) gửi được sang **Social Content Studio**, nơi bạn duyệt, viết caption rồi đăng Facebook Reels và YouTube. AutoReup không tự đăng.

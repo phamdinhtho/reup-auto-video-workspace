@@ -129,7 +129,7 @@ pip install -r requirements-local.txt
 uvicorn backend.dev:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-`backend.dev` là bản chạy local: phục vụ cả giao diện (`public/`) lẫn API và tự nạp lại khi bạn sửa mã.
+`backend.dev` là bản chạy local: API (tự nạp lại khi bạn sửa mã) và chuyển trang chủ sang giao diện `autoreup-web` (project riêng, cổng 5173; đổi địa chỉ bằng `AUTOREUP_WEB_URL`).
 
 ### 5. Kiểm tra nhanh
 

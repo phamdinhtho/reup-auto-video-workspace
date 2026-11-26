@@ -10,7 +10,7 @@ from backend.shared.constants.cau_hinh import THU_MUC_GOC
 from backend.database.luu_tru import ghi_rieng_tu
 
 # Nền tảng được hỗ trợ -> các tên miền của nó. Đây là whitelist của `nhan_dien_nen_tang` (chống SSRF) và của việc tách cookie theo nền tảng.
-# Thêm nền tảng thì thêm ở đây VÀ vào `PLATFORMS` trong public/js/shared/core.js (bản frontend chỉ để gợi ý giao diện).
+# Thêm nền tảng thì thêm ở đây (server là nơi quyết định; giao diện autoreup-web chỉ gợi ý theo kết quả của server).
 NEN_TANG = {
     "YouTube": ("youtube.com", "youtu.be"),
     "TikTok": ("tiktok.com",),

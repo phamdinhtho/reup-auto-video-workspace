@@ -1,4 +1,4 @@
-"""Ứng dụng FastAPI: gom các router. Chạy local qua backend.dev (thêm phục vụ public/)."""
+"""Ứng dụng FastAPI: gom các router. Chạy local qua backend.dev (chuyển trang chủ sang giao diện autoreup-web)."""
 from contextlib import asynccontextmanager
 import logging
 import threading

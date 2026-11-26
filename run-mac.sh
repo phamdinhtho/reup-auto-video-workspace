@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Chạy ClipNest trên macOS (và Linux): tìm Python 3.10+, tạo .venv nếu chưa có, cài thư viện, mở server local.
-#   ./run-mac.sh                 # http://127.0.0.1:8000
+#   ./run-mac.sh                 # API http://127.0.0.1:8000; giao diện là autoreup-web (cổng 5173)
 #   PORT=9000 ./run-mac.sh       # đổi cổng
 #   NO_OPEN=1 ./run-mac.sh       # không tự mở trình duyệt
 #   PYTHON=python3.12 ./run-mac.sh   # chỉ định Python muốn dùng
@@ -47,4 +47,5 @@ if [ -z "${NO_OPEN:-}" ]; then
   (sleep 2 && open "http://127.0.0.1:${PORT}" 2>/dev/null || true) &
 fi
 echo "Đang chạy tại http://127.0.0.1:${PORT} (bấm Ctrl + C để dừng)"
+echo "Giao diện: chạy autoreup-web (npm run dev) rồi mở http://127.0.0.1:5173 (mở cổng ${PORT} cũng tự chuyển sang đó)"
 exec uvicorn backend.dev:app --host 127.0.0.1 --port "$PORT" --reload

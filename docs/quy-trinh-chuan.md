@@ -111,8 +111,8 @@ chạy (cả "Chạy lại từ bước này"). Đăng xong **mọi** nơi đã 
 ## Chạy tay và chạy theo lịch là một đường
 
 Nút chạy tay ở tab **Quy trình** và khung **Lồng tiếng** ở trang **Tải video** không còn tự quyết định gì: chúng chỉ
-điều phối và hiện tiến độ (cùng ba hàm dùng chung ở `public/js/shared/api.js`: `librarySaveLink`, `libraryTranscript`,
-`libraryProcess`), còn việc "lời gốc lấy từ
+điều phối và hiện tiến độ (gọi `POST /api/library`, `/api/library/{id}/transcript`,
+`/api/library/{id}/process`; giao diện cũ `public/` đã gỡ, nay là Chạy thủ công của autoreup-web), còn việc "lời gốc lấy từ
 đâu, video nói tiếng gì, có bỏ tiếng gốc không, dịch ra những ngôn ngữ nào, tên và mô tả dịch ra sao" do **một** hàm ở
 server làm (`quy_trinh._build_request`), cũng là hàm quy trình theo lịch dùng. Chạy tay với link thì link được lưu vào
 Kho trước rồi xử lý như mọi mục Kho, nên video chạy tay cũng có trạng thái công đoạn, lời gốc/bản dịch/bản tiếng được lưu

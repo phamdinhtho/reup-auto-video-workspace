@@ -26,7 +26,7 @@ def _rut_gon_luot_luu_kenh(luot: dict) -> dict:
     return ket_qua
 
 
-# Trường của từng video mà trang Quy trình 3 (public/js/pages/flow/direct.js) đọc để vẽ bảng tiến trình: thành phẩm, viết lại tên/mô tả, lấy ảnh bìa gốc, làm mới
+# Trường của từng video mà bảng tiến trình của Quy trình 3 (giao diện cũ, đã gỡ) từng đọc: thành phẩm, viết lại tên/mô tả, lấy ảnh bìa gốc, làm mới
 # ảnh bìa, đăng. Chỉ thêm khi video CÓ trường đó (khung hoạt động nổi vẫn nhận đúng năm trường cũ). Trước đây thiếu hết nên bảng của Quy trình 3 không bao giờ thấy
 # `product_id`, `meta`, `cover*` (phát hiện khi chạy thử thật 04/11/2026); chuỗi đều ngắn (đã bị cắt ở nơi ghi).
 CAC_KHOA_MUC_QUY_TRINH_3 = ("product_id", "meta", "meta_title", "meta_error", "cover_goc", "cover_goc_note", "cover", "cover_info", "cover_note", "cover_error",

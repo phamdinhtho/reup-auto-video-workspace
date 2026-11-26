@@ -68,7 +68,7 @@ cd video-tool-workspace
 ./run-mac.sh
 ```
 
-Script tự tạo môi trường ảo `.venv`, cài thư viện, rồi mở trình duyệt tại **http://127.0.0.1:8000** (dừng bằng `Ctrl + C`). Lần đầu có thể mất vài phút để cài thư viện.
+Script tự tạo môi trường ảo `.venv`, cài thư viện, rồi mở trình duyệt tại **http://127.0.0.1:8000** (trang này tự chuyển sang giao diện `autoreup-web` ở cổng 5173: chạy `autoreup-web\run-windows.bat` cùng lúc) (dừng bằng `Ctrl + C`). Lần đầu có thể mất vài phút để cài thư viện.
 
 - Script tự tìm Python 3.10+ trên máy và báo rõ nếu không có.
 - Không có `ffmpeg` vẫn chạy được, chỉ tab Chỉnh sửa và lồng tiếng bị tắt.
@@ -102,7 +102,7 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 ```
 ├── backend/           # toàn bộ backend FastAPI
 │   ├── main.py        #   tạo app, gom các router
-│   ├── dev.py         #   bản chạy local: thêm phục vụ giao diện public/
+│   ├── dev.py         #   bản chạy local: chuyển trang chủ sang giao diện autoreup-web
 │   ├── <domain>/      #   kiến trúc theo domain: tai_ve, kho_video, giong_noi, phu_de, ai, dung_video, tu_dong_hoa, noi_dung, he_thong, tang
 │   │   ├── routes/    #     route mỏng của domain
 │   │   ├── models/    #     mô hình pydantic của domain (yêu cầu, tuỳ chọn)
@@ -112,12 +112,8 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 │       ├── constants/                  # hằng số cấp hệ thống (môi trường, đường dẫn, công cụ ngoài)
 │       ├── tac_vu/                     # hạ tầng tác vụ nền (ffmpeg, sổ job)
 │       └── trinh_duyet/                # trình duyệt dùng chung
-├── public/            # giao diện: HTML + JS thuần, không build (mỗi tab một trang .html)
-│   ├── css/styles.css #   CSS của giao diện
-│   ├── img/icons.svg  #   biểu tượng nền tảng (Simple Icons, CC0)
-│   └── js/            #   shared/ (dùng chung), features/, pages/ (mỗi trang), templates/ (HTML dựng bằng JS)
 ├── docs/              # tài liệu (mục lục: docs/README.md); docs/memory/ là memory của project
-├── tests/             # unittest chia theo domain (tests/<domain>/test_*.py; python -m unittest discover -s tests -t .) và tests/browser/ (kiểm giao diện trên Chrome thật)
+├── tests/             # unittest chia theo domain (tests/<domain>/test_*.py; python -m unittest discover -s tests -t .)
 ├── tools/             # script phụ trợ (cập nhật yt-dlp...)
 ├── run-mac.sh         # chạy local trên macOS bằng một lệnh
 ├── run-windows.bat    # chạy local trên Windows bằng một lệnh
