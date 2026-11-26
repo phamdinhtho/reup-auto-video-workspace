@@ -124,9 +124,9 @@ function Sidebar() {
     {
       ten: "1 · Nguồn video",
       muc: [
-        { cu: "download.html", nhan: "Tải video", icon: <Download /> },
-        { cu: "discover.html", nhan: "Khám phá", icon: <Compass /> },
-        { cu: "saved.html", nhan: "Kênh đã lưu", icon: <Star /> },
+        { to: "/tai-video", nhan: "Tải video", icon: <Download /> },
+        { to: "/kham-pha", nhan: "Khám phá", icon: <Compass /> },
+        { to: "/kenh", nhan: "Kênh đã lưu", icon: <Star /> },
         { to: "/kho", nhan: "Kho video", icon: <Archive /> },
       ],
     },

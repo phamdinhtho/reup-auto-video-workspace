@@ -6,6 +6,11 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
+/** POST chỉ đọc (không ghi dữ liệu, không đăng gì): vẫn cho qua ở chế độ chỉ đọc để kiểm giao diện được đầy đủ. */
+const POST_CHI_DOC = ["/api/library/check", "/api/analyze", "/api/quality", "/api/profiles/resolve"];
+const laGhi = (url: string | undefined, method: string | undefined) =>
+  !!url?.startsWith("/api/") && !!method && !["GET", "HEAD", "OPTIONS"].includes(method) && !(method === "POST" && POST_CHI_DOC.includes(url.split("?")[0]));
+
 /** Chế độ CHỈ ĐỌC (AUTOREUP_READONLY=1): chặn mọi yêu cầu /api không phải GET ngay tại proxy.
  *  Dùng khi chụp / kiểm giao diện trên dữ liệu THẬT: app thật có thể tự đăng công khai, nên kiểm thử không được ghi gì. */
 function cheDoChiDoc(bat: boolean): Plugin {
@@ -14,7 +19,7 @@ function cheDoChiDoc(bat: boolean): Plugin {
     configureServer(server) {
       if (!bat) return;
       server.middlewares.use((req, res, next) => {
-        if (req.url?.startsWith("/api/") && req.method && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+        if (laGhi(req.url, req.method)) {
           res.statusCode = 403;
           res.setHeader("Content-Type", "application/json; charset=utf-8");
           res.end(JSON.stringify({ detail: "Đang chạy autoreup-web ở chế độ chỉ đọc (AUTOREUP_READONLY=1): không gửi thao tác ghi." }));
@@ -26,7 +31,7 @@ function cheDoChiDoc(bat: boolean): Plugin {
     configurePreviewServer(server) {
       if (!bat) return;
       server.middlewares.use((req, res, next) => {
-        if (req.url?.startsWith("/api/") && req.method && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+        if (laGhi(req.url, req.method)) {
           res.statusCode = 403;
           res.setHeader("Content-Type", "application/json; charset=utf-8");
           res.end(JSON.stringify({ detail: "Chế độ chỉ đọc: không gửi thao tác ghi." }));
