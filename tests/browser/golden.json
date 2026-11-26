@@ -9276,6 +9276,14 @@
             "note": "Video đã chuyển sang Hoàn thàn",
             "summary": ""
           },
+          "links": {
+            "cards": 0,
+            "selected": "true",
+            "filesHidden": true,
+            "statusShown": true,
+            "note": "Video tải từ nền tảng về, là n",
+            "summary": ""
+          },
           "excluded": {
             "cards": 0,
             "selected": "true",

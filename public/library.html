@@ -38,12 +38,14 @@
 
             <div id="library-panel">
               <div id="lib-off" class="error">Kho đang tắt (LIBRARY=0).</div>
+              <div id="lib-disk" class="lib-disk" role="status" hidden></div>
               <div class="lib-tabs" role="tablist" aria-label="Các mục của Kho">
                 <button class="lib-tab" role="tab" type="button" data-tab="source" aria-selected="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-film"/></svg>Video gốc <span class="count" id="lib-count-source">0</span></button>
                 <button class="lib-tab" role="tab" type="button" data-tab="product" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-package"/></svg>Thành phẩm <span class="count" id="lib-count-product">0</span></button>
                 <button class="lib-tab" role="tab" type="button" data-tab="completed" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-check"/></svg>Hoàn thành <span class="count" id="lib-count-completed">0</span></button>
+                <button class="lib-tab" role="tab" type="button" data-tab="links" aria-selected="false" title="Mọi video đã lưu từ link, kể cả video đã xoá file: xoá file mà vẫn giữ link"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-link"/></svg>Link đã lưu <span class="count" id="lib-count-links">0</span></button>
                 <button class="lib-tab" role="tab" type="button" data-tab="excluded" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Loại bỏ <span class="count" id="lib-count-excluded">0</span></button>
-                <button class="lib-tab" role="tab" type="button" data-tab="files" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-folder"/></svg>Dọn dẹp và file tạo ra</button>
+                <button class="lib-tab" role="tab" type="button" data-tab="files" aria-selected="false" title="Dọn dẹp và file AutoReup tạo ra: gợi ý dọn file gốc, dung lượng dữ liệu trên máy"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-folder"/></svg>Dọn dẹp</button>
                 <button class="lib-tab" role="tab" type="button" data-tab="logo" aria-selected="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-image"/></svg>Logo <span class="count" id="lib-count-logo">0</span></button>
               </div>
               <div id="lib-body">
@@ -74,13 +76,13 @@
                 </div>
                 <div id="lib-toolbar">
                   <input id="lib-q" class="text-input" type="search" placeholder="Tìm theo tiêu đề hoặc kênh" aria-label="Tìm trong kho" autocomplete="off">
+                  <div id="lib-stats" class="lib-chips" role="group" aria-label="Lọc nhanh theo trạng thái xử lý" hidden></div>
                   <button id="lib-select-all" class="btn secondary small" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-check"/></svg>Chọn tất cả</button>
                   <div id="lib-view" class="seg lib-view" role="radiogroup" aria-label="Kiểu hiển thị">
                     <label><input type="radio" name="lib-view" value="grid" checked><span>Lưới</span></label>
                     <label><input type="radio" name="lib-view" value="list"><span>Danh sách</span></label>
                   </div>
                 </div>
-                <div id="lib-stats" class="lib-chips" role="group" aria-label="Lọc nhanh theo trạng thái xử lý" hidden></div>
                 <select id="lib-status" aria-label="Lọc theo trạng thái xử lý" autocomplete="off" hidden>
                   <option value="">Mọi trạng thái xử lý</option>
                   <option value="todo">Chưa xử lý (gồm lỗi)</option>
@@ -88,6 +90,7 @@
                   <option value="done">Đã xử lý xong</option>
                   <option value="error">Lỗi</option>
                 </select>
+                <div class="lib-filterbar">
                 <details id="lib-more" class="lib-more">
                   <summary><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-filter"/></svg>Lọc theo nền tảng, kênh và sắp xếp <span id="lib-more-n" class="count"></span></summary>
                   <div class="lib-filters">
@@ -108,6 +111,7 @@
                   </div>
                 </details>
                 <div id="lib-summary" class="hint"></div>
+                </div>
                 <div id="lib-jobs" aria-live="polite"></div>
                 <div id="lib-studio" class="lib-studio" hidden>
                   <label id="lib-studio-pick" class="hint" hidden>Page Studio <select id="lib-studio-page" class="text-input" aria-label="Page Studio nhận video gửi tay"></select></label>
@@ -134,6 +138,27 @@
                 </div>
                 <div id="lib-folder" class="hint"></div>
               </div>
+
+              <section id="lib-links" hidden aria-labelledby="lk-title">
+                <div class="lk-head">
+                  <div>
+                    <h2 id="lk-title"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-link"/></svg> Link đã lưu</h2>
+                    <p class="hint">Mọi video đã lưu vào Kho từ link, kể cả video đã xoá file. <b>Xoá file, giữ link</b> lấy lại dung lượng (xoá file video và tiếng) nhưng giữ link, lời gốc, bản dịch, các bước đã làm và thành phẩm: lần quét kênh hay lưu link sau sẽ bỏ qua video này, không tải lại.</p>
+                  </div>
+                  <div id="lk-sum" class="lk-sum" aria-live="polite"></div>
+                </div>
+                <div class="lk-tools">
+                  <div id="lk-loc" class="seg" role="radiogroup" aria-label="Lọc link"></div>
+                  <input id="lk-q" type="search" placeholder="Tìm theo tên video, kênh hoặc link" autocomplete="off" aria-label="Tìm link">
+                </div>
+                <div id="lk-bar" class="lk-bar" hidden>
+                  <span id="lk-bar-t"></span>
+                  <button id="lk-xoa" class="btn small danger" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-archive"/></svg>Xoá file, giữ link</button>
+                  <button id="lk-bo" class="btn secondary small" type="button">Bỏ chọn</button>
+                </div>
+                <div id="lk-list" class="lk-list" role="table" aria-label="Danh sách link đã lưu"></div>
+                <div class="lk-more-wrap"><button id="lk-more" class="btn secondary small" type="button" hidden>Xem thêm</button></div>
+              </section>
 
               <section id="lib-series" hidden>
                 <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="img/icons.svg?v=4#ui-list"/></svg> Danh sách phát theo kênh</h2>
@@ -316,6 +341,7 @@
   <script src="js/pages/library/select.js"></script>
   <script src="js/pages/library/add.js"></script>
   <script src="js/pages/library/logo.js"></script>
+  <script src="js/pages/library/links.js"></script>
   <script src="js/pages/library/main.js"></script>
 </body>
 </html>

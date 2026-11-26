@@ -70,3 +70,11 @@ Người dùng hỏi việc "Lấy video một kênh" có phải chỉ lấy vid
 Người dùng: "thêm trình dọn dẹp các video đã vào trạng thái hoàn thành sau 7 ngày", rồi "dọn dẹp video nhưng vẫn giữ lại link để sau này crawl video vào kho không bị quét lại".
 - **Đã làm:** loại việc lịch `don_hoan_thanh` (tầng Lưu trữ, tham số `so_ngay` 1 đến 365), dùng đúng `kho.clean_completed` của nút "Dọn dẹp Hoàn thành" nên giữ hồ sơ link (`archived`, `find_by_key` thấy nên crawl bỏ qua). Mốc 7 ngày = `completed_at` muộn nhất của video gốc và mọi thành phẩm; thiếu mốc thì không tự dọn (đếm ở `khong_ro_ngay`). Giao diện: tham số số ngày, cảnh báo xoá không hoàn tác, hộp xác nhận đỏ khi bật. Test: `TuDonSauNNgayTest` ở `tests/kho_video/test_don_hoan_thanh.py`.
 - **Việc lịch thật đã tạo (cùng ngày, người dùng nhờ "giúp tôi thêm 1 việc"):** "Dọn video Hoàn thành sau 7 ngày", tầng Lưu trữ, hằng ngày 03:00, BẬT, `so_ngay` 7. Lần tạo đầu (trước khi người dùng nhờ) bị chặn quyền vì là thao tác xoá khó hoàn tác. Lúc tạo có 17 video đủ điều kiện dọn (35 GB), tất cả Hoàn thành 20 đến 21/11/2026, nên sớm nhất 27/11 mới có video đủ 7 ngày.
+
+## Tab "Link đã lưu" và Xoá file, giữ link (26/11/2026)
+
+Người dùng: "hình như trong library.html chưa có 1 nơi quản lý các link (video đã lưu) với chức năng xóa nhưng giữ lại link" (lúc ổ chứa Kho còn 2,2 GB), rồi "design lại kho luôn cho chuyên nghiệp".
+- **Đã làm:** `kho_video/services/link_kho.py` + tab "Link đã lưu" (chi tiết ở `public/AGENTS.md`, `docs/api.md`). "Xoá file, giữ link" = `kho.archive_item` (lý do `"Xoá file, giữ link"`): chỉ xoá file video, file tiếng, bản tiếng đã đọc; GIỮ link/khoá (`find_by_key` thấy nên quét kênh không tải lại), lời gốc, bản dịch, các bước, `flow`, thành phẩm. Nhận MỌI video gốc còn file, trừ video đang xử lý.
+- **Khác hai đường cũ:** "Loại bỏ" (`exclude_items`) = không muốn xử lý, xoá cả lời gốc/bản dịch, không nhận video đã có thành phẩm; "Dọn Hoàn thành" (`clean_completed`) xoá cả thành phẩm. Đừng gộp ba đường làm một.
+- **Video dài đã chia:** các phần có CÙNG link với video gốc (mỗi phần có file riêng), nên dòng ghi "Phần k/n" và video gốc ghi "đã chia N phần" để khỏi tưởng link trùng.
+- **Chưa làm:** tải lại file từ link cho video đã xoá file (hiện phải xoá hẳn mục rồi lưu lại link; với video đã có thành phẩm thì xoá mục làm mất liên kết thành phẩm → video gốc, nên chưa làm nút tự động).

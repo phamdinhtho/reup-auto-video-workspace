@@ -1,6 +1,7 @@
 """/api/library: kho lưu file video thật trên máy chạy ClipNest (xem kho_video/services/kho.py)"""
 
 import re
+import shutil
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
@@ -8,9 +9,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
 from backend.shared.constants.cau_hinh import THU_MUC_GOC
-from backend.kho_video.models.kho import LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCues, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow
+from backend.kho_video.models.kho import LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCues, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow, LibraryXoaFile
 from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
-from backend.kho_video.services import don_kho
+from backend.kho_video.services import don_kho, link_kho
 from backend.he_thong.services import uoc_tinh
 from backend.kho_video.services import kho as lib
 from backend.kho_video.services import trang_kho
@@ -41,6 +42,17 @@ def _ca_kho() -> dict:
     return {"items": items, "count": len(items), "bytes": sum(i["size"] for i in items)}
 
 
+def _o_trong() -> int | None:
+    """Số byte còn trống của ổ chứa Kho (trang Kho cảnh báo khi thấp, 26/11/2026); không đọc được thì None."""
+    duong = lib.LIBRARY_DIR
+    while not duong.exists() and duong != duong.parent:
+        duong = duong.parent
+    try:
+        return shutil.disk_usage(duong).free
+    except OSError:
+        return None
+
+
 @router.get("/api/library")
 async def api_library_list(tab: str | None = Query(None, pattern="^(source|product|completed|excluded)$"),
                            q: str = Query("", max_length=200), platform: str = Query("", max_length=300),
@@ -56,7 +68,7 @@ async def api_library_list(tab: str | None = Query(None, pattern="^(source|produ
     else:
         out = await run_in_threadpool(trang_kho.trang, tab, q, platform, channel, status, sort, cleaned, offset, limit)
     return {
-        "enabled": True, **out, "jobs": lib.active_jobs(), "dir": _dir_label(),
+        "enabled": True, **out, "jobs": lib.active_jobs(), "dir": _dir_label(), "o_trong": _o_trong(),
         "crawls": [c for c in crawl.list_crawls() if c["status"] in ("listing", "running")],
     }
 
@@ -126,6 +138,20 @@ async def loai_bo_cac_muc(req: LibraryExclude):
     """LOẠI BỎ video gốc không muốn xử lý (KHÔNG hoàn tác tại chỗ): xoá file và dữ liệu suy ra, giữ hồ sơ link để lịch / quét kênh không lưu lại."""
     lib.require_library()
     return await run_in_threadpool(lib.exclude_items, req.item_ids)
+
+
+@router.get("/api/library/links")
+async def liet_ke_link_da_luu():
+    """Tab "Link đã lưu": mọi video gốc đã lưu vào Kho (kể cả đã xoá file), trạng thái file, dung lượng, trạng thái xử lý."""
+    lib.require_library()
+    return await run_in_threadpool(link_kho.danh_sach)
+
+
+@router.post("/api/library/links/xoa-file")
+async def xoa_file_giu_link(req: LibraryXoaFile):
+    """Xoá file video (và tiếng, bản tiếng đã đọc) của các video gốc đã chọn, GIỮ hồ sơ link để quét kênh / lưu link sau không tải lại. Không hoàn tác tại chỗ."""
+    lib.require_library()
+    return await run_in_threadpool(link_kho.xoa_file_giu_link, req.item_ids)
 
 
 @router.post("/api/library/restore-excluded")

@@ -39,7 +39,9 @@ function applyLibView(view) {
   if (r) r.checked = true;
 }
 let libView = "grid";
-try { libView = localStorage.getItem("clipnest-lib-view") === "list" ? "list" : "grid"; } catch {}
+// Mặc định DANH SÁCH (26/11/2026, "design lại kho cho chuyên nghiệp": dạng bảng dễ quản lý hơn lưới ảnh); đã chọn Lưới thì giữ
+libView = "list";
+try { libView = localStorage.getItem("clipnest-lib-view") === "grid" ? "grid" : "list"; } catch {}
 applyLibView(libView);
 $("lib-view").addEventListener("change", (e) => {
   applyLibView(e.target.value);
@@ -55,6 +57,7 @@ $("lib-srcview").addEventListener("change", (e) => {
 
 renderMoreCount();
 if (typeof libLogoCount === "function") libLogoCount();
+if (typeof libLinksLoad === "function") libLinksLoad(true);      // chỉ để có số trên tab Link đã lưu
 setTab(lib.tab).then(async () => {               // setTab đọc trang đầu của tab
   // ?open=<mã>: mở ngay trình phát (từ nút "Xem trong kho"); video có thể không nằm trong trang đầu nên hỏi theo mã
   const id = new URLSearchParams(location.search).get("open");

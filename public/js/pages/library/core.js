@@ -21,7 +21,7 @@ if (location.hash.slice(1) === "series") { lib.tab = "source"; lib.srcView = "se
 else if (["source", "product", "completed", "excluded", "files"].includes(location.hash.slice(1))) lib.tab = location.hash.slice(1);   // library.html#product mở thẳng tab Thành phẩm
 // Đang ở màn hình có bảng riêng thay cho lưới video (không có lọc, chọn nhiều, trình phát): tab Dọn dẹp (cleanup.js) hoặc Video gốc ở kiểu xem Danh sách phát (series.js)
 const isPanelView = () => lib.tab === "files" || (lib.tab === "source" && lib.srcView === "series");
-const libBangRieng = () => isPanelView() || lib.tab === "logo";     // thêm tab Logo: không có lưới video nên chỉ đọc số liệu
+const libBangRieng = () => isPanelView() || lib.tab === "logo" || lib.tab === "links";     // tab Logo, Link đã lưu: không có lưới video nên chỉ đọc số liệu
 
 // Thành phẩm: kết quả cuối của quy trình theo lịch và video đã chia/nối (nhóm AutoReup); còn lại là video gốc tải từ nền tảng
 const isProduct = (i) => !!i.product || PRODUCT_PLATFORMS.includes(i.platform);
@@ -162,7 +162,27 @@ function renderFilters() {
 // Lọc nhanh theo trạng thái xử lý (chỉ mục Video gốc) kèm số lượng; số lượng trên tab. Mọi số do server đếm trên cả Kho (không tính
 // video đã dọn file), không phải trên các trang đã tải.
 const STATUS_CHIPS = [["", "Tất cả"], ["todo", "Chưa xử lý"], ["active", "Đang xử lý"], ["done", "Đã xử lý xong"], ["error", "Lỗi"]];
+// Băng cảnh báo ổ chứa Kho sắp đầy (26/11/2026): tải và dựng video cần chỗ trống; chỉ ra cách lấy lại dung lượng mà không mất link
+const LIB_DISK_CANH_BAO = 10 * 1024 ** 3;
+function libDisk() {
+  const box = $("lib-disk");
+  const free = (lib.page || {}).o_trong;
+  box.hidden = !(typeof free === "number" && free < LIB_DISK_CANH_BAO);
+  if (box.hidden) return;
+  box.textContent = "";
+  box.dataset.level = free < 3 * 1024 ** 3 ? "err" : "warn";
+  const t = document.createElement("span");
+  t.textContent = `Ổ chứa Kho chỉ còn ${fmtBytes(free)} trống: tải và dựng video có thể hỏng giữa chừng. Xoá file của video đã xử lý xong mà vẫn giữ link (quét kênh sau không tải lại).`;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "btn small";
+  b.textContent = "Mở Link đã lưu";
+  b.addEventListener("click", () => setTab("links"));
+  box.append(iconEl("ui-alert"), t, b);
+}
+
 function renderStats() {
+  libDisk();
   const pg = lib.page || {};
   const c = pg.counts || {};
   const st = pg.status_counts || {};
@@ -206,10 +226,11 @@ function setTab(tab) {
   try { localStorage.setItem("clipnest-lib-tab", tab); } catch {}
   for (const b of document.querySelectorAll(".lib-tab")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
   const series = tab === "source" && lib.srcView === "series";
-  const files = tab === "files" || series || tab === "logo";             // các màn hình có bảng riêng thay cho lưới video
+  const files = tab === "files" || series || tab === "logo" || tab === "links";             // các màn hình có bảng riêng thay cho lưới video
   $("lib-files").hidden = tab !== "files";
   $("lib-series").hidden = !series;
   $("lib-logo").hidden = tab !== "logo";
+  $("lib-links").hidden = tab !== "links";
   $("lib-srcview").hidden = tab !== "source";          // nút chuyển Tất cả video | Danh sách phát chỉ có ở tab Video gốc
   const r = document.querySelector(`input[name="lib-srcview"][value="${lib.srcView}"]`);
   if (r) r.checked = true;
@@ -218,6 +239,7 @@ function setTab(tab) {
   if (tab === "product" && !lib.studioPicked && typeof loadStudioPick === "function") { lib.studioPicked = true; loadStudioPick(); }   // ô chọn page Studio: hỏi Studio mất ~2 giây khi nó không chạy
   if (series && typeof libSeriesLoad === "function") libSeriesLoad();             // danh sách phát theo kênh (pages/library/series.js)
   if (tab === "logo" && typeof libLogoLoad === "function") libLogoLoad();        // thư viện logo (pages/library/logo.js)
+  if (tab === "links" && typeof libLinksLoad === "function") libLinksLoad();     // link đã lưu, xoá file giữ link (pages/library/links.js)
   for (const id of ["lib-toolbar", "lib-more", "lib-summary", "lib-jobs", "lib-empty", "lib-grid", "lib-folder", "lib-tab-note", "lib-more-wrap"]) $(id).style.display = files ? "none" : "";
   if (files) $("lib-select-bar").hidden = true;
   $("lib-studio").hidden = tab !== "product";  // chỉ hiện panel Studio khi ở tab Thành phẩm

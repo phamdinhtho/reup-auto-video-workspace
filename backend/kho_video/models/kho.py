@@ -66,6 +66,10 @@ class LibraryWorkflow(BaseModel):
     force: bool = False                                             # video đã có quy trình: false thì máy chủ chỉ cảnh báo (409), true mới chuyển
 
 
+class LibraryXoaFile(BaseModel):
+    item_ids: list[str] = Field(min_length=1, max_length=500)       # mã video GỐC cần xoá file, giữ link (tab Link đã lưu)
+
+
 class LibraryCleanupCompleted(BaseModel):
     item_ids: list[str] = Field(min_length=1, max_length=500)       # mã video GỐC đã Hoàn thành
 
