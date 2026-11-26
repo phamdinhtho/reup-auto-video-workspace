@@ -188,6 +188,12 @@ export function useThaoTac() {
 
   const saoLuuCsdl = useCallback(() => chay(() => post("/api/csdl/sao-luu"), "Đã sao lưu cơ sở dữ liệu", ["csdl", "quan-tri"]), [chay]);
 
+  /** Kiểm ngay bài đã đăng THẬT trên YouTube / TikTok / Facebook cho mọi video Hoàn thành (luồng nền, chỉ xem, không đăng hay dọn gì). */
+  const kiemBaiDang = useCallback(
+    () => chay(() => post("/api/kiem-bai-dang"), "Đang kiểm bài trên các nền tảng, xong sẽ hiện ở từng thẻ", ["kiem-bai-dang"]),
+    [chay],
+  );
+
   const dungViecDang = useCallback(
     async (id: string, ten: string) => {
       const ok = await confirm({ title: `Dừng việc đăng «${ten}»?`, body: "Nếu đã bấm nút Đăng cuối, bài có thể đã lên: kiểm tra lại trên nền tảng trước khi đăng lại.", confirm: "Dừng", danger: true });
@@ -197,5 +203,5 @@ export function useThaoTac() {
     [chay, confirm],
   );
 
-  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, lamMoi, chay };
+  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, lamMoi, chay };
 }

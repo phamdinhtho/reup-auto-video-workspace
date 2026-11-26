@@ -83,3 +83,8 @@ Người dùng: "cái nào đang chạy thì làm rõ lên thêm icon xoay xoay"
 ## Nút xoá quy trình nằm trên hàng (26/11/2026)
 
 Người dùng: "/quy-trinh thêm nút xóa quy trình". Nút cũ có sẵn nhưng nằm cuối phần mở rộng (dưới Lịch sử chạy, kiểu ghost) nên không ai thấy. Nay nút "Xoá" ở hàng thao tác cạnh "Sửa", khoá khi quy trình đang chạy (server cũng trả 409); hộp xác nhận kiểu danger, KHÔNG bắt gõ tên (tên tiếng Việt dài, gõ khác cách dựng dấu là không khớp), thay vào đó liệt kê việc lịch đang trỏ tới quy trình (`tham_so.workflow_id` hoặc `tham_so.quy_trinh` = tên) sẽ không chạy được nữa và lần chạy đang chờ sẽ bị bỏ.
+
+## Kiểm bài đã đăng THẬT trước khi dọn Hoàn thành (27/11/2026)
+
+Backend (repo autoreup, `kiem_bai_dang`) mở YouTube / TikTok Studio / Business Suite để xem bài; việc dọn chỉ dọn cụm đã thấy đủ bài. Ở đây: tab Hoàn thành của Kho có nhãn mỗi thẻ (Đã lên đủ nền tảng / Thiếu: … / Chưa kiểm bài đăng), các dòng nền tảng chưa ổn + nút "Mở thành phẩm để đăng lại", nút "Kiểm tra bài trên nền tảng" (`useThaoTac().kiemBaiDang`, `useKiemBaiDang` hỏi 3 giây/lần khi đang kiểm); "Dọn dẹp tất cả" chỉ gồm cụm đã kiểm đủ (gom kết quả theo `nguon` = mã video gốc, đủ khi số kết quả ≥ số thành phẩm và mọi kết quả `du`), dọn tay cụm chưa đủ thì hộp xác nhận "Vẫn dọn". Kết quả việc `don_hoan_thanh` ở Việc lịch: tone warn "Giữ N video chưa đăng đủ". Mặc định dọn 1 ngày (Khép kín, HopThoaiViec, VongKhepKin).
+- **Kiểm giao diện không ghi gì:** Edge ẩn chặn `GET /api/kiem-bai-dang` và trả bản sửa (một cụm "thiếu TikTok") để xem phần cảnh báo; mọi lệnh ghi trả 403 ngay trong trình duyệt.

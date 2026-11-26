@@ -5,14 +5,15 @@
 import { useDeferredValue, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
-import { Archive, ChevronDown, ChevronRight, Film, Link2, ListChecks, ListVideo, Package, Plus, RefreshCw, Scissors, Search, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, Film, Link2, ListChecks, ListVideo, Package, Plus, RefreshCw, Scissors, Search, Send, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { del, get, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
-import { useKho } from "@/api/queries";
-import type { MucKho, TabKho, TrangKho } from "@/api/types";
+import { useKho, useKiemBaiDang } from "@/api/queries";
+import { useThaoTac } from "@/api/thao-tac";
+import type { KiemThanhPham, KqNenTang, MucKho, TabKho, TrangKho } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { dongHo, dungLuong, gio, so } from "@/lib/format";
-import { Badge, Button, Card, Empty, ErrorBox, PageHeader, Seg, Skeleton } from "@/components/ui/core";
+import { Badge, Button, Card, Empty, ErrorBox, PageHeader, Seg, Skeleton, Xoay } from "@/components/ui/core";
 import type { Tone } from "@/components/ui/tone";
 import { ChiTietKho } from "@/features/kho/ChiTietKho";
 import { ThemLink } from "@/features/kho/ThemLink";
@@ -46,12 +47,47 @@ const PUB: Record<string, { nhan: string; tone: Tone }> = {
 const khoaCum = (m: MucKho) => (m.product && m.source_id ? m.source_id : m.id);
 const demCum = (items: MucKho[]) => new Set(items.map(khoaCum)).size;
 
+const TEN_NT: Record<string, string> = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
+const NHAN_KQ: Record<KqNenTang, string> = { co: "đã lên", khong_thay: "không thấy bài", chua_cong_khai: "chưa công khai", khong_kiem: "không kiểm được" };
+
+/** Kết quả kiểm bài đã đăng THẬT trên nền tảng của một cụm Hoàn thành (`/api/kiem-bai-dang`, kết quả theo từng thành phẩm). */
+interface KiemCum {
+  tt: "du" | "thieu" | "chua";
+  /** từng dòng: nền tảng (nơi đăng): kết quả */
+  dong: string[];
+  /** tên các nền tảng chưa ổn, để ghi gọn trên nhãn */
+  thieuNt: string[];
+  /** thành phẩm đầu tiên chưa đủ: nút "Đăng lại" mở đúng thành phẩm này */
+  tpThieu?: string;
+  luc?: number;
+}
+function kiemCum(cacTp: MucKho[], kq: Record<string, KiemThanhPham>): KiemCum {
+  if (!cacTp.length) return { tt: "thieu", dong: ["Không có thành phẩm nào để kiểm bài đăng"], thieuNt: [] };
+  const ds = cacTp.map((tp) => ({ tp, x: kq[tp.id] }));
+  if (ds.some((d) => !d.x)) return { tt: "chua", dong: ["Chưa kiểm bài trên nền tảng"], thieuNt: [] };
+  const luc = Math.min(...ds.map((d) => d.x!.luc));
+  const thieu = new Set<string>();
+  const dong: string[] = [];
+  let tpThieu: string | undefined;
+  for (const { tp, x } of ds) {
+    const nt = Object.entries(x!.nen_tang);
+    if (!x!.du && !tpThieu) tpThieu = tp.id;
+    if (!nt.length) dong.push(x!.ghi_chu || "Không biết thành phẩm này phải đăng ở đâu");
+    for (const [k, v] of nt) {
+      if (v.kq !== "co") thieu.add(TEN_NT[k] ?? k);
+      dong.push(`${TEN_NT[k] ?? k}${v.ten_noi ? ` (${v.ten_noi})` : ""}: ${NHAN_KQ[v.kq]}${v.kq !== "co" && v.kq !== "khong_thay" && v.chi_tiet ? `, ${v.chi_tiet}` : ""}`);
+    }
+  }
+  return { tt: ds.every((d) => d.x!.du) ? "du" : "thieu", dong, thieuNt: [...thieu], tpThieu, luc };
+}
+
 /** Tab Hoàn thành: một thẻ cho cả CỤM (video gốc + các thành phẩm của nó). */
 interface Cum {
   /** các thành phẩm của video gốc (bấm để xem chi tiết từng cái) */
   cacTp: MucKho[];
   size: number;
   onDon?: () => void;
+  kiem?: KiemCum;
 }
 
 function TheVideo({
@@ -107,6 +143,20 @@ function TheVideo({
           {tab === "source" && (f ? <Badge tone={f.tone}>{f.nhan}</Badge> : m.split_into?.length ? <Badge tone="idle">Đã chia {m.split_into.length} phần</Badge> : <Badge tone="accent">Chờ xử lý</Badge>)}
           {p && <Badge tone={p.tone}>{p.nhan}</Badge>}
           {m.part_of && <Badge tone="idle">Phần {m.part_of.so_phan}/{m.part_of.tong}</Badge>}
+          {cum?.kiem &&
+            (cum.kiem.tt === "du" ? (
+              <Badge tone="ok" title={`${cum.kiem.dong.join("\n")}\nKiểm lúc ${gio(cum.kiem.luc)}`}>
+                <ShieldCheck className="size-3" /> Đã lên đủ nền tảng
+              </Badge>
+            ) : cum.kiem.tt === "thieu" ? (
+              <Badge tone="err" title={cum.kiem.dong.join("\n")}>
+                <ShieldAlert className="size-3" /> {cum.kiem.thieuNt.length ? `Thiếu: ${cum.kiem.thieuNt.join(", ")}` : "Chưa đủ bài đăng"}
+              </Badge>
+            ) : (
+              <Badge tone="idle" title="Chưa kiểm bài trên nền tảng: bấm «Kiểm tra bài trên nền tảng» ở trên. Việc dọn tự động sẽ kiểm trước khi dọn.">
+                Chưa kiểm bài đăng
+              </Badge>
+            ))}
           {tp.length > 0 && (
             <button
               type="button"
@@ -133,6 +183,21 @@ function TheVideo({
               </li>
             ))}
           </ul>
+        )}
+        {cum?.kiem?.tt === "thieu" && (
+          <div className="space-y-1 rounded-md border border-err/30 bg-err/5 px-2 py-1.5 text-[11.5px] leading-4">
+            {cum.kiem.dong.map((d, i) => (
+              <div key={i} className={cn(d.includes(": đã lên") ? "text-subtle" : "text-err")}>
+                {d}
+              </div>
+            ))}
+            <div className="text-subtle">Sẽ KHÔNG được tự dọn cho tới khi lần kiểm sau thấy đủ bài.</div>
+            {cum.kiem.tpThieu && (
+              <Button size="xs" variant="secondary" className="mt-1 w-full" icon={<Send className="size-3" />} onClick={() => onMoId(cum.kiem!.tpThieu!)}>
+                Mở thành phẩm để đăng lại
+              </Button>
+            )}
+          </div>
         )}
         {cum?.onDon && (
           <Button size="xs" variant="danger" className="w-full" onClick={cum.onDon} title="Xoá file video gốc và mọi thành phẩm, giữ link để quét kênh không tải lại">
@@ -260,6 +325,16 @@ export function Kho() {
     refetchInterval: 60_000,
   });
   const duocDon = new Map((donQ.data?.items ?? []).map((c) => [c.id, c]));
+  // Kiểm bài đã đăng THẬT trên nền tảng (27/11/2026): chỉ cụm có MỌI thành phẩm đã thấy đủ bài mới vào "Dọn dẹp tất cả"
+  const tt = useThaoTac();
+  const kbd = useKiemBaiDang(tab === "completed");
+  const kqKiem = kbd.data?.ket_qua;
+  const cumDaLenDu = (ma: string, soTp: number) => {
+    const cua = Object.values(kqKiem ?? {}).filter((x) => x.nguon === ma);
+    return soTp > 0 && cua.length >= soTp && cua.every((x) => x.du);
+  };
+  const donDuoc = (donQ.data?.items ?? []).filter((c) => cumDaLenDu(c.id, c.products));
+  const lanKiem = Math.max(0, ...Object.values(kqKiem ?? {}).map((x) => x.luc));
   const donChon = [
     ...new Set(
       ids.map((id) => {
@@ -270,14 +345,28 @@ export function Kho() {
   ]
     .filter((id) => duocDon.has(id))
     .map((id) => duocDon.get(id)!);
-  const donDep = async (cho: { id: string; size: number; products: number }[]) => {
+  const donDep = async (cho: { id: string; size: number; products: number }[], kiem?: KiemCum) => {
     if (!cho.length) return;
     const bytes = cho.reduce((n, c) => n + (c.size || 0), 0);
     const sp = cho.reduce((n, c) => n + (c.products || 0), 0);
+    const chuaChac = kiem && kiem.tt !== "du";
     const ok = await confirm({
-      title: cho.length === 1 ? "Dọn video này?" : `Dọn ${cho.length} video?`,
-      body: `Xoá file ${cho.length === 1 ? "video gốc" : `${cho.length} video gốc`} và ${sp} thành phẩm, lấy lại khoảng ${dungLuong(bytes)}. Giữ link để quét kênh không tải lại. Không khôi phục được.`,
-      confirm: "Dọn",
+      title: chuaChac ? "Dọn video CHƯA thấy đủ bài đăng?" : cho.length === 1 ? "Dọn video này?" : `Dọn ${cho.length} video?`,
+      body: (
+        <>
+          <p>
+            Xoá file {cho.length === 1 ? "video gốc" : `${cho.length} video gốc`} và {sp} thành phẩm, lấy lại khoảng {dungLuong(bytes)}. Giữ link để quét kênh không tải
+            lại. Không khôi phục được.
+          </p>
+          {chuaChac && (
+            <p className="text-err">
+              {kiem.tt === "chua" ? "Video này chưa được kiểm bài trên nền tảng." : `Lần kiểm gần nhất chưa thấy đủ bài: ${kiem.dong.filter((d) => !d.includes(": đã lên")).join("; ")}.`} Dọn
+              rồi thì không còn file để đăng lại.
+            </p>
+          )}
+        </>
+      ),
+      confirm: chuaChac ? "Vẫn dọn" : "Dọn",
       danger: true,
     });
     if (!ok) return;
@@ -399,9 +488,10 @@ export function Kho() {
     }
     return [...nhom.entries()].map(([k, g]) => {
       const ung = duocDon.get(k);
+      const kiem = kqKiem ? kiemCum(g.tp, kqKiem) : undefined;
       return {
         m: g.goc ?? g.tp[0],
-        cum: { cacTp: g.tp, size: (g.goc?.size ?? 0) + g.tp.reduce((n, x) => n + (x.size || 0), 0), onDon: ung ? () => donDep([ung]) : undefined },
+        cum: { cacTp: g.tp, size: (g.goc?.size ?? 0) + g.tp.reduce((n, x) => n + (x.size || 0), 0), onDon: ung ? () => donDep([ung], kiem) : undefined, kiem },
       };
     });
   })();
@@ -518,13 +608,33 @@ export function Kho() {
             <>
               {tab === "completed" && donQ.data && (
                 <Card className="mb-3 flex flex-wrap items-center gap-3 px-4 py-3 text-[12.5px]">
-                  <span className="min-w-0 flex-1 text-muted">
-                    {donQ.data.count
-                      ? `${donQ.data.count} video có thể dọn (kèm ${donQ.data.products} thành phẩm), lấy lại khoảng ${dungLuong(donQ.data.bytes)}.`
-                      : "Chưa có video nào cần dọn: video đã dọn vẫn giữ link để không bị tải lại."}
-                  </span>
-                  <Button size="xs" variant="danger" disabled={!donQ.data.count} onClick={() => donDep(donQ.data!.items)}>
-                    Dọn dẹp tất cả ({donQ.data.count})
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="text-muted">
+                      {donQ.data.count
+                        ? `${donQ.data.count} video có thể dọn (kèm ${donQ.data.products} thành phẩm), lấy lại khoảng ${dungLuong(donQ.data.bytes)}.`
+                        : "Chưa có video nào cần dọn: video đã dọn vẫn giữ link để không bị tải lại."}
+                      {donQ.data.count > donDuoc.length && ` ${donQ.data.count - donDuoc.length} video chưa thấy đủ bài trên nền tảng nên không nằm trong «Dọn dẹp tất cả».`}
+                    </div>
+                    <div className="text-[11.5px] text-subtle">
+                      {kbd.data?.dang_chay
+                        ? "Đang mở YouTube / TikTok Studio / Facebook để xem bài đã đăng..."
+                        : lanKiem
+                          ? `Kiểm bài trên nền tảng lần gần nhất ${gio(lanKiem)}. Việc dọn tự động luôn kiểm lại trước khi dọn.`
+                          : "Chưa kiểm bài trên nền tảng. Việc dọn tự động luôn kiểm trước khi dọn."}
+                      {kbd.data?.loi && <span className="text-err"> Lần kiểm gần nhất lỗi: {kbd.data.loi}</span>}
+                    </div>
+                  </div>
+                  <Button
+                    size="xs"
+                    icon={kbd.data?.dang_chay ? <Xoay nho /> : <ShieldCheck className="size-3.5" />}
+                    disabled={!!kbd.data?.dang_chay}
+                    onClick={() => tt.kiemBaiDang()}
+                    title="Mở YouTube / TikTok Studio / Meta Business Suite để xem bài của các video Hoàn thành đã lên chưa (chỉ xem, không đăng hay dọn gì)"
+                  >
+                    {kbd.data?.dang_chay ? "Đang kiểm trên nền tảng..." : "Kiểm tra bài trên nền tảng"}
+                  </Button>
+                  <Button size="xs" variant="danger" disabled={!donDuoc.length} onClick={() => donDep(donDuoc)}>
+                    Dọn dẹp tất cả ({donDuoc.length})
                   </Button>
                 </Card>
               )}

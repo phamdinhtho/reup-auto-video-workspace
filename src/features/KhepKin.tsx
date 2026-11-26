@@ -134,9 +134,10 @@ function dungDeXuat(q: QuyTrinhLon, viecLuuTru: ViecLich[]): DeXuat[] {
         khau: 3,
         kieu: "tao",
         tang: "luu_tru",
-        nhan: "Tạo việc dọn video Hoàn thành sau 7 ngày",
-        giaiThich: "Xoá file của video đã đăng đủ từ 7 ngày trước, GIỮ link để không tải lại. Giải phóng ổ đĩa cho video mới.",
-        body: { loai: "don_hoan_thanh", ten: "Dọn video Hoàn thành sau 7 ngày", tham_so: { so_ngay: 7 }, che_do: "hang_ngay", moi_gio: 24, luc: "03:00" },
+        nhan: "Tạo việc dọn video Hoàn thành sau 1 ngày",
+        giaiThich:
+          "Xoá file của video Hoàn thành từ 1 ngày trước, GIỮ link để không tải lại. Trước khi dọn luôn mở YouTube / TikTok / Facebook xem bài đã lên đủ chưa; chưa đủ thì giữ lại và cảnh báo.",
+        body: { loai: "don_hoan_thanh", ten: "Dọn video Hoàn thành sau 1 ngày", tham_so: { so_ngay: 1 }, che_do: "hang_ngay", moi_gio: 24, luc: "03:00" },
         macDinhBat: true,
       });
   }

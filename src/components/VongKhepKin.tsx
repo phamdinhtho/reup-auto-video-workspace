@@ -110,7 +110,7 @@ export function useVongKhepKin() {
       icon: <Archive />,
       so: undefined,
       nhanSo: oDia?.chi_tiet ?? "Ổ đĩa",
-      phu: donBat ? `Dọn video Hoàn thành sau ${String(donBat.tham_so.so_ngay ?? 7)} ngày` : "Video Hoàn thành không tự dọn",
+      phu: donBat ? `Dọn video Hoàn thành sau ${String(donBat.tham_so.so_ngay ?? 1)} ngày, khi đã thấy đủ bài` : "Video Hoàn thành không tự dọn",
       viec: donBat?.lan_toi ? `Lần dọn kế tiếp ${gio(donBat.lan_toi)}` : `${vDon.bat}/${vDon.tong} việc dọn đang bật`,
       ...k4,
       to: "/lich?tang=luu_tru",

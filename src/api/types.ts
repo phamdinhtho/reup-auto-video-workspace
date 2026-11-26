@@ -164,6 +164,33 @@ export interface DieuPhoi {
 }
 
 // ---------------------------------------------------------------- /api/attention, /api/activity
+// ---------------------------------------------------------------- /api/kiem-bai-dang (kiểm bài đã đăng THẬT trên nền tảng)
+export type KqNenTang = "co" | "khong_thay" | "chua_cong_khai" | "khong_kiem";
+export interface KetQuaNenTang {
+  kq: KqNenTang;
+  chi_tiet: string;
+  dich: string | null;
+  link: string | null;
+  ten_noi?: string | null;
+}
+export interface KiemThanhPham {
+  luc: number;
+  title: string;
+  /** mã video gốc của thành phẩm */
+  nguon?: string | null;
+  du: boolean;
+  ghi_chu?: string;
+  nen_tang: Record<string, KetQuaNenTang>;
+}
+export interface KiemBaiDang {
+  dang_chay: boolean;
+  bat_dau: number | null;
+  xong_luc: number | null;
+  loi: string | null;
+  so_tp: number;
+  ket_qua: Record<string, KiemThanhPham>;
+}
+
 export interface ChuY {
   key: string;
   level: "warn" | "error" | "info" | string;

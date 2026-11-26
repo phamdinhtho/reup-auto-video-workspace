@@ -12,6 +12,7 @@ import type {
   KenhDaLuu,
   KetQuaChiTiet,
   KetQuaDong,
+  KiemBaiDang,
   LanChay,
   QuanTri,
   SuKienLoi,
@@ -39,7 +40,17 @@ export const khoa = {
   loi: ["loi"] as const,
   loiAi: ["loi-ai"] as const,
   quyTrinhNhe: ["quy-trinh-nhe"] as const,
+  kiemBaiDang: ["kiem-bai-dang"] as const,
 };
+
+/** Kết quả kiểm bài đã đăng THẬT trên nền tảng; đang kiểm thì hỏi dày để thấy kết quả ngay khi xong. */
+export const useKiemBaiDang = (bat = true) =>
+  useQuery({
+    queryKey: khoa.kiemBaiDang,
+    enabled: bat,
+    queryFn: ({ signal }) => get<KiemBaiDang>("/api/kiem-bai-dang", signal),
+    refetchInterval: (q) => (q.state.data?.dang_chay ? 3_000 : 60_000),
+  });
 
 export const useQuanTri = (soNgay = 7) =>
   useQuery({ queryKey: khoa.quanTri(soNgay), queryFn: ({ signal }) => get<QuanTri>(`/api/quan-tri?so_ngay=${soNgay}`, signal), refetchInterval: 30_000 });

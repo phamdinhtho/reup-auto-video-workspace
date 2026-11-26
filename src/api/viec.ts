@@ -93,6 +93,15 @@ export function ketQuaViec(loai: string, l: LanChay | ViecBatKy["lan_cuoi"] | nu
     const con = [o.chua_du_ngay ? `${o.chua_du_ngay} video chưa đủ ${o.so_ngay} ngày` : "", o.khong_ro_ngay ? `${o.khong_ro_ngay} video không rõ ngày Hoàn thành` : ""]
       .filter(Boolean)
       .join(" · ");
+    // Từ 27/11/2026 video phải được thấy đủ bài THẬT trên nền tảng mới được dọn: video bị giữ lại vì chưa thấy đủ bài là việc người dùng cần làm
+    const giu = Number(o.chua_dang_du) || 0;
+    const lyDo = Array.isArray(o.chua_dang_du_ds) ? (o.chua_dang_du_ds as { title?: string; ly_do?: string }[]).slice(0, 2).map((x) => `«${x.title}»: ${x.ly_do}`).join(" · ") : "";
+    if (giu)
+      return {
+        tone: "warn",
+        text: o.don ? `Dọn ${o.don} video, giữ ${giu} video chưa đăng đủ` : `Giữ ${giu} video chưa đăng đủ`,
+        msg: [o.don ? `giải phóng ${gb.toFixed(1).replace(".", ",")} GB` : "", lyDo, "đăng lại rồi lần sau sẽ dọn"].filter(Boolean).join(" · "),
+      };
     return o.don
       ? { tone: "ok", text: `Dọn ${o.don} video`, msg: [`giải phóng ${gb.toFixed(1).replace(".", ",")} GB`, con].filter(Boolean).join(" · ") }
       : { tone: "idle", text: "Chưa có gì để dọn", msg: con };

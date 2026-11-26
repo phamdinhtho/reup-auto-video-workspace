@@ -174,8 +174,11 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
           </div>
         )}
         {loai === "don_hoan_thanh" && (
-          <Field label="Dọn video đã Hoàn thành sau (ngày)" hint="Xoá file, GIỮ link để lần lấy video sau không tải lại">
-            <input type="number" min={1} max={365} className="o-nhap so w-40" value={String(lay("so_ngay", 7))} onChange={(e) => dat("so_ngay", Number(e.target.value))} />
+          <Field
+            label="Dọn video đã Hoàn thành sau (ngày)"
+            hint="Xoá file, GIỮ link để lần lấy video sau không tải lại. Trước khi dọn luôn mở YouTube / TikTok / Facebook xem bài đã lên đủ chưa; chưa đủ thì giữ lại và cảnh báo."
+          >
+            <input type="number" min={1} max={365} className="o-nhap so w-40" value={String(lay("so_ngay", 1))} onChange={(e) => dat("so_ngay", Number(e.target.value))} />
           </Field>
         )}
         {loai === "chay_quy_trinh" && (
