@@ -10,3 +10,5 @@ server.err.log
 server.out.log
 
 # Cấu hình Firebase (giá trị thật); mẫu là config.example.js
+# Giao diện cũ public/ đã gỡ 26/11/2026; trên máy có thể còn sót public/js/shared/config.js (cấu hình Firebase): không commit
+public/
