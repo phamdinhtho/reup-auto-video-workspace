@@ -146,6 +146,16 @@ class DinhDangDongTest(unittest.TestCase):
                 dich._translate_dong("meta", ["一"], "vi")
         self.assertIn("300 giây", str(cm.exception))
 
+    def test_trinh_duyet_chung_dong_vi_dang_nhap_thi_la_loi_dich_de_chuyen_ai_ke(self):
+        """Lỗi AI web #93: đăng nhập kiểu thường đóng trình duyệt chung giữa lượt. `LoiTrinhDuyet` là RuntimeError, không đổi thì lọt qua `_retrying` /
+        `_thu_lan_luot` (chỉ bắt WebChatError) và cả lượt dịch hỏng thay vì chuyển sang AI kế."""
+        from backend.shared.trinh_duyet import trinh_duyet_chung
+        with mock.patch.object(meta_web, "hoi_chu", side_effect=trinh_duyet_chung.LoiTrinhDuyet(trinh_duyet_chung.LY_DO_DANG_NHAP)):
+            with self.assertRaises(dich.DichWebLoi) as cm:
+                dich._translate_dong("meta", ["一"], "vi")
+        self.assertIsInstance(cm.exception, chat_web.WebChatError)
+        self.assertIn("đăng nhập", str(cm.exception))
+
 
 class DichNganTest(Moi):
     """`translate_texts` (tiêu đề, bài đăng, lời ngắn): AI lỗi thì AI kế tiếp, cuối cùng mới API key."""

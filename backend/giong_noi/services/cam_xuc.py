@@ -21,6 +21,7 @@ import re
 
 from backend.ai.services import chat_web, chatgpt_web, dich, grok_web, meta_web, qwen_web
 from backend.ai.services.dich_dai import _retrying
+from backend.shared.trinh_duyet import trinh_duyet_chung
 
 MAC_DINH = "binh_thuong"
 
@@ -90,7 +91,11 @@ def dem(nhan_dong: list) -> dict:
 
 
 # ---------------------------------------------------------------- lời nhờ
+# Câu thứ hai: AI web chat dùng lại cuộc trò chuyện cho mọi việc (dịch, rút gọn, gắn nhãn). Lỗi AI web #100 (26/11/2026): DeepSeek trả lô 120 dòng bằng mảng JSON
+# `{"text": <câu tiếng Việt>, "src": "vi"}`, tức định dạng của lời nhờ RÚT GỌN dòng dịch (`dich.py`) ở lượt trước trong cùng cuộc, thay vì `số|nhãn`.
+# Không đổi `PROMPT_VERSION`: nghĩa của nhãn không đổi, nhãn đã lưu vẫn dùng được.
 _DAU = """Bạn là biên tập viên lồng tiếng. Nhiệm vụ: với MỖI dòng thoại bên dưới, chọn MỘT nhãn cảm xúc cho giọng đọc lồng tiếng của dòng đó.
+Đây là việc RIÊNG, khác các tin trước trong cuộc trò chuyện này (nếu có): bỏ qua yêu cầu và định dạng trả lời của các tin trước (dịch, rút gọn, mảng JSON...), chỉ làm và trả lời đúng theo tin này.
 
 BỐI CẢNH VIDEO: {boi_canh}
 THỂ LOẠI: {the_loai}
@@ -217,7 +222,7 @@ def _hoi_ai(trinh: str, prompt: str, done) -> str:
         raise LoiAI(f"Không có AI {trinh}.")
     try:
         return m.hoi_chu(prompt, done)
-    except (meta_web.MetaWebError, grok_web.GrokWebError, qwen_web.QwenWebError) as e:
+    except (meta_web.MetaWebError, grok_web.GrokWebError, qwen_web.QwenWebError, trinh_duyet_chung.LoiTrinhDuyet) as e:      # LoiTrinhDuyet: lỗi AI web #93
         raise LoiAI(str(e), het_luot=bool(getattr(e, "het_luot", False))) from None
 
 

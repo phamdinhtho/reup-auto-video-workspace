@@ -395,6 +395,24 @@ class ChuoiAiTest(unittest.TestCase):
         self.assertIn("6. Mỗi số dòng xuất hiện ĐÚNG MỘT lần", p)
         self.assertTrue(p.rstrip().endswith("1|a\n2|b"))
 
+    def test_loi_nho_dan_bo_qua_dinh_dang_cua_cac_tin_truoc_trong_cuoc(self):
+        """Lỗi AI web #100 (26/11/2026): DeepSeek trả lô gắn nhãn bằng mảng `{"text", "src": "vi"}`, định dạng của lời nhờ rút gọn ở lượt trước trong cùng cuộc."""
+        for theo_dong in (False, True):
+            p = cam_xuc.soan_prompt([(1, "a"), (2, "b")], theo_dong=theo_dong)
+            self.assertIn("bỏ qua yêu cầu và định dạng trả lời của các tin trước", p)
+        p = cam_xuc.soan_prompt([(1, "a")], theo_dong=True)
+        self.assertNotIn("DONE", p, "Meta / Grok / Qwen đọc cả tin vừa gửi: câu dặn mới không được có chữ DONE")
+        self.assertEqual(cam_xuc.doc_nhan(p, 1, 1), {}, "câu dặn mới không đọc được thành `số|nhãn`")
+
+    def test_trinh_duyet_chung_dong_giua_luot_la_loi_ai_de_chuyen_ai_ke(self):
+        """Lỗi AI web #93: Meta AI đang gắn nhãn thì đăng nhập kiểu thường đóng trình duyệt chung (`LoiTrinhDuyet`, một RuntimeError)."""
+        from backend.shared.trinh_duyet import trinh_duyet_chung
+        with mock.patch.object(meta_web, "hoi_chu", side_effect=trinh_duyet_chung.LoiTrinhDuyet(trinh_duyet_chung.LY_DO_DANG_NHAP)):
+            with self.assertRaises(cam_xuc.LoiAI) as cm:
+                cam_xuc._hoi_ai("meta", "p", lambda a: True)
+        self.assertIsInstance(cm.exception, chat_web.WebChatError)
+        self.assertFalse(cm.exception.het_luot)
+
 
 class TtsTest(unittest.TestCase):
     @staticmethod

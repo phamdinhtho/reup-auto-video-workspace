@@ -120,6 +120,26 @@ class MoTrangLoiMangTest(MetaCase):
         from backend.ai.services import loi_ai_web
         self.assertNotEqual(loi_ai_web.phan_loai(cm.exception), "giao_dien")
 
+    def test_khong_thay_o_nhap_thi_loi_kem_chan_doan_trang_va_giu_nguyen_cau_bao(self):
+        """Lỗi AI web #95 (25/11/2026): "Không thấy ô nhập" không cho biết trang đang hiện gì. Chẩn đoán vào dòng riêng, câu báo giữ nguyên để lỗi cũ gộp cùng dòng."""
+        cdp = mock.Mock()
+        cd = 'máy www.meta.ai, đường dẫn /, trang complete, tiêu đề "Meta AI", chữ 12 ký tự "Đã xảy ra lỗi", ô nhập 0/1 đang hiện, nút Thử lại'
+        goi = []
+
+        def gia_eval(c, s, js, timeout=20):
+            goi.append(js)
+            return cd if js == mw._js(mw._CHAN_DOAN_TRANG) else None
+        with mock.patch.object(mw, "_state", lambda *a: {"input": False, "login_cta": False}), mock.patch.object(mw.time, "sleep", lambda s: None), \
+                mock.patch.object(mw, "READY_TIMEOUT", 0.05), mock.patch.object(mw.chat_web, "_eval", gia_eval):
+            with self.assertRaises(mw.MetaWebError) as cm:
+                mw._open_chat(cdp, "sid", force_new=True)
+        self.assertTrue(str(cm.exception).startswith("Không thấy ô nhập của Meta AI: giao diện trang có thể đã đổi"))
+        self.assertEqual(cm.exception.chan_doan, cd)
+        js = mw._js(mw._CHAN_DOAN_TRANG)
+        self.assertIn(json.dumps(mw.INPUT_SELECTOR), js)
+        self.assertNotIn("localStorage", js)
+        self.assertNotIn("document.cookie", js)
+
 
 class StateScriptTest(unittest.TestCase):
     def test_script_embeds_the_input_selector_and_never_reads_storage(self):

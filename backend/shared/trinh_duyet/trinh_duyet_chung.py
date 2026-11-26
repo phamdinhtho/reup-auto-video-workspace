@@ -41,6 +41,11 @@ CHO_THOAT = 10                            # giây chờ trình duyệt thoát h�
 SO_LAN_MO = 3
 # Lệnh DevTools xoá dữ liệu CẢ HỒ SƠ: ở hồ sơ chung sẽ xoá luôn phiên đăng nhập YouTube/Facebook/... của mọi tính năng khác.
 LENH_BI_CHAN = frozenset({"Storage.clearCookies", "Network.clearBrowserCookies"})
+# Lỗi của các cửa sổ đang dùng khi đăng nhập kiểu thường đóng trình duyệt chung. Lỗi AI web #93 (25/11/2026): người dùng bấm "Đăng nhập lại ChatGPT" (qua Cloudflare)
+# lúc Meta AI đang gắn nhãn cảm xúc, lượt đó báo câu trần "Cửa sổ trình duyệt đã đóng" và bị ghi như lỗi giao diện. Câu này có "đang mở cửa sổ đăng nhập"
+# nên bảng lỗi AI web bỏ qua (`loi_ai_web._BO_QUA_CAU`): không phải lỗi của trang AI.
+LY_DO_DANG_NHAP = ("Bị cắt ngang vì đang mở cửa sổ đăng nhập (đăng nhập kiểu thường phải đóng trình duyệt chung): đăng nhập xong rồi ĐÓNG cửa sổ đó, "
+                   "việc này chạy lại được.")
 
 
 class LoiTrinhDuyet(RuntimeError):
@@ -126,11 +131,24 @@ class _CdpPhamVi:
         self._cho_dau = True
         self._cua_so: list = []
         self._dong = False
+        self._ly_do_dong = ""      # trình duyệt chung bị đóng vì một lý do người dùng cần biết (đăng nhập kiểu thường): lỗi của mọi lệnh sau đó nói lý do này
         self._khoa = threading.Lock()
 
     def call(self, method: str, params: dict | None = None, session: str | None = None, timeout: float = 30) -> dict:
         if self._dong:
+            if self._ly_do_dong:
+                raise LoiTrinhDuyet(self._ly_do_dong)
             raise RuntimeError("Cửa sổ trình duyệt đã đóng")
+        try:
+            return self._goi(method, params, session, timeout)
+        except LoiTrinhDuyet:
+            raise
+        except Exception:
+            if self._ly_do_dong:            # lệnh đang chạy dở lúc trình duyệt bị đóng (kết nối đứt): nói lý do thật thay vì lỗi kết nối
+                raise LoiTrinhDuyet(self._ly_do_dong) from None
+            raise
+
+    def _goi(self, method: str, params: dict | None, session: str | None, timeout: float) -> dict:
         if method in LENH_BI_CHAN:
             raise RuntimeError(f"{method} bị chặn ở trình duyệt chung: sẽ xoá phiên đăng nhập của mọi tính năng khác")
         if method == "Browser.close":
@@ -356,7 +374,7 @@ class TrinhDuyetChung:
             raise LoiTrinhDuyet("Không tìm thấy Edge hoặc Chrome trên máy (đặt CHROME_PATH nếu cài ở chỗ khác).")
         with self._khoa:
             self._co_dang_nhap_thuong()
-            self._dong_het_khong_khoa()
+            self._dong_het_khong_khoa(LY_DO_DANG_NHAP)
             thu_muc = ho_so()
             thu_muc.mkdir(parents=True, exist_ok=True)
             co = ["--no-first-run", "--no-default-browser-check", "--lang=vi", f"--window-size={size}", "--window-position=60,40", f"--user-data-dir={thu_muc}"]
@@ -364,7 +382,11 @@ class TrinhDuyetChung:
             return self._thuong
 
     # ---- đóng
-    def _dong_het_khong_khoa(self) -> None:
+    def _dong_het_khong_khoa(self, ly_do: str = "") -> None:
+        """Đóng trình duyệt chung. `ly_do`: gắn vào mọi cửa sổ đang mở TRƯỚC khi đóng, để lệnh đang chạy dở lẫn lệnh gửi sau đó báo đúng lý do (`LoiTrinhDuyet`)."""
+        if ly_do:
+            for cdp in list(self._cac_cua_so):
+                cdp._ly_do_dong = ly_do
         url = self._url_dieu_khien()
         if url:
             try:

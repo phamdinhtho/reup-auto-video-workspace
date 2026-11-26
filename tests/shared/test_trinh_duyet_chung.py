@@ -217,6 +217,43 @@ class TrinhDuyetChungTest(unittest.TestCase):
         self.assertIsNone(self.chung._thuong)
         self.assertIsNone(p.poll())
 
+    def test_dang_nhap_thuong_dong_trinh_duyet_thi_cua_so_dang_dung_bao_dung_ly_do(self):
+        """Lỗi AI web #93 (25/11/2026): bấm "Đăng nhập lại ChatGPT" lúc Meta AI đang gắn nhãn, lượt của Meta báo câu trần "Cửa sổ trình duyệt đã đóng"
+        và bị ghi vào bảng lỗi AI web như lỗi của trang. Nay báo `LoiTrinhDuyet` nói lý do; bảng lỗi bỏ qua."""
+        from backend.ai.services import loi_ai_web
+        p, c, _ = self.mo()
+        thuong = mock.Mock()
+        thuong.poll.return_value = None
+        with mock.patch.object(tc, "CHO_THOAT", 0), mock.patch.object(tc.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="edge.exe"), \
+                mock.patch.object(tc.subprocess, "Popen", return_value=thuong):
+            self.chung.mo_dang_nhap_thuong("https://chatgpt.com/")
+        with self.assertRaises(tc.LoiTrinhDuyet) as cm:
+            c.call("Runtime.evaluate", {"expression": "1"})
+        self.assertEqual(str(cm.exception), tc.LY_DO_DANG_NHAP)
+        self.assertIn("đăng nhập", str(cm.exception))
+        self.assertIsNone(loi_ai_web.phan_loai(cm.exception), "người dùng đang đăng nhập, không phải lỗi giao diện của trang AI")
+        self.assertEqual(p.poll(), 0)
+
+    def test_lenh_dang_chay_do_luc_dong_vi_dang_nhap_cung_bao_dung_ly_do(self):
+        p, c, _ = self.mo()
+        c._ly_do_dong = tc.LY_DO_DANG_NHAP                      # `_dong_het_khong_khoa` gắn lý do TRƯỚC khi đóng trình duyệt
+        with mock.patch.object(c._c, "call", side_effect=RuntimeError("Trình duyệt không trả lời (Runtime.evaluate)")):
+            with self.assertRaises(tc.LoiTrinhDuyet) as cm:
+                c.call("Runtime.evaluate", {"expression": "1"})
+        self.assertEqual(str(cm.exception), tc.LY_DO_DANG_NHAP)
+
+    def test_cua_so_dong_binh_thuong_van_bao_nhu_cu(self):
+        p, c, _ = self.mo()
+        c.close()
+        with self.assertRaises(RuntimeError) as cm:
+            c.call("Runtime.evaluate", {"expression": "1"})
+        self.assertNotIsInstance(cm.exception, tc.LoiTrinhDuyet)
+        self.assertEqual(str(cm.exception), "Cửa sổ trình duyệt đã đóng")
+        p2, c2, _ = self.mo()
+        with mock.patch.object(c2._c, "call", side_effect=OSError("mạng")):
+            with self.assertRaises(OSError, msg="không có lý do đóng thì lỗi kết nối giữ nguyên như cũ"):
+                c2.call("Runtime.evaluate", {"expression": "1"})
+
     def test_chat_web_dung_trinh_duyet_chung_khi_bat_va_doi_loi_thanh_webchat_error(self):
         p, c = chat_web._launch("about:blank", offscreen=True)
         self.assertIsInstance(p, tc._TienTrinhCuaSo)

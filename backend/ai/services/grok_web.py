@@ -654,11 +654,17 @@ def phan_sau_loi_nho(cur: str, prompt: str) -> str | None:
     return cur[i + len(duoi):] if i >= 0 else None
 
 
+def chi_co_tin_gui(cur: str, prompt: str) -> bool:
+    """Trang chỉ có tin vừa gửi (cộng chữ giao diện): AI CHƯA viết chữ nào của câu trả lời."""
+    phan = phan_sau_loi_nho(cur, prompt)
+    return phan is not None and bool(_CHI_GIAO_DIEN_RE.match(phan))
+
+
 def loi_khong_nhan(label: str, cur: str, prompt: str, done, yen: int) -> str:
     """Câu báo lỗi khi chữ của trang đứng yên `yen` giây mà `done` vẫn chưa nhận (Grok, Qwen hỏi bằng chữ): trích phần trả lời, không trích lời nhờ; chỉ có tin vừa gửi
     (cộng chữ giao diện) thì là "không phản hồi" thay vì "sai định dạng"."""
     phan = phan_sau_loi_nho(cur, prompt)
-    if phan is not None and _CHI_GIAO_DIEN_RE.match(phan):
+    if chi_co_tin_gui(cur, prompt):
         return f"{label} không phản hồi: trang chỉ có tin vừa gửi, đứng yên {yen} giây."
     tom = chat_web.tom_tat_tra_loi(phan if phan is not None else cur, getattr(done, "can", None), getattr(done, "dem", None))
     return f"{label} trả lời sai định dạng ({tom})."

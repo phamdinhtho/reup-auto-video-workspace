@@ -195,6 +195,38 @@ class GenerateKeepsConversationTest(unittest.TestCase):
         self.assertEqual(gemini_web._open_chat.call_count, 1, "từ chối thì không mở cuộc mới để hỏi lại")
         self.assertIsInstance(cm.exception, gemini_web.GeminiWebError, "bên gọi (lam_moi_thumbnail) vẫn bắt được để chuyển sang Meta AI")
 
+    LOI_99 = "I seem to be encountering an error. Can I try something else for you?"
+
+    def test_gemini_tu_bao_loi_o_cuoc_moi_thi_khong_nho_cho_kiem_tra_ket_qua(self):
+        """Lỗi AI web #99 (26/11/2026): câu Gemini tự báo lỗi ở cuộc MỚI bị báo "trả lời bằng chữ ... Ảnh có thể ra sau ít phút: bấm Kiểm tra kết quả"."""
+        from backend.ai.services import loi_ai_web
+        with mock.patch.object(gemini_web, "TU_CHOI_SAU", 0), mock.patch.object(gemini_web, "TEXT_ONLY_AFTER", 10 ** 6), self._state(text=self.LOI_99):
+            with self.assertRaises(gemini_web.GeminiLoiMayChu) as cm:
+                gemini_web._generate_locked(Path("a.jpg"), Path(self.tmp.name) / "a.vi.jpg", "p", "a", force_new=True)
+        loi = str(cm.exception)
+        self.assertIn("encountering an error", loi)
+        self.assertNotIn("Kiểm tra kết quả", loi)
+        self.assertFalse(gemini_web.has_pending("a"), "Gemini đã báo lỗi thì không có ảnh nào ra sau")
+        self.assertIsNone(loi_ai_web.phan_loai(cm.exception), "lỗi phía máy chủ Gemini: bảng lỗi AI web không ghi")
+        self.assertIsInstance(cm.exception, gemini_web.GeminiWebError, "lam_moi_thumbnail vẫn chuyển sang Meta AI")
+
+    def test_gemini_tu_bao_loi_o_cuoc_cu_thi_van_thu_lai_mot_lan_o_cuoc_moi(self):
+        gemini_web.set_last_session_url(CONV)
+        gemini_web._open_chat.side_effect = lambda *a, **k: setattr(self, "enviado", False)     # mỗi lần mở là một cuộc chưa gửi tin nào
+        with mock.patch.object(gemini_web, "TU_CHOI_SAU", 0), mock.patch.object(gemini_web, "TEXT_ONLY_AFTER", 10 ** 6), \
+                mock.patch.object(gemini_web, "GENERATE_TIMEOUT", 5), self._state(text=self.LOI_99):
+            with self.assertRaises(gemini_web.GeminiLoiMayChu):
+                gemini_web._generate_locked(Path("a.jpg"), Path(self.tmp.name) / "a.vi.jpg", "p", "a")
+        self.assertEqual(gemini_web._open_chat.call_count, 2, "cuộc cũ lỗi thì thử lại MỘT lần ở cuộc mới như mọi lỗi")
+        self.assertFalse(gemini_web.has_pending("a"))
+
+    def test_nhan_cau_bao_loi_cua_gemini(self):
+        for text, mong_doi in [(self.LOI_99, True), ("Something went wrong. Please try again.", True), ("Đã xảy ra lỗi.", True),
+                               ("Sorry, I can't generate unsafe images.", False), ("I can create more images as soon as your limit resets.", False),
+                               ("Bạn muốn giữ nguyên bố cục hay đổi góc chụp?", False), ("Something went wrong. " * 12, False), ("", False)]:
+            with self.subTest(text[:30]):
+                self.assertEqual(gemini_web._loi_may_chu(text), mong_doi)
+
     def test_no_key_means_nothing_is_remembered(self):
         with self._state():
             with self.assertRaises(gemini_web.GeminiWebError) as cm:

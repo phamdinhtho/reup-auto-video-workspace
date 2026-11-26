@@ -73,6 +73,11 @@ TU_CHOI_MAU = ("can't generate", "cannot generate", "can not generate", "unable 
                "không thể tạo", "không thể chỉnh sửa", "không thể giúp", "không tạo được hình ảnh này")
 TU_CHOI_SAU = 8            # giây chữ từ chối đứng yên (không ảnh) mới kết luận: Gemini có khi nói "không tạo được đúng như vậy, nhưng..." rồi vẫn ra ảnh
 CHO_TAO_ANH = ("creating your image", "đang tạo hình ảnh", "đang tạo ảnh")   # chữ Gemini hiện TRƯỚC khi ảnh ra, không phải từ chối: cứ chờ tới GENERATE_TIMEOUT
+# Câu Gemini tự báo lỗi của máy chủ thay vì tạo ảnh. Lỗi AI web #99 (26/11/2026): “I seem to be encountering an error. Can I try something else for you?” ở cả cuộc mới, bị báo
+# là "trả lời bằng chữ" kèm lời khuyên "bấm Kiểm tra kết quả" (sai: sẽ không có ảnh). Nay báo `GeminiLoiMayChu` ngay khi chữ đứng yên `TU_CHOI_SAU` giây, không nhớ chờ lấy kết quả;
+# cuộc cũ thì vẫn thử lại một lần ở cuộc mới như mọi lỗi. Chỉ xét câu ngắn (`LOI_MAY_CHU_DAI_TOI_DA`).
+LOI_MAY_CHU_MAU = ("encountering an error", "something went wrong", "an error occurred", "đã xảy ra lỗi", "đã có lỗi xảy ra", "đã xảy ra sự cố")
+LOI_MAY_CHU_DAI_TOI_DA = 200
 RESEND_AFTER = 6           # giây sau khi gõ Enter mà chưa thấy tin gửi đi thì bấm nút Gửi
 CHECK_WAIT = 25            # giây chờ câu trả lời của cuộc trò chuyện cũ hiện đủ khi kiểm tra kết quả
 CHECK_TEXT_SETTLE = 6      # giây câu trả lời chỉ có chữ, đứng yên: coi như Gemini chưa ra ảnh
@@ -111,6 +116,11 @@ class GeminiWebError(RuntimeError):
 class GeminiTuChoi(GeminiWebError):
     """Gemini từ chối tạo ảnh vì chính sách nội dung ("I can't generate unsafe images"). Không phải lỗi giao diện: bảng lỗi AI web không ghi (tên lớp có "tuchoi"),
     không thử lại ở cuộc mới; bên gọi chuyển sang Meta AI như mọi lỗi Gemini."""
+
+
+class GeminiLoiMayChu(GeminiWebError):
+    """Gemini tự báo lỗi thay vì tạo ảnh (“I seem to be encountering an error...”, lỗi AI web #99). Không có ảnh nào ra sau đó nên không nhớ để "Kiểm tra kết quả";
+    thông báo có "lỗi phía máy chủ" nên bảng lỗi AI web không ghi. Bên gọi chuyển sang Meta AI như mọi lỗi Gemini."""
 
 
 class GeminiHetHanMuc(GeminiWebError):
@@ -584,6 +594,12 @@ def _tu_choi(text: str) -> bool:
     return bool(gon) and not _het_han_muc(gon) and not _dang_tao_anh(gon) and any(mau in gon for mau in TU_CHOI_MAU)
 
 
+def _loi_may_chu(text: str) -> bool:
+    """Câu trả lời chỉ có chữ là câu Gemini tự báo lỗi của máy chủ (không phải hết hạn mức, không phải từ chối vì chính sách)."""
+    gon = " ".join(str(text or "").lower().replace("’", "'").split())
+    return 0 < len(gon) <= LOI_MAY_CHU_DAI_TOI_DA and not _het_han_muc(gon) and not _tu_choi(gon) and any(mau in gon for mau in LOI_MAY_CHU_MAU)
+
+
 def _dang_tao_anh(text: str) -> bool:
     """Câu trả lời chỉ là chữ chờ của Gemini (“Creating your image”) chứ không phải lời từ chối hay câu hỏi lại: ảnh còn đang được tạo.
     Đã gặp khi chạy thật (29/10/2026): coi chữ này là từ chối thì bỏ cuộc sau 25 giây trong khi ảnh ra ngay sau đó (lấy lại được bằng `check_result`).
@@ -697,6 +713,9 @@ def _generate_locked(src: Path | None, dst: Path, prompt: str, key: str | None =
             if not imgs and text and now - changed_at >= TU_CHOI_SAU and _tu_choi(text):     # từ chối rõ ràng: báo sớm, không chờ đủ TEXT_ONLY_AFTER
                 snippet = " ".join(text.split())[:140]
                 raise GeminiTuChoi(f"{LABEL} từ chối tạo ảnh này (chính sách nội dung của Gemini, không phải lỗi giao diện): “{snippet}”")
+            if not imgs and text and now - changed_at >= TU_CHOI_SAU and _loi_may_chu(text):  # Gemini tự báo lỗi (lỗi #99): báo sớm, không nhắc "Kiểm tra kết quả"
+                snippet = " ".join(text.split())[:140]
+                raise GeminiLoiMayChu(f"{LABEL} báo lỗi thay vì tạo ảnh: “{snippet}” (lỗi phía máy chủ Gemini).")
             if not imgs and text and now - changed_at >= TEXT_ONLY_AFTER and not _dang_tao_anh(text):
                 snippet = " ".join(text.split())[:140]
                 raise GeminiWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{snippet}”")
@@ -709,7 +728,7 @@ def _generate_locked(src: Path | None, dst: Path, prompt: str, key: str | None =
             if not rieng:
                 clear_last_session_url()
             return _generate_locked(src, dst, prompt, key, force_new=True, rieng=rieng)
-        if _remember(key, conv) and _stop_for["key"] != key:
+        if not isinstance(e, GeminiLoiMayChu) and _remember(key, conv) and _stop_for["key"] != key:     # Gemini đã báo lỗi thì không có ảnh nào ra sau
             raise GeminiWebError(f"{e} Ảnh có thể ra sau ít phút: bấm Kiểm tra kết quả.") from None
         raise
     except Exception as e:

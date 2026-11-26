@@ -877,6 +877,9 @@ def _chay_hoi(ham, *a, **kw):
 # Người dùng (20/11/2026): dịch theo thứ tự ChatGPT -> DeepSeek -> Meta AI -> Grok -> Qwen (xem `dich.trinh_web_san_sang`). Cùng khung `_chay_hoi` với đọc chữ / nghe.
 CHU_TRA_LOI = 300          # giây chờ câu trả lời mặc định
 CHU_SAI_DINH_DANG = 60     # trang đã trả lời (chữ đứng yên chừng này giây) mà `done` vẫn chưa nhận: bỏ, báo sai định dạng
+# Qwen CHƯA viết chữ nào (trang chỉ có tin vừa gửi) thì chờ tới chừng này giây mới báo "không phản hồi". Lỗi AI web #97 (25/11/2026): báo sau 60 giây, lần thử lại
+# 18 giây sau bị Qwen trả "The chat is in progress!", tức máy chủ còn đang xử lý tin trước (lúc Qwen quá tải), nên bỏ sớm làm hỏng cả hai lượt.
+CHU_CHO_BAT_DAU = 150
 
 
 def dich_bat() -> bool:
@@ -919,6 +922,8 @@ def _hoi_chu_trong_trang(cdp, sid, dung_lai: bool, prompt: str, done, han: int) 
         if not xong and dung_lai and yen >= 5.0 and _CUOC_KHONG_DUNG.search(cur):
             raise QwenCuocKhongDung("trang báo cuộc trò chuyện quá dài hoặc đã đầy")
         if cur and yen >= CHU_SAI_DINH_DANG:
+            if yen < CHU_CHO_BAT_DAU and grok_web.chi_co_tin_gui(cur, prompt):
+                continue                                                         # chưa viết gì: máy chủ có thể còn đang xử lý (lỗi #97), chờ thêm
             raise QwenWebError(grok_web.loi_khong_nhan(LABEL, cur, prompt, done, int(yen)))
     loi = f"{LABEL} không trả lời xong sau {han} giây."
     raise (QwenCuocKhongDung(loi) if dung_lai else QwenWebError(loi))

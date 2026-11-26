@@ -17,6 +17,7 @@ from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_D
 from backend.ai.services import chat_web, chatgpt_web, grok_web, meta_web, qwen_web
 from backend.database.luu_tru import ghi_rieng_tu
 from backend.phu_de.services import cau_lap
+from backend.shared.trinh_duyet import trinh_duyet_chung
 
 
 # Dịch CHỈ qua AI (người dùng 16/11/2026: "loại bỏ Google translate luôn tôi chỉ có 1 đường làm việc qua AI thôi"; trước đó Google là
@@ -835,7 +836,9 @@ def _translate_dong(trinh: str, texts: list, target: str, genre=None, note=None,
     m, ten = _WEB_KHAC[trinh], ten_trinh(trinh)
     he = system or _ai_instruction(target, genre, note, video, danh_so=True)
     he = he.replace(DINH_DANG_DANH_SO, DINH_DANG_DONG) if DINH_DANG_DANH_SO in he else he + " " + DINH_DANG_DONG
-    loi_trang = (meta_web.MetaWebError, grok_web.GrokWebError, qwen_web.QwenWebError)
+    # `LoiTrinhDuyet`: trình duyệt chung bị đóng giữa chừng (đăng nhập kiểu thường, lỗi AI web #93). Là RuntimeError chứ không thuộc họ WebChatError, nên không đổi ở đây
+    # thì nó lọt qua `dich_dai._retrying` / `_thu_lan_luot` và cả lượt dịch hỏng thay vì chuyển sang AI kế.
+    loi_trang = (meta_web.MetaWebError, grok_web.GrokWebError, qwen_web.QwenWebError, trinh_duyet_chung.LoiTrinhDuyet)
 
     def hoi(prompt, done):
         try:

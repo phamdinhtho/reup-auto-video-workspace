@@ -210,13 +210,15 @@ class HoiChuTest(unittest.TestCase):
         self.assertEqual(trang.tai_lai, ["https://www.meta.ai/prompt/abc123def456"])
         self.assertIn("2 | Tạm biệt", out)
 
-    def test_tai_lai_van_dung_thi_bao_viet_do_khong_phai_sai_dinh_dang(self):
+    def test_tai_lai_van_dung_thi_bao_khong_phan_hoi_khong_phai_sai_dinh_dang(self):
+        # Trang chỉ có tin vừa gửi + chữ giao diện, còn nút Dừng: chưa có chữ nào của câu trả lời (trước 26/11/2026 câu báo là "viết dở", nhưng Meta chưa viết gì)
         do = TRUOC + "\n" + PROMPT + "\nHôm nay\nHỏi Meta AI... Tức thì"
         trang = _Trang(chu=[do], nut_sau_gui="dung", sau_tai_lai=do)
         with self.assertRaises(mw.MetaWebError) as cm:
             trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
         loi = str(cm.exception)
-        self.assertIn("viết dở", loi)
+        self.assertIn("không phản hồi", loi)
+        self.assertIn("chưa có chữ nào", loi)
         self.assertIn("kể cả sau khi tải lại", loi)
         self.assertNotIn("Translate every item", loi, "đoạn trích là câu trả lời, không phải lời nhờ")
         self.assertEqual(loi_ai_web.phan_loai(cm.exception), "tra_loi")
@@ -239,6 +241,43 @@ class HoiChuTest(unittest.TestCase):
         self.assertIn("chưa thấy nội dung đầu vào", str(cm.exception))
         self.assertLess(trang.t, mw.CHU_SAI_DINH_DANG, "Meta đã xong thì không chờ đủ ngưỡng 60 giây")
         self.assertEqual(trang.tai_lai, [])
+
+    def test_viet_do_that_roi_dung_van_bao_viet_do(self):
+        do = TRUOC + "\n" + PROMPT + "\n1 | Xin chào\nHỏi Meta AI... Tức thì"
+        trang = _Trang(chu=[do], nut_sau_gui="dung", sau_tai_lai=do)
+        with self.assertRaises(mw.MetaWebError) as cm:
+            trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
+        self.assertIn("viết dở", str(cm.exception))
+        self.assertIn("1 | Xin chào", str(cm.exception))
+
+    def test_chi_co_chu_giao_dien_sau_tin_vua_gui_la_khong_phan_hoi(self):
+        """Lỗi AI web #94 (25/11/2026): phần mới chỉ là "Hôm nay Hỏi Meta AI... Tức thì" (nhóm ngày ở thanh bên + ô nhập trống), nút Gửi đã hiện lại.
+        Trước đây báo "sai định dạng (nhận được 30 ký tự...)"."""
+        chi_giao_dien = TRUOC + "\n" + PROMPT + "\nHôm nay\nHỏi Meta AI... Tức thì"
+        trang = _Trang(chu=[chi_giao_dien])
+        with self.assertRaises(mw.MetaWebError) as cm:
+            trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
+        loi = str(cm.exception)
+        self.assertIn("không phản hồi: trang chỉ có tin vừa gửi", loi)
+        self.assertNotIn("sai định dạng", loi)
+        self.assertEqual(loi_ai_web.phan_loai(cm.exception), "tra_loi")
+
+    def test_meta_tu_bao_loi_thi_noi_dung_la_loi_phia_meta_va_bang_loi_khong_ghi(self):
+        bao_loi = TRUOC + "\n" + PROMPT + "\nHôm nay\nĐã xảy ra lỗi. Vui lòng thử lại.\nHỏi Meta AI... Tức thì"
+        trang = _Trang(chu=[bao_loi])
+        with self.assertRaises(mw.MetaWebError) as cm:
+            trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
+        loi = str(cm.exception)
+        self.assertIn("báo lỗi thay cho câu trả lời: “Đã xảy ra lỗi. Vui lòng thử lại.”", loi)
+        self.assertIsNone(loi_ai_web.phan_loai(cm.exception), "lỗi phía máy chủ Meta, sửa code không giúp được")
+
+    def test_bo_chu_giao_dien_hai_dau(self):
+        self.assertEqual(mw._bo_giao_dien("Hôm nay Hỏi Meta AI... Tức thì"), "")
+        self.assertEqual(mw._bo_giao_dien("Hôm nay Đã xảy ra lỗi. Vui lòng thử lại."), "Đã xảy ra lỗi. Vui lòng thử lại.")
+        self.assertEqual(mw._bo_giao_dien("Hôm nay trời đẹp Hỏi Meta AI… Tức thì"), "trời đẹp")
+        self.assertTrue(mw._meta_bao_loi("Something went wrong. Please try again."))
+        self.assertFalse(mw._meta_bao_loi("Mình không thể sửa ảnh này, vui lòng thử lại với ảnh khác."), "lời từ chối vẫn là trả lời bằng chữ")
+        self.assertFalse(mw._meta_bao_loi("Đã xảy ra lỗi " + "x" * mw.LOI_META_DAI_TOI_DA), "câu dài là câu trả lời thật có chữ lỗi, không phải Meta báo lỗi")
 
     def test_viet_xong_ma_sai_dinh_dang_van_bao_sai_dinh_dang(self):
         sai = TRUOC + "\n" + PROMPT + "\nXin chào, tạm biệt.\nHỏi Meta AI... Tức thì"

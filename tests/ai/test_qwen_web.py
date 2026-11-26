@@ -813,6 +813,30 @@ class QuaTaiTest(Isolated):
             self.hoi(FakeQwen(pages=["Fast\nAI-generated content may not be accurate."]))
         self.assertIn("không phản hồi", str(cm.exception))
 
+    CHUA_VIET = "Fast\nAI-generated content may not be accurate."
+
+    def test_chua_viet_gi_thi_cho_qua_60_giay_vi_may_chu_co_the_con_dang_xu_ly(self):
+        """Lỗi AI web #97 (25/11/2026): Qwen chưa viết chữ nào sau 60 giây bị báo "không phản hồi", lần thử lại 18 giây sau bị Qwen trả "The chat is in progress!"
+        (máy chủ còn đang xử lý tin trước). Nay chờ tới `CHU_CHO_BAT_DAU` giây khi chưa có chữ nào."""
+        du = "\n".join(f"{k}|binh_thuong" for k in range(1, 121))
+        out = self.hoi(FakeQwen(pages=[self.CHUA_VIET] * 100 + [du + "\n" + self.CHUA_VIET]))
+        from backend.giong_noi.services import cam_xuc
+        self.assertEqual(len(cam_xuc.doc_nhan(out, 1, 120)), 120)
+        self.assertGreater(self.clock["t"], q.CHU_SAI_DINH_DANG, "câu trả lời tới sau mốc 60 giây cũ vẫn được nhận")
+
+    def test_chua_viet_gi_mai_thi_bao_khong_phan_hoi_sau_cho_bat_dau(self):
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.hoi(FakeQwen(pages=[self.CHUA_VIET]))
+        self.assertIn("không phản hồi", str(cm.exception))
+        self.assertGreaterEqual(self.clock["t"], q.CHU_CHO_BAT_DAU)
+        self.assertLess(self.clock["t"], q.CHU_TRA_LOI, "không chờ tới hết hạn trả lời")
+
+    def test_da_viet_mot_phan_roi_dung_van_bao_sau_60_giay(self):
+        with self.assertRaises(q.QwenWebError) as cm:
+            self.hoi(FakeQwen(pages=["1|vui\n" + self.CHUA_VIET]))
+        self.assertIn("sai định dạng", str(cm.exception))
+        self.assertLess(self.clock["t"], q.CHU_CHO_BAT_DAU, "đã có chữ trả lời thì giữ ngưỡng 60 giây như cũ")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -60,6 +60,11 @@ class MetaWebError(RuntimeError):
     """Lỗi dùng Meta AI web; thông báo là tiếng Việt, không chứa dữ liệu đăng nhập."""
 
 
+class MetaLoiPhiaMeta(MetaWebError):
+    """Meta AI tự báo lỗi thay cho câu trả lời ("Đã xảy ra lỗi. Vui lòng thử lại.", lỗi AI web #98): lỗi phía máy chủ Meta, sửa code không giúp được.
+    Thông báo có "lỗi phía máy chủ" nên bảng lỗi AI web không ghi (`loi_ai_web._BO_QUA_CAU`), như Qwen quá tải."""
+
+
 # ---------------------------------------------------------------- cấu hình
 
 def _read_config() -> dict:
@@ -132,6 +137,16 @@ _STATE_SCRIPT = """(() => {
   });
 })()"""
 MO_LAI_LOI_MANG = 2        # số lần tải lại khi meta.ai trả trang lỗi mạng (lỗi thoáng qua phía Meta) trước khi báo lỗi
+# Trang đang hiện gì khi không thấy ô nhập (lỗi AI web #95): máy, đường dẫn, trạng thái tải, tiêu đề, số chữ (chữ của trang chỉ khi trang NGẮN: trang lỗi / trang
+# xác minh, không phải đoạn chat), số ô nhập khớp bộ chọn, các nút đăng nhập / xác minh / thử lại / đồng ý đang hiện. Không lấy nhãn nút khác (có thể có tên tài khoản).
+_CHAN_DOAN_TRANG = """(() => { const vis = (e) => !!(e.offsetParent || e.getClientRects().length);
+  const t = ((document.body && document.body.innerText) || '').trim();
+  const o = [...document.querySelectorAll(__INPUT__)];
+  const nut = [...document.querySelectorAll('button, [role=button], a')].filter(vis).map((b) => (b.getAttribute('aria-label') || b.innerText || '').trim())
+    .filter((x) => x && x.length <= 40 && /đăng nhập|log in|sign in|tiếp tục|continue|xác minh|verify|thử lại|retry|try again|đồng ý|chấp nhận|accept|agree/i.test(x)).slice(0, 6);
+  return 'máy ' + location.hostname + ', đường dẫn ' + location.pathname.slice(0, 12) + ', trang ' + document.readyState
+    + ', tiêu đề ' + JSON.stringify((document.title || '').slice(0, 40)) + ', chữ ' + t.length + ' ký tự' + (t.length < 400 ? ' ' + JSON.stringify(t.slice(0, 160)) : '')
+    + ', ô nhập ' + o.filter(vis).length + '/' + o.length + ' đang hiện, nút ' + (nut.join(' ; ') || 'không'); })()"""
 
 
 def _js(template: str) -> str:
@@ -227,10 +242,17 @@ def _open_chat(cdp, sid, url: str | None = None, force_new: bool = False) -> dic
             deadline = time.time() + READY_TIMEOUT
         time.sleep(0.5)
     else:
-        raise MetaWebError(
+        e = MetaWebError(
             f"Không thấy ô nhập của {LABEL}: giao diện trang có thể đã đổi (chỉnh META_INPUT_SELECTOR) hoặc trang đang "
             "đòi xác minh (đặt WEBCHAT_SHOW=1 rồi khởi động lại để hiện cửa sổ và xem)."
         )
+        try:                                                   # lỗi AI web #95 (25/11/2026) không cho biết trang đang hiện gì: ghi vào dòng Chẩn đoán của bảng lỗi
+            cd = chat_web._eval(cdp, sid, _js(_CHAN_DOAN_TRANG))
+            if isinstance(cd, str) and cd:
+                e.chan_doan = cd
+        except Exception:
+            pass
+        raise e
     if not signed_in(st):
         raise MetaWebError(f"Chưa đăng nhập {LABEL} hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại.")
     return st
@@ -729,8 +751,13 @@ def _loi_chu(phan: str, done, yen: int, dang_viet: bool, tai_lai: bool) -> str:
     rồi đứng (trang vẫn coi là đang viết) và viết xong nhưng sai định dạng. Hai trường hợp đầu có chữ "không phản hồi" nên bảng lỗi AI web xếp vào loại câu trả lời."""
     tom = chat_web.tom_tat_tra_loi(phan, getattr(done, "can", None), getattr(done, "dem", None))
     sau = " kể cả sau khi tải lại đoạn chat" if tai_lai else ""
-    if not phan.strip():
+    gon = _bo_giao_dien(phan)
+    if not gon:          # lỗi AI web #94: phần mới chỉ là "Hôm nay Hỏi Meta AI... Tức thì" (nhóm ngày ở thanh bên, ô nhập trống) từng bị báo "sai định dạng"
+        if dang_viet:
+            return f"{LABEL} không phản hồi: trang còn báo đang viết (nút Dừng) nhưng chưa có chữ nào, đứng yên {yen} giây{sau}."
         return f"{LABEL} không phản hồi: trang chỉ có tin vừa gửi, đứng yên {yen} giây{sau}."
+    if _meta_bao_loi(gon):
+        return f"{LABEL} báo lỗi thay cho câu trả lời: “{gon}” (lỗi phía máy chủ Meta)."
     if dang_viet:
         return f"{LABEL} viết dở rồi không phản hồi tiếp: chữ đứng yên {yen} giây{sau} ({tom})."
     return f"{LABEL} trả lời sai định dạng ({tom})."
@@ -949,6 +976,26 @@ GEN_TAI_LAI_SAU = 45.0     # giây không thấy câu trả lời nào (trang ch
 GEN_TAI_LAI_TOI_DA = 3     # số lần tải lại tối đa trong một lượt
 # Chữ giao diện nằm sau tin cuối trong `innerText` (nhóm ngày ở thanh bên, chữ mờ của ô nhập, chế độ trả lời): không phải câu trả lời của Meta AI (lỗi AI web #72, #73)
 _CUOI_GIAO_DIEN = re.compile(r"(?:\s*(?:Hôm nay|Hôm qua|Hỏi Meta AI(?:\.\.\.|…)?|Ask Meta AI(?:\.\.\.|…)?|Tức thì|Today|Yesterday|Instant))+\s*$")
+# Nhóm ngày của thanh bên ĐỨNG TRƯỚC câu trả lời (đoạn chat vừa được đẩy lên nhóm "Hôm nay"): lỗi AI web #98, chữ trích là “Hôm nay Đã xảy ra lỗi. Vui lòng thử lại.”
+_DAU_GIAO_DIEN = re.compile(r"^\s*(?:(?:Hôm nay|Hôm qua|Today|Yesterday)\s+)+")
+# Câu Meta AI tự báo lỗi thay cho câu trả lời (lỗi AI web #98: “Đã xảy ra lỗi. Vui lòng thử lại.”, gặp 3 lần 24 đến 25/11/2026 khi tạo ảnh bìa). Chỉ xét câu NGẮN
+# (`LOI_META_DAI_TOI_DA`), và KHÔNG nhận "vui lòng thử lại" đứng một mình: lời từ chối kiểu "không thể sửa ảnh này, vui lòng thử lại với ảnh khác" vẫn là trả lời bằng chữ.
+_LOI_META_RE = re.compile(r"đã xảy ra lỗi|đã có lỗi xảy ra|có lỗi xảy ra|something went wrong|an error occurred", re.I)
+LOI_META_DAI_TOI_DA = 160
+GEN_THU_LAI_LOI_META = 1   # Meta tự báo lỗi khi tạo ảnh: thử lại chừng này lần ở đoạn chat MỚI (Meta tự bảo "Vui lòng thử lại"; mỗi lần ~1 phút)
+GEN_NGHI_THU_LAI = 5.0     # giây nghỉ trước lần thử lại đó
+
+
+def _bo_giao_dien(text: str) -> str:
+    """Bỏ chữ giao diện ở đầu và cuối (nhóm ngày ở thanh bên, chữ mờ của ô nhập, chế độ trả lời), gộp khoảng trắng."""
+    return " ".join(_CUOI_GIAO_DIEN.sub("", _DAU_GIAO_DIEN.sub("", str(text or ""))).split())
+
+
+def _meta_bao_loi(gon: str) -> bool:
+    """`gon` (đã bỏ chữ giao diện) là câu Meta AI tự báo lỗi, không phải câu trả lời."""
+    return 0 < len(gon) <= LOI_META_DAI_TOI_DA and bool(_LOI_META_RE.search(gon))
+
+
 _IMG_SCRIPT = """(() => {
   const subido = __TEN__;
   const tatca = [...document.querySelectorAll('img')];
@@ -1004,14 +1051,28 @@ def _chu_tra_loi(text: str, prompt: str, chac: bool = False) -> str:
     """Chữ Meta AI thật sự trả lời: phần sau tin vừa gửi, đã bỏ chữ giao diện ở cuối. Rỗng = Meta AI CHƯA trả lời (lỗi AI web #72, #73: đuôi lời nhờ cộng "Hôm nay Hỏi Meta AI... Tức thì"
     từng bị báo là "trả lời bằng chữ"). `chac`: trang vừa tải lại, chưa thấy tin vừa gửi thì coi như chưa có câu trả lời (xem `_phan_moi`)."""
     phan = _phan_moi("", unicodedata.normalize("NFC", str(text or "")), unicodedata.normalize("NFC", prompt), chac=chac)
-    return " ".join(_CUOI_GIAO_DIEN.sub("", phan).split())
+    return _bo_giao_dien(phan)
 
 
 @theo_doi("meta", "tạo ảnh bìa")
 def generate_cover(src: Path | None, dst: Path, prompt: str, key: str | None = None) -> None:
     # `src` = None: tạo ảnh từ chữ, không đính ảnh gốc (tab Nội dung)
     """Gửi ảnh `src` và lời nhờ `prompt` cho Meta AI (cuộc trò chuyện MỚI), lưu ảnh nhận được ra `dst` (JPEG). Cùng chữ ký với `gemini_web.generate_cover` để nối
-    làm dự phòng; `key` không dùng (không có cách lấy lại ảnh của lượt treo). Ném MetaWebError khi lỗi (chưa đăng nhập, không nhận ảnh, từ chối, hết giờ)."""
+    làm dự phòng; `key` không dùng (không có cách lấy lại ảnh của lượt treo). Ném MetaWebError khi lỗi (chưa đăng nhập, không nhận ảnh, từ chối, hết giờ).
+    Meta tự báo lỗi ("Đã xảy ra lỗi. Vui lòng thử lại.", lỗi AI web #98) thì thử lại `GEN_THU_LAI_LOI_META` lần ở đoạn chat mới rồi mới ném `MetaLoiPhiaMeta`."""
+    for lan in range(GEN_THU_LAI_LOI_META + 1):
+        try:
+            return _tao_anh_mot_luot(src, dst, prompt, key)
+        except MetaLoiPhiaMeta as e:
+            if lan >= GEN_THU_LAI_LOI_META:
+                loi = MetaLoiPhiaMeta(f"{e} Đã thử lại {lan} lần ở đoạn chat mới." if lan else str(e))
+                _set_last(False, str(loi))
+                raise loi from None
+            time.sleep(GEN_NGHI_THU_LAI)
+
+
+def _tao_anh_mot_luot(src: Path | None, dst: Path, prompt: str, key: str | None = None) -> None:
+    """Một lượt của `generate_cover`: mở đoạn chat MỚI, gửi, chờ ảnh."""
     with _login_lock:
         if _login["state"] == "waiting":
             raise MetaWebError(f"Đang mở cửa sổ đăng nhập {LABEL}, hãy hoàn tất hoặc huỷ trước.")
@@ -1094,6 +1155,8 @@ def generate_cover(src: Path | None, dst: Path, prompt: str, key: str | None = N
                 continue
             if not st.get("stop") and now - t_gui >= GEN_KHONG_ANH_SAU and now - text_doi >= GEN_SETTLE and str(st.get("path") or "").startswith("/prompt"):
                 gon = _chu_tra_loi(st.get("text"), prompt, chac=da_mo or so_tai_lai > 0)
+                if gon and _meta_bao_loi(gon):
+                    raise MetaLoiPhiaMeta(f"{LABEL} báo lỗi thay vì tạo ảnh: “{gon}” (lỗi phía máy chủ Meta).")
                 if gon:
                     raise MetaWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{gon[-220:]}”")
                 duong_dan = str(st.get("path") or "")     # chưa có câu trả lời nào: trang có thể không tự cập nhật kết quả, tải lại đúng đoạn chat này

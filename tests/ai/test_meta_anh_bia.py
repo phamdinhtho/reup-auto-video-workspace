@@ -8,7 +8,7 @@ from unittest import mock
 
 from PIL import Image
 
-from backend.ai.services import meta_web
+from backend.ai.services import loi_ai_web, meta_web
 
 
 def _anh(thu_muc: Path) -> Path:
@@ -295,6 +295,42 @@ class GenerateCoverTest(unittest.TestCase):
             meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
         self.assertIn("trả lời bằng chữ: “Mình không thể sửa ảnh này.”", str(cm.exception))
         self.assertEqual(self.dieu_huong, [])
+
+    # Lỗi AI web #98 (gặp 3 lần 24 đến 25/11/2026, chữ trích “Hôm nay Đã xảy ra lỗi. Vui lòng thử lại.”): Meta tự báo lỗi thay vì tạo ảnh
+    TRANG_META_BAO_LOI = ("FRAME: keep this 9:16 portrait frame. Reply with only the edited image.\nHôm nay\nĐã xảy ra lỗi. Vui lòng thử lại.\n"
+                          "Hỏi Meta AI...\nTức thì")
+
+    def test_meta_tu_bao_loi_thi_thu_lai_mot_lan_o_doan_chat_moi(self):
+        self.trang.update(path=self.CHAT_MOI, text=self.TRANG_META_BAO_LOI)
+        mo = []
+
+        def mo_chat(cdp, sid, url=None, force_new=False):
+            mo.append(force_new)
+            if len(mo) == 2:                                        # lần thử lại: đoạn chat mới ra ảnh
+                self.trang.update(text="", imgs=[self._anh_ket_qua()])
+        meta_web._open_chat.side_effect = mo_chat
+        meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
+        self.assertEqual(mo, [True, True], "mỗi lần thử là một đoạn chat MỚI")
+        self.assertEqual(len(self.da_gui), 2)
+        self.luu.assert_called_once()
+        self.assertTrue(meta_web._last["ok"])
+        self.assertFalse(meta_web._browser_lock.locked())
+
+    def test_meta_bao_loi_ca_lan_thu_lai_thi_bao_loi_phia_meta_va_bang_loi_khong_ghi(self):
+        self.trang.update(path=self.CHAT_MOI, text=self.TRANG_META_BAO_LOI)
+        with mock.patch.object(loi_ai_web, "ghi_loi") as ghi:
+            with self.assertRaises(meta_web.MetaLoiPhiaMeta) as cm:
+                meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
+        loi = str(cm.exception)
+        self.assertIn("báo lỗi thay vì tạo ảnh: “Đã xảy ra lỗi. Vui lòng thử lại.”", loi, "không còn chữ giao diện “Hôm nay” ở đầu đoạn trích")
+        self.assertIn("Đã thử lại 1 lần ở đoạn chat mới", loi)
+        self.assertNotIn("trả lời bằng chữ", loi)
+        self.assertEqual(meta_web._open_chat.call_count, 1 + meta_web.GEN_THU_LAI_LOI_META)
+        self.assertIsNone(loi_ai_web.phan_loai(cm.exception))
+        ghi.assert_called_once()                                    # `theo_doi` vẫn gọi ghi_loi; chính ghi_loi bỏ qua nhờ phan_loai = None
+        self.luu.assert_not_called()
+        self.assertFalse(meta_web._last["ok"])
+        self.assertFalse(meta_web._browser_lock.locked())
 
     def test_dang_dang_nhap_thi_khong_mo_trinh_duyet(self):
         with mock.patch.dict(meta_web._login, {"state": "waiting"}):

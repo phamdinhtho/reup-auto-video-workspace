@@ -37,6 +37,9 @@ _BO_QUA_TEN_LOP = ("hethanmuc", "hetluot", "pending", "tuchoi")   # tuchoi: AI t
 _BO_QUA_CAU = (
     "hết lượt", "hết hạn mức", "đang nghỉ", "đang bận", "đang mở cửa sổ đăng nhập", "chưa đăng nhập", "phiên đã hết hạn",
     "đã huỷ", "đã hủy", "bị huỷ", "bị hủy", "tạm dừng", "cancel",
+    # AI tự báo lỗi của máy chủ nó thay cho câu trả lời (Meta "Đã xảy ra lỗi. Vui lòng thử lại.", Gemini "I seem to be encountering an error", lỗi #98, #99),
+    # sau khi đã thử lại ở cuộc trò chuyện mới: như Qwen quá tải ("đang bận"), sửa code không giúp được
+    "lỗi phía máy chủ",
 )
 _GIAO_DIEN = ("giao diện", "không thấy ô chat", "không thấy nút", "không đặt được con trỏ", "không gõ được",
               "không tìm thấy nút", "không tìm thấy ô", "không bấm được", "không dán được", "selector", "phần tử")
