@@ -1,6 +1,9 @@
 // Kho video: video gốc / thành phẩm / đã Hoàn thành / đã loại bỏ, lọc theo nền tảng, kênh, trạng thái xử lý.
 // Thao tác chi tiết trên từng video (xem, sửa, loại bỏ, đăng tay) vẫn ở trang Kho của giao diện cũ.
 import { useDeferredValue, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { del, post } from "@/lib/api";
+import { useConfirm, useToast } from "@/components/ui/feedback";
 import { Link } from "react-router";
 import { Archive, ExternalLink, Film, ListChecks, Scissors, Search } from "lucide-react";
 import { useKho } from "@/api/queries";
@@ -31,12 +34,15 @@ const PUB: Record<string, { nhan: string; tone: Tone }> = {
   error: { nhan: "Đăng lỗi", tone: "err" },
 };
 
-function TheVideo({ m, tab }: { m: MucKho; tab: TabKho }) {
+function TheVideo({ m, tab, chon, onChon }: { m: MucKho; tab: TabKho; chon: boolean; onChon: (on: boolean) => void }) {
   const [anhLoi, setAnhLoi] = useState(false);
   const f = m.flow ? FLOW[m.flow.status] : null;
   const p = m.publish ? PUB[m.publish.status] : null;
   return (
-    <Card as="article" className="group flex flex-col overflow-hidden transition-colors hover:border-line-strong">
+    <Card as="article" className={cn("group relative flex flex-col overflow-hidden transition-colors hover:border-line-strong", chon && "border-accent/60 ring-1 ring-accent/30")}>
+      <label className="absolute top-1.5 right-1.5 z-10 flex size-6 items-center justify-center rounded-md bg-black/60" title="Chọn để thao tác hàng loạt">
+        <input type="checkbox" className="accent-[var(--btn)]" checked={chon} onChange={(e) => onChon(e.target.checked)} aria-label={`Chọn ${m.title}`} />
+      </label>
       <a href={legacy(`library.html?open=${m.id}`)} target="_blank" rel="noreferrer" className="relative block aspect-video bg-[#0a0a0b]">
         {m.has_thumb && !anhLoi ? (
           <img src={`/api/library/${encodeURIComponent(m.id)}/thumb`} alt="" loading="lazy" onError={() => setAnhLoi(true)} className="size-full object-contain" />
@@ -62,13 +68,13 @@ function TheVideo({ m, tab }: { m: MucKho; tab: TabKho }) {
           <span className="so ml-auto text-[11px] text-subtle">{dungLuong(m.size)}</span>
         </div>
         <div className="flex items-center gap-1.5 text-[11px] text-subtle">
-          <span>Thêm {gio(m.added_at)}</span>
-          <Link to={`/chinh-sua?lib=${m.id}`} className="ml-auto inline-flex items-center gap-1 text-muted hover:text-accent">
+          <span className="truncate">Thêm {gio(m.added_at)}</span>
+          <Link to={`/chinh-sua?lib=${m.id}`} className="ml-auto inline-flex items-center gap-1 whitespace-nowrap text-muted hover:text-accent">
             <Scissors className="size-3" /> Sửa
           </Link>
           {tab === "source" && m.flow && (
             <Link to={`/ket-qua?id=${m.id}`} className="inline-flex items-center gap-1 text-muted hover:text-accent">
-              <ListChecks className="size-3" /> Các bước
+              <ListChecks className="size-3" /> Bước
             </Link>
           )}
         </div>
@@ -87,10 +93,87 @@ export function Kho() {
   const [sort, setSort] = useState("");
   const [limit, setLimit] = useState(48);
   const kho = useKho({ tab, q, platform, channel, status: tab === "source" ? status : "", sort, limit });
+  const [chon, setChon] = useState<Set<string>>(new Set());
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const ids = [...chon];
+  const lam = async (fn: () => Promise<unknown>, ok: string) => {
+    try {
+      await fn();
+      toast(ok, "ok");
+      setChon(new Set());
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "err");
+    }
+    for (const k of ["kho", "tang", "ket-qua", "dieu-phoi"]) qc.invalidateQueries({ queryKey: [k] });
+  };
+  const thanhChon = chon.size > 0 && (
+    <div className="sticky top-[60px] z-20 mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-accent/40 bg-surface px-3 py-2">
+      <span className="text-[12.5px]">Đã chọn {chon.size}</span>
+      <Button size="xs" variant="ghost" onClick={() => setChon(new Set((kho.data?.items ?? []).map((m) => m.id)))}>
+        Chọn cả trang
+      </Button>
+      {tab === "source" && (
+        <>
+          <Link to={`/chay-thu-cong`} className="inline-flex h-7 items-center rounded-md border border-line px-2 text-[12px] text-muted hover:text-fg">
+            Xử lý ở Chạy thủ công
+          </Link>
+          <Button
+            size="xs"
+            variant="danger"
+            onClick={async () =>
+              (await confirm({ title: `Loại bỏ ${chon.size} video gốc?`, body: "Xoá file video và dữ liệu đã xử lý, GIỮ link để lịch lấy video không tải lại. Video đang xử lý, đã có thành phẩm thì server bỏ qua. Khôi phục được ở tab Loại bỏ (tải lại từ link).", confirm: "Loại bỏ", danger: true })) &&
+              lam(() => post("/api/library/exclude", { item_ids: ids }), "Đã loại bỏ")
+            }
+          >
+            Loại bỏ
+          </Button>
+        </>
+      )}
+      {tab === "excluded" && (
+        <Button size="xs" onClick={async () => (await confirm({ title: `Khôi phục ${chon.size} video?`, body: "Xoá hồ sơ giữ chỗ để lịch / lưu link lưu lại được (video tải lại từ link).", confirm: "Khôi phục" })) && lam(() => post("/api/library/restore-excluded", { item_ids: ids }), "Đã khôi phục")}>
+          Khôi phục
+        </Button>
+      )}
+      {tab === "product" && (
+        <Button
+          size="xs"
+          variant="danger"
+          onClick={async () =>
+            (await confirm({ title: `Xoá ${chon.size} thành phẩm?`, body: "Xoá file thành phẩm và ảnh bìa; video gốc giữ nguyên. Bài đã đăng trên nền tảng KHÔNG bị xoá theo. Thành phẩm đang chờ / đang đăng thì server từ chối.", confirm: "Xoá thành phẩm", danger: true, typeToConfirm: "XOÁ" })) &&
+            lam(async () => {
+              const loi: string[] = [];
+              for (const id of ids) await del(`/api/library/${encodeURIComponent(id)}`).catch((e) => loi.push(e.message));
+              if (loi.length) throw new Error(`${ids.length - loi.length}/${ids.length} đã xoá. ${loi[0]}`);
+            }, "Đã xoá thành phẩm")
+          }
+        >
+          Xoá thành phẩm
+        </Button>
+      )}
+      {tab === "completed" && (
+        <Button
+          size="xs"
+          variant="danger"
+          onClick={async () =>
+            (await confirm({ title: `Dọn ${chon.size} video đã Hoàn thành?`, body: "Xoá file (video gốc và thành phẩm), GIỮ link để lấy video sau không tải lại. Không hoàn tác được; server kiểm lại từng mã còn đủ điều kiện.", confirm: "Dọn dẹp", danger: true })) &&
+            lam(() => post("/api/library/cleanup-completed", { item_ids: ids }), "Đã dọn")
+          }
+        >
+          Dọn dẹp
+        </Button>
+      )}
+      <Button size="xs" variant="ghost" className="ml-auto" onClick={() => setChon(new Set())}>
+        Bỏ chọn
+      </Button>
+    </div>
+  );
   const d = kho.data;
   const dem = d?.counts ?? {};
   const sc = d?.status_counts ?? {};
   const doiTab = (t: TabKho) => {
+    setChon(new Set());
     setTab(t);
     setStatus("");
     setLimit(48);
@@ -172,9 +255,10 @@ export function Kho() {
         </Card>
       ) : (
         <>
+          {thanhChon}
           <div className={cn("grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6", kho.isPlaceholderData && "opacity-70")}>
             {d.items.map((m) => (
-              <TheVideo key={m.id} m={m} tab={tab} />
+              <TheVideo key={m.id} m={m} tab={tab} chon={chon.has(m.id)} onChon={(on) => { const x = new Set(chon); if (on) x.add(m.id); else x.delete(m.id); setChon(x); }} />
             ))}
           </div>
           {d.has_more && (

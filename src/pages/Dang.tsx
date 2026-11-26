@@ -1,13 +1,17 @@
 // Đăng & nơi đăng: đăng nhập từng nền tảng, các nơi đăng đã lưu, hàng đợi đăng bằng trình duyệt và việc đăng tự động của tầng Studio.
 import { useState } from "react";
-import { CircleStop, ExternalLink, Send, ShieldAlert, UploadCloud } from "lucide-react";
+import { Link } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { CircleStop, ExternalLink, LogIn, Plus, RefreshCw, Send, ShieldAlert, Trash2, UploadCloud } from "lucide-react";
+import { del, enc, post } from "@/lib/api";
 import { useDang, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { NoiDang, ViecDang, ViecLich } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { legacy } from "@/lib/env";
-import { gio, ngayGio, so, tuongDoi } from "@/lib/format";
-import { Badge, Button, Card, CardHeader, Dot, Empty, LinkButton, PageHeader, SkeletonRows } from "@/components/ui/core";
+import { ngayGio, so, tuongDoi } from "@/lib/format";
+import { Badge, Button, Card, CardHeader, Dot, Empty, IconButton, LinkButton, PageHeader, SkeletonRows } from "@/components/ui/core";
+import { useConfirm, useToast } from "@/components/ui/feedback";
 import type { Tone } from "@/components/ui/tone";
 import { DongViec } from "@/features/DongViec";
 import { HopThoaiViec } from "@/features/HopThoaiViec";
@@ -68,7 +72,68 @@ function DongViecDang({ v }: { v: ViecDang }) {
   );
 }
 
+function ThemNoiDang({ onXong }: { onXong: () => void }) {
+  const toast = useToast();
+  const [f, setF] = useState<{ nen_tang: "youtube" | "facebook" | "tiktok"; loai: "page" | "ca_nhan"; url: string; ten: string }>({ nen_tang: "youtube", loai: "page", url: "", ten: "" });
+  const [dang, setDang] = useState(false);
+  const canLink = !(f.nen_tang === "facebook" && f.loai === "ca_nhan");
+  const goiY = f.nen_tang === "youtube" ? "https://studio.youtube.com/channel/UC..." : f.nen_tang === "tiktok" ? "https://www.tiktok.com/@ten-kenh" : "Link Meta Business Suite có asset_id=...";
+  return (
+    <form
+      className="space-y-2 border-t border-line px-4 py-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setDang(true);
+        try {
+          await post("/api/dang/dich", { nen_tang: f.nen_tang, ten: f.ten.trim(), url: canLink ? f.url.trim() : "", loai: f.nen_tang === "facebook" ? f.loai : null });
+          toast("Đã lưu nơi đăng", "ok");
+          setF({ ...f, url: "", ten: "" });
+          onXong();
+        } catch (er) {
+          toast(er instanceof Error ? er.message : String(er), "err");
+        }
+        setDang(false);
+      }}
+    >
+      <div className="nhan-nho">Thêm nơi đăng</div>
+      <div className="flex gap-2">
+        <select className="o-nhap-nho" value={f.nen_tang} onChange={(e) => setF({ ...f, nen_tang: e.target.value as typeof f.nen_tang })}>
+          <option value="youtube">YouTube</option>
+          <option value="facebook">Facebook</option>
+          <option value="tiktok">TikTok</option>
+        </select>
+        {f.nen_tang === "facebook" && (
+          <select className="o-nhap-nho" value={f.loai} onChange={(e) => setF({ ...f, loai: e.target.value as typeof f.loai })}>
+            <option value="page">Page</option>
+            <option value="ca_nhan">Tài khoản cá nhân</option>
+          </select>
+        )}
+        <input className="o-nhap-nho min-w-0 flex-1" placeholder="Tên gợi nhớ (tuỳ chọn)" value={f.ten} maxLength={80} onChange={(e) => setF({ ...f, ten: e.target.value })} />
+      </div>
+      {canLink && <input className="o-nhap-nho w-full" placeholder={goiY} value={f.url} maxLength={400} onChange={(e) => setF({ ...f, url: e.target.value })} />}
+      <div className="flex items-center gap-2">
+        <span className="text-[11.5px] text-subtle">Video đăng lên tài khoản đang đăng nhập của nền tảng đó.</span>
+        <Button type="submit" size="xs" variant="primary" className="ml-auto" icon={<Plus className="size-3" />} loading={dang} disabled={canLink && !f.url.trim().toLowerCase().startsWith("https://")}>
+          Lưu nơi đăng
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 export function Dang() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const lam = async (fn: () => Promise<unknown>, ok: string) => {
+    try {
+      await fn();
+      toast(ok, "ok");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "err");
+    }
+    qc.invalidateQueries({ queryKey: ["dang"] });
+  };
   const dang = useDang();
   const tang = useTang();
   const [hop, setHop] = useState<{ viec?: ViecLich | null } | null>(null);
@@ -90,12 +155,12 @@ export function Dang() {
         sub="Khâu cuối của dây chuyền. Đăng công khai khó thu hồi: việc đăng tự động chỉ chạy với nơi đăng bạn đã chọn, mỗi lần tối đa vài video."
         actions={
           <>
-            <LinkButton href={legacy("reels.html")} icon={<UploadCloud className="size-3.5" />} className="h-9 px-3 text-[13px]">
-              Đăng tay (Reels)
-            </LinkButton>
-            <LinkButton href={legacy("noi-dang.html")} icon={<ExternalLink className="size-3.5" />} className="h-9 px-3 text-[13px]">
-              Quản lý nơi đăng
-            </LinkButton>
+            <Link to="/reels" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong">
+              <UploadCloud className="size-3.5" /> Đăng tay (Reels)
+            </Link>
+            <a href={legacy("noi-dang.html")} target="_blank" rel="noreferrer" className="text-[12px] text-subtle hover:text-muted">
+              Bản cũ
+            </a>
           </>
         }
       />
@@ -112,9 +177,20 @@ export function Dang() {
                   {ok ? "Đã đăng nhập" : "Chưa đăng nhập"}
                 </Badge>
               </div>
-              <p className="mt-2 text-[12px] text-muted">{ok ? `Đăng nhập lúc ${ngayGio(n.dang_nhap_luc)}` : "Đăng nhập ở trang Nơi đăng trước khi bật việc đăng."}</p>
+              <p className="mt-2 text-[12px] text-muted">{ok ? `Đăng nhập lúc ${ngayGio(n.dang_nhap_luc)}` : "Cần đăng nhập trước khi bật việc đăng."}</p>
               {n.dang_nhap?.message && <p className="mt-1 text-[11.5px] text-subtle">{n.dang_nhap.message}</p>}
-              <p className="mt-2 text-[12px] text-subtle">{so((d?.dich ?? []).filter((x) => x.nen_tang === k).length)} nơi đăng</p>
+              <div className="mt-2 flex items-center gap-2">
+                <span className="text-[12px] text-subtle">{so((d?.dich ?? []).filter((x) => x.nen_tang === k).length)} nơi đăng</span>
+                {n.dang_nhap?.state === "waiting" ? (
+                  <Button size="xs" variant="danger" className="ml-auto" onClick={() => lam(() => post(`/api/dang/dang-nhap/${k}/huy`), "Đã huỷ đăng nhập")}>
+                    Huỷ đăng nhập
+                  </Button>
+                ) : (
+                  <Button size="xs" className="ml-auto" icon={<LogIn className="size-3" />} onClick={() => lam(() => post(`/api/dang/dang-nhap/${k}`), "Đã mở cửa sổ đăng nhập trên máy chạy AutoReup (dùng tài khoản phụ)")}>
+                    {ok ? "Đăng nhập lại" : "Đăng nhập"}
+                  </Button>
+                )}
+              </div>
             </Card>
           );
         })}
@@ -171,7 +247,16 @@ export function Dang() {
                           <div className="truncate text-[13px] font-medium">{n.ten}</div>
                           {n.ten_kenh && n.ten_kenh !== n.ten && <div className="truncate text-[11.5px] text-subtle">{n.ten_kenh}</div>}
                         </div>
-                        {n.anh_luc ? <span className="text-[11px] text-subtle">{gio(n.anh_luc)}</span> : null}
+                        <IconButton label="Lấy lại tên và logo" onClick={() => lam(() => post(`/api/dang/dich/${enc(n.id)}/thong-tin`), "Đang lấy tên và logo (mở trình duyệt ẩn)")}>
+                          <RefreshCw className="size-3.5" />
+                        </IconButton>
+                        <IconButton
+                          label="Xoá nơi đăng"
+                          className="hover:text-err"
+                          onClick={async () => (await confirm({ title: `Xoá nơi đăng «${n.ten}»?`, body: "Việc đăng tự động đang chọn nơi này sẽ không đăng được lên đây nữa. Bài đã đăng không bị ảnh hưởng.", confirm: "Xoá", danger: true })) && lam(() => del(`/api/dang/dich/${enc(n.id)}`), "Đã xoá nơi đăng")}
+                        >
+                          <Trash2 className="size-3.5" />
+                        </IconButton>
                       </li>
                     ))}
                   </ul>
@@ -179,6 +264,7 @@ export function Dang() {
               ))}
             </div>
           )}
+          <ThemNoiDang onXong={() => qc.invalidateQueries({ queryKey: ["dang"] })} />
         </Card>
       </div>
       <HopThoaiViec open={!!hop} onClose={() => setHop(null)} tang="studio" viec={hop?.viec} />

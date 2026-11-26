@@ -32,13 +32,25 @@ Biến môi trường (xem `.env.example`): `AUTOREUP_API` (địa chỉ AutoReu
 | Dây chuyền khép kín | `/day-chuyen` | Bảng quy trình lớn × 3 khâu; ngăn chi tiết từng khâu (lý do, gợi ý sửa, việc lịch); **Khép kín dây chuyền**: tạo / bật đúng các việc lịch còn thiếu |
 | Việc lịch | `/lich?tang=luu_tru\|xu_ly\|studio` | Việc lịch theo 3 tầng: bật / tắt, chạy ngay, sửa, xoá, khung giờ, lịch sử chạy |
 | Kết quả video | `/ket-qua?id=&nhom=&qt=` | Mỗi video gốc: dòng thời gian từng bước (bước con, thời gian, lỗi), làm lại bước, thành phẩm vào được hàng chờ đăng chưa, duyệt tay |
-| Kho video | `/kho` | Video gốc / thành phẩm / Hoàn thành / Loại bỏ, lọc nền tảng, kênh, trạng thái |
-| Đăng & nơi đăng | `/dang` | Đăng nhập từng nền tảng, việc đăng tự động, hàng đợi đăng bằng trình duyệt (dừng việc), nơi đăng đã lưu |
+| Tải video | `/tai-video?url=` | Lấy thông tin link, tải qua server đúng tên file (tiêu đề chữ Hán tự dịch), video tách hình/tiếng, các bản tiếng, lưu Kho tự động hoặc bằng link tải xuống |
+| Khám phá | `/kham-pha` | Tìm theo chủ đề (YouTube Việt Nam, Bilibili Trung Quốc), dịch tiêu đề, xem trước bằng trình phát nhúng, lưu vào Kho, lưu kênh |
+| Kênh đã lưu | `/kenh?id=` | Thêm kênh từ link kênh hoặc link video, video của kênh (mới / lượt xem / lượt lưu, theo năm), chọn nhiều để lưu, lưu N video mới nhất / lấy thêm video cũ có tiến độ và huỷ, dịch tên, xoá |
+| Kho video | `/kho` | Video gốc / thành phẩm / Hoàn thành / Loại bỏ, lọc; chọn nhiều để loại bỏ, khôi phục, xoá thành phẩm, dọn video Hoàn thành |
+| Kết quả video | `/ket-qua?id=&nhom=&qt=` | Mỗi video gốc: dòng thời gian từng bước (bước con, thời gian, lỗi), làm lại bước, thành phẩm vào được hàng chờ đăng chưa, duyệt tay |
+| Cấu hình quy trình | `/quy-trinh?sua=` | Danh sách quy trình (bật lịch, chạy / huỷ, bước từng video, video sẽ chạy, lịch sử), tạo theo loại, sửa mọi tuỳ chọn (kèm mục JSON nâng cao), xoá |
+| Chạy thủ công | `/chay-thu-cong?tab=bai` | Xử lý ngay các video chọn từ Kho bằng một quy trình có sẵn (cùng logic chạy theo lịch); Reup bài đăng ảnh + chữ YouTube → Facebook |
+| Chỉnh sửa video | `/chinh-sua?lib=` | Nguồn từ Kho hoặc file tải lên; cắt đoạn, vẽ vùng che bằng chuột, khung 9:16 / 16:9 / 1:1, logo, watermark, chia phần, xuất có tiến độ, lưu thành phẩm vào Kho |
+| Đăng & nơi đăng | `/dang` | Đăng nhập từng nền tảng, thêm / làm mới / xoá nơi đăng, việc đăng tự động, hàng đợi đăng bằng trình duyệt (dừng việc) |
+| Reels · đăng tay | `/reels` | Chọn nơi đăng mỗi nền tảng, chọn thành phẩm đủ điều kiện, đăng thật (gõ ĐĂNG) hoặc chạy thử |
+| Nội dung | `/noi-dung?tab=&page=` | Kế hoạch bài đăng cho từng Page: bài theo ngày, viết / tạo ảnh hàng loạt, hộp thoại bài (sửa chữ, ảnh, phiên bản, đăng Facebook), Page, Prompt, Kết nối & lịch, Nhật ký |
 | AI & hệ thống | `/he-thong` | Từng AI (vai trò, đăng nhập, lần gọi, đang nghỉ), máy và công cụ, trình duyệt dùng chung, sao lưu CSDL, lỗi gần đây |
+| AI dịch | `/ai?tab=` | Thứ tự dịch (bật/tắt, dịch thử, Claude CLI), 6 AI web chat (đăng nhập, kiểm tra, dọn chat cũ), API key, nguồn lấy lời gốc |
+| Kiểm tra tính năng | `/kiem-tra` | Chạy thử mọi tính năng song song, so với lần trước, video mẫu từng nền tảng, sao chép báo cáo |
+| Nhật ký lỗi | `/nhat-ky?tab=ai` | Lỗi xử lý (lọc, tìm, sao chép chẩn đoán) và lỗi AI web chat (đã sửa / mở lại / xoá) |
 
 Thanh trên cùng của mọi trang là **trạng thái dây chuyền**: chờ xử lý → đang xử lý → chờ đăng → hoàn thành, số việc đang chạy, số việc cần chú ý, số AI sẵn sàng.
 
-Công cụ chưa chuyển sang React (tải video, khám phá, kênh đã lưu, cấu hình quy trình, chạy thủ công, chỉnh sửa, Reels, nội dung, AI dịch, kiểm tra tính năng, nhật ký) mở trang tương ứng của giao diện cũ ở tab mới (nhóm "Công cụ · giao diện cũ" ở thanh bên).
+**Còn ở giao diện cũ** (mở bằng link "Bản cũ" trên từng trang): tuỳ chọn tự do không cần quy trình, duyệt phụ đề tay, nhạc nền và ghép tiếng vào video khác (Chạy thủ công); phụ đề, timeline, theo dõi vật thể, khung cắt (Chỉnh sửa); khung demo vẽ vùng che của quy trình; nhập video Douyin bằng dấu trang (Khám phá); trình phát và thao tác từng video ở Kho (ảnh bìa Việt, chia / nối, đăng lại từng nơi, tab Link đã lưu, danh sách phát).
 
 ## An toàn
 

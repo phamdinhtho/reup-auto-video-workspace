@@ -104,7 +104,11 @@ export const useKho = (p: ThamSoKho) =>
   });
 
 export const useDang = () =>
-  useQuery({ queryKey: khoa.dang, queryFn: ({ signal }) => get<DangPhanHoi>("/api/dang", signal), refetchInterval: 10_000 });
+  useQuery({
+    queryKey: khoa.dang,
+    queryFn: ({ signal }) => get<DangPhanHoi>("/api/dang", signal),
+    refetchInterval: (q) => (Object.values(q.state.data?.nen_tang ?? {}).some((n) => n.dang_nhap?.state === "waiting") || (q.state.data?.viec ?? []).some((v) => v.trang_thai === "running") ? 2_000 : 10_000),
+  });
 
 export const useKenh = () =>
   useQuery({

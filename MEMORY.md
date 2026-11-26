@@ -24,3 +24,19 @@ Trình `features/KhepKin.tsx` dựng danh sách việc cần làm TỪ chẩn đ
 - **Bẫy kịch bản CDP:** hai cú `click()` trong CÙNG một lần `Runtime.evaluate` thì cú thứ hai chạy với closure cũ của React (state chưa vẽ lại); tách mỗi thao tác một bước có chờ.
 - Lần tải đầu của dev server Vite tối ưu thư viện (lucide-react...) rồi tải lại trang, nên ảnh chụp trang đầu tiên có thể còn khung "đang tải"; chụp lại là hết.
 - Toast nằm trong một `popover` (lớp trên cùng) và được hiện lại mỗi lần có toast mới, vì `<dialog>` mở bằng `showModal()` che mọi phần tử `z-index` thường.
+
+## Chuyển nốt mọi trang sang React (26/11/2026, cùng ngày)
+
+Người dùng: "chuyển tiếp các trang còn lại sang React". Đã chuyển: Tải video, Khám phá, Kênh đã lưu, Cấu hình quy trình, Chạy thủ công, Chỉnh sửa video, Reels, Nội dung, AI dịch, Kiểm tra tính năng, Nhật ký lỗi (kèm lỗi AI web); trang Đăng thêm quản lý nơi đăng, Kho thêm thao tác hàng loạt. Thanh bên không còn mục nào mở bản cũ.
+- **Cố ý chưa chuyển (dùng link "Bản cũ" trên trang):** Chạy thủ công kiểu tuỳ chọn tự do + duyệt phụ đề tay + nhạc nền + ghép tiếng (bản mới chạy video đã chọn bằng MỘT quy trình có sẵn: `POST /api/workflows/{id}/run {item_ids}`, cùng logic với chạy theo lịch); phụ đề / timeline / theo dõi vật thể / khung cắt của Chỉnh sửa; khung demo kéo thả vùng che của quy trình (bản mới sửa mọi trường qua form + mục JSON); dấu trang nhập Douyin; thao tác từng video ở Kho (trình phát, ảnh bìa Việt, chia / nối, đăng lại từng nơi, tab Link đã lưu, danh sách phát).
+- **Why:** các phần trên là trình soạn tương tác lớn (mỗi phần vài trăm tới cả nghìn dòng ở bản cũ), chuyển vội dễ sai hành vi đã chốt; việc thường ngày của dây chuyền đã đủ ở bản mới.
+- **How to apply:** chuyển tiếp phần nào thì đọc đúng file của bản cũ (`autoreup/public/js/...`) và `autoreup/public/AGENTS.md` trước, giữ nguyên quy tắc an toàn (xác nhận đăng công khai, không tự đăng lại sau "đã bấm Đăng").
+
+## Bẫy gặp khi chuyển đợt này (26/11/2026)
+
+- **`split` của mục Kho là "video lưu thành 2 file hình + tiếng riêng", KHÔNG phải "đã chia phần"** (đó là `split_into`, danh sách mã các phần). Từng hiểu nhầm làm Chạy thủ công ẩn hết video Bilibili chưa xử lý và Kho gắn nhãn "Đã chia phần" sai.
+- `GET /api/profiles/{id}/videos` chỉ nhận `limit` ≤ 24 (422 nếu lớn hơn).
+- Trạng thái việc đăng bằng trình duyệt (`/api/dang` `viec[].trang_thai`) là `queued` / `running` / `done` / `error`, không phải `cho` / `chay`.
+- Kéo chuột (vẽ vùng che) phải giữ trạng thái kéo ở `useRef`: pointermove / pointerup đến trước khi React vẽ lại thì đọc state cũ và mất vùng vừa vẽ (lộ ra khi thử bằng sự kiện giả qua CDP).
+- Vá file bằng heredoc / chuỗi JS trong bash làm mất dấu gạch chéo ngược của regex (`/^https:///` thành `/^https:///`, vỡ cú pháp JSX): sửa regex bằng công cụ Edit, hoặc tránh regex khi so tiền tố (`startsWith`).
+- Backend bận (quy trình đang dịch / dựng) thì `/api/tang/dieu-phoi` mất ~3 giây và `/api/workflows` (~570 KB vì kèm lịch sử) chậm hơn; ảnh chụp kiểm thử cần chờ 15 đến 20 giây, khung "đang tải" lúc đó không phải lỗi.
