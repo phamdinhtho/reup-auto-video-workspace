@@ -13,7 +13,7 @@ lỗi (trang chat lỗi, huỷ, lời đổi) chỉ làm bộ dịch dừng, ph�
 import os
 import threading
 
-from backend.ai.services import chat_web, chatgpt_web, dich_dai
+from backend.ai.services import chat_web, chatgpt_web, claude_code, dich_dai
 from backend.ai.services.dich import TRANSLATE_MAX_ITEMS, current_engine
 
 DICH_SOM = os.environ.get("DUB_DICH_SOM", "0") == "1"                    # tắt mặc định (xem đầu file)
@@ -135,14 +135,16 @@ class DichSom:
 
 def bat_dau(cfg: dict | None, so_dong: int, nho: dict | None, check=lambda: None) -> "DichSom | None":
     """Tạo bộ dịch sớm khi ĐỦ điều kiện, không thì None (việc dịch chạy y như trước). Điều kiện: bật `DUB_DICH_SOM`, có chỗ lưu, lời đủ dài để đi đường dịch dài (`translate_series`)
-    và ChatGPT là trình dịch đang dùng và sẵn sàng. `cfg` = {"target", "genre", "note", "video"}: PHẢI giống tham số mà bước dịch chính dùng, nếu không khoá không khớp."""
+    và Claude / ChatGPT / DeepSeek là trình dịch đang dùng và sẵn sàng. `cfg` = {"target", "genre", "note", "video"}: PHẢI giống tham số mà bước dịch chính dùng, nếu không khoá không khớp."""
     if not (DICH_SOM and cfg and cfg.get("target") and nho):
         return None
     if so_dong <= TRANSLATE_MAX_ITEMS:
         return None
     try:
         eng = current_engine()
-        if eng == "chatgpt" and chatgpt_web.van_ban_san_sang():
+        if eng == "claude" and claude_code.san_sang():          # Claude (Claude Code) đứng đầu chuỗi dịch từ 26/11/2026
+            pass
+        elif eng == "chatgpt" and chatgpt_web.van_ban_san_sang():
             pass
         elif eng == "webchat" and chat_web.enabled():
             pass

@@ -9,7 +9,8 @@ DeepSeek chỉ thấy chữ, không nghe được tiếng nên nhãn dựa vào 
 hỏng việc lồng tiếng: chỉ việc huỷ (`check()`) mới ném lỗi.
 
 **AI dự phòng (21/11/2026, người dùng: "DeepSeek đang hết hạn mức, cần học và gọi AI khác thay thế"):** trước đó chỉ DeepSeek, nên khi tài khoản hết lượt cả video 2446 dòng
-rơi về đoán theo dấu câu (phụ đề chữ Hán gần như không có `!`/`...`: 0/2446 dòng có biểu cảm). Nay thử theo `THU_TU_AI` = DeepSeek → ChatGPT → Meta AI → Grok → Qwen (chỉ AI
+rơi về đoán theo dấu câu (phụ đề chữ Hán gần như không có `!`/`...`: 0/2446 dòng có biểu cảm). Nay thử theo `THU_TU_AI` = Claude (Claude Code, từ 26/11/2026) → DeepSeek
+→ ChatGPT → Meta AI → Grok → Qwen (chỉ AI
 đang sẵn sàng, `ai_san_sang`, cùng cách xét với chuỗi dịch `dich.trinh_san_sang`): mỗi lô hỏi AI đầu còn dùng được, lỗi thì AI kế tiếp; một AI hỏng `STRIKES_MAX` lô liền hoặc
 báo HẾT LƯỢT thì bị bỏ cho phần còn lại của video; hết AI mới đoán theo dấu câu. Meta AI, Grok, Qwen đọc câu trả lời từ chữ của trang, có cả tin vừa gửi, nên dùng lời nhờ
 `_MAU_DONG` (dữ liệu là mảng JSON trên một dòng, không có ví dụ `số|nhãn` và không có chữ DONE) như dịch dự phòng ở `dich._translate_dong`."""
@@ -19,7 +20,7 @@ import json
 import os
 import re
 
-from backend.ai.services import chat_web, chatgpt_web, dich, grok_web, meta_web, qwen_web
+from backend.ai.services import chat_web, chatgpt_web, claude_code, dich, grok_web, meta_web, qwen_web
 from backend.ai.services.dich_dai import _retrying
 from backend.shared.trinh_duyet import trinh_duyet_chung
 
@@ -184,7 +185,8 @@ def _du_dong(answer: str, lo: int, hi: int) -> bool:
 
 
 # ---------------------------------------------------------------- chuỗi AI
-THU_TU_AI = ("webchat", "chatgpt", "meta", "grok", "qwen")      # DeepSeek vẫn đứng đầu như trước; các AI sau theo thứ tự dịch dự phòng (`dich.TRINH_WEB`)
+# Claude (Claude Code CLI, hạn mức gói Max, 26/11/2026) đứng ĐẦU: người dùng muốn tận dụng hạn mức gói; lỗi hay nghỉ vì hạn mức thì DeepSeek → ... làm như trước.
+THU_TU_AI = ("claude", "webchat", "chatgpt", "meta", "grok", "qwen")
 DOC_THEO_DONG = ("meta", "grok", "qwen")                         # đọc câu trả lời từ chữ của trang: lời nhờ `_MAU_DONG`
 RETRIES_DU_PHONG = 1                                             # Meta AI, Grok, Qwen: thử lại MỘT lần rồi chuyển AI kế (như `dich_dai.RETRIES_DU_PHONG`)
 _WEB_DONG = {"meta": meta_web, "grok": grok_web, "qwen": qwen_web}
@@ -213,6 +215,8 @@ def _la_het_luot(e: BaseException) -> bool:
 
 def _hoi_ai(trinh: str, prompt: str, done) -> str:
     """Gửi lời nhờ cho MỘT AI, trả chữ trả lời. Lỗi luôn thuộc họ `chat_web.WebChatError`."""
+    if trinh == "claude":
+        return claude_code.hoi(prompt, done)                                          # ClaudeCodeLoi ⊂ WebChatError, giữ dấu `het_luot`
     if trinh == "webchat":
         return chat_web.ask(prompt, done)
     if trinh == "chatgpt":
@@ -300,7 +304,7 @@ def gan_nhan(texts: list, boi_canh: str | None = None, the_loai: str | None = No
                     nhan = _retrying(lambda t=t: _hoi_lo(dong, boi_canh, the_loai, t), check,
                                      reset=None if t == "webchat" else (lambda: None),          # chỉ DeepSeek đóng cửa sổ để mở phiên mới (như trước)
                                      tien_do=lambda x, t=t: progress(f"gắn nhãn cảm xúc ({ten_ai(t)}): {x}", lo / n) if n else None,
-                                     **({"retries": RETRIES_DU_PHONG} if t in DOC_THEO_DONG else {}))
+                                     **({"retries": RETRIES_DU_PHONG} if t in DOC_THEO_DONG or t == "claude" else {}))
                 except chat_web.WebChatError as e:
                     nhan = None
                     stats["loi_ai"][t] = str(e)[:200]

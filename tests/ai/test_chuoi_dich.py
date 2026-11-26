@@ -11,7 +11,7 @@ from unittest import mock
 from fastapi import HTTPException
 
 from backend.ai.services import dich as tr
-from backend.ai.services import chatgpt_web, chat_web
+from backend.ai.services import chatgpt_web, chat_web, claude_code
 
 SECRET = "AIzaSyFAKE-SECRET-VALUE-1234567890"
 
@@ -23,6 +23,7 @@ class ChainTest(unittest.TestCase):
         self.patches = [
             mock.patch.object(tr, "AI_FILE", root / "translate.json"),
             mock.patch.object(chatgpt_web, "CONFIG_FILE", root / "chatgptweb.json"),
+            mock.patch.object(claude_code, "CONFIG_FILE", root / "claude_code.json"),
             mock.patch.dict(os.environ, {}, clear=False),
         ]
         for p in self.patches:
@@ -42,10 +43,11 @@ class ChainTest(unittest.TestCase):
         c = tr.translator_chain()
         return c["current"], {i["id"]: i for i in c["chain"]}
 
-    def test_order_is_chatgpt_webchat_meta_grok_qwen_api_and_google_is_gone(self):
-        # 16/11/2026 (người dùng: "loại bỏ Google translate luôn tôi chỉ có 1 đường làm việc qua AI thôi"); 20/11/2026 thêm Meta AI, Grok, Qwen trước API key
+    def test_order_is_claude_chatgpt_webchat_meta_grok_qwen_api_and_google_is_gone(self):
+        # 16/11/2026 (người dùng: "loại bỏ Google translate luôn tôi chỉ có 1 đường làm việc qua AI thôi"); 20/11/2026 thêm Meta AI, Grok, Qwen trước API key;
+        # 26/11/2026 Claude (Claude Code CLI, hạn mức gói) đứng đầu
         c = tr.translator_chain()
-        self.assertEqual([i["id"] for i in c["chain"]], ["chatgpt", "webchat", "meta", "grok", "qwen", "api"])
+        self.assertEqual([i["id"] for i in c["chain"]], ["claude", "chatgpt", "webchat", "meta", "grok", "qwen", "api"])
         self.assertFalse(hasattr(tr, "_translate_one"))
         self.assertFalse(hasattr(tr, "_google_json"))
 
@@ -158,12 +160,14 @@ class ChainTest(unittest.TestCase):
         self.assertEqual(by["chatgpt"]["state"], "active")
         self.assertEqual(by["api"]["state"], "ready")     # sẵn sàng nhưng đang nhường
 
-    def test_claude_cli_is_gone_from_the_chain(self):
+    def test_claude_is_first_but_off_until_the_user_turns_it_on(self):
+        # Claude CLI bị bỏ 16/10/2026 rồi thêm lại 26/11/2026 theo yêu cầu mới (đứng đầu, hạn mức gói): mặc định TẮT, nên chưa bật thì không bao giờ gọi CLI
         self.assertNotIn("claude-cli", [i["id"] for i in tr.translator_chain()["chain"]])
-        self.assertFalse(hasattr(tr, "_claude_cli"))
-        self.assertFalse(hasattr(tr, "_translate_claude"))
         tr.add_ai_key("gemini", SECRET, "m", None, None)
-        self.assertEqual(tr.translator_chain()["current"], "api")
+        current, by = self.states()
+        self.assertEqual(current, "api")
+        self.assertEqual((by["claude"]["state"], by["claude"]["switch"]["on"]), ("off", False))
+        self.assertTrue(by["claude"]["note"], "dòng Claude luôn có ghi chú (vì sao chưa dùng / hạn mức đã dùng)")
 
     def test_deepseek_is_in_the_chain_and_can_be_active(self):
         """DeepSeek thay dịch và viết nội dung khi được bật (sau ChatGPT, trước API key)."""

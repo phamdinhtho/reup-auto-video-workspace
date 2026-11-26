@@ -14,7 +14,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 
 from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
-from backend.ai.services import chat_web, chatgpt_web, grok_web, meta_web, qwen_web
+from backend.ai.services import chat_web, chatgpt_web, claude_code, grok_web, meta_web, qwen_web
 from backend.database.luu_tru import ghi_rieng_tu
 from backend.phu_de.services import cau_lap
 from backend.shared.trinh_duyet import trinh_duyet_chung
@@ -754,7 +754,10 @@ def _ai_error_message(e: Exception) -> str:
 # Người dùng (20/11/2026, kèm ảnh khối "Đang dịch bằng"): "làm thêm dịch ChatGPT -> DeepSeek -> Meta AI -> Grok -> Qwen theo thứ tự nếu AI lỗi". AI nào đang bật và dùng được
 # thì vào chuỗi theo đúng thứ tự này; lượt dịch lỗi ở một AI thì hỏi AI kế tiếp; API key (nếu có) đứng CUỐI. Meta AI, Grok, Qwen là dự phòng: mỗi AI một công tắc riêng
 # (mặc định bật, lưu trong cấu hình của chính AI đó), cần đã đăng nhập ở tab "Lấy lời từ video"; Grok / Qwen đang nghỉ vì hết lượt thì bị bỏ qua.
-TRINH_WEB = ("chatgpt", "webchat", "meta", "grok", "qwen")
+# 26/11/2026: Claude (Claude Code CLI, hạn mức gói Max của người dùng, `claude_code.py`) đứng ĐẦU chuỗi: "thêm claude ... đứng đầu ... muốn tận dụng (lưu ý sử dụng limit
+# tuần chứ không phải API)", "nếu Claude CLI lỗi thì cần hiển báo lỗi và vẫn dùng các trình dịch web khác". Claude lỗi thì lượt đó chuyển AI kế như mọi AI khác, lỗi hiện
+# ở dòng của nó; lỗi không phải sai định dạng thì `claude_code` tạm bỏ qua Claude vài phút nên các lô sau đi thẳng sang ChatGPT.
+TRINH_WEB = ("claude", "chatgpt", "webchat", "meta", "grok", "qwen")
 _WEB_KHAC = {"meta": meta_web, "grok": grok_web, "qwen": qwen_web}
 _TEN_WEB_KHAC = {"meta": "Meta AI", "grok": "Grok", "qwen": "Qwen"}
 _loi_trinh: dict = {}                    # lỗi dịch gần nhất của từng trình (id -> chữ), xoá khi trình đó dịch được; hiện ở từng dòng của khối "Đang dịch bằng"
@@ -774,6 +777,8 @@ def _web_khac_san_sang(trinh: str) -> bool:
 def trinh_san_sang(trinh: str) -> bool:
     """Trình dịch web chat `trinh` có dịch được ngay không (đã bật, đã đăng nhập, không đang nghỉ)."""
     try:
+        if trinh == "claude":
+            return claude_code.san_sang()                                     # đã bật, có CLI, không nghỉ vì hạn mức, không tạm bỏ qua vì lỗi
         if trinh == "chatgpt":
             return chatgpt_web.van_ban_san_sang()
         if trinh == "webchat":
@@ -786,12 +791,14 @@ def trinh_san_sang(trinh: str) -> bool:
 
 
 def trinh_web_san_sang() -> list:
-    """Các AI web chat dịch được ngay, ĐÚNG thứ tự thử: ChatGPT, DeepSeek, Meta AI, Grok, Qwen."""
+    """Các AI dịch được ngay, ĐÚNG thứ tự thử: Claude (Claude Code), ChatGPT, DeepSeek, Meta AI, Grok, Qwen."""
     return [t for t in TRINH_WEB if trinh_san_sang(t)]
 
 
 def ten_trinh(trinh: str) -> str:
     """Tên ngắn của một trình dịch (dùng trong chữ tiến độ và thông báo lỗi)."""
+    if trinh == "claude":
+        return claude_code.LABEL
     if trinh == "chatgpt":
         return chatgpt_web.LABEL
     if trinh == "webchat":
@@ -817,9 +824,55 @@ def set_dich_web_khac(trinh: str, on: bool) -> dict:
     return translate_status()
 
 
+def set_dich_claude(on: bool | None = None, model: str | None = None, nguong: int | None = None) -> dict:
+    """Bật/tắt Claude (Claude Code), đổi model hoặc ngưỡng tự nghỉ (phần trăm hạn mức). Trả trạng thái dịch (như GET /api/translate/status)."""
+    claude_code.cap_nhat(on, model, nguong)
+    if on:
+        ghi_loi_trinh("claude", None)
+    return translate_status()
+
+
+def _translate_claude(texts: list, target: str, genre=None, note=None, system: str | None = None, video: str | None = None,
+                      timeout: float | None = None, danh_so: bool = False, bo_sung: bool = True, bo_qua_tam_nghi: bool = False) -> list:
+    """Dịch cả lô bằng Claude (Claude Code CLI). Mặc định dùng lời nhờ ĐÁNH SỐ (`_dich_danh_so`): CLI trả trọn câu trả lời một lần, dòng nào Claude bỏ sót (câu trả
+    lời dài bị cắt...) thì hỏi lại riêng. Chỉ khi người gọi đưa `system` KHÔNG đánh số (rút gọn dòng...) mới đi đường mảng JSON như ChatGPT. Lỗi luôn là ClaudeCodeLoi."""
+    def hoi(prompt, done):
+        return claude_code.hoi(prompt, done, timeout, bo_qua_tam_nghi=bo_qua_tam_nghi)
+    if danh_so or system is None:
+        return _dich_danh_so(hoi, texts, system or _ai_instruction(target, genre, note, video, danh_so=True), bo_sung, claude_code.ClaudeCodeLoi, claude_code.LABEL)
+    want = len(texts)
+    answer = hoi(system + WEB_FORMAT_NOTE + "\n\nJSON array to translate:\n" + json.dumps(texts, ensure_ascii=False), None)
+    arr = chat_web.extract_json_array(answer)
+    if arr is None or len(arr) != want:
+        raise claude_code.ClaudeCodeLoi(f"Claude trả về kết quả sai định dạng ({0 if arr is None else len(arr)}/{want} phần tử).")
+    try:
+        return _parse_ai(json.dumps(arr), texts)
+    except Exception:
+        raise claude_code.ClaudeCodeLoi("Claude trả về kết quả sai định dạng.") from None
+
+
+def test_claude_translate() -> dict:
+    """Dịch thử BA câu bằng Claude (nút ở khối "Đang dịch bằng"), gọi được cả khi Claude đang tạm bỏ qua vì lỗi (để kiểm đã sửa xong chưa). Lỗi thì 502 kèm lý do."""
+    if not claude_code.tim_cli():
+        raise HTTPException(409, claude_code.KHONG_CO_CLI)
+    if not claude_code.enabled():
+        raise HTTPException(409, "Claude đang tắt: bật công tắc trước khi dịch thử.")
+    t0 = time.perf_counter()
+    try:
+        out = _translate_claude(["Hello, how are you today?", "I'm fine, thank you.", "See you tomorrow!"], "vi", bo_qua_tam_nghi=True)
+    except chat_web.WebChatError as e:
+        ghi_loi_trinh("claude", e)
+        raise HTTPException(502, str(e))
+    ghi_loi_trinh("claude", None)
+    return {"ok": True, "sample": " / ".join(o["text"] or "" for o in out), "model": f"Claude {claude_code.model()} (Claude Code, hạn mức gói)",
+            "ms": int((time.perf_counter() - t0) * 1000)}
+
+
 def dich_bang(trinh: str, texts: list, target: str, genre=None, note=None, system: str | None = None, video: str | None = None,
               timeout: float | None = None, danh_so: bool = False, bo_sung: bool = True) -> list:
-    """Dịch cả lô bằng MỘT trình web chat `trinh` (không tự chuyển trình khác). Lỗi luôn thuộc họ `chat_web.WebChatError`."""
+    """Dịch cả lô bằng MỘT trình `trinh` (không tự chuyển trình khác). Lỗi luôn thuộc họ `chat_web.WebChatError`."""
+    if trinh == "claude":
+        return _translate_claude(texts, target, genre, note, system=system, video=video, timeout=timeout, danh_so=danh_so, bo_sung=bo_sung)
     if trinh == "chatgpt":
         return _translate_chatgpt(texts, target, genre, note, system=system, video=video, timeout=timeout, danh_so=danh_so, bo_sung=bo_sung)
     if trinh == "webchat":
@@ -865,7 +918,7 @@ def test_dich_web_khac(trinh: str) -> dict:
 
 
 def translator_chain() -> dict:
-    """Các trình dịch theo thứ tự ưu tiên thật (ChatGPT, DeepSeek, Meta AI, Grok, Qwen, API key), và cái đang được dùng.
+    """Các trình dịch theo thứ tự ưu tiên thật (Claude, ChatGPT, DeepSeek, Meta AI, Grok, Qwen, API key), và cái đang được dùng.
     Mỗi mục: id, label, state (active = đang dùng; ready = sẵn sàng nhưng đang nhường; off = không dùng được),
     ten (tên ngắn), note, switch ({on, can} nếu có công tắc), error (lỗi dịch gần nhất của trình đó), test (có nút dịch thử). Lượt dịch lỗi ở một trình thì trình kế tiếp làm.
     Chưa bật AI nào thì `current` = "none"."""
@@ -896,7 +949,17 @@ def translator_chain() -> dict:
     cgpt_on = gpt["van_ban"]
     wc = chat_web.status()
     web_bat = chat_web.enabled()
+    try:
+        cl = claude_code.status()
+        cl_note = claude_code.ghi_chu()
+    except Exception as e:                                       # cấu hình hỏng không được làm mất cả khối "Đang dịch bằng"
+        cl, cl_note = {"enabled": False, "cli": "", "model": claude_code.MODEL_MAC_DINH, "last": {}}, f"Không đọc được trạng thái Claude: {e}"
+    cl_last = cl.get("last") or {}
     rows = [
+        # Claude: ghi chú LUÔN hiện (mức đã dùng của gói khi đang chạy, lý do khi chưa dùng được); lỗi gần nhất lấy cả từ lần gọi ngoài chuỗi dịch (gắn nhãn, viết tên...)
+        {"id": "claude", "label": f"Claude {cl['model'].capitalize()} qua Claude Code (dịch và viết nội dung, hạn mức gói)", "ready": "claude" in web_ok,
+         "note": cl_note, "test": bool(cl["cli"] and cl["enabled"]), "switch": {"on": bool(cl["enabled"]), "can": bool(cl["cli"])},
+         "error": cl_last.get("message") if cl_last.get("ok") is False else None},
         {"id": "chatgpt", "label": f"{gpt['label']} (dịch và viết nội dung)", "ready": cgpt,
          "note": "" if cgpt else ("Đang tắt." if gpt["logged_in_at"] else "Chưa đăng nhập."),
          "switch": {"on": cgpt_on, "can": bool(gpt["logged_in_at"])}},
@@ -921,7 +984,7 @@ def translator_chain() -> dict:
     for r in rows:
         state = "active" if r["id"] == current else "ready" if r["ready"] else "off"
         item = {"id": r["id"], "label": r["label"], "ten": ten_trinh(r["id"]), "state": state, "note": r["note"], "switch": r["switch"], "test": bool(r.get("test"))}
-        loi = _loi_trinh.get(r["id"]) or (_ai_error if state == "active" and r["id"] == "api" else None)
+        loi = _loi_trinh.get(r["id"]) or r.get("error") or (_ai_error if state == "active" and r["id"] == "api" else None)
         if loi:
             item["error"] = loi
         chain.append(item)
@@ -929,13 +992,15 @@ def translator_chain() -> dict:
 
 
 def current_engine() -> str:
-    """Trình dịch mà translate_texts sẽ thử đầu tiên: chatgpt, webchat, meta, grok, qwen, api, hoặc none khi chưa bật AI nào."""
+    """Trình dịch mà translate_texts sẽ thử đầu tiên: claude, chatgpt, webchat, meta, grok, qwen, api, hoặc none khi chưa bật AI nào."""
     web_ok = trinh_web_san_sang()
     return web_ok[0] if web_ok else "api" if _ai_config() else "none"
 
 
 def engine_name(engine: str) -> str:
     """Tên hiển thị của một trình dịch (id lấy từ current_engine / report["engine"] của translate_texts)."""
+    if engine == "claude":
+        return f"Claude {claude_code.model()} (Claude Code, hạn mức gói)"
     if engine == "chatgpt":
         return f"{chatgpt_web.status()['label']} (web chat)"
     if engine == "webchat":
@@ -1058,13 +1123,23 @@ def _shorten_instruction(target: str) -> str:
 
 def shorten_texts(items: list, target: str) -> list:
     """Rút gọn từng dòng cho vừa ngân sách ký tự (dòng đọc dài hơn khoảng thời gian của nó). `items` là [{"text", "max_chars"}].
-    Qua ChatGPT (nếu bật) hoặc DeepSeek (nếu bật); chưa bật thì ném RuntimeError. Trả danh
+    Qua Claude (Claude Code, nếu sẵn sàng; lỗi thì sang AI sau), rồi ChatGPT (nếu bật) hoặc DeepSeek (nếu bật); chưa bật AI nào thì ném RuntimeError. Trả danh
     sách chữ mới cùng thứ tự; dòng AI trả rỗng hoặc dài hơn bản gốc thì giữ nguyên bản gốc."""
-    if not (chatgpt_web.van_ban_san_sang() or chat_web.enabled()):
-        raise RuntimeError("Chưa bật ChatGPT hoặc DeepSeek để rút gọn dòng.")
+    claude = claude_code.san_sang()
+    if not (claude or chatgpt_web.van_ban_san_sang() or chat_web.enabled()):
+        raise RuntimeError("Chưa bật Claude, ChatGPT hoặc DeepSeek để rút gọn dòng.")
     items = [{"text": str(i["text"])[:TRANSLATE_MAX_CHARS], "max_chars": int(i["max_chars"])} for i in items]
     sys_inst = _shorten_instruction(target)
-    if chatgpt_web.van_ban_san_sang():
+    out = None
+    if claude:
+        try:
+            out = _translate_claude(items, target, system=sys_inst)
+        except Exception:
+            if not (chatgpt_web.van_ban_san_sang() or chat_web.enabled()):
+                raise
+    if out is not None:
+        pass
+    elif chatgpt_web.van_ban_san_sang():
         try:
             out = _translate_chatgpt(items, target, system=sys_inst)
         except Exception:
@@ -1223,18 +1298,25 @@ def compose_meta_deepseek(title: str, description: str, lines: list, genre=None,
     return _compose_meta_via(ask_fn, "DeepSeek", title, description, lines, genre, note, chuoi)
 
 
+def compose_meta_claude(title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:
+    """Claude (Claude Code CLI, hạn mức gói) viết tên, mô tả và hashtag như `compose_meta_chatgpt`. Chưa sẵn sàng thì RuntimeError; lỗi CLI là ClaudeCodeLoi."""
+    if not claude_code.san_sang():
+        raise RuntimeError("Claude (Claude Code) chưa bật hoặc đang nghỉ.")
+    return _compose_meta_via(lambda prompt, done: claude_code.hoi(prompt, done), "Claude", title, description, lines, genre, note, chuoi)
+
+
 def compose_meta(title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:
-    """Viết tên, mô tả và hashtag bằng ChatGPT (nếu bật) hoặc DeepSeek (nếu bật)."""
-    if chatgpt_web.van_ban_san_sang():
+    """Viết tên, mô tả và hashtag bằng Claude (nếu sẵn sàng), rồi ChatGPT (nếu bật), rồi DeepSeek (nếu bật): AI trước lỗi thì AI sau làm; AI cuối cùng lỗi thì ném lỗi đó."""
+    cac = ([compose_meta_claude] if claude_code.san_sang() else []) + ([compose_meta_chatgpt] if chatgpt_web.van_ban_san_sang() else []) \
+        + ([compose_meta_deepseek] if chat_web.enabled() else [])
+    if not cac:
+        raise RuntimeError("Chưa bật Claude, ChatGPT hoặc DeepSeek để viết tên và mô tả.")
+    for k, viet in enumerate(cac):
         try:
-            return compose_meta_chatgpt(title, description, lines, genre, note, chuoi)
+            return viet(title, description, lines, genre, note, chuoi)
         except Exception:
-            if chat_web.enabled():
-                return compose_meta_deepseek(title, description, lines, genre, note, chuoi)
-            raise
-    if chat_web.enabled():
-        return compose_meta_deepseek(title, description, lines, genre, note, chuoi)
-    raise RuntimeError("Chưa bật ChatGPT hoặc DeepSeek để viết tên và mô tả.")
+            if k + 1 == len(cac):
+                raise
 
 
 GIONG_TEN_NGUONG = 0.8    # tỉ lệ giống (0..1, difflib) từ mức này trở lên thì coi tên mới là "còn y nguyên tên gốc"
@@ -1253,8 +1335,9 @@ def giong_ten_goc(moi: str, goc: str) -> bool:
 
 
 def suggest_hashtags(title: str, description: str = "") -> list:
-    """Gợi ý hashtag (không dịch) cho video đã có tên và mô tả tiếng Việt bằng ChatGPT (nếu bật) hoặc DeepSeek (nếu bật). Trả danh sách không có dấu #."""
-    if not (chatgpt_web.van_ban_san_sang() or chat_web.enabled()):
+    """Gợi ý hashtag (không dịch) cho video đã có tên và mô tả tiếng Việt bằng Claude (nếu sẵn sàng), ChatGPT (nếu bật) hoặc DeepSeek (nếu bật). Trả danh sách không có dấu #."""
+    claude = claude_code.san_sang()
+    if not (claude or chatgpt_web.van_ban_san_sang() or chat_web.enabled()):
         return []
     payload = json.dumps({"title": title or "", "description": (description or "")[:1000]}, ensure_ascii=False)
     instruction = ("You suggest " + _HASHTAG_GUIDE + " Use the title and description in the JSON below. Reply with a JSON array of strings only.")
@@ -1263,6 +1346,13 @@ def suggest_hashtags(title: str, description: str = "") -> list:
         arr = chat_web.extract_json_array(answer)
         return arr is not None and bool(arr) and all(isinstance(x, str) for x in arr)
 
+    if claude:
+        try:
+            answer = claude_code.hoi(instruction + WEB_FORMAT_NOTE + "\n\n" + payload, done, timeout=120)
+            if done(answer):
+                return clean_hashtags(chat_web.extract_json_array(answer) or [])
+        except Exception:
+            pass
     if chatgpt_web.van_ban_san_sang():
         try:
             answer, _link = chatgpt_web.ask(instruction + WEB_FORMAT_NOTE + "\n\n" + payload, done, timeout=120, url=chatgpt_web.CUOC_VAN_BAN)
@@ -1313,10 +1403,11 @@ def guess_language(texts: list) -> str | None:
 
 def translate_texts(texts: list, target: str, genre=None, note=None, report: dict | None = None, use_web: bool = True, video: str | None = None) -> list:
     """Dịch theo lô. genre (mã trong GENRES) và note (ghi chú riêng) chỉ ảnh hưởng khi dịch bằng AI.
-    `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (chatgpt, webchat, meta, grok, qwen, api, none khi chưa bật AI
+    `report` (tuỳ chọn) được điền để người gọi biết trình dịch THẬT SỰ dùng: `engine` (claude, chatgpt, webchat, meta, grok, qwen, api, none khi chưa bật AI
     nào, hoặc cache khi mọi dòng đã có sẵn) và `error` khi AI lỗi hoặc chưa bật: các dòng chưa dịch khi đó là NGUYÊN VĂN kèm `"error": True`.
-    `use_web=False` bỏ qua mọi AI web chat (người gọi vừa thấy chúng lỗi, khỏi chờ thêm một lần nữa).
-    Thứ tự (20/11/2026): ChatGPT → DeepSeek → Meta AI → Grok → Qwen (AI nào đang bật và dùng được, lỗi thì AI kế tiếp) → API key. KHÔNG có Google Translate (gỡ 16/11/2026)."""
+    `use_web=False` bỏ qua mọi AI trong chuỗi (kể cả Claude; người gọi vừa thấy chúng lỗi, khỏi chờ thêm một lần nữa).
+    Thứ tự (26/11/2026): Claude (Claude Code) → ChatGPT → DeepSeek → Meta AI → Grok → Qwen (AI nào đang bật và dùng được, lỗi thì AI kế tiếp) → API key. KHÔNG có Google
+    Translate (gỡ 16/11/2026)."""
     texts = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts]
     style = _style_key(genre, note) + ("|v:" + str(abs(hash(video))) if video else "")     # cùng câu ở video khác bối cảnh thì dịch lại
     results: list = [None] * len(texts)

@@ -22,7 +22,7 @@ import time
 from backend.ai.services import chat_web, chatgpt_web
 from backend.ai.services.dich import (
     GENRES, STYLE_NOTE_MAX, TARGET_NAMES, TRANSLATE_BATCH, TRANSLATE_MAX_CHARS,
-    _ai_instruction, _translate_chatgpt, _translate_dong, _translate_web, ghi_loi_trinh, quy_tac_phu_de, quy_tac_tien_te, ten_trinh,
+    _ai_instruction, _translate_chatgpt, _translate_claude, _translate_dong, _translate_web, ghi_loi_trinh, quy_tac_phu_de, quy_tac_tien_te, ten_trinh,
     translate_texts, trinh_web_san_sang,
 )
 
@@ -127,7 +127,9 @@ def _bao_on_dinh(on_stable, lo: int, dong: list) -> None:
 
 
 def _hoi_trinh(trinh: str, batch: list, target, genre, note, system: str, video: str | None) -> list:
-    """MỘT lần hỏi dịch nháp `batch` (lời nhờ đánh số) bằng AI web chat `trinh`. ChatGPT / DeepSeek gọi đúng như trước (test vá `_translate_chatgpt` / `_translate_web`)."""
+    """MỘT lần hỏi dịch nháp `batch` (lời nhờ đánh số) bằng AI `trinh`. ChatGPT / DeepSeek gọi đúng như trước (test vá `_translate_chatgpt` / `_translate_web`)."""
+    if trinh == "claude":
+        return _translate_claude(batch, target, genre, note, system=system, video=video, danh_so=True)
     if trinh == "chatgpt":
         return _translate_chatgpt(batch, target, genre, note, system=system, danh_so=True)
     if trinh == "webchat":
@@ -136,7 +138,7 @@ def _hoi_trinh(trinh: str, batch: list, target, genre, note, system: str, video:
 
 
 def _thu_lan_luot(trinh: list, batch: list, target, genre, note, system: str, video, check, tien_do, so_lan_thu: dict) -> tuple:
-    """Dịch nháp `batch` bằng lần lượt từng AI trong `trinh` (thứ tự ChatGPT → DeepSeek → Meta AI → Grok → Qwen, chỉ các AI đang sẵn sàng), AI lỗi sau các lần thử lại
+    """Dịch nháp `batch` bằng lần lượt từng AI trong `trinh` (thứ tự Claude → ChatGPT → DeepSeek → Meta AI → Grok → Qwen, chỉ các AI đang sẵn sàng), AI lỗi sau các lần thử lại
     thì chuyển AI kế tiếp và báo ra dòng tiến độ (20/11/2026). Trả (các dòng dịch | None, lỗi của AI cuối cùng | None)."""
     loi = None
     for k, t in enumerate(trinh):
@@ -188,6 +190,10 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
             if res is not None:
                 strikes = 0
             elif e is not None:
+                if lo_to and trinh[:1] == ["claude"] and "claude" not in trinh_web_san_sang():
+                    # Claude lỗi rồi bị tạm bỏ qua / nghỉ vì hạn mức (`claude_code`): lỗi không do lô to, nên hỏi lại NGUYÊN lô bằng AI đầu mới (ChatGPT...) thay vì chia đôi
+                    progress(f"{ten_trinh('claude')} lỗi ({str(e)[:80]}), chuyển sang AI kế tiếp...", len(out) / n)
+                    continue
                 if lo_to:
                     size = max(BATCH_TOI_THIEU, len(batch) // 2)   # lỗi vì lô quá to: hỏi lại đúng đoạn này với lô nhỏ hơn, KHÔNG tính là một lần hỏng (không bỏ cuộc)
                     progress(f"lô {len(batch)} dòng bị lỗi ({e}), thử lại với lô {size} dòng...", len(out) / n)

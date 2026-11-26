@@ -20,7 +20,7 @@ Mục lục memory của project. Memory lưu trong repo (không dùng `~/.claud
 | [cach-lam-viec.md](docs/memory/cach-lam-viec.md) | Sở thích và quy tắc làm việc, kiểm thử an toàn, giao diện chung |
 | [tai-video-va-kho.md](docs/memory/tai-video-va-kho.md) | Bilibili 412 / YouTube / TikTok / Douyin, giới hạn tải, Kho, loại bỏ video khỏi Kho |
 | [long-tieng-phu-de-anh-bia.md](docs/memory/long-tieng-phu-de-anh-bia.md) | Pipeline lồng tiếng, giọng đọc, phụ đề cứng (OCR), ảnh bìa và prompt thumbnail, giọng biểu cảm |
-| [ai-web-va-dich.md](docs/memory/ai-web-va-dich.md) | Grok / Qwen / Meta AI / ChatGPT / DeepSeek, trình duyệt chung, lỗi AI web chat, dịch theo lô, độ phủ lời gốc |
+| [ai-web-va-dich.md](docs/memory/ai-web-va-dich.md) | Claude Code CLI (hạn mức gói, đứng đầu chuỗi dịch) / Grok / Qwen / Meta AI / ChatGPT / DeepSeek, trình duyệt chung, lỗi AI web chat, dịch theo lô, độ phủ lời gốc |
 | [csdl-va-ba-tang.md](docs/memory/csdl-va-ba-tang.md) | SQLite là CSDL chính (Firebase đã thay), ba tầng, series, cột trạng thái ở `ban_ghi` |
 | [dang-bai-va-studio.md](docs/memory/dang-bai-va-studio.md) | Đăng bằng trình duyệt thật, gửi Studio, reup bài đăng, tab Nội dung, cổng vào hàng chờ Studio |
 | [chinh-sua-tu-dong.md](docs/memory/chinh-sua-tu-dong.md) | Che theo vật thể / theo nội dung / ở góc, crop, logo, watermark, thứ tự dựng |

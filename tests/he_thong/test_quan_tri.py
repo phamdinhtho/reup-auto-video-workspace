@@ -99,7 +99,7 @@ class TongHopTest(unittest.TestCase):
         """Gọi thật mọi module (cấu hình AI, cookie, nơi đăng, cơ sở dữ liệu...) trên DATA_DIR tạm của bộ test: không nhóm nào được lỗi."""
         d = qt.tong_hop(7)
         self.assertEqual(d["loi"], {})
-        self.assertEqual([a["ma"] for a in d["ai"]], ["chatgpt", "deepseek", "meta", "grok", "qwen", "gemini", "claude", "api"])
+        self.assertEqual([a["ma"] for a in d["ai"]], ["claude_code", "chatgpt", "deepseek", "meta", "grok", "qwen", "gemini", "claude", "api"])
         self.assertTrue(all(a["trang_thai"] in ("tat", "loi", "nghi", "canh_bao", "san_sang") for a in d["ai"]))
         self.assertIn("o_dia", [m["ma"] for m in d["he_thong"]])
         self.assertEqual(d["san_luong"]["lay_ve"], 0)

@@ -67,13 +67,25 @@ def _vai_dich(dang_dich, du_phong_dich, ma: str) -> list:
 
 
 def ai() -> list:
-    from backend.ai.services import chat_web, chatgpt_web, claude_web, dich, gemini_web, grok_web, loi_ai_web, meta_web, qwen_web
+    from backend.ai.services import chat_web, chatgpt_web, claude_code, claude_web, dich, gemini_web, grok_web, loi_ai_web, meta_web, qwen_web
     from backend.phu_de.services import nguon_loi_goc as ng
     loi = (loi_ai_web.tom_tat() or {}).get("theo_nguon") or {}
     chuoi = {c.get("id"): c for c in (dich.translator_chain() or {}).get("chain") or []}
     dang_dich = lambda ma: (chuoi.get(ma) or {}).get("state") == "active"            # noqa: E731
     du_phong_dich = lambda ma: (chuoi.get(ma) or {}).get("state") == "ready"         # noqa: E731
     ra = []
+
+    # Claude qua Claude Code CLI (26/11/2026, hạn mức gói, đứng đầu chuỗi dịch): "đăng nhập" ở đây là có CLI (đăng nhập gói làm trong chính Claude Code)
+    st = claude_code.status()
+    vt = (["Dịch (đang dùng)"] if dang_dich("claude") else ["Dịch (dự phòng)"] if du_phong_dich("claude") else []) \
+        + (["Tên, mô tả, hashtag, rút gọn dòng", "Cảm xúc giọng đọc"] if st["enabled"] else [])
+    muc = _ai_mot("claude_code", f"Claude Code ({st['model']})", {"logged_in_at": "CLI" if st["cli"] else "", "last": st["last"]}, vt, bool(st["enabled"]), 0,
+                  st["nghi_con"] or st["tam_nghi_con"])
+    if st["enabled"] and not st["cli"]:
+        muc["ly_do"] = claude_code.KHONG_CO_CLI
+    elif st["enabled"] and not st["nghi_con"] and st["tam_nghi_con"]:
+        muc["ly_do"] = f"Tạm bỏ qua vì vừa lỗi: {st['tam_nghi_loi'][:160]}"
+    ra.append(muc)
 
     st = chatgpt_web.status()
     vt = (["Dịch (đang dùng)"] if dang_dich("chatgpt") else ["Dịch (dự phòng)"] if du_phong_dich("chatgpt") else []) \

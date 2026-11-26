@@ -2,7 +2,8 @@
    theo thứ tự nếu AI lỗi", rồi "sửa lại giao diện theo kiểu dễ quản lý hơn": ba thẻ ngang cũ không chứa nổi 6 trình, nên mỗi trình là MỘT DÒNG theo đúng thứ tự thử,
    có đường nối giữa các số thứ tự (lượt dịch lỗi thì trình ở dòng dưới làm). Mỗi dòng: số thứ tự, tên, trạng thái (Đang dùng / Dự phòng / Tắt), ghi chú và lỗi gần nhất
    LUÔN HIỆN (không giấu sau nút), kết quả dịch thử, nút Dịch thử (ChatGPT, Meta AI, Grok, Qwen) và công tắc. Đầu khối có dải tóm tắt thứ tự (`#aio-flow`: trình đang
-   dùng tô nổi, trình tắt gạch mờ). Dữ liệu do server dựng (backend/ai/services/dich.py: translator_chain, trả kèm GET /api/translate/status); chữ từ server chỉ qua textContent. */
+   dùng tô nổi, trình tắt gạch mờ). Dữ liệu do server dựng (backend/ai/services/dich.py: translator_chain, trả kèm GET /api/translate/status); chữ từ server chỉ qua textContent.
+   26/11/2026: Claude (Claude Code CLI, hạn mức gói Max) đứng ĐẦU chuỗi; ghi chú của dòng Claude luôn hiện mức hạn mức đã dùng hoặc lý do đang nghỉ / tạm bỏ qua. */
 
 const AIO_STATE = {
   active: { text: "Đang dùng", badge: "done" },
@@ -20,11 +21,13 @@ const aioThu = {};      // id trình -> {ok, text}: kết quả dịch thử g�
 
 function aioSwitchUrl(id) {
   if (AIO_WEB_KHAC.includes(id)) return `/api/translate/web-khac/${id}`;
-  return { chatgpt: "/api/translate/chatgpt", webchat: "/api/translate/web", api: "/api/translate/api" }[id] || "";
+  return { claude: "/api/translate/claude", chatgpt: "/api/translate/chatgpt", webchat: "/api/translate/web", api: "/api/translate/api" }[id] || "";
 }
 
-// Nút Dịch thử: Meta AI / Grok / Qwen khi đã đăng nhập (server báo `test`), ChatGPT khi đã đăng nhập. DeepSeek và API key có nút kiểm tra riêng ở khối bên dưới.
+// Nút Dịch thử: Claude (Claude Code CLI, 26/11/2026) khi có CLI và đang bật, Meta AI / Grok / Qwen khi đã đăng nhập (server báo `test`), ChatGPT khi đã đăng nhập.
+// DeepSeek và API key có nút kiểm tra riêng ở khối bên dưới.
 function aioTestUrl(c) {
+  if (c.id === "claude") return c.test ? "/api/translate/claude/test" : "";
   if (AIO_WEB_KHAC.includes(c.id)) return c.test ? `/api/translate/web-khac/${c.id}/test` : "";
   if (c.id === "chatgpt") return c.switch && c.switch.can ? "/api/translate/chatgpt/test" : "";
   return "";

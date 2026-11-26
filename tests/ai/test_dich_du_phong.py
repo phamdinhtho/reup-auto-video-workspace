@@ -15,7 +15,7 @@ from fastapi import HTTPException
 
 from backend.ai.models.yeu_cau import CapNhatWebChat
 from backend.ai.routes import quan_ly_ai
-from backend.ai.services import chat_web, chatgpt_web, dich, dich_dai, grok_web, meta_web, qwen_web
+from backend.ai.services import chat_web, chatgpt_web, claude_code, dich, dich_dai, grok_web, meta_web, qwen_web
 
 
 def tra_loi_dong(tien_to: str = "vi:", bo: set = frozenset()):
@@ -39,7 +39,8 @@ class Moi(unittest.TestCase):
         goc = Path(self._tmp.name)
         ps = [mock.patch.object(dich, "AI_FILE", goc / "translate.json"), mock.patch.object(chatgpt_web, "CONFIG_FILE", goc / "chatgptweb.json"),
               mock.patch.object(meta_web, "CONFIG_FILE", goc / "metaweb.json"), mock.patch.object(grok_web, "CONFIG_FILE", goc / "grokweb.json"),
-              mock.patch.object(qwen_web, "CONFIG_FILE", goc / "qwenweb.json"), mock.patch.dict(os.environ, {}, clear=False),
+              mock.patch.object(qwen_web, "CONFIG_FILE", goc / "qwenweb.json"), mock.patch.object(claude_code, "CONFIG_FILE", goc / "claude_code.json"),
+              mock.patch.dict(os.environ, {}, clear=False),
               mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=False), mock.patch.object(chat_web, "enabled", return_value=False),
               mock.patch.object(dich_dai, "RETRY_PAUSE", 0)]
         for p in ps:
@@ -70,7 +71,7 @@ class ThuTuTest(Moi):
         self.dang_nhap("meta", "grok")
         with mock.patch.object(grok_web, "con_lai_het_luot", return_value=600):
             cur, by = self.chuoi()
-            self.assertEqual(list(by), ["chatgpt", "webchat", "meta", "grok", "qwen", "api"])
+            self.assertEqual(list(by), ["claude", "chatgpt", "webchat", "meta", "grok", "qwen", "api"])
             self.assertEqual(cur, "meta", "ChatGPT, DeepSeek tắt: Meta AI là AI đầu tiên dùng được")
             self.assertEqual((by["meta"]["state"], by["meta"]["ten"], by["meta"]["test"]), ("active", "Meta AI", True))
             self.assertEqual(by["grok"]["state"], "off")

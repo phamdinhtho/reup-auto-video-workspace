@@ -38,6 +38,13 @@ class CapNhatWebChat(BaseModel):
     enabled: bool                 # bật/tắt dịch qua trang web chat (ai/services/chat_web.py)
 
 
+class CapNhatClaudeCode(BaseModel):
+    # Claude qua Claude Code CLI (ai/services/claude_code.py): mục nào bỏ trống thì giữ nguyên
+    enabled: bool | None = None
+    model: str | None = Field(None, pattern=r"^[a-z]{3,12}$")          # sonnet | opus | haiku (kiểm danh sách ở service; Fable bị chặn)
+    nguong: int | None = Field(None, ge=10, le=100)                     # % hạn mức (5 giờ / tuần) đã dùng thì tự nghỉ tới giờ reset
+
+
 class NhapCookieGrok(BaseModel):
     # Nội dung cookie đăng nhập grok.com (JSON hoặc Netscape). CỐ Ý KHÔNG đặt `max_length`/ràng buộc nào: khi vi phạm, pydantic đưa nguyên giá trị đã nhập vào thông báo lỗi 422
     # (lộ cookie ra response và log). Kiểm tra độ dài làm trong `grok_web.parse_cookies` với thông báo không chứa nội dung.

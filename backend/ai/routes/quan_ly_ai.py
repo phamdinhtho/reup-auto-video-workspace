@@ -3,8 +3,10 @@
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
-from backend.ai.models.yeu_cau import YeuCauKiemTraKetNoiAI, BatTatDichBangKhoa, TaoKhoaAI, CapNhatKhoaAI, YeuCauXemTruocModelAI, YeuCauDichVanBan, CapNhatWebChat, NhapCookieGrok
+from backend.ai.models.yeu_cau import (YeuCauKiemTraKetNoiAI, BatTatDichBangKhoa, TaoKhoaAI, CapNhatKhoaAI, YeuCauXemTruocModelAI, YeuCauDichVanBan, CapNhatWebChat,
+                                      CapNhatClaudeCode, NhapCookieGrok)
 from backend.ai.services import chatgpt_web
+from backend.ai.services import claude_code
 from backend.ai.services import gemini_web
 from backend.ai.services import grok_web
 from backend.ai.services import qwen_web
@@ -100,6 +102,25 @@ async def kiem_tra_chatgpt():
 async def thu_dich_chatgpt():
     """Dịch thử một câu thật bằng ChatGPT. Lỗi thì 502 kèm lý do."""
     return await run_in_threadpool(tr.test_chatgpt_translate)
+
+
+# Claude qua Claude Code CLI (26/11/2026): đứng ĐẦU chuỗi dịch và viết nội dung, tính vào hạn mức gói Claude (Pro/Max) của người dùng, KHÔNG dùng API key
+# (ai/services/claude_code.py). Không có đăng nhập ở đây: đăng nhập bằng chính Claude Code (/login).
+@bo_dinh_tuyen.get("/api/translate/claude")
+async def lay_trang_thai_claude():
+    return await run_in_threadpool(claude_code.status)
+
+
+@bo_dinh_tuyen.put("/api/translate/claude")
+async def cap_nhat_claude(yeu_cau: CapNhatClaudeCode):
+    """Bật/tắt, đổi model (sonnet | opus | haiku; Fable bị chặn: 400), đổi ngưỡng tự nghỉ (% hạn mức). Trả trạng thái dịch (như GET /api/translate/status). Không tìm thấy CLI thì 409."""
+    return await run_in_threadpool(tr.set_dich_claude, yeu_cau.enabled, yeu_cau.model, yeu_cau.nguong)
+
+
+@bo_dinh_tuyen.post("/api/translate/claude/test")
+async def thu_dich_claude():
+    """Dịch thử ba câu thật bằng Claude (một lần gọi CLI, tính vào hạn mức gói). Chưa bật / không có CLI thì 409, lỗi thì 502 kèm lý do."""
+    return await run_in_threadpool(tr.test_claude_translate)
 
 
 # Dịch dự phòng bằng Meta AI / Grok / Qwen (20/11/2026, chuỗi ChatGPT -> DeepSeek -> Meta AI -> Grok -> Qwen -> API key, xem ai/services/dich.py).

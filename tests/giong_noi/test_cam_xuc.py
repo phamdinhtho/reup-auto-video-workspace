@@ -384,7 +384,7 @@ class ChuoiAiTest(unittest.TestCase):
         self.assertEqual((stats["loi"], stats["dau_cau"], stats["ai"]), (1, 2, 0))
 
     def test_ai_san_sang_theo_dung_thu_tu(self):
-        san = {"webchat": False, "chatgpt": True, "meta": True, "grok": False, "qwen": True}
+        san = {"claude": False, "webchat": False, "chatgpt": True, "meta": True, "grok": False, "qwen": True}
         with mock.patch.object(dich, "trinh_san_sang", lambda t: san[t]):
             self.assertEqual(cam_xuc.ai_san_sang(), ["chatgpt", "meta", "qwen"])
 
