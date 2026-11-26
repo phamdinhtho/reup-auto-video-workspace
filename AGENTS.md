@@ -44,7 +44,7 @@ src/
 ## Kiểm tra
 
 - `npm run build` (= `tsc -b` + `vite build`) phải sạch trước khi commit.
-- Xem giao diện trên dữ liệu thật: chạy `AUTOREUP_READONLY=1 WEB_PORT=5174 npx vite` (proxy trả 403 cho mọi yêu cầu không phải GET), rồi chụp bằng Edge ẩn + CDP. KHÔNG thử thao tác ghi trên AutoReup thật: app thật có thể tự ĐĂNG CÔNG KHAI. Muốn thử thao tác ghi thì trỏ `AUTOREUP_API` vào bản AutoReup cách ly (xem `autoreup/docs/memory/cach-lam-viec.md`, mục Kiểm thử an toàn).
+- Xem giao diện trên dữ liệu thật: chạy `NO_OPEN=1 AUTOREUP_READONLY=1 WEB_PORT=5174 npx vite` (proxy trả 403 cho mọi yêu cầu không phải GET), rồi chụp bằng Edge ẩn + CDP. KHÔNG thử thao tác ghi trên AutoReup thật: app thật có thể tự ĐĂNG CÔNG KHAI. Muốn thử thao tác ghi thì trỏ `AUTOREUP_API` vào bản AutoReup cách ly (xem `autoreup/docs/memory/cach-lam-viec.md`, mục Kiểm thử an toàn).
 - Không điều khiển trình duyệt của người dùng để kiểm (xem `MEMORY.md` gốc của workspace về trình duyệt "THUYLINH").
 
 ## Memory

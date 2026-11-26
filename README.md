@@ -15,7 +15,7 @@ Project này CHỈ là giao diện. Mọi dữ liệu và thao tác đi qua API 
 
 ```bash
 npm install
-npm run dev          # http://127.0.0.1:5173, /api → http://127.0.0.1:8000
+npm run dev          # http://127.0.0.1:5173 (tự mở trình duyệt; NO_OPEN=1 để không mở), /api → http://127.0.0.1:8000
 npm run build        # kiểm tra kiểu TypeScript + đóng gói vào dist/
 npm run preview      # phục vụ bản dist/ (cùng proxy /api)
 ```

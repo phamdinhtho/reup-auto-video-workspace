@@ -59,7 +59,8 @@ export default defineConfig(({ mode }) => {
       __AUTOREUP_URL__: JSON.stringify(api),
       __CHI_DOC__: JSON.stringify(chiDoc),
     },
-    server: { host: "127.0.0.1", port, strictPort: true, proxy },
+    // npm run dev tự mở trình duyệt ở trang giao diện; NO_OPEN=1 để không mở (chạy thử tự động, server chỉ đọc)
+    server: { host: "127.0.0.1", port, strictPort: true, proxy, open: !env.NO_OPEN },
     preview: { host: "127.0.0.1", port, strictPort: true, proxy },
     build: { target: "es2022", sourcemap: false, chunkSizeWarningLimit: 900 },
   };

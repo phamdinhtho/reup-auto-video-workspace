@@ -19,7 +19,7 @@ Trình `features/KhepKin.tsx` dựng danh sách việc cần làm TỪ chẩn đ
 
 ## Cách kiểm đã dùng và bẫy (26/11/2026)
 
-- Dev server chỉ đọc `AUTOREUP_READONLY=1 WEB_PORT=5174 npx vite` + Edge ẩn qua CDP (script `chup.mjs`, `tuongtac.mjs` ở thư mục tạm của phiên, không lưu trong repo): 7 trang × tối/sáng × 1280/1536px, không lỗi console, không tràn ngang; thử mở ngăn chi tiết, trình Khép kín, hộp tạo việc, hộp xác nhận đăng công khai (thao tác ghi đều bị proxy trả 403 như mong muốn).
+- Dev server chỉ đọc `NO_OPEN=1 AUTOREUP_READONLY=1 WEB_PORT=5174 npx vite` + Edge ẩn qua CDP (script `chup.mjs`, `tuongtac.mjs` ở thư mục tạm của phiên, không lưu trong repo): 7 trang × tối/sáng × 1280/1536px, không lỗi console, không tràn ngang; thử mở ngăn chi tiết, trình Khép kín, hộp tạo việc, hộp xác nhận đăng công khai (thao tác ghi đều bị proxy trả 403 như mong muốn).
 - **Bẫy Git Bash:** tham số dạng `/day-chuyen` bị đổi thành `C:/Program Files/Git/day-chuyen`; đặt `MSYS_NO_PATHCONV=1` khi truyền route cho script.
 - **Bẫy kịch bản CDP:** hai cú `click()` trong CÙNG một lần `Runtime.evaluate` thì cú thứ hai chạy với closure cũ của React (state chưa vẽ lại); tách mỗi thao tác một bước có chờ.
 - Lần tải đầu của dev server Vite tối ưu thư viện (lucide-react...) rồi tải lại trang, nên ảnh chụp trang đầu tiên có thể còn khung "đang tải"; chụp lại là hết.
