@@ -37,7 +37,7 @@ Biến môi trường (xem `.env.example`): `AUTOREUP_API` (địa chỉ AutoReu
 | Kênh đã lưu | `/kenh?id=` | Thêm kênh từ link kênh hoặc link video, video của kênh (mới / lượt xem / lượt lưu, theo năm), chọn nhiều để lưu, lưu N video mới nhất / lấy thêm video cũ có tiến độ và huỷ, dịch tên, xoá |
 | Kho video | `/kho?mo=` | Video gốc / thành phẩm / Hoàn thành / Loại bỏ, lọc; bấm thẻ mở hộp xem video (phát, so sánh với video gốc, Trước / Sau bằng `[` `]`, thông số ngôn ngữ / phụ đề in hình, các bước, đăng từng nơi: đăng lại, đã lên rồi, dừng việc; chạy thử đăng, gửi Studio, Hoàn thành, ảnh bìa Việt, chuyển vào quy trình, chia phần ~80 phút, loại bỏ, xoá); chọn nhiều để loại bỏ, khôi phục, nối, chia N phần, xoá thành phẩm, dọn Hoàn thành; thêm bằng link (50 link / lần); Danh sách phát (series), Link đã lưu (xoá file giữ link), Dọn dẹp (file gốc đã xử lý, file AutoReup tự tạo) |
 | Kết quả video | `/ket-qua?id=&nhom=&qt=` | Mỗi video gốc: dòng thời gian từng bước (bước con, thời gian, lỗi), làm lại bước, thành phẩm vào được hàng chờ đăng chưa, duyệt tay |
-| Cấu hình quy trình | `/quy-trinh?sua=` | Danh sách quy trình (bật lịch, chạy / huỷ, bước từng video, video sẽ chạy, lịch sử), tạo theo loại, sửa mọi tuỳ chọn (kèm mục JSON nâng cao), xoá |
+| Cấu hình quy trình | `/quy-trinh?sua=` | Danh sách quy trình (bật lịch, chạy / huỷ, bước từng video, video sẽ chạy, lịch sử), tạo theo loại, sửa mọi tuỳ chọn (kèm mục JSON nâng cao), khung demo kéo thả vùng che / khung cắt trên ảnh mẫu (ảnh nền riêng của quy trình hoặc ảnh bìa trong Kho), xoá |
 | Chạy thủ công | `/chay-thu-cong?tab=bai` | Xử lý ngay các video chọn từ Kho bằng một quy trình có sẵn (cùng logic chạy theo lịch); Reup bài đăng ảnh + chữ YouTube → Facebook |
 | Chỉnh sửa video | `/chinh-sua?lib=` | Nguồn từ Kho hoặc file tải lên; cắt đoạn, vẽ vùng che bằng chuột, khung 9:16 / 16:9 / 1:1, logo, watermark, chia phần, xuất có tiến độ, lưu thành phẩm vào Kho |
 | Đăng & nơi đăng | `/dang` | Đăng nhập từng nền tảng, thêm / làm mới / xoá nơi đăng, việc đăng tự động, hàng đợi đăng bằng trình duyệt (dừng việc) |
@@ -50,7 +50,7 @@ Biến môi trường (xem `.env.example`): `AUTOREUP_API` (địa chỉ AutoReu
 
 Thanh trên cùng của mọi trang là **trạng thái dây chuyền**: chờ xử lý → đang xử lý → chờ đăng → hoàn thành, số việc đang chạy, số việc cần chú ý, số AI sẵn sàng.
 
-**Còn ở giao diện cũ** (mở bằng link "Bản cũ" trên từng trang): tuỳ chọn tự do không cần quy trình, duyệt phụ đề tay, nhạc nền và ghép tiếng vào video khác (Chạy thủ công); phụ đề, timeline, theo dõi vật thể, khung cắt (Chỉnh sửa); khung demo vẽ vùng che của quy trình.
+**Còn ở giao diện cũ** (mở bằng link "Bản cũ" trên từng trang): tuỳ chọn tự do không cần quy trình, duyệt phụ đề tay, nhạc nền và ghép tiếng vào video khác (Chạy thủ công); phụ đề, timeline, theo dõi vật thể, khung cắt (Chỉnh sửa).
 
 ## An toàn
 

@@ -5,7 +5,6 @@ import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
 import { del, enc, post, put } from "@/lib/api";
-import { legacy } from "@/lib/env";
 import { dongHo, gio, ngayGio, rutGon, thoiLuong } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Badge, Button, Card, Dot, Empty, ErrorBox, Field, PageHeader, Seg, SkeletonRows, Switch, Tag } from "@/components/ui/core";
@@ -278,9 +277,6 @@ export function QuyTrinh() {
         sub="Mỗi quy trình xử lý video chưa xử lý trong Kho theo bộ tuỳ chọn riêng (dịch, lồng tiếng, dựng, chỉnh sửa tự động, ảnh bìa) và lưu thành phẩm. Máy chạy một quy trình một lúc, còn lại xếp hàng."
         actions={
           <>
-            <a href={legacy("schedule.html")} target="_blank" rel="noreferrer" className="text-[12px] text-subtle hover:text-muted">
-              Bản cũ (khung demo)
-            </a>
             <Button variant="primary" size="md" icon={<Plus className="size-3.5" />} onClick={() => setTao(true)}>
               Tạo quy trình
             </Button>
