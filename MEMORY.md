@@ -38,5 +38,5 @@ Người dùng: "chuyển tiếp các trang còn lại sang React". Đã chuyể
 - `GET /api/profiles/{id}/videos` chỉ nhận `limit` ≤ 24 (422 nếu lớn hơn).
 - Trạng thái việc đăng bằng trình duyệt (`/api/dang` `viec[].trang_thai`) là `queued` / `running` / `done` / `error`, không phải `cho` / `chay`.
 - Kéo chuột (vẽ vùng che) phải giữ trạng thái kéo ở `useRef`: pointermove / pointerup đến trước khi React vẽ lại thì đọc state cũ và mất vùng vừa vẽ (lộ ra khi thử bằng sự kiện giả qua CDP).
-- Vá file bằng heredoc / chuỗi JS trong bash làm mất dấu gạch chéo ngược của regex (`/^https:///` thành `/^https:///`, vỡ cú pháp JSX): sửa regex bằng công cụ Edit, hoặc tránh regex khi so tiền tố (`startsWith`).
+- Vá file bằng heredoc / chuỗi JS trong bash làm mất dấu gạch chéo ngược của regex (regex `^https:` + hai dấu `\/` bị đổi thành ba dấu `/` liền nhau, vỡ cú pháp JSX): sửa regex bằng công cụ Edit, hoặc tránh regex khi so tiền tố (`startsWith`).
 - Backend bận (quy trình đang dịch / dựng) thì `/api/tang/dieu-phoi` mất ~3 giây và `/api/workflows` (~570 KB vì kèm lịch sử) chậm hơn; ảnh chụp kiểm thử cần chờ 15 đến 20 giây, khung "đang tải" lúc đó không phải lỗi.
