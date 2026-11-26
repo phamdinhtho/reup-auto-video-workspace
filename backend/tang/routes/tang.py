@@ -22,6 +22,23 @@ async def tong_quan_cac_tang():
     return await run_in_threadpool(lam)
 
 
+@bo_dinh_tuyen.get("/api/tang/gioi-han-kho")
+async def xem_gioi_han_kho():
+    from backend.tang.services import gioi_han_kho
+    return await run_in_threadpool(gioi_han_kho.trang_thai)
+
+
+@bo_dinh_tuyen.put("/api/tang/gioi-han-kho")
+async def sua_gioi_han_kho(body: dict):
+    """{chua_xu_ly, cho_dang}: số nguyên 0 (tắt) .. 50; thiếu khoá thì giữ giá trị cũ."""
+    from backend.tang.services import gioi_han_kho
+
+    def lam():
+        gioi_han_kho.ghi(body if isinstance(body, dict) else {})
+        return gioi_han_kho.trang_thai()
+    return await run_in_threadpool(lam)
+
+
 @bo_dinh_tuyen.get("/api/tang/dieu-phoi")
 async def bang_dieu_phoi():
     """Mỗi quy trình lớn (lấy video → xử lý → đăng) với trạng thái Lỗi / Đang chờ / Tốt của từng khâu và lý do (tang/services/dieu_phoi.py). Chỉ đọc."""

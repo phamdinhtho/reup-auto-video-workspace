@@ -18,7 +18,11 @@ VONG_VIDEO_CU = 3             # tối đa số vòng mỗi lần chạy (90 vide
 
 def _quet_kenh(_tham_so: dict) -> dict:
     """Lấy video từ các kênh bật ở tab Lịch rồi CHỜ xong để ghi kết quả thật; lỗi 422 nếu chưa có kênh nào bật. Tab Lịch tự báo quy trình `after_crawl`."""
+    from backend.tang.services import gioi_han_kho
     from backend.tu_dong_hoa.services import lich
+    chan = gioi_han_kho.chan_lay_video()          # cả Kho đã đủ video chưa xử lý: không lấy gì (đỡ tốn ổ cứng)
+    if chan:
+        return chan
     lan = lich.run_now("auto")
     mat = {**lan, "status": "khong_ro", "finished_at": time.time()}
     cuoi = cho_xong.cho(lambda: lich.lan_chay(lan["id"]) or mat, lambda t: t.get("finished_at") is not None)
@@ -65,19 +69,25 @@ def _kiem_tra_crawl(tham_so: dict) -> dict:
             "bo_qua_khi_du": tham_so.get("bo_qua_khi_du") is not False}
 
 
-def dem_chua_xu_ly(kenh: dict) -> int:
-    """Số video gốc CÒN FILE của kênh mà tầng Xử lý còn lấy được (cùng điều kiện quy trình chọn video: chưa có dấu quy trình, hoặc lỗi
-    còn lượt thử; không tính thành phẩm, video đã chia / Hoàn thành / dọn / loại bỏ). Video thuộc kênh khi gắn đúng kênh đã lưu
-    (`profile_id`) hoặc cùng nền tảng và tên kênh."""
+def la_chua_xu_ly(m: dict) -> bool:
+    """Video gốc CÒN FILE mà tầng Xử lý còn lấy được (cùng điều kiện quy trình chọn video: chưa có dấu quy trình, hoặc lỗi còn lượt thử;
+    không tính thành phẩm, video đã chia / Hoàn thành / dọn / loại bỏ). Dùng chung cho ngưỡng từng kênh và giới hạn cả Kho (`gioi_han_kho`)."""
     from backend.kho_video.services import kho
     from backend.tu_dong_hoa.services import quy_trinh
+    if m.get("product") or m.get("excluded") or m.get("archived") or m.get("completed") or m.get("split_into"):
+        return False
+    return quy_trinh._eligible(kho._public_flow(m)) and not kho.mat_file(m)
+
+
+def dem_chua_xu_ly(kenh: dict) -> int:
+    """Số video gốc chưa xử lý (`la_chua_xu_ly`) của kênh. Video thuộc kênh khi gắn đúng kênh đã lưu (`profile_id`) hoặc cùng nền tảng
+    và tên kênh."""
+    from backend.kho_video.services import kho
     n = 0
     for m in kho.list_items():
-        if m.get("product") or m.get("excluded") or m.get("archived") or m.get("completed") or m.get("split_into"):
-            continue
         cua_kenh = m.get("profile_id") == kenh.get("id") or (
             (m.get("platform") or "") == (kenh.get("platform") or "") and (m.get("channel") or "") == (kenh.get("name") or ""))
-        if cua_kenh and quy_trinh._eligible(kho._public_flow(m)) and not kho.mat_file(m):
+        if cua_kenh and la_chua_xu_ly(m):
             n += 1
     return n
 
@@ -92,6 +102,12 @@ def _lay_them_video_cu(kenh: dict, tham_so: dict) -> dict:
     ra = {"nguong": nguong, "con": con, "can": max(0, nguong - con), "luu": 0, "het": False}
     if con >= nguong:
         return ra
+    from backend.tang.services import gioi_han_kho
+    con_kho = gioi_han_kho.con_duoc_lay()          # giới hạn cả Kho (đỡ tốn ổ cứng) chặt hơn thì chỉ lấy cho vừa nó
+    if con_kho is not None and con_kho < ra["can"]:
+        ra["can"], ra["gioi_han_kho"] = con_kho, True
+        if con_kho <= 0:
+            return ra
     for _ in range(VONG_VIDEO_CU):
         moi = next((p for p in _load_profiles() if p.get("id") == kenh["id"]), kenh)    # mốc vừa được lần lấy trước cập nhật
         tu = max(int(moi.get("crawled_to") or 0), int(tham_so.get("limit") or 0))
@@ -118,13 +134,18 @@ def _crawl_mot_kenh(tham_so: dict) -> dict:
     kenh = next((p for p in _load_profiles() if p.get("id") == tham_so["profile_id"]), None)
     if not kenh:
         raise HTTPException(404, "Kênh đã bị xoá khỏi tab Kênh đã lưu.")
+    from backend.tang.services import gioi_han_kho
+    chan = gioi_han_kho.chan_lay_video()          # cả Kho đã đủ video chưa xử lý (mọi kênh cộng lại): không lấy gì
+    if chan:
+        return chan
     if tham_so.get("bo_qua_khi_du") is not False:      # kênh còn đủ video chưa xử lý: không lấy gì (đỡ tốn ổ đĩa và lượt gọi nền tảng)
         nguong = int(tham_so.get("nguong") or NGUONG_MAC_DINH)
         con = dem_chua_xu_ly(kenh)
         if con >= nguong:
             return {"trang_thai": "du_video", "con": con, "nguong": nguong,
                     "ghi_chu": f"Kênh còn {con} video chưa xử lý trong Kho (từ {nguong} trở lên thì không lấy thêm)."}
-    lan = crawl_kenh.start_crawl(kenh, int(tham_so["limit"]), 0)
+    con_kho = gioi_han_kho.con_duoc_lay()          # chỉ lấy cho vừa giới hạn cả Kho (0 = không giới hạn ở start_crawl)
+    lan = crawl_kenh.start_crawl(kenh, int(tham_so["limit"]), 0, toi_da_luu=con_kho or 0) if con_kho else crawl_kenh.start_crawl(kenh, int(tham_so["limit"]), 0)
     mat = {**lan, "status": "khong_ro"}
     cuoi = cho_xong.cho(lambda: crawl_kenh.crawl_state(lan["id"]) or mat, lambda t: t.get("status") not in ("listing", "running"))
     if cuoi.get("status") in ("listing", "running"):

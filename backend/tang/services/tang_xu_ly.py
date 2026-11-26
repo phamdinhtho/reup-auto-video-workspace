@@ -31,14 +31,14 @@ def _kiem_tra(tham_so: dict) -> dict:
     return {"workflow_id": ma, "giu_thanh_pham": giu}
 
 
-def dem_thanh_pham_cho_dang(workflow_id: str) -> int:
-    """Số thành phẩm của quy trình đang CHỜ ĐĂNG (đủ điều kiện vào hàng chờ Studio, chưa Hoàn thành), cùng cách đếm với khâu Đăng của Điều phối."""
+def dem_thanh_pham_cho_dang(workflow_id: str | None) -> int:
+    """Số thành phẩm đang CHỜ ĐĂNG (đủ điều kiện vào hàng chờ Studio, chưa Hoàn thành) của một quy trình, hoặc của CẢ Kho khi `workflow_id`
+    là None (giới hạn tồn `gioi_han_kho`); cùng cách đếm với khâu Đăng của Điều phối."""
     from backend.kho_video.services import kho
     from backend.tang.services import dieu_phoi
     from backend.tu_dong_hoa.services import quy_trinh
-    w = quy_trinh.lookup(workflow_id) or {}
-    ten = w.get("name") or ""
-    tp = [m for m in kho.list_items() if (m.get("product") or {}).get("workflow") == ten
+    ten = None if workflow_id is None else ((quy_trinh.lookup(workflow_id) or {}).get("name") or "")
+    tp = [m for m in kho.list_items() if m.get("product") and (ten is None or (m.get("product") or {}).get("workflow") == ten)
           and not m.get("completed") and not m.get("archived") and not m.get("excluded")]
     return len(dieu_phoi._phan_loai_thanh_pham(tp)["cho_dang"])
 

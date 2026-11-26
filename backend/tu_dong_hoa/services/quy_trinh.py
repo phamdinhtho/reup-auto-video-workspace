@@ -2276,6 +2276,24 @@ def _public_run(r: dict) -> dict:
     return out
 
 
+def _cat_theo_gioi_han_kho(todo: list, run: dict) -> list:
+    """Lần chạy TỰ ĐỘNG chỉ xử lý video MỚI cho vừa giới hạn thành phẩm chờ đăng của cả Kho (`tang.services.gioi_han_kho`, 26/11/2026:
+    người dùng muốn đỡ tốn ổ cứng). Đã đủ thì không xử lý video mới nào và ghi `note` + `gioi_han` (lần chạy được ghi vào lịch sử để biết vì sao
+    không chạy). Lỗi khi đếm chỉ bỏ qua giới hạn, không chặn việc xử lý."""
+    try:
+        from backend.tang.services import gioi_han_kho
+        con = gioi_han_kho.con_duoc_xu_ly()
+        if con is None or con >= len(todo):
+            return todo
+        n = gioi_han_kho.doc()["cho_dang"]
+        run["gioi_han"] = True
+        run["note"] = (f"Cả Kho đã có từ {n} thành phẩm chờ đăng: không xử lý video mới cho tới khi đăng bớt (giới hạn để đỡ tốn ổ cứng)." if con <= 0
+                       else f"Chỉ xử lý {con} video mới cho vừa giới hạn {n} thành phẩm chờ đăng của cả Kho.")
+        return todo[:con]
+    except Exception:
+        return todo
+
+
 def _run(wf: dict, run: dict) -> None:
     global _active
     try:
@@ -2303,6 +2321,8 @@ def _run(wf: dict, run: dict) -> None:
                     run["note"] = f"Không kiểm được công đoạn thiếu của thành phẩm: {_error_text(e)[:100]}"
             finishing = [] if run["cancel"] else _can_lam_not(sources, profiles, opts, wf["id"])[:limit]
             todo = [] if run["cancel"] else _eligible_items(sources, profiles, wf["id"])[: max(0, limit - len(finishing))]
+            if run["trigger"] == "auto" and todo:
+                todo = _cat_theo_gioi_han_kho(todo, run)
         run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",
                          "job_id": None, "percent": None, "stage": None, "error": None, "finishing": n < len(finishing)}
                         for n, i in enumerate(finishing + todo)]
@@ -2332,7 +2352,7 @@ def _run(wf: dict, run: dict) -> None:
             with _lock:
                 _active = None
                 # Lần tự chạy mà không có video nào chờ thì không ghi lịch sử (tránh đầy lịch sử các lần chạy rỗng)
-                if run["items"] or run["trigger"] != "auto" or run["error"] or run.get("crawl"):
+                if run["items"] or run["trigger"] != "auto" or run["error"] or run.get("crawl") or run.get("gioi_han"):
                     wfs = _load()
                     w = next((x for x in wfs if x.get("id") == wf["id"]), None)
                     if w is not None:
