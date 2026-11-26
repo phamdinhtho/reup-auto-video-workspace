@@ -135,8 +135,8 @@ function Sidebar() {
       muc: [
         { to: "/ket-qua", nhan: "Kết quả video", icon: <ListChecks />, dem: loiKq ? { n: loiKq, tone: "err" } : null },
         { to: "/quy-trinh", nhan: "Cấu hình quy trình", icon: <SlidersHorizontal /> },
-        { cu: "flow.html", nhan: "Chạy thủ công", icon: <PlayCircle /> },
-        { cu: "edit.html", nhan: "Chỉnh sửa video", icon: <Scissors /> },
+        { to: "/chay-thu-cong", nhan: "Chạy thủ công", icon: <PlayCircle /> },
+        { to: "/chinh-sua", nhan: "Chỉnh sửa video", icon: <Scissors /> },
       ],
     },
     {

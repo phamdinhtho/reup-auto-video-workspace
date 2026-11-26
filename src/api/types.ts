@@ -329,7 +329,10 @@ export interface MucKho {
   has_thumb_vi: boolean;
   missing: boolean;
   archived: boolean;
+  /** video lưu thành HAI file hình + tiếng riêng (không phải "đã chia phần") */
   split: boolean;
+  /** video gốc đã được chia thành các phần (mã các phần) */
+  split_into?: string[];
   flow: { status: string; error: string | null; at: string; by: string; attempts: number; title_vi?: string } | null;
   publish: { status: string; targets?: string[]; error?: string | null; via?: string } | null;
   product: string | null;

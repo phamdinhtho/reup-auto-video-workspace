@@ -2,7 +2,7 @@
 // Thao tác chi tiết trên từng video (xem, sửa, loại bỏ, đăng tay) vẫn ở trang Kho của giao diện cũ.
 import { useDeferredValue, useState } from "react";
 import { Link } from "react-router";
-import { Archive, ExternalLink, Film, ListChecks, Search } from "lucide-react";
+import { Archive, ExternalLink, Film, ListChecks, Scissors, Search } from "lucide-react";
 import { useKho } from "@/api/queries";
 import type { MucKho, TabKho } from "@/api/types";
 import { cn } from "@/lib/cn";
@@ -46,7 +46,7 @@ function TheVideo({ m, tab }: { m: MucKho; tab: TabKho }) {
           </div>
         )}
         {m.duration ? <span className="so absolute right-1.5 bottom-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-medium text-white">{dongHo(m.duration)}</span> : null}
-        {m.missing && !m.split && <span className="absolute top-1.5 left-1.5 rounded bg-err px-1.5 py-0.5 text-[10.5px] font-semibold text-white">Mất file</span>}
+        {m.missing && !m.split_into?.length && <span className="absolute top-1.5 left-1.5 rounded bg-err px-1.5 py-0.5 text-[10.5px] font-semibold text-white">Mất file</span>}
       </a>
       <div className="flex flex-1 flex-col gap-1.5 p-3">
         <a href={legacy(`library.html?open=${m.id}`)} target="_blank" rel="noreferrer" className="line-clamp-2 text-[12.5px] leading-[18px] font-medium text-fg hover:text-accent-fg" title={m.title}>
@@ -56,15 +56,18 @@ function TheVideo({ m, tab }: { m: MucKho; tab: TabKho }) {
           {tab === "product" && m.product ? m.product : `${m.platform} · ${m.channel}`}
         </div>
         <div className="mt-auto flex flex-wrap items-center gap-1 pt-1">
-          {tab === "source" && (f ? <Badge tone={f.tone}>{f.nhan}</Badge> : m.split ? <Badge tone="idle">Đã chia phần</Badge> : <Badge tone="accent">Chờ xử lý</Badge>)}
+          {tab === "source" && (f ? <Badge tone={f.tone}>{f.nhan}</Badge> : m.split_into?.length ? <Badge tone="idle">Đã chia {m.split_into.length} phần</Badge> : <Badge tone="accent">Chờ xử lý</Badge>)}
           {p && <Badge tone={p.tone}>{p.nhan}</Badge>}
           {m.part_of && <Badge tone="idle">Phần {m.part_of.so_phan}/{m.part_of.tong}</Badge>}
           <span className="so ml-auto text-[11px] text-subtle">{dungLuong(m.size)}</span>
         </div>
         <div className="flex items-center gap-1.5 text-[11px] text-subtle">
           <span>Thêm {gio(m.added_at)}</span>
+          <Link to={`/chinh-sua?lib=${m.id}`} className="ml-auto inline-flex items-center gap-1 text-muted hover:text-accent">
+            <Scissors className="size-3" /> Sửa
+          </Link>
           {tab === "source" && m.flow && (
-            <Link to={`/ket-qua?id=${m.id}`} className="ml-auto inline-flex items-center gap-1 text-muted hover:text-accent">
+            <Link to={`/ket-qua?id=${m.id}`} className="inline-flex items-center gap-1 text-muted hover:text-accent">
               <ListChecks className="size-3" /> Các bước
             </Link>
           )}

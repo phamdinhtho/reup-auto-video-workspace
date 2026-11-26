@@ -21,6 +21,10 @@ export function chuyenLienKet(href: string | null | undefined): { to?: string; h
   if (trang === "ai.html") return { to: "/ai" };
   if (trang === "reels.html") return { to: "/reels" };
   if (trang === "noi-dung.html") return { to: "/noi-dung" };
+  if (trang === "flow.html") return { to: "/chay-thu-cong" };
+  if (trang === "download.html") return { to: "/tai-video" };
+  if (trang === "discover.html") return { to: "/kham-pha" };
+  if (trang === "edit.html") return { to: u.searchParams.get("lib") ? `/chinh-sua?lib=${encodeURIComponent(u.searchParams.get("lib")!)}` : "/chinh-sua" };
   if (trang === "library.html" && !u.searchParams.get("open") && !u.hash) return { to: "/kho" };
   return { href: legacy(href) };
 }

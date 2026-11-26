@@ -15,7 +15,7 @@ import { toneBuoc, NHAN_BUOC } from "@/components/ui/tone";
 import { moTaLichQt, tuyChonMoi, useQuyTrinh, type LanChayQt, type QuyTrinh as Qt } from "./kieu";
 import { SuaQuyTrinh } from "./SuaQuyTrinh";
 
-function KhoiChay({ r }: { r: LanChayQt }) {
+export function KhoiChay({ r }: { r: LanChayQt }) {
   const [mo, setMo] = useState<string | null>(null);
   return (
     <ul className="divide-y divide-line rounded-lg border border-line">

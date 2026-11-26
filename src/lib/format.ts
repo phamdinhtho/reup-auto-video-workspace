@@ -91,3 +91,17 @@ export function rutGon(s: string | null | undefined, n = 120): string {
   if (!s) return "";
   return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s;
 }
+
+/** Tên file an toàn: bỏ dấu, đ → d, chữ thường, gạch dưới (giống slugify của giao diện cũ). */
+export function slugify(s: string, max = 120) {
+  return (s || "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, max)
+    .replace(/_+$/g, "");
+}

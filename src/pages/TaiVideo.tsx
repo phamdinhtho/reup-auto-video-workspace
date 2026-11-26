@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowDownToLine, Check, Clock, Copy, ExternalLink, Film,
 import { ApiError, post } from "@/lib/api";
 import { docLuu, ghiLuu, saoChep } from "@/lib/clipboard";
 import { legacy } from "@/lib/env";
-import { dongHo, tuongDoi } from "@/lib/format";
+import { dongHo, slugify, tuongDoi } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Badge, Button, Card, CardHeader, ErrorBox, PageHeader, Skeleton, Tag } from "@/components/ui/core";
 import { useToast } from "@/components/ui/feedback";
@@ -62,18 +62,6 @@ function doanNenTang(url: string): string | null {
   } catch {
     return null;
   }
-}
-export function slugify(s: string, max = 120) {
-  return (s || "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, max)
-    .replace(/_+$/g, "");
 }
 const chatLuong = (h: number | null, fps: number | null) => (h ? `${h}p${fps && fps > 30 ? fps : ""}` : "");
 const K_LS = "video-tool-history";
