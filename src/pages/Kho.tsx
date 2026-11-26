@@ -5,11 +5,11 @@
 import { useDeferredValue, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
-import { Archive, Film, Link2, ListChecks, ListVideo, Plus, RefreshCw, Scissors, Search, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, Film, Link2, ListChecks, ListVideo, Package, Plus, RefreshCw, Scissors, Search, Trash2 } from "lucide-react";
 import { del, get, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { useKho } from "@/api/queries";
-import type { MucKho, TabKho } from "@/api/types";
+import type { MucKho, TabKho, TrangKho } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { dongHo, dungLuong, gio, so } from "@/lib/format";
 import { Badge, Button, Card, Empty, ErrorBox, PageHeader, Seg, Skeleton } from "@/components/ui/core";
@@ -42,15 +42,41 @@ const PUB: Record<string, { nhan: string; tone: Tone }> = {
   error: { nhan: "Đăng lỗi", tone: "err" },
 };
 
+/** Khoá cụm của một mục: thành phẩm thuộc cụm của video gốc của nó. */
+const khoaCum = (m: MucKho) => (m.product && m.source_id ? m.source_id : m.id);
+const demCum = (items: MucKho[]) => new Set(items.map(khoaCum)).size;
+
 /** Tab Hoàn thành: một thẻ cho cả CỤM (video gốc + các thành phẩm của nó). */
 interface Cum {
-  tp: number;
+  /** các thành phẩm của video gốc (bấm để xem chi tiết từng cái) */
+  cacTp: MucKho[];
   size: number;
   onDon?: () => void;
 }
 
-function TheVideo({ m, tab, chon, thuTu, onChon, onMo, cum }: { m: MucKho; tab: TabKho; chon: boolean; thuTu: number; onChon: (on: boolean) => void; onMo: () => void; cum?: Cum }) {
+function TheVideo({
+  m,
+  tab,
+  chon,
+  thuTu,
+  onChon,
+  onMo,
+  onMoId,
+  cum,
+}: {
+  m: MucKho;
+  tab: TabKho;
+  chon: boolean;
+  thuTu: number;
+  onChon: (on: boolean) => void;
+  onMo: () => void;
+  /** mở hộp chi tiết của một mục khác (thành phẩm trong cụm) */
+  onMoId: (id: string) => void;
+  cum?: Cum;
+}) {
   const [anhLoi, setAnhLoi] = useState(false);
+  const [moTp, setMoTp] = useState(false);
+  const tp = cum?.cacTp ?? [];
   const f = m.flow ? FLOW[m.flow.status] : null;
   const p = m.publish ? PUB[m.publish.status] : null;
   return (
@@ -81,9 +107,33 @@ function TheVideo({ m, tab, chon, thuTu, onChon, onMo, cum }: { m: MucKho; tab: 
           {tab === "source" && (f ? <Badge tone={f.tone}>{f.nhan}</Badge> : m.split_into?.length ? <Badge tone="idle">Đã chia {m.split_into.length} phần</Badge> : <Badge tone="accent">Chờ xử lý</Badge>)}
           {p && <Badge tone={p.tone}>{p.nhan}</Badge>}
           {m.part_of && <Badge tone="idle">Phần {m.part_of.so_phan}/{m.part_of.tong}</Badge>}
-          {cum && cum.tp > 0 && <Badge tone="idle">kèm {cum.tp} thành phẩm</Badge>}
+          {tp.length > 0 && (
+            <button
+              type="button"
+              onClick={() => (tp.length === 1 ? onMoId(tp[0].id) : setMoTp((x) => !x))}
+              aria-expanded={tp.length > 1 ? moTp : undefined}
+              title={tp.length === 1 ? "Xem chi tiết thành phẩm" : "Xem các thành phẩm"}
+              className="inline-flex h-[22px] items-center gap-1 rounded-md border border-line bg-surface-2 px-1.5 text-[11.5px] font-medium text-muted transition-colors hover:border-accent/60 hover:text-accent-fg"
+            >
+              <Package className="size-3" />
+              kèm {tp.length} thành phẩm
+              {tp.length > 1 ? <ChevronDown className={cn("size-3 transition-transform", moTp && "rotate-180")} /> : <ChevronRight className="size-3" />}
+            </button>
+          )}
           <span className="so ml-auto text-[11px] text-subtle">{dungLuong(cum ? cum.size : m.size)}</span>
         </div>
+        {moTp && tp.length > 1 && (
+          <ul className="divide-y divide-line rounded-md border border-line">
+            {tp.map((x) => (
+              <li key={x.id}>
+                <button type="button" onClick={() => onMoId(x.id)} className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-[11.5px] hover:bg-surface-2" title={x.title}>
+                  <span className="min-w-0 flex-1 truncate">{x.title}</span>
+                  <span className="so shrink-0 text-subtle">{dungLuong(x.size)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {cum?.onDon && (
           <Button size="xs" variant="danger" className="w-full" onClick={cum.onDon} title="Xoá file video gốc và mọi thành phẩm, giữ link để quét kênh không tải lại">
             Dọn (giữ link)
@@ -199,7 +249,7 @@ export function Kho() {
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "err");
     }
-    for (const k of ["kho", "tang", "ket-qua", "dieu-phoi"]) qc.invalidateQueries({ queryKey: [k] });
+    for (const k of ["kho", "kho-ht-cum", "kho-don-hoan-thanh", "tang", "ket-qua", "dieu-phoi"]) qc.invalidateQueries({ queryKey: [k] });
   };
   // Dọn video Hoàn thành THEO CỤM (video gốc + mọi thành phẩm của nó): server nhận mã video gốc (`kho.clean_completed`), nên thẻ thành phẩm đang chọn
   // được quy về video gốc của nó; chỉ giữ mã server liệt kê là dọn được (GET /api/library/cleanup-completed), server vẫn tự kiểm lại từng mã.
@@ -244,7 +294,7 @@ export function Kho() {
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "err");
     }
-    for (const k of ["kho", "kho-don-hoan-thanh", "tang", "ket-qua", "quan-tri", "gioi-han-kho"]) qc.invalidateQueries({ queryKey: [k] });
+    for (const k of ["kho", "kho-ht-cum", "kho-don-hoan-thanh", "tang", "ket-qua", "quan-tri", "gioi-han-kho"]) qc.invalidateQueries({ queryKey: [k] });
   };
   const thanhChon = chon.size > 0 && (
     <div className="sticky top-[60px] z-20 mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-accent/40 bg-surface px-3 py-2">
@@ -341,7 +391,7 @@ export function Kho() {
     if (tab !== "completed") return d.items.map((m) => ({ m }));
     const nhom = new Map<string, { goc?: MucKho; tp: MucKho[] }>();
     for (const m of d.items) {
-      const k = m.product && m.source_id ? m.source_id : m.id;
+      const k = khoaCum(m);
       const g = nhom.get(k) ?? { tp: [] };
       if (m.product && m.source_id) g.tp.push(m);
       else g.goc = m;
@@ -351,10 +401,20 @@ export function Kho() {
       const ung = duocDon.get(k);
       return {
         m: g.goc ?? g.tp[0],
-        cum: { tp: g.tp.length, size: (g.goc?.size ?? 0) + g.tp.reduce((n, x) => n + (x.size || 0), 0), onDon: ung ? () => donDep([ung]) : undefined },
+        cum: { cacTp: g.tp, size: (g.goc?.size ?? 0) + g.tp.reduce((n, x) => n + (x.size || 0), 0), onDon: ung ? () => donDep([ung]) : undefined },
       };
     });
   })();
+  // Số trên tab Hoàn thành đếm theo VIDEO (mỗi cụm gốc + thành phẩm một thẻ) cho khớp với số thẻ, ở mọi tab: đang xem tab đó thì đếm từ dữ liệu đang
+  // hiện, ở tab khác thì đọc nhẹ danh sách Hoàn thành; danh sách chưa tải đủ (còn trang sau) thì giữ số mục của server.
+  const htQ = useQuery({
+    queryKey: ["kho-ht-cum"],
+    enabled: tab !== "completed",
+    queryFn: ({ signal }) => get<TrangKho>("/api/library?tab=completed&limit=300", signal),
+    refetchInterval: 60_000,
+  });
+  const soCum =
+    tab === "completed" ? (d && !d.has_more ? cacThe.length : null) : htQ.data && !htQ.data.has_more ? demCum(htQ.data.items) : null;
   const dem = d?.counts ?? {};
   const sc = d?.status_counts ?? {};
   const doiKhu = (k: Khu) => {
@@ -377,7 +437,7 @@ export function Kho() {
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Seg value={laTab(khu) ? khu : ("" as TabKho)} onChange={doiKhu} size="md" items={TAB.map((t) => ({ ...t, count: dem[t.value] }))} />
+        <Seg value={laTab(khu) ? khu : ("" as TabKho)} onChange={doiKhu} size="md" items={TAB.map((t) => ({ ...t, count: t.value === "completed" && soCum != null ? soCum : dem[t.value] }))} />
         <Seg
           value={laTab(khu) ? ("" as Khu) : khu}
           onChange={doiKhu}
@@ -436,7 +496,7 @@ export function Kho() {
               <option value="size">Theo dung lượng</option>
               <option value="status">Theo trạng thái</option>
             </select>
-            {d && <span className="ml-auto text-[12px] text-subtle">{`${so(d.tab_total)} mục · ${dungLuong(d.tab_bytes)}`}</span>}
+            {d && <span className="ml-auto text-[12px] text-subtle">{soCum != null ? `${so(soCum)} video (${so(d.tab_total)} mục gốc + thành phẩm) · ${dungLuong(d.tab_bytes)}` : `${so(d.tab_total)} mục · ${dungLuong(d.tab_bytes)}`}</span>}
           </div>
           {kho.isPending ? (
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
@@ -479,6 +539,7 @@ export function Kho() {
                     chon={chon.has(m.id)}
                     thuTu={ids.indexOf(m.id) + 1}
                     onMo={() => datMo(m.id)}
+                    onMoId={datMo}
                     onChon={(on) => {
                       const x = new Set(chon);
                       if (on) x.add(m.id);
