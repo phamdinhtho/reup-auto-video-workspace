@@ -144,7 +144,7 @@ function Sidebar() {
       muc: [
         { to: "/dang", nhan: "Đăng & nơi đăng", icon: <Send /> },
         { to: "/reels", nhan: "Reels · đăng tay", icon: <Clapperboard /> },
-        { cu: "noi-dung.html", nhan: "Nội dung", icon: <PenLine /> },
+        { to: "/noi-dung", nhan: "Nội dung", icon: <PenLine /> },
       ],
     },
     {

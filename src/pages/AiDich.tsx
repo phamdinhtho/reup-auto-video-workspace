@@ -197,7 +197,7 @@ interface TrangThaiWeb {
   tai_len_hong_con?: number;
   tai_len_hong_loi?: string;
 }
-interface CauHinhWeb {
+export interface CauHinhWeb {
   id: string;
   ten: string;
   base: string;
@@ -216,7 +216,7 @@ const AI_WEB: CauHinhWeb[] = [
   { id: "qwen", ten: "Qwen", base: "/api/qwen", vaiTro: "Nghe lời gốc khi Grok hết lượt, dịch dự phòng", test: "/test" },
 ];
 
-function TheAiWeb({ c }: { c: CauHinhWeb }) {
+export function TheAiWeb({ c }: { c: CauHinhWeb }) {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const q = useQuery({
