@@ -75,7 +75,7 @@ if not defined NO_OPEN (
   start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 2; Start-Process 'http://127.0.0.1:%PORT%'"
 )
 echo Đang chạy tại http://127.0.0.1:%PORT% ^(bấm Ctrl + C để dừng^)
-echo Giao diện: chạy autoreup-web\run-windows.bat rồi mở http://127.0.0.1:5173 ^(mở cổng %PORT% cũng tự chuyển sang đó^)
+echo Giao diện: chạy npm run dev trong autoreup-web rồi mở http://127.0.0.1:5173 ^(mở cổng %PORT% cũng tự chuyển sang đó^)
 "%VPY%" -m uvicorn backend.dev:app --host 127.0.0.1 --port %PORT% --reload
 exit /b %errorlevel%
 

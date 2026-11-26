@@ -68,7 +68,7 @@ cd video-tool-workspace
 ./run-mac.sh
 ```
 
-Script tự tạo môi trường ảo `.venv`, cài thư viện, rồi mở trình duyệt tại **http://127.0.0.1:8000** (trang này tự chuyển sang giao diện `autoreup-web` ở cổng 5173: chạy `autoreup-web\run-windows.bat` cùng lúc) (dừng bằng `Ctrl + C`). Lần đầu có thể mất vài phút để cài thư viện.
+Script tự tạo môi trường ảo `.venv`, cài thư viện, rồi mở trình duyệt tại **http://127.0.0.1:8000** (trang này tự chuyển sang giao diện `autoreup-web` ở cổng 5173: chạy `npm run dev` trong `autoreup-web` cùng lúc) (dừng bằng `Ctrl + C`). Lần đầu có thể mất vài phút để cài thư viện.
 
 - Script tự tìm Python 3.10+ trên máy và báo rõ nếu không có.
 - Không có `ffmpeg` vẫn chạy được, chỉ tab Chỉnh sửa và lồng tiếng bị tắt.
