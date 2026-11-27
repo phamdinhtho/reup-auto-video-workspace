@@ -209,6 +209,47 @@ def probe_size(path: Path) -> tuple:
         return None, None
 
 
+def probe_duration(path: Path) -> float | None:
+    """Thời lượng THẬT của file (giây, ffprobe `format=duration`); None khi không có ffprobe hoặc không đọc được."""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return None
+    try:
+        out = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=True)
+        giay = float(out.stdout.strip().splitlines()[0])
+        return giay if giay > 0 else None
+    except Exception:
+        return None
+
+
+def lech_thoi_luong(ghi: float | None, thuc: float | None) -> bool:
+    """Thời lượng ghi trong Kho (số của nền tảng lúc phân tích) lệch hẳn thời lượng thật của file: quá max(10 giây, 3%)."""
+    if not thuc:
+        return False
+    return not ghi or abs(float(ghi) - thuc) > max(10.0, 0.03 * thuc)
+
+
+def thoi_luong_dung(path: Path, ghi: float | None) -> float | None:
+    """Thời lượng nên ghi cho file vừa lưu: số đo được từ CHÍNH file khi nó lệch hẳn số của nền tảng, không đo được thì giữ số của nền tảng.
+    Lý do (27/11/2026): video Bilibili nhiều phần (分P) mà yt-dlp báo `duration` là TỔNG mọi phần (9893 giây) trong khi luồng tải chỉ là phần p01
+    (3300 giây); Kho ghi số sai gấp 3 làm bước chia video dài đặt điểm cắt quá cuối file và báo "Phần 2 dài 0 giây"."""
+    thuc = probe_duration(path)
+    return round(thuc, 3) if lech_thoi_luong(ghi, thuc) else ghi
+
+
+def set_duration(item_id: str, giay: float) -> bool:
+    """Sửa thời lượng đã ghi của một mục (đo lại từ file thật khi số cũ sai)."""
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        item["duration"] = round(float(giay), 3)
+        _save_index(items)
+    return True
+
+
 def backfill_sizes() -> int:
     """Mục lưu từ bản cũ chưa có `width` (còn `height` chỉ là độ cao lúc phân tích): đọc kích thước thật của file một lần.
     Chạy ở luồng nền lúc khởi động, probe ngoài khoá và ghi một lần cho cả lô. Trả số mục đã cập nhật."""

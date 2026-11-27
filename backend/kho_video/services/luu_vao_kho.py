@@ -957,7 +957,8 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 "title": (data.get("title") or "")[:300], "channel": (data.get("channel") or "")[:120],
                 "channel_url": (data.get("channel_url") or "")[:300] or None,
                 "description": (data.get("description") or "")[:MO_TA_TOI_DA],
-                "duration": data.get("duration"), "width": width, "height": height or data.get("download_height"),
+                # thời lượng của chính file đã tải (số của nền tảng có thể là tổng mọi phần của video Bilibili nhiều phần, xem lib.thoi_luong_dung)
+                "duration": lib.thoi_luong_dung(final, data.get("duration")), "width": width, "height": height or data.get("download_height"),
                 "fps": got["fps"],
                 "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "rel": rel, "thumb_rel": thumb_path.relative_to(lib.LIBRARY_DIR).as_posix() if has_thumb else None,
                 "size": size,

@@ -61,9 +61,13 @@ def khung_khoa_trong(video: Path, tu: float, den: float) -> list:
         phan = dong.strip().split(",")
         if len(phan) >= 2 and "K" in phan[1]:
             try:
-                khoa.append(float(phan[0]))
+                t = float(phan[0])
             except ValueError:
-                pass
+                continue
+            # `-read_intervals` nhảy về khung khoá ĐỨNG TRƯỚC điểm bắt đầu (điểm bắt đầu quá cuối file thì về khung khoá cuối cùng), nên ffprobe có thể trả
+            # khung khoá NGOÀI khoảng: đã gặp 27/11/2026 điểm cắt nhảy từ ~4947 về 3300 (cuối file) vì vậy. Chỉ nhận khung khoá trong [tu, den].
+            if tu - 0.05 <= t <= den + 0.05:
+                khoa.append(t)
     return sorted(khoa)
 
 
@@ -197,12 +201,28 @@ def _cat_phan(video: Path, audio, t0: float, t1: float, dst: Path, huy=None) -> 
     _chay(lenh + [str(dst)], huy)
 
 
+def thoi_luong_that(item_id: str, muc: dict, video) -> float:
+    """Thời lượng THẬT của file video gốc để tính số phần và điểm cắt. Số ghi trong Kho có thể sai (video Bilibili nhiều phần: yt-dlp báo TỔNG mọi
+    phần, file chỉ là phần p01; 27/11/2026 làm bước chia đặt điểm cắt quá cuối file và báo "Phần 2 dài 0 giây"), nên đo lại file; lệch hẳn thì dùng
+    số đo được và SỬA luôn chỉ mục (giao diện, lần lọc sau của quy trình dùng số đúng). Không đo được thì dùng số đã ghi."""
+    ghi = float(muc.get("duration") or 0)
+    thuc = lib.probe_duration(Path(video)) if video and Path(video).is_file() else None
+    if lib.lech_thoi_luong(ghi, thuc):
+        lib.set_duration(item_id, thuc)
+        return float(thuc)
+    return ghi or float(thuc or 0)
+
+
 def ke_hoach(item_id: str, nguong_phut: float = NGUONG_MAC_DINH, phan_phut: float = PHAN_MAC_DINH) -> dict:
     """Xem trước (không cắt gì): {phan, moi_phan_phut, thoi_luong, da_chia}. `phan` = 1 nghĩa là không cần chia."""
     muc = lib.get_item(item_id)
     if not muc:
         raise HTTPException(404, "Không tìm thấy video trong Kho.")
-    dai = float(muc.get("duration") or 0)
+    try:
+        video = lib.source_path(item_id)[0] if not (muc.get("split_into") or muc.get("archived") or muc.get("product")) else None
+    except HTTPException:
+        video = None
+    dai = thoi_luong_that(item_id, muc, video)
     n = so_phan(dai, nguong_phut, phan_phut)
     return {"phan": n, "moi_phan_phut": round(dai / n / 60, 1) if n else 0, "thoi_luong": dai, "da_chia": bool(muc.get("split_into")), "la_phan": bool(muc.get("part_of"))}
 
@@ -233,7 +253,7 @@ def chia_muc(item_id: str, nguong_phut: float = NGUONG_MAC_DINH, phan_phut: floa
     audio = lib.source_path(item_id, "audio")[0] if muc.get("audio_rel") else None
     if not Path(video).is_file():
         raise HTTPException(404, "Không còn file video trong Kho.")
-    dai = float(muc.get("duration") or 0) or float((_do_file(str(video)) or {}).get("duration") or 0)
+    dai = thoi_luong_that(item_id, muc, video)
     n = so_phan(dai, nguong_phut, phan_phut)
     if n < 2:
         return []

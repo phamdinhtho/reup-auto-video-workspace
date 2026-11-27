@@ -287,6 +287,25 @@ class ChiaThatTest(unittest.TestCase):
         self.assertNotIn("split_into", lib.get_item("a1"))
         self.assertEqual(sorted(p.name for p in (self.root / "YouTube/K").iterdir()), ["v.mp4"], "không còn file phần dở dang")
 
+    def test_recorded_duration_much_longer_than_the_file_is_measured_corrected_and_used(self):
+        """Lỗi thật 27/11/2026: video Bilibili nhiều phần, yt-dlp báo TỔNG mọi phần (9893 giây) mà file chỉ là phần p01 (3300 giây). Chia theo số ghi
+        đặt điểm cắt quá cuối file và báo "Phần 2 dài 0 giây". Nay đo lại file trước khi tính số phần và sửa luôn chỉ mục."""
+        self._muc(duration=2700.0)                                                   # file thật 900 giây, số ghi gấp 3
+        self.assertEqual(cv.ke_hoach("a1", 20, 10)["phan"], 1, "15 phút thật < 20 phút: không cần chia")
+        self.assertAlmostEqual(lib.get_item("a1")["duration"], 900.0, delta=1.0)
+        self.assertEqual(cv.chia_muc("a1", 20, 10), [])
+        self._muc(duration=2700.0)
+        phan = cv.chia_muc("a1", 6, 5)                                               # theo 900 giây thật: 3 phần (theo số ghi sai sẽ là 9 phần, phần sau rỗng)
+        self.assertEqual(len(phan), 3)
+        self.assertAlmostEqual(sum(_thoi_luong(self.root / lib.get_item(p["id"])["rel"]) for p in phan), 900.0, delta=2.0)
+
+    def test_keyframes_outside_the_requested_window_are_not_used(self):
+        """`-read_intervals` nhảy về khung khoá đứng trước điểm bắt đầu (quá cuối file thì về khung khoá cuối): phải lọc lại đúng khoảng."""
+        self.assertEqual(cv.khung_khoa_trong(self.mau / "tron.mp4", 1500.0, 1800.0), [], "khoảng nằm quá cuối file")
+        k = cv.khung_khoa_trong(self.mau / "tron.mp4", 301.0, 305.0)
+        self.assertTrue(k and all(301.0 <= t <= 305.0 for t in k), k)                # không có khung khoá 300 đứng trước khoảng
+        self.assertEqual(cv.chon_diem_cat(self.mau / "tron.mp4", None, 1650.0), (1650.0, "chia_deu"), "không nhận khung khoá cuối file xa hàng trăm giây")
+
     def test_not_long_enough_or_not_a_source_is_not_split(self):
         self._muc()
         self.assertEqual(cv.chia_muc("a1", nguong_phut=20, phan_phut=10), [])      # 15 phút < 20 phút
@@ -360,6 +379,26 @@ class ChiaThatTest(unittest.TestCase):
             quy_trinh._run(wf, run)
         self.assertEqual(da_xu_ly, ["Phim dài"])
         self.assertNotIn("split_into", lib.get_item("a1"))
+
+
+class ThoiLuongLuuKhoTest(unittest.TestCase):
+    """Lúc lưu vào Kho, thời lượng ghi là của CHÍNH file khi số của nền tảng lệch hẳn (`kho.thoi_luong_dung`, dùng ở `luu_vao_kho._run_job`)."""
+
+    def test_measured_duration_wins_only_when_it_differs_clearly(self):
+        with mock.patch.object(lib, "probe_duration", return_value=3300.1):
+            self.assertEqual(lib.thoi_luong_dung(Path("x.mp4"), 9893.67), 3300.1)       # tổng mọi phần của video nhiều phần
+            self.assertEqual(lib.thoi_luong_dung(Path("x.mp4"), 3302.0), 3302.0)        # lệch nhỏ (dưới 10 giây / 3%): giữ số của nền tảng
+            self.assertEqual(lib.thoi_luong_dung(Path("x.mp4"), None), 3300.1)          # nền tảng không báo thời lượng
+        with mock.patch.object(lib, "probe_duration", return_value=None):
+            self.assertEqual(lib.thoi_luong_dung(Path("x.mp4"), 9893.67), 9893.67)      # không đo được: giữ nguyên
+
+    @unittest.skipUnless(HAVE, "cần ffmpeg + ffprobe")
+    def test_probe_duration_reads_a_real_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "v.mp4"
+            _ff("-f", "lavfi", "-i", "testsrc2=size=64x36:rate=5:duration=7", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(f))
+            self.assertAlmostEqual(lib.probe_duration(f), 7.0, delta=0.3)
+            self.assertIsNone(lib.probe_duration(Path(d) / "khong-co.mp4"))
 
 
 class NhanPhanTest(unittest.TestCase):

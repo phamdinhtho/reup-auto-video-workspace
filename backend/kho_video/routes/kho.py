@@ -312,7 +312,8 @@ async def api_library_thumb_localize(item_id: str):
 
 @router.get("/api/library/{item_id}/split-long")
 async def xem_ke_hoach_chia_dai(item_id: str, over_min: int = Query(110, ge=10, le=3000), part_min: int = Query(80, ge=10, le=600)):
-    """Xem trước việc chia video dài (không cắt gì): {phan, moi_phan_phut, thoi_luong, da_chia, la_phan}; `phan` = 1 là chưa đủ dài để chia."""
+    """Xem trước việc chia video dài (không cắt gì): {phan, moi_phan_phut, thoi_luong, da_chia, la_phan}; `phan` = 1 là chưa đủ dài để chia.
+    `thoi_luong` đo từ file thật: thời lượng ghi trong Kho lệch hẳn thì được sửa theo file (`chia_video_dai.thoi_luong_that`)."""
     lib.require_library()
     return await run_in_threadpool(chia_video_dai.ke_hoach, item_id, over_min, part_min)
 
