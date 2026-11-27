@@ -11,6 +11,7 @@ import { so } from "@/lib/format";
 import { Dot, Xoay } from "@/components/ui/core";
 import type { Tone } from "@/components/ui/tone";
 import { NAV, type MucNav } from "./dieu-huong";
+import { KhungTrang } from "./KhungTrang";
 import { TimTrang } from "./TimTrang";
 
 type Dem = { n: number; tone: "err" | "warn" | "run" } | null;
@@ -308,7 +309,9 @@ export function AppShell() {
       <div className="min-w-0 flex-1">
         <Topbar />
         <main className="mx-auto w-full max-w-[1560px] px-6 pt-6 pb-16">
-          <Outlet />
+          <KhungTrang khoa={loc.pathname}>
+            <Outlet />
+          </KhungTrang>
         </main>
       </div>
     </div>

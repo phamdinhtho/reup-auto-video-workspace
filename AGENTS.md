@@ -10,7 +10,7 @@ Giao diện React của AutoReup (trung tâm điều hành dây chuyền tự đ
 
 ```
 src/
-├── main.tsx, App.tsx        # QueryClient, Router, Toast/Confirm provider; bảng route
+├── main.tsx, App.tsx        # QueryClient, Router, Toast/Confirm provider; bảng route (mỗi trang React.lazy một chunk, tải sẵn lúc rảnh)
 ├── index.css                # hệ thống thiết kế: biến màu sáng/tối, @theme của Tailwind 4, lớp dùng chung (.o-nhap, .nhan-nho, .so)
 ├── lib/                     # api.ts (fetch + ApiError tiếng Việt), format.ts (số, giờ, thời lượng kiểu VN), env.ts, lien-ket.ts, cn.ts
 ├── api/
@@ -20,7 +20,7 @@ src/
 │   └── viec.ts              # diễn giải việc lịch: nhãn loại, lịch, kết quả lần cuối (cùng quy tắc tgKetQua của giao diện cũ)
 ├── components/
 │   ├── ui/                  # core.tsx (Button, Badge, Card, Switch, Seg, Meter...), Dialog.tsx (<dialog> gốc, ngăn kéo), feedback.tsx (toast, confirm), tone.ts (5 sắc thái trạng thái)
-│   ├── layout/              # AppShell.tsx (thanh bên tối navy, thu gọn được + thanh trạng thái dây chuyền), dieu-huong.tsx (cấu hình menu), TimTrang.tsx (Ctrl K)
+│   ├── layout/              # AppShell.tsx (thanh bên tối navy, thu gọn được + thanh trạng thái dây chuyền), KhungTrang.tsx (Suspense + bắt lỗi quanh trang), dieu-huong.tsx (cấu hình menu), TimTrang.tsx (Ctrl K)
 │   └── VongKhepKin.tsx      # sơ đồ vòng 4 trạm (dùng ở Tổng quan và Dây chuyền)
 ├── features/                # khối dùng ở nhiều trang: DongViec (một dòng việc lịch), HopThoaiViec (tạo/sửa việc), KhepKin (trình khép kín), HanhDongNut,
 │                            #   KhungDemo (vẽ vùng che / khung cắt của quy trình),

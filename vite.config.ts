@@ -62,6 +62,23 @@ export default defineConfig(({ mode }) => {
     // npm run dev tự mở trình duyệt ở trang giao diện; NO_OPEN=1 để không mở (chạy thử tự động, server chỉ đọc)
     server: { host: "127.0.0.1", port, strictPort: true, proxy, open: !env.NO_OPEN },
     preview: { host: "127.0.0.1", port, strictPort: true, proxy },
-    build: { target: "es2022", sourcemap: false, chunkSizeWarningLimit: 900 },
+    build: {
+      target: "es2022",
+      sourcemap: false,
+      chunkSizeWarningLimit: 300,
+      rollupOptions: {
+        output: {
+          // Thư viện tách khỏi code của app (27/11/2026): sửa giao diện rồi build lại thì trình duyệt vẫn dùng bản thư viện đã nhớ.
+          // Các trang tự thành chunk riêng nhờ React.lazy ở App.tsx.
+          manualChunks(id) {
+            if (!id.includes("node_modules")) return undefined;
+            if (/[\\/]node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/.test(id)) return "react";
+            if (id.includes("@tanstack")) return "query";
+            if (id.includes("lucide-react")) return "icons";
+            return "vendor";
+          },
+        },
+      },
+    },
   };
 });
