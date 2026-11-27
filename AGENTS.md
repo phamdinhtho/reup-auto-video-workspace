@@ -44,7 +44,7 @@ src/
 ## Kiểm tra
 
 - `npm run build` (= `tsc -b` + `vite build`) phải sạch trước khi commit.
-- `npm run kiem-giao-dien` (AutoReup đang chạy ở 8000): build, tự bật `vite preview` CHỈ ĐỌC ở cổng 5174, mở mọi trang (lấy từ `<Route path>` của `App.tsx`) ở giao diện sáng và tối, báo lỗi JS, tràn ngang và chữ dưới ngưỡng tương phản WCAG (4,5:1); có lỗi thì thoát mã 1, ảnh và báo cáo ở `.kiem-giao-dien/`. Từ chối chạy nếu server không chặn yêu cầu ghi. Chạy sau mỗi đợt sửa giao diện hoặc đổi màu (`scripts/kiem-giao-dien.mjs`).
+- `npm run kiem-giao-dien` (AutoReup đang chạy ở 8000): build, tự bật `vite preview` CHỈ ĐỌC ở cổng 5174, mở mọi trang (lấy từ `<Route path>` của `App.tsx`) và các hộp thoại chính (danh sách `cacHopThoai` trong script: thêm hộp thoại mới vào đó) ở giao diện sáng và tối, báo lỗi JS, hộp thoại không mở được, tràn ngang và chữ dưới ngưỡng tương phản WCAG (4,5:1); có lỗi thì thoát mã 1, ảnh và báo cáo ở `.kiem-giao-dien/`. Từ chối chạy nếu server không chặn yêu cầu ghi. Chạy sau mỗi đợt sửa giao diện hoặc đổi màu (`scripts/kiem-giao-dien.mjs`).
 - Xem giao diện trên dữ liệu thật: chạy `NO_OPEN=1 AUTOREUP_READONLY=1 WEB_PORT=5174 npx vite` (proxy trả 403 cho mọi yêu cầu không phải GET), rồi chụp bằng Edge ẩn + CDP. KHÔNG thử thao tác ghi trên AutoReup thật: app thật có thể tự ĐĂNG CÔNG KHAI. Muốn thử thao tác ghi thì trỏ `AUTOREUP_API` vào bản AutoReup cách ly (xem `autoreup/docs/memory/cach-lam-viec.md`, mục Kiểm thử an toàn).
 - Không điều khiển trình duyệt của người dùng để kiểm (xem `MEMORY.md` gốc của workspace về trình duyệt "THUYLINH").
 
