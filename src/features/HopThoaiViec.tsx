@@ -67,6 +67,13 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
   useEffect(() => {
     if (!loai && loaiCo.length) setLoai(loaiCo[0].loai);
   }, [loai, loaiCo]);
+  // Kiểm đăng nhập AI web: chạy trước giờ xử lý đêm (mặc định 20:30, không giới hạn khung giờ), để còn kịp đăng nhập lại
+  useEffect(() => {
+    if (viec || loai !== "kiem_phien_ai") return;
+    setCheDo("hang_ngay");
+    setLuc("20:30");
+    setKhungBat(false);
+  }, [loai, viec]);
   const congKhai = LOAI_CONG_KHAI.has(loai);
   const dat = (k: string, v: unknown) => setTs((o) => ({ ...o, [k]: v }));
   const lay = <T,>(k: string, mac: T): T => (k in ts ? (ts[k] as T) : k in mauTs && !String(mauTs[k]).startsWith("<") ? (mauTs[k] as T) : mac);

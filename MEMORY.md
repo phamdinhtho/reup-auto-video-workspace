@@ -137,3 +137,7 @@ Mục 5 của kế hoạch nâng cấp: hai script chụp trang và đo tương 
 - **Khối giới hạn (tầng Xử lý):** server đếm chờ đăng THEO TỪNG QUY TRÌNH (`cho_dang_theo: "quy_trinh"`, `cho_dang_theo_quy_trinh`): hiện mỗi quy trình một huy hiệu `số/giới hạn`; server cũ thì như trước (cả Kho).
 - **Cấu hình quy trình:** đang chạy có nút "Tạm dừng" cạnh "Huỷ" (`POST /api/workflows/{id}/pause`); đang tạm dừng (`w.tam_dung`) có nhãn "Tạm dừng từ HH:MM" và nút "Chạy tiếp" thay "Chạy" (`/resume`). Lúc đang dừng, lần chạy có cả `cancel` nên nút Huỷ phải xét `!w.tam_dung` mới ghi "Đang huỷ..." (đã gặp: ghi nhầm "Đang huỷ..." khi tạm dừng). Cột thao tác 300px (trước 228px) ở CẢ hàng tiêu đề lẫn từng hàng.
 - **Kiểm trạng thái khó tạo thật** (tạm dừng, đang dừng) mà không đụng app thật: lấy JSON `/api/workflows` thật, sửa vài quy trình, trả giả bằng `Fetch.fulfillRequest` trong Edge ẩn (script ở scratchpad), dev/preview vẫn chỉ đọc.
+
+## Việc lịch "Kiểm đăng nhập AI web" (27/11/2026)
+
+Backend (repo autoreup, `kiem_phien_ai`) thêm loại việc `kiem_phien_ai` ở tầng Xử lý; AI không qua hiện ở Cần chú ý (khoá `ai-phien:<mã>`, mức lỗi, link trang AI). Ở đây: nhãn loại ở `NHAN_LOAI`, `ketQuaViec` đọc `ai_dat` / `ai_loi` / `ai_bo_qua` ("N AI cần đăng nhập lại" tone err), hộp tạo việc chọn loại này thì đặt sẵn hằng ngày 20:30 và tắt khung giờ (khung đêm 22h–6h mặc định của tầng Xử lý sẽ dời nó sang 22:00, sau giờ cần kiểm).

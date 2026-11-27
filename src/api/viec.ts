@@ -12,6 +12,7 @@ export const NHAN_LOAI: Record<string, string> = {
   crawl_mot_kenh: "Lấy video một kênh",
   don_hoan_thanh: "Dọn video Hoàn thành",
   chay_quy_trinh: "Chạy quy trình",
+  kiem_phien_ai: "Kiểm đăng nhập AI web",
   dang_thanh_pham: "Đăng thành phẩm",
   quet_noi_dung: "Quét tab Nội dung",
   lich_quy_trinh: "Lịch của quy trình",
@@ -90,6 +91,14 @@ export function ketQuaViec(loai: string, l: LanChay | ViecBatKy["lan_cuoi"] | nu
   if (o.trang_thai === "o_dia_day") return { tone: "warn", text: "Ổ gần đầy, không lấy", msg: o.ghi_chu || "" };
   if (o.trang_thai === "tam_dung") return { tone: "idle", text: "Quy trình tạm dừng", msg: o.ghi_chu || "" };
   if (o.trang_thai === "da_huy") return { tone: "idle", text: "Đã huỷ", msg: o.ghi_chu || "" };
+  // Kiểm đăng nhập AI web (27/11/2026): AI không qua cũng hiện ở Cần chú ý, mỗi AI một dòng
+  if (loai === "kiem_phien_ai") {
+    const loi = Array.isArray(o.ai_loi) ? (o.ai_loi as { ten?: string }[]) : [];
+    const dat = Array.isArray(o.ai_dat) ? o.ai_dat.length : 0;
+    if (o.trang_thai === "mat_phien") return { tone: "err", text: `${loi.length} AI cần đăng nhập lại`, msg: o.ghi_chu || loi.map((x) => x.ten).join(", ") };
+    if (o.trang_thai === "khong_co_ai" || o.trang_thai === "dang_kiem") return { tone: "idle", text: "Không kiểm", msg: o.ghi_chu || "" };
+    return { tone: "ok", text: dat ? `${dat} AI đăng nhập tốt` : "Không AI nào kiểm được", msg: o.ghi_chu || "" };
+  }
   if (loai === "don_hoan_thanh" && "don" in o) {
     const gb = (Number(o.giai_phong) || 0) / 1e9;
     const con = [o.chua_du_ngay ? `${o.chua_du_ngay} video chưa đủ ${o.so_ngay} ngày` : "", o.khong_ro_ngay ? `${o.khong_ro_ngay} video không rõ ngày Hoàn thành` : ""]
