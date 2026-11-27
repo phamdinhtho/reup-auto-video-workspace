@@ -118,7 +118,16 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
         <div className="flex flex-wrap gap-x-3 text-[12px] text-muted">
           <span><b className="so text-fg">{w.stats.pending}</b> chờ</span>
           <span><b className="so text-fg">{w.stats.done}</b> xong</span>
-          {w.stats.active ? <span><b className="so text-run">{w.stats.active}</b> đang làm</span> : null}
+          {/* `active` của server gộp đang chạy + tạm dừng + dựng xong chờ lưu thành phẩm: tách ra cho khỏi trông như "đang làm" khi máy rảnh */}
+          {(w.stats.running ?? (w.stats.paused == null ? w.stats.active - w.stats.finishing : 0)) > 0 && (
+            <span><b className="so text-run">{w.stats.running ?? w.stats.active - w.stats.finishing}</b> đang chạy</span>
+          )}
+          {w.stats.paused ? <span><b className="so text-warn">{w.stats.paused}</b> tạm dừng</span> : null}
+          {w.stats.finishing ? (
+            <span title="Đã dựng xong nhưng chưa lưu được thành phẩm vào Kho; lần chạy tới sẽ lưu trước khi làm video mới">
+              <b className="so text-accent">{w.stats.finishing}</b> chờ lưu thành phẩm
+            </span>
+          ) : null}
           {w.stats.failed ? <span><b className="so text-err">{w.stats.failed}</b> lỗi</span> : null}
         </div>
         <div className="text-[12px]">

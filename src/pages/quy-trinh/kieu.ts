@@ -133,7 +133,8 @@ export interface QuyTrinh {
   limit: number;
   schedule: LichQt;
   created_at: string;
-  stats: { total: number; pending: number; fresh: number; retry: number; done: number; active: number; finishing: number; failed: number };
+  /** `active` = running + paused + finishing (server gộp); `running` / `paused` có từ 27/11/2026, server cũ không có thì suy từ `active - finishing` */
+  stats: { total: number; pending: number; fresh: number; retry: number; done: number; active: number; finishing: number; failed: number; running?: number; paused?: number };
   source_info: { key: string; total: number; pending: number }[];
   next: VideoKe[];
   pick: VideoKe[];

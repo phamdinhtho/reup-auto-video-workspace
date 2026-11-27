@@ -8,8 +8,12 @@ import { Download, ExternalLink, Languages, Plus, Search, Star, Trash2, X } from
 import { ApiError, del, enc, get, post } from "@/lib/api";
 import { gio, ngayGio, so, tuongDoi } from "@/lib/format";
 import { cn } from "@/lib/cn";
-import type { KenhDaLuu as Kenh } from "@/api/types";
-import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Meter, PageHeader, Seg, Skeleton, SkeletonRows } from "@/components/ui/core";
+import type { KenhDaLuu as Kenh, ViecLich } from "@/api/types";
+import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Meter, PageHeader, Seg, Skeleton, SkeletonRows, Xoay } from "@/components/ui/core";
+import { TONE_TEXT, type Tone } from "@/components/ui/tone";
+import { useTang } from "@/api/queries";
+import { ketQuaViec, moTaLich } from "@/api/viec";
+import { LuuGanDay } from "@/features/kho/LuuGanDay";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { khoaNenTang, useLuuKho, useTrongKho, type VideoThe } from "@/features/video/kho-luu";
 import { ChiTietVideo, LuoiVideo } from "@/features/video/LuoiVideo";
@@ -355,6 +359,125 @@ function VideoCuaKenh({ k, tk, luotDangChay }: { k: Kenh; tk?: ThongKe; luotDang
   );
 }
 
+/** Chưa chọn kênh: bảng mọi kênh (số video trong Kho, chưa xử lý, lỗi, lần thêm gần nhất, việc lịch lấy video và kết quả lần cuối), lượt quét gần
+ *  đây và các lượt lưu vào Kho. Chỉ dùng dữ liệu AutoReup đã có (/api/profiles/stats, /api/tang, /api/library/crawls): KHÔNG mở danh sách video
+ *  của kênh nào (gọi Bilibili dồn dễ bị chặn 412), người dùng bấm vào kênh mới tải. */
+function TongQuanKenh({ ds, tk, luot, onChon }: { ds: Kenh[]; tk?: Record<string, ThongKe>; luot: LuotLuu[]; onChon: (id: string) => void }) {
+  const tangQ = useTang();
+  const viecTheoKenh = useMemo(() => {
+    const m = new Map<string, ViecLich[]>();
+    for (const v of tangQ.data?.find((t) => t.tang === "luu_tru")?.viec ?? []) {
+      const pid = String((v.tham_so as Record<string, unknown>)?.profile_id ?? "");
+      if (v.loai === "crawl_mot_kenh" && pid) m.set(pid, [...(m.get(pid) ?? []), v]);
+    }
+    return m;
+  }, [tangQ.data]);
+  const xep = [...ds].sort((a, b) => Number(!!tk?.[b.id]?.crawling) - Number(!!tk?.[a.id]?.crawling) || String(tk?.[b.id]?.last_added_at ?? "").localeCompare(String(tk?.[a.id]?.last_added_at ?? "")));
+  const tong = ds.reduce((s, k) => ({ kho: s.kho + (tk?.[k.id]?.in_library ?? 0), chua: s.chua + (tk?.[k.id]?.unprocessed ?? 0), loi: s.loi + (tk?.[k.id]?.errors ?? 0) }), { kho: 0, chua: 0, loi: 0 });
+  const coLich = ds.filter((k) => (viecTheoKenh.get(k.id) ?? []).some((v) => v.bat)).length;
+  const ganDay = luot.filter((c) => c.status !== "running" && c.status !== "listing").slice(0, 6);
+  const o = (nhan: string, gia: number | string, tone?: Tone) => (
+    <div className="rounded-lg border border-line bg-surface-2/60 px-3 py-2.5">
+      <div className="text-[11.5px] text-subtle">{nhan}</div>
+      <div className={cn("so mt-0.5 text-[18px] font-semibold", tone ? TONE_TEXT[tone] : "text-fg")}>{gia}</div>
+    </div>
+  );
+  return (
+    <div className="space-y-5">
+      <Card>
+        <CardHeader icon={<Star className="size-4" />} title="Tổng quan các kênh" sub="Bấm một kênh để xem và lưu video của kênh đó" />
+        <div className="grid grid-cols-2 gap-2.5 p-4 xl:grid-cols-4">
+          {o("Video trong Kho", so(tong.kho))}
+          {o("Chưa xử lý", so(tong.chua), tong.chua ? "accent" : undefined)}
+          {o("Đang lỗi", so(tong.loi), tong.loi ? "err" : undefined)}
+          {o("Kênh có lịch tự lấy", `${coLich}/${ds.length}`, coLich < ds.length ? "warn" : "ok")}
+        </div>
+        <div className="overflow-x-auto border-t border-line">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="border-b border-line bg-surface-2/60 text-left text-[11.5px] text-muted">
+                <th className="px-4 py-2 font-medium">Kênh</th>
+                <th className="px-2 py-2 text-right font-medium">Trong Kho</th>
+                <th className="px-2 py-2 text-right font-medium">Chưa xử lý</th>
+                <th className="px-2 py-2 text-right font-medium">Lỗi</th>
+                <th className="px-3 py-2 font-medium">Thêm gần nhất</th>
+                <th className="px-4 py-2 font-medium">Lịch lấy video</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {xep.map((k) => {
+                const s = tk?.[k.id];
+                const viec = viecTheoKenh.get(k.id) ?? [];
+                const bat = viec.find((v) => v.bat) ?? viec[0];
+                const kq = bat ? ketQuaViec(bat.loai, bat.lan_cuoi) : null;
+                return (
+                  <tr key={k.id} className="cursor-pointer hover:bg-surface-2/50" onClick={() => onChon(k.id)}>
+                    <td className="px-4 py-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <AnhKenh k={k} size={28} />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate font-medium text-fg">{tenKenh(k)}</span>
+                            {s?.crawling && <Xoay nho />}
+                          </div>
+                          <div className="text-[11.5px] text-subtle">{k.platform}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="so px-2 py-2 text-right">{s ? so(s.in_library) : "–"}</td>
+                    <td className={cn("so px-2 py-2 text-right", s?.unprocessed ? "font-semibold text-accent" : "text-subtle")}>{s ? so(s.unprocessed) : "–"}</td>
+                    <td className={cn("so px-2 py-2 text-right", s?.errors ? "font-semibold text-err" : "text-subtle")}>{s ? so(s.errors) : "–"}</td>
+                    <td className="px-3 py-2 whitespace-nowrap text-muted">{s?.last_added_at ? tuongDoi(s.last_added_at) : "–"}</td>
+                    <td className="max-w-[280px] px-4 py-2">
+                      {!bat ? (
+                        <span className="text-subtle">Chưa có việc lịch</span>
+                      ) : (
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <Badge tone={bat.bat ? "ok" : "idle"} dot>
+                              {bat.bat ? "Bật" : "Tắt"}
+                            </Badge>
+                            <span className="truncate text-muted">{moTaLich(bat)}</span>
+                          </div>
+                          {kq && (
+                            <div className={cn("mt-0.5 truncate text-[11.5px]", TONE_TEXT[kq.tone])} title={kq.msg || undefined}>
+                              Lần cuối: {kq.text}
+                              {kq.msg ? ` · ${kq.msg}` : ""}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      {ganDay.length > 0 && (
+        <Card>
+          <CardHeader icon={<Download className="size-4" />} title="Lượt quét kênh gần đây" />
+          <ul className="divide-y divide-line">
+            {ganDay.map((c) => (
+              <li key={c.id} className="flex items-center gap-2.5 px-4 py-2 text-[12.5px]">
+                <Dot tone={c.error || c.failed ? "err" : c.saved ? "ok" : "idle"} />
+                <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                <span className="shrink-0 text-muted">
+                  lưu {c.saved} · bỏ qua {c.skipped}
+                  {c.failed ? ` · lỗi ${c.failed}` : ""}
+                </span>
+                <span className="w-28 shrink-0 text-right text-[11.5px] text-subtle">{c.finished_at ? ngayGio(c.finished_at) : ""}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      <LuuGanDay />
+    </div>
+  );
+}
+
 export function KenhDaLuu() {
   const qc = useQueryClient();
   const toast = useToast();
@@ -378,7 +501,6 @@ export function KenhDaLuu() {
   const nenTang = [...new Set(ds.map((k) => k.platform))];
   const loc_ = ds.filter((k) => (!loc || k.platform === loc) && (!tim || `${k.name} ${k.name_vi ?? ""}`.toLowerCase().includes(tim.toLowerCase())));
   const luotCua = (id: string) => (luotQ.data ?? []).find((c) => c.profile_id === id && (c.status === "running" || c.status === "listing"));
-  const ganDay = (luotQ.data ?? []).filter((c) => c.status !== "running" && c.status !== "listing").slice(0, 5);
 
   return (
     <>
@@ -477,24 +599,7 @@ export function KenhDaLuu() {
           {chon ? (
             <VideoCuaKenh key={chon.id} k={chon} tk={tkQ.data?.[chon.id]} luotDangChay={luotCua(chon.id)} />
           ) : (
-            <Card>
-              <Empty icon={<Star className="size-8" />} title="Chọn một kênh bên trái để xem video">
-                {ganDay.length > 0 && (
-                  <ul className="mt-3 space-y-1 text-left text-[12px]">
-                    {ganDay.map((c) => (
-                      <li key={c.id} className="flex items-center gap-2">
-                        <Dot tone={c.failed ? "err" : c.saved ? "ok" : "idle"} />
-                        <span className="truncate">{c.name}</span>
-                        <span className="text-subtle">
-                          lưu {c.saved} · bỏ qua {c.skipped}
-                          {c.failed ? ` · lỗi ${c.failed}` : ""} · {c.finished_at ? ngayGio(c.finished_at) : ""}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Empty>
-            </Card>
+            <TongQuanKenh ds={ds} tk={tkQ.data} luot={luotQ.data ?? []} onChon={(id) => setSp({ id })} />
           )}
         </div>
       </div>

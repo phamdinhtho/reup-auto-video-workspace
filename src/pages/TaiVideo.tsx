@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn";
 import { Badge, Button, Card, CardHeader, ErrorBox, PageHeader, Skeleton, Tag } from "@/components/ui/core";
 import { useToast } from "@/components/ui/feedback";
 import { khoaNenTang, luuVaoKho, SNAPWC, timTrongKho } from "@/features/video/kho-luu";
+import { LuuGanDay } from "@/features/kho/LuuGanDay";
 
 interface Luong {
   url: string;
@@ -398,6 +399,8 @@ export function TaiVideo() {
           </ul>
         </Card>
       )}
+
+      <LuuGanDay className="mt-5" />
     </>
   );
 }

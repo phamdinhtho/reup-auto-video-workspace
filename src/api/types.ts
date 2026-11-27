@@ -272,6 +272,23 @@ export interface KetQuaDong {
   /** bước video đang đứng: đang chạy → lỗi → chưa xong đầu tiên; null = đủ bước hoặc đã đăng */
   buoc?: BuocKet | null;
 }
+/** GET /api/library/jobs: một tác vụ lưu vào Kho gần đây (chỉ trong bộ nhớ server, mất khi khởi động lại) */
+export interface TacVuLuuKho {
+  id: string;
+  status: string;
+  percent: number | null;
+  url: string;
+  platform: string | null;
+  error: string | null;
+  note: string | null;
+  title: string | null;
+  /** mã mục Kho khi đã lưu xong */
+  item: string | null;
+  created: number | null;
+  /** lần ghi nhật ký gần nhất (epoch giây) */
+  luc: number | null;
+  dang_chay: boolean;
+}
 export interface BuocKet {
   key: string | null;
   label: string;

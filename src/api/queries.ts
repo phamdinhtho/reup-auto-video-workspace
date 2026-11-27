@@ -17,6 +17,7 @@ import type {
   QuanTri,
   SuKienLoi,
   TabKho,
+  TacVuLuuKho,
   Tang,
   TangTongQuan,
   TrangKho,
@@ -41,7 +42,16 @@ export const khoa = {
   loiAi: ["loi-ai"] as const,
   quyTrinhNhe: ["quy-trinh-nhe"] as const,
   kiemBaiDang: ["kiem-bai-dang"] as const,
+  luuGanDay: ["luu-gan-day"] as const,
 };
+
+/** Tác vụ lưu vào Kho gần đây (tải tay, dán link, quét kênh, các phần của video nhiều phần): hỏi dày khi còn tác vụ đang chạy. */
+export const useLuuGanDay = (soLuong = 30) =>
+  useQuery({
+    queryKey: [...khoa.luuGanDay, soLuong],
+    queryFn: ({ signal }) => get<{ jobs: TacVuLuuKho[]; now: number }>(`/api/library/jobs?limit=${soLuong}`, signal),
+    refetchInterval: (q) => (q.state.data?.jobs.some((j) => j.dang_chay) ? 2_500 : 20_000),
+  });
 
 /** Kết quả kiểm bài đã đăng THẬT trên nền tảng; đang kiểm thì hỏi dày để thấy kết quả ngay khi xong. */
 export const useKiemBaiDang = (bat = true) =>

@@ -74,14 +74,31 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
   const quyTrinh = dp.data?.quy_trinh ?? [];
   const noiDang = dang.data?.dich ?? [];
 
+  // Để trống tên thì dùng tên gợi ý theo đúng thứ vừa chọn (cùng kiểu tên trình Khép kín đặt): 27/11/2026 bấm thử thấy ô tên chỉ có chữ mờ
+  // "Lấy video một kênh" trông như đã có tên, mà nút "Tạo việc" vẫn khoá vì "Nhập tên việc".
+  const tenGoiY = (() => {
+    const nhan = NHAN_LOAI[loai] ?? "";
+    if (loai === "crawl_mot_kenh") {
+      const k = (kenh.data ?? []).find((x) => x.id === lay("profile_id", ""));
+      return k ? `Lấy video: ${k.name_vi || k.name}` : nhan;
+    }
+    if (loai === "chay_quy_trinh") {
+      const w = quyTrinh.find((x) => x.id === lay("workflow_id", ""));
+      return w ? `Xử lý: ${w.ten}` : nhan;
+    }
+    if (loai === "dang_thanh_pham" && lay("quy_trinh", "")) return `Đăng thành phẩm: ${lay("quy_trinh", "")}`;
+    return nhan;
+  })();
+  const tenDung = ten.trim() || tenGoiY;
+
   const loiNhap = useMemo(() => {
     if (!loai) return "Chọn loại việc";
-    if (!ten.trim()) return "Nhập tên việc";
+    if (!tenDung) return "Nhập tên việc";
     if (loai === "crawl_mot_kenh" && !lay("profile_id", "")) return "Chọn kênh nguồn";
     if (loai === "chay_quy_trinh" && !lay("workflow_id", "")) return "Chọn quy trình";
     if (cheDo === "khoang" && !(Number(moiGio) >= 0.05)) return "Khoảng chạy phải từ 0,05 giờ";
     return "";
-  }, [loai, ten, ts, mauTs, cheDo, moiGio]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loai, tenDung, ts, mauTs, cheDo, moiGio]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const thamSoGui = (): Record<string, unknown> => {
     const out: Record<string, unknown> = {};
@@ -96,7 +113,7 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
     if (loiNhap) return;
     const body: ViecMoi = {
       loai,
-      ten: ten.trim(),
+      ten: tenDung,
       bat,
       che_do: cheDo,
       moi_gio: Number(moiGio) || 1,
@@ -135,7 +152,7 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
           </Field>
         )}
         <Field label="Tên việc">
-          <input className="o-nhap" value={ten} maxLength={80} onChange={(e) => setTen(e.target.value)} placeholder={NHAN_LOAI[loai] ?? "Tên việc"} />
+          <input className="o-nhap" value={ten} maxLength={80} onChange={(e) => setTen(e.target.value)} placeholder={tenGoiY || "Tên việc"} />
         </Field>
 
         {congKhai && (

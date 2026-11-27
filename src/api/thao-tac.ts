@@ -203,5 +203,11 @@ export function useThaoTac() {
     [chay, confirm],
   );
 
-  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, lamMoi, chay };
+  /** Huỷ một lượt lưu vào Kho đang chạy (phần đã tải dở bị bỏ, không có gì vào Kho). */
+  const huyLuuKho = useCallback(
+    (id: string) => chay(() => del(`/api/library/jobs/${enc(id)}`), "Đã gửi lệnh huỷ lưu vào Kho", ["luu-gan-day", "hoat-dong"]),
+    [chay],
+  );
+
+  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, huyLuuKho, lamMoi, chay };
 }
