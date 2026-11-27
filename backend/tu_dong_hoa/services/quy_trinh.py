@@ -3002,6 +3002,48 @@ def _public(w: dict, snap: list) -> dict:
     }
 
 
+def hang_tu_chay() -> dict:
+    """Video gốc nào sẽ được LẦN TỰ CHẠY của quy trình nào nhặt và đứng thứ mấy trong hàng: {mã video gốc: {wf_id, wf, vi_tri (0 = đầu hàng), limit, lich,
+    kieu_lich, next_run}}. Cùng thứ tự với `_run`: làm nốt (`_ke_hoach_lam_not`) trước, rồi video chờ xử lý với video làm lại đứng đầu (`_uu_tien_lam_lai`).
+    Không tính giới hạn tồn Kho và ổ đĩa (video làm lại không bị giới hạn chặn; ổ đầy có mục cảnh báo riêng). Video khớp nhiều quy trình thì lấy chỗ sớm nhất.
+    Chỉ đọc; "Cần chú ý" dùng để nói thành phẩm đang kẹt sẽ TỰ được làm tiếp lúc nào (27/11/2026: 5 thành phẩm kẹt cả ngày chỉ ghi "chưa xong")."""
+    with _lock:
+        wfs = [dict(w) for w in _load()]
+    snap, pm, out = _snapshot(), _product_map(), {}
+    for w in wfs:
+        try:
+            opts = WorkflowOptions(**(w.get("options") or {}))
+        except Exception:
+            continue
+        sources, profiles = w.get("sources") or [], _crawl_profiles(w)
+        matched = [(i, pub) for i, pub in snap if _matches(i, sources, profiles, w["id"])]
+        hang = [i for i, pub in matched if _xong_xu_ly(pub) and _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts)]
+        hang += _uu_tien_lam_lai([i for i, pub in matched if _eligible(pub["flow"])], pm)
+        s = _public_schedule(w)
+        lich = bool(s.get("enabled")) and s.get("mode") in ("interval", "daily", "after_crawl")
+        for k, i in enumerate(hang):
+            if i["id"] in out and out[i["id"]]["vi_tri"] <= k:
+                continue
+            out[i["id"]] = {"wf_id": w["id"], "wf": w.get("name") or "", "vi_tri": k, "limit": int(w.get("limit") or 5), "lich": lich,
+                            "kieu_lich": s.get("mode"), "next_run": s.get("next_run") if lich and s.get("mode") != "after_crawl" else None}
+    return out
+
+
+def loi_lan_cuoi() -> dict:
+    """{mã video: (lỗi, lúc)}: lỗi gần nhất của từng video trong lịch sử chạy của mọi quy trình (lỗi của video, hoặc lỗi ảnh bìa khi video vẫn xong). Chỉ đọc."""
+    with _lock:
+        wfs = _load()
+    out: dict = {}
+    for w in wfs:
+        for h in w.get("history") or []:
+            luc = h.get("finished_at") or h.get("started_at") or 0
+            for it in h.get("items") or []:
+                loi = it.get("error") or (it.get("cover_error") if it.get("cover") == "error" else None)
+                if loi and it.get("id") and (it["id"] not in out or out[it["id"]][1] < luc):
+                    out[it["id"]] = (str(loi), luc)
+    return out
+
+
 def public_runs() -> list:
     """Lần chạy gần nhất (đang chạy hoặc vừa xong) của từng quy trình, kèm tên; nhẹ (không tính thống kê Kho), dùng cho
     khung hoạt động nổi ở giao diện."""

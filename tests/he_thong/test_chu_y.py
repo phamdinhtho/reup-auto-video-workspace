@@ -242,5 +242,64 @@ class GomTheoNguyenNhanTest(unittest.TestCase):
             self.assertEqual(chu_y._nguyen_nhan_da_het(["Meta AI lỗi"], [sau - 3600]), "")
 
 
+class TuLamLucNaoTest(unittest.TestCase):
+    """27/11/2026: 5 thành phẩm kẹt cả ngày mà "Cần chú ý" chỉ ghi "chưa xong", che mất vòng kẹt. Nay nói lần tự chạy nào sẽ làm tiếp (mức thông tin,
+    không đếm vào "cần chú ý"), hoặc vì sao không có lần nào và lỗi lần cuối (cảnh báo)."""
+
+    NEXT = datetime(2026, 11, 27, 18, 7).timestamp()
+
+    def hang(self, vi_tri, lich=True):
+        return {"wf_id": "w1", "wf": "QT", "vi_tri": vi_tri, "limit": 1, "lich": lich, "kieu_lich": "interval", "next_run": self.NEXT if lich else None}
+
+    def gom(self, cac_tp):
+        with mock.patch.object(chu_y, "_nguyen_nhan_da_het", return_value=""), mock.patch.object(chu_y.time, "time", return_value=self.NEXT - 3600):
+            return chu_y.gom_chu_y([], {"platforms": []}, [], 50 * GIB, 1000.0, viec_loi=[], cac_tp=list(cac_tp))
+
+    def test_moi_thanh_pham_deu_se_tu_lam_thi_la_thong_tin(self):
+        muc = self.gom([_ket("p1", "g1", buoc="translate", nhan="Dịch", loi=None) | {"tu_lam": self.hang(0)},
+                        _ket("p2", "g2", buoc="translate", nhan="Dịch", loi=None) | {"tu_lam": self.hang(1)}])[0]
+        self.assertEqual(muc["level"], chu_y.THONG_TIN)
+        self.assertEqual(muc["title"], "2 thành phẩm đang chờ làm lại bước «Dịch»")
+        self.assertIn("Sẽ tự làm tiếp: quy trình «QT» chạy kế tiếp 18:07, mỗi lần 1 video (đứng thứ 1 đến 2 trong hàng).", muc["detail"])
+
+    def test_co_video_khong_ai_lam_tiep_thi_canh_bao_kem_loi_lan_cuoi(self):
+        muc = self.gom([_ket("p1", "g1") | {"tu_lam": self.hang(0)},
+                        _ket("p2", "g2") | {"tu_lam": None, "loi_cu": ("Gemini: Chưa đăng nhập Gemini hoặc phiên đã hết hạn", 50.0)}])[0]
+        self.assertEqual(muc["level"], chu_y.CANH_BAO)
+        self.assertIn("2 thành phẩm kẹt ở bước", muc["title"])
+        self.assertIn("1 video không có lần tự chạy nào làm tiếp.", muc["detail"])
+        self.assertIn("Lỗi lần cuối: Gemini: Chưa đăng nhập Gemini hoặc phiên đã hết hạn.", muc["detail"])
+        self.assertEqual(muc["do"]["nhan"], "Làm lại cả 2", "vẫn có nút làm lại")
+
+    def test_quy_trinh_tat_lich_thi_noi_ro(self):
+        muc = self.gom([_ket("p1", "g1") | {"tu_lam": self.hang(0, lich=False)}])[0]
+        self.assertEqual(muc["level"], chu_y.CANH_BAO)
+        self.assertIn("Không có lần tự chạy nào làm tiếp (quy trình «QT» đang tắt lịch tự chạy).", muc["detail"])
+
+    def test_muc_thong_tin_xuong_cuoi(self):
+        ket_qua = self.gom([_ket("p1", "g1", buoc="translate", nhan="Dịch") | {"tu_lam": self.hang(0)}, _ket("p2", "g2")])
+        self.assertEqual([m["level"] for m in ket_qua], [chu_y.CANH_BAO, chu_y.THONG_TIN])
+
+
+class HangTuChayTest(unittest.TestCase):
+    """`quy_trinh.hang_tu_chay` / `loi_lan_cuoi`: cùng thứ tự với lần chạy thật (video làm lại trước video mới), lỗi mới nhất trong lịch sử."""
+
+    def test_thu_tu_va_loi_lan_cuoi(self):
+        from backend.tu_dong_hoa.services import quy_trinh
+        wf = {"id": "w1", "name": "QT", "limit": 1, "options": {"langs": ["vi"]}, "sources": [],
+              "schedule": {"enabled": True, "mode": "interval", "every_hours": 3, "next_run": 2_000_000_000.0},
+              "history": [{"finished_at": 20, "items": [{"id": "lai", "status": "done", "cover": "error", "cover_error": "Lỗi ảnh bìa mới hơn"}]},
+                          {"finished_at": 10, "items": [{"id": "lai", "status": "error", "error": "Lỗi cũ"}]}]}
+        snap = [({"id": "moi"}, {"flow": None}), ({"id": "lai"}, {"flow": None}), ({"id": "xong"}, {"flow": {"status": "done"}})]
+        pm = {"lai": [{"id": "tp", "product": {"source_id": "lai"}}]}
+        with mock.patch.object(quy_trinh, "_load", return_value=[wf]), mock.patch.object(quy_trinh, "_snapshot", return_value=snap), \
+                mock.patch.object(quy_trinh, "_product_map", return_value=pm), mock.patch.object(quy_trinh, "_matches", return_value=True):
+            hang = quy_trinh.hang_tu_chay()
+            loi = quy_trinh.loi_lan_cuoi()
+        self.assertEqual({k: v["vi_tri"] for k, v in hang.items()}, {"lai": 0, "moi": 1})
+        self.assertEqual((hang["lai"]["wf"], hang["lai"]["limit"], hang["lai"]["lich"], hang["lai"]["next_run"]), ("QT", 1, True, 2_000_000_000.0))
+        self.assertEqual(loi, {"lai": ("Lỗi ảnh bìa mới hơn", 20)})
+
+
 if __name__ == "__main__":
     unittest.main()

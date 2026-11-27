@@ -20,7 +20,7 @@ DUNG_LUONG_NGHIEM_TRONG = 3 * 1024 ** 3  # còn dưới 3 GB: lỗi (tải/dựn
 CHO_DANG_QUA_GIO = 24                # thành phẩm đủ điều kiện mà chờ đăng quá số giờ này và không có việc đăng nào bật thì nhắc
 TEN_TANG = {"luu_tru": "Lưu trữ", "xu_ly": "Xử lý video", "studio": "Studio"}
 
-LOI, CANH_BAO = "error", "warn"
+LOI, CANH_BAO, THONG_TIN = "error", "warn", "info"   # THONG_TIN: dây chuyền sẽ TỰ gỡ (đã có lần tự chạy nhặt), chỉ để biết; giao diện không đếm vào "cần chú ý"
 
 
 def _muc_chu_y(khoa, muc_do, tieu_de, chi_tiet="", lien_ket=None, hanh_dong=None, lenh=None):
@@ -171,6 +171,43 @@ def _nhom_ket(ket: list) -> tuple:
     return nhom, le
 
 
+def _gio(ts: float, hien_tai: float | None = None) -> str:
+    """"18:07" nếu cùng ngày, "03:00 28/11" nếu khác ngày."""
+    hien_tai = time.time() if hien_tai is None else hien_tai
+    t = time.localtime(ts)
+    return time.strftime("%H:%M" if time.strftime("%d%m", t) == time.strftime("%d%m", time.localtime(hien_tai)) else "%H:%M %d/%m", t)
+
+
+def _cau_tu_lam(ds: list) -> tuple:
+    """(câu nói thành phẩm kẹt sẽ được TỰ làm tiếp lúc nào / vì sao không, có phải mọi cái đều sẽ tự làm không). Dùng `tu_lam` (`quy_trinh.hang_tu_chay`) và
+    `loi_cu` (`quy_trinh.loi_lan_cuoi`) do `_thu_thap_thanh_pham` gắn theo video gốc."""
+    theo_qt: dict = {}
+    khong = []
+    for tp in ds:
+        h = tp.get("tu_lam")
+        if h and h.get("lich"):
+            theo_qt.setdefault(h["wf"], []).append(h)
+        else:
+            khong.append(tp)
+    phan, qt = [], []
+    for ten, hs in theo_qt.items():
+        h, vt = hs[0], sorted(x["vi_tri"] + 1 for x in hs)
+        khi = f"chạy kế tiếp {_gio(h['next_run'])}" if h.get("next_run") else "chạy sau mỗi lần lấy video về Kho"
+        thu = f"đứng thứ {vt[0]}" if len(vt) == 1 else f"đứng thứ {vt[0]} đến {vt[-1]}"
+        qt.append(f"quy trình «{ten}» {khi}, mỗi lần {h['limit']} video ({thu} trong hàng)")
+    if qt:
+        phan.append("Sẽ tự làm tiếp: " + "; ".join(qt) + ".")
+    if khong:
+        tat = sorted({tp["tu_lam"]["wf"] for tp in khong if tp.get("tu_lam")})
+        cau = ("Không có lần tự chạy nào làm tiếp" if not theo_qt else f"{len(khong)} video không có lần tự chạy nào làm tiếp") \
+            + (f" (quy trình «{'», «'.join(tat)}» đang tắt lịch tự chạy)" if tat else "") + "."
+        lois = [tp["loi_cu"][0] for tp in khong if tp.get("loi_cu")]
+        if lois:
+            cau += " Lỗi lần cuối: " + (_loi_chung(lois) or lois[0])[:160].rstrip(" .") + "."
+        phan.append(cau)
+    return " ".join(phan), not khong
+
+
 def _muc_nhom_ket(ma_buoc: str, ds: list) -> dict:
     buoc = [tp["chan"]["buoc"][0] for tp in ds]
     nhan = buoc[0].get("label") or ma_buoc
@@ -181,17 +218,20 @@ def _muc_nhom_ket(ma_buoc: str, ds: list) -> dict:
     if ma_buoc in BUOC_LAM_LAI_HANG_LOAT and nguon:
         lenh = {"kieu": "lam_lai_buoc", "buoc": ma_buoc, "nhan_buoc": nhan, "nguon": nguon,
                 "nhan": "Làm lại bước này" if len(ds) == 1 else f"Làm lại cả {len(ds)}"}
+    tu_lam, tu_het = _cau_tu_lam(ds)
+    muc_do = THONG_TIN if tu_het else CANH_BAO
     if len(ds) == 1:
         tp = ds[0]
-        chi_tiet = "; ".join(str(x) for x in tp["ly_do"][:2]) + ". " + (goi_y + " " if goi_y else "") + "Làm lại bước thiếu hoặc duyệt thủ công ở trang Kết quả video."
-        return _muc_chu_y("tp-ket:" + tp["id"], CANH_BAO, "Thành phẩm chưa vào được hàng chờ Studio: " + (tp.get("title") or "(không có tiêu đề)"),
-                          chi_tiet, "ket-qua.html", "Mở Kết quả video", lenh)
+        chi_tiet = (tu_lam + " " if tu_lam else "") + "; ".join(str(x) for x in tp["ly_do"][:2]) + ". " + (goi_y + " " if goi_y else "") \
+            + ("" if tu_het else "Làm lại bước thiếu hoặc duyệt thủ công ở trang Kết quả video.")
+        tieu_de = (f"Thành phẩm đang chờ làm lại bước «{nhan}»: " if tu_het else "Thành phẩm chưa vào được hàng chờ Studio: ") + (tp.get("title") or "(không có tiêu đề)")
+        return _muc_chu_y("tp-ket:" + tp["id"], muc_do, tieu_de, chi_tiet.strip(), "ket-qua.html", "Mở Kết quả video", lenh)
     ten = [(t if len(t) <= 45 else t[:44].rstrip() + "…") for t in (tp.get("title") or "(không có tiêu đề)" for tp in ds)]
     loi = _loi_chung(cac_loi)
-    chi_tiet = (f"Lỗi chung: {loi} " if loi else f"Bước «{nhan}» chưa xong. ") + (goi_y + " " if goi_y else "") \
+    chi_tiet = (tu_lam + " " if tu_lam else "") + (f"Lỗi chung: {loi} " if loi else f"Bước «{nhan}» chưa xong. ") + (goi_y + " " if goi_y else "") \
         + "Video: " + "; ".join(ten[:3]) + (f" và {len(ten) - 3} video khác." if len(ten) > 3 else ".")
-    return _muc_chu_y("tp-ket:buoc:" + ma_buoc, CANH_BAO, f"{len(ds)} thành phẩm kẹt ở bước «{nhan}», chưa vào được hàng chờ Studio", chi_tiet,
-                      "ket-qua.html", "Mở Kết quả video", lenh)
+    tieu_de = (f"{len(ds)} thành phẩm đang chờ làm lại bước «{nhan}»" if tu_het else f"{len(ds)} thành phẩm kẹt ở bước «{nhan}», chưa vào được hàng chờ Studio")
+    return _muc_chu_y("tp-ket:buoc:" + ma_buoc, muc_do, tieu_de, chi_tiet, "ket-qua.html", "Mở Kết quả video", lenh)
 
 
 def _thanh_pham(cac_tp: list) -> list:
@@ -266,7 +306,7 @@ def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong
     hien_tai = time.time() if hien_tai is None else hien_tai
     ket_qua = (_xu_ly_muc(cac_muc) + _viec_lich_loi(viec_loi) + _cookie(trang_thai_cookie) + _luot_quy_trinh(cac_luot, hien_tai)
                + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or []) + _o_dia(dung_luong_con))
-    ket_qua.sort(key=lambda muc: 0 if muc["level"] == LOI else 1)   # sort ổn định: giữ thứ tự gom trong cùng mức
+    ket_qua.sort(key=lambda muc: {LOI: 0, CANH_BAO: 1}.get(muc["level"], 2))   # sort ổn định: giữ thứ tự gom trong cùng mức; mục thông tin xuống cuối
     return ket_qua[:MUC_TOI_DA]
 
 
@@ -284,6 +324,8 @@ def _thu_thap_thanh_pham(hien_tai: float) -> list:
     """Thành phẩm CHƯA đăng (chưa Hoàn thành, chưa dọn/loại bỏ, chưa có dấu đăng) kèm kết quả cổng Studio và việc đăng nào đang bật phủ quy trình của nó."""
     from backend.tang.services import san_sang          # nhập muộn: tầng Studio nhập lại các module khác của he_thong
     viec_dang = [viec for viec in lich_tang.danh_sach("studio") if viec["loai"] == "dang_thanh_pham" and viec["bat"]]
+    hang = _an_toan(quy_trinh.hang_tu_chay, {})          # video gốc nào sẽ được lần tự chạy nhặt: để nói thành phẩm kẹt có tự hết không
+    loi_cu = _an_toan(quy_trinh.loi_lan_cuoi, {})
     ket_qua = []
     for muc in kho.list_items():
         if not muc.get("product") or muc.get("completed") or muc.get("archived") or muc.get("excluded") or muc.get("publish"):
@@ -301,8 +343,9 @@ def _thu_thap_thanh_pham(hien_tai: float) -> list:
                 chan = san_sang.buoc_chan(muc["id"])
             except Exception:
                 chan = None
+        nguon = (chan or {}).get("nguon") or (muc.get("product") or {}).get("source_id")
         ket_qua.append({"id": muc["id"], "title": muc.get("title"), "quy_trinh": quy_trinh_tp, "san_sang": ok, "ly_do": ly_do, "tuoi_gio": tuoi_gio, "co_viec_dang_bat": co_viec,
-                        "chan": chan})
+                        "chan": chan, "tu_lam": hang.get(nguon) if nguon and not ok else None, "loi_cu": loi_cu.get(nguon) if nguon and not ok else None})
     return ket_qua
 
 
