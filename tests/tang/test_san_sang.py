@@ -147,6 +147,36 @@ class DanhGiaVaTomTatTest(NenCong):
             self.assertEqual(s.tom_tat(), [])
 
 
+class BuocKetTest(NenCong):
+    """Mỗi dòng danh sách Kết quả video nói được video đang đứng ở bước nào, vì sao (27/11/2026), kèm ảnh bìa và thời lượng cho giao diện."""
+
+    def test_uu_tien_buoc_dang_chay_roi_buoc_loi_roi_buoc_chua_xong(self):
+        nhom = [{"key": "a", "label": "A", "state": chuan.DONE}, {"key": "b", "label": "B", "state": chuan.PENDING},
+                {"key": "c", "label": "C", "state": chuan.FAILED, "error": "hỏng"}, {"key": "d", "label": "D", "state": chuan.RUNNING, "tien_do": "đang dịch 3/9", "phan_tram": 33.0}]
+        self.assertEqual(san_sang.buoc_ket(nhom, "running", None)["key"], "d")
+        self.assertEqual(san_sang.buoc_ket(nhom, "running", None)["phan_tram"], 33.0)
+        self.assertEqual(san_sang.buoc_ket(nhom[:3], "error", None)["error"], "hỏng")
+        self.assertEqual(san_sang.buoc_ket(nhom[:2], None, None)["key"], "b")
+        self.assertIsNone(san_sang.buoc_ket(nhom[:1], "done", None))
+
+    def test_quy_trinh_loi_truoc_khi_vao_buoc_thi_tra_loi_cua_quy_trinh(self):
+        b = san_sang.buoc_ket([{"key": "a", "label": "A", "state": chuan.PENDING}], "error", "Không chia được video")
+        self.assertEqual((b["label"], b["state"], b["error"]), ("Quy trình", chuan.FAILED, "Không chia được video"))
+
+    def test_loi_dai_duoc_rut_gon(self):
+        b = san_sang.buoc_ket([{"key": "a", "label": "A", "state": chuan.FAILED, "error": "x" * 900}], "error", None)
+        self.assertEqual(len(b["error"]), san_sang.LOI_NGAN_TOI_DA)
+
+    def test_dong_tom_tat_co_buoc_anh_bia_thoi_luong(self):
+        s = self.chay({"edit": chuan.FAILED}, nguon={**self.NGUON, "thumb_rel": "x/a.jpg", "duration": 125.0})
+        r = s.tom_tat()[0]
+        self.assertEqual((r["anh_bia"], r["thoi_luong"], r["buoc"]["state"]), (True, 125.0, chuan.FAILED))
+        s = self.chay()
+        with mock.patch.object(san_sang.kho, "list_items", return_value=[self.NGUON, {**self.SP, "completed": True}]):
+            r = s.tom_tat()[0]
+            self.assertEqual((r["nhom"], r["buoc"], r["anh_bia"]), ("da_dang", None, False))      # đã đăng: không cần bước
+
+
 class TomTatNhanhTest(unittest.TestCase):
     """Danh sách trang Kết quả video (25/11/2026: 236 video mất 12 giây vì video nào cũng tra lại quy trình, mỗi lần đọc lại cả tài liệu quy trình): trong MỘT lần
     dựng danh sách chỉ tra một lần cho mỗi tên / mã quy trình, và không dựng dòng "Thông tin video" (đọc file lời gốc, file tiếng) mà chỉ trang chi tiết hiện."""

@@ -425,6 +425,31 @@ def duyet_tay(ma_thanh_pham: str, bat: bool, ghi_chu: str = "") -> dict:
 
 
 # ---------------------------------------------------------------- danh sách tổng quan
+LOI_NGAN_TOI_DA = 200                       # lỗi trên một dòng danh sách chỉ cần đủ để biết nguyên nhân; đủ chữ xem ở trang chi tiết
+
+
+def _ngan(chu: str | None) -> str | None:
+    chu = " ".join(str(chu or "").split())
+    return (chu[:LOI_NGAN_TOI_DA - 1] + "…") if len(chu) > LOI_NGAN_TOI_DA else (chu or None)
+
+
+def buoc_ket(nhom: list, flow: str | None, flow_loi: str | None) -> dict | None:
+    """Bước (nhóm hiển thị) mà video đang đứng ở đó, để danh sách Kết quả video nói được "kẹt ở đâu, vì sao" mà không phải mở chi tiết (27/11/2026):
+    bước đang chạy (kèm tiến độ trực tiếp) → bước lỗi → bước đầu tiên chưa xong. Quy trình báo lỗi mà không bước nào lỗi (lỗi trước khi vào bước) thì trả lỗi
+    của quy trình. Mọi bước đã xong thì None. {key, label, state, error, tien_do, phan_tram}."""
+    def ra(g: dict) -> dict:
+        return {"key": g.get("key"), "label": g.get("label") or "", "state": g.get("state"), "error": _ngan(g.get("error")),
+                "tien_do": _ngan(g.get("tien_do")), "phan_tram": g.get("phan_tram")}
+    for trang_thai in (chuan.RUNNING, chuan.FAILED):
+        g = next((x for x in nhom if x.get("state") == trang_thai), None)
+        if g:
+            return ra(g)
+    if flow == "error" and flow_loi:
+        return {"key": None, "label": "Quy trình", "state": chuan.FAILED, "error": _ngan(flow_loi), "tien_do": None, "phan_tram": None}
+    g = next((x for x in nhom if x.get("state") != chuan.DONE), None)
+    return ra(g) if g else None
+
+
 def tom_tat() -> list:
     """Mỗi dòng một video gốc đã/đang xử lý: tiến độ các bước, lỗi, và nhóm để lọc. Mới nhất trước, tối đa GIOI_HAN_DANH_SACH."""
     muc = kho.list_items()
@@ -459,6 +484,9 @@ def tom_tat() -> list:
         ra.append({"ma": n["id"], "tieu_de": n.get("title") or "", "nen_tang": n.get("platform") or "", "kenh": n.get("channel") or "",
                    "quy_trinh": dg["quy_trinh"], "flow": flow, "tong": dg["tong"], "xong": dg["xong"], "loi": dg["loi"], "thieu": dg["thieu"],
                    "nhom_tong": dg["nhom_tong"], "nhom_xong": dg["nhom_xong"],
-                   "so_thanh_pham": len(sp), "so_san_sang": len(con_cho), "thanh_pham": [{"id": t["id"], "san_sang": t["san_sang"], "da_hoan_thanh": t["da_hoan_thanh"]} for t in sp], "nhom": nhom, "luc": (n.get("flow") or {}).get("at") or n.get("added_at") or ""})
+                   "so_thanh_pham": len(sp), "so_san_sang": len(con_cho), "thanh_pham": [{"id": t["id"], "san_sang": t["san_sang"], "da_hoan_thanh": t["da_hoan_thanh"]} for t in sp], "nhom": nhom, "luc": (n.get("flow") or {}).get("at") or n.get("added_at") or "",
+                   # cho danh sách: ảnh bìa (`/api/library/{ma}/thumb`), thời lượng, tổng thời gian máy, và bước đang đứng (video đã đăng thì không cần)
+                   "anh_bia": bool(n.get("thumb_rel")), "thoi_luong": n.get("duration"), "tong_giay": dg["tong_giay"],
+                   "buoc": None if nhom == "da_dang" else buoc_ket(dg["nhom"], flow, (n.get("flow") or {}).get("error"))})
     ra.sort(key=lambda r: r["luc"], reverse=True)
     return ra[:GIOI_HAN_DANH_SACH]
