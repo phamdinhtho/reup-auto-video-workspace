@@ -52,6 +52,7 @@ from backend.tu_dong_hoa.services.gui_studio import start_auto_sync as start_stu
 from backend.tu_dong_hoa.services.dang_trinh_duyet import start_thuc_day as start_dang_thuc_day
 from backend.tu_dong_hoa.services.quy_trinh import start_scheduler as start_workflows
 from backend.ai.services.don_dep_phien import start_cleanup_scheduler as start_ai_cleaner
+from backend.shared.tac_vu import co_so_tac_vu
 from backend.noi_dung.services.lich import start_scheduler as start_noi_dung
 
 
@@ -96,6 +97,7 @@ async def lifespan(_app):
     start_studio_sync()    # tự hỏi Studio các video đã gửi tới đâu và gửi lại mục lỗi (STUDIO_AUTO=0 để tắt)
     start_dang_thuc_day()  # đóng trình duyệt đăng bị sót và đánh dấu việc đăng bị mất khi khởi động lại; quét lại mỗi 5 phút (DANG_THUC_DAY=0 để tắt)
     start_ai_cleaner()     # bộ định giờ tự động dọn session chat cũ của AI lúc 8h sáng hàng ngày
+    co_so_tac_vu.start_don_dep_dinh_ky()   # dọn tác vụ / file tải lên quá hạn mỗi giờ (DON_TAC_VU=0 để tắt); trước đây chỉ dọn khi có người mở tab Chỉnh sửa
     lich_tang.start_scheduler()   # mỗi tầng một luồng hẹn giờ riêng (LICH_TANG=0 để tắt)
     start_noi_dung()       # tab Nội dung: dọn việc dở rồi tự lập kế hoạch / viết bài / tạo ảnh theo lịch từng Page (mặc định tắt từng Page)
     threading.Thread(target=trinh_duyet_chung.khoi_dong, name="trinh-duyet-chung", daemon=True).start()   # mở sẵn (hoặc nối lại) MỘT trình duyệt dùng chung khi đã bật; xem trinh_duyet_chung.py

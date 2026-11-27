@@ -2300,8 +2300,26 @@ def giai_nguon_kho(nguon) -> tuple:
 
 
 def ma_tac_vu_dang_giu() -> set:
-    """Mã tác vụ lồng tiếng đang là kết quả HIỆN TẠI của một mục Kho (dấu `flow` = xong): `co_so_tac_vu` giữ file của chúng sau hạn."""
-    return {(i.get("flow") or {}).get("job_id") for i in list_items() if (i.get("flow") or {}).get("status") == "done"} - {None}
+    """Mã tác vụ lồng tiếng `co_so_tac_vu` giữ file sau hạn: kết quả HIỆN TẠI (`flow` = xong) của một video gốc CÒN CẦN nó, tức chưa có thành phẩm
+    (lưu thành phẩm từ tác vụ, `quy_trinh._ke_hoach_lam_not`) hoặc còn thành phẩm CHƯA đăng (làm lại cùng yêu cầu thì dùng lại tác vụ,
+    `long_tieng.reusable_job`). Video gốc đã Hoàn thành, đã dọn, đã loại bỏ, hoặc mọi thành phẩm đã đăng / Hoàn thành thì không giữ: tác vụ hết hạn
+    sau `THOI_HAN_TAC_VU_LONG_TIENG` như mọi tác vụ. Trước 27/11/2026 chỉ xét `flow` = xong nên giữ MÃI cả tác vụ của video đã đăng và dọn xong
+    (đo trên máy người dùng: 125 tác vụ quá hạn, 62 GB, trong khi ổ còn 21 GB)."""
+    cac_muc = list_items()
+    tp_theo_goc: dict = {}
+    for p in cac_muc:
+        ma_goc = (p.get("product") or {}).get("source_id")
+        if ma_goc:
+            tp_theo_goc.setdefault(ma_goc, []).append(p)
+    giu = set()
+    for i in cac_muc:
+        flow = i.get("flow") or {}
+        if flow.get("status") != "done" or not flow.get("job_id") or i.get("product") or i.get("excluded") or i.get("archived") or i.get("completed"):
+            continue
+        tp = tp_theo_goc.get(i.get("id")) or []
+        if not tp or any(not (p.get("completed") or p.get("archived") or p.get("excluded") or p.get("publish")) for p in tp):
+            giu.add(flow["job_id"])
+    return giu
 
 
 # hạ tầng tác vụ (shared) không import domain: Kho đăng ký vào đó khi được nạp

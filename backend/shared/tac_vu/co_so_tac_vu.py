@@ -134,22 +134,127 @@ def _tac_vu_dang_la_thanh_pham() -> set:
     return giu
 
 
+def _sua_gan_nhat(p: Path) -> float:
+    """Lúc sửa gần nhất của một thư mục tác vụ (thư mục hoặc `job.json`, cái nào mới hơn); không đọc được thì coi như vừa sửa (không xoá)."""
+    try:
+        moc = p.stat().st_mtime
+        tep = p / "job.json"
+        return max(moc, tep.stat().st_mtime) if tep.exists() else moc
+    except OSError:
+        return time.time()
+
+
 def _don_dep_tac_vu() -> None:
+    """Xoá tác vụ quá hạn (lồng tiếng 7 ngày trừ tác vụ Kho còn cần, `_tac_vu_dang_la_thanh_pham`; loại khác 1 giờ), file tải lên quá hạn (6 giờ), và
+    (27/11/2026) cả thứ KHÔNG có trong bộ nhớ: thư mục tác vụ không nạp được (thiếu hoặc hỏng `job.json`) và file tải lên còn sót lại sau khi server khởi
+    động lại, chỉ khi đã quá hạn theo giờ sửa file và không phải tác vụ Kho còn giữ. File tải lên là hard link (`_dang_ky_tep_ket_qua`: link tới video
+    kết quả, giờ sửa là giờ của file gốc) thì bỏ qua: xoá cũng không lấy lại chỗ. Chọn việc trong khoá, xoá file NGOÀI khoá: lần dọn đầu trên máy
+    người dùng xoá ~85 GB, không được chặn các route chỉnh sửa suốt lúc đó."""
     bay_gio = time.time()
     giu = None
+    xoa_thu_muc: list = []
+    xoa_tep: list = []
     with _khoa_bien_tap:
+        tac_vu_trong_bo_nho = set(_cac_tac_vu)          # chụp TRƯỚC khi gỡ: thứ vừa chọn xoá không bị lượt quét đĩa bên dưới chọn lần nữa
+        tep_trong_bo_nho = set(_cac_tep_tai_len)
         for jid, tac_vu in list(_cac_tac_vu.items()):
             if tac_vu["status"] in ("done", "error") and bay_gio - tac_vu["created"] > (THOI_HAN_TAC_VU_LONG_TIENG if tac_vu.get("kind") == "dub" else THOI_HAN_TAC_VU):
                 if tac_vu.get("kind") == "dub" and tac_vu["status"] == "done":
                     giu = _tac_vu_dang_la_thanh_pham() if giu is None else giu
                     if jid in giu:
                         continue
-                shutil.rmtree(THU_MUC_BIEN_TAP / "jobs" / jid, ignore_errors=True)
+                xoa_thu_muc.append(THU_MUC_BIEN_TAP / "jobs" / jid)
                 del _cac_tac_vu[jid]
         for uid, tep in list(_cac_tep_tai_len.items()):
             if bay_gio - tep["created"] > THOI_HAN_TAI_LEN:
-                Path(tep["path"]).unlink(missing_ok=True)
+                xoa_tep.append(Path(tep["path"]))
                 del _cac_tep_tai_len[uid]
+    goc = THU_MUC_BIEN_TAP / "jobs"
+    if goc.is_dir():
+        for d in goc.iterdir():
+            if (d.is_dir() and _DINH_DANG_MA.match(d.name) and d.name not in tac_vu_trong_bo_nho
+                    and bay_gio - _sua_gan_nhat(d) > THOI_HAN_TAC_VU_LONG_TIENG):
+                giu = _tac_vu_dang_la_thanh_pham() if giu is None else giu
+                if d.name not in giu:
+                    xoa_thu_muc.append(d)
+    tai_len = THU_MUC_BIEN_TAP / "uploads"
+    if tai_len.is_dir():
+        for f in tai_len.iterdir():
+            try:
+                tt = f.stat()
+                if (f.is_file() and _DINH_DANG_MA.match(f.stem) and f.stem not in tep_trong_bo_nho and tt.st_nlink <= 1
+                        and bay_gio - tt.st_mtime > THOI_HAN_TAI_LEN):
+                    xoa_tep.append(f)
+            except OSError:
+                continue
+    so_byte = 0
+    for d in xoa_thu_muc:
+        so_byte += _tong_dung_luong(d)
+        shutil.rmtree(d, ignore_errors=True)
+    for f in xoa_tep:
+        try:
+            so_byte += f.stat().st_size if f.exists() else 0
+            f.unlink(missing_ok=True)
+        except OSError:
+            pass
+    _lan_don_gan_nhat.update(luc=bay_gio, tac_vu=len(xoa_thu_muc), tep=len(xoa_tep), byte=so_byte)
+
+
+def _tong_dung_luong(p: Path) -> int:
+    tong = 0
+    for f in p.rglob("*"):
+        try:
+            if f.is_file():
+                tong += f.stat().st_size
+        except OSError:
+            continue
+    return tong
+
+
+_lan_don_gan_nhat: dict = {}
+
+
+def lan_don_gan_nhat() -> dict:
+    """Kết quả lần dọn gần nhất: {luc, tac_vu, tep, byte} (rỗng nếu chưa dọn từ lúc server khởi động)."""
+    return dict(_lan_don_gan_nhat)
+
+
+_dung_luong_da_do: dict = {}
+
+
+def do_dung_luong() -> dict:
+    """Đo dung lượng thư mục kết quả tác vụ và file tải lên (duyệt cả cây, vài giây với hàng trăm GB) rồi nhớ lại cho `dung_luong_da_do`."""
+    _dung_luong_da_do.update(luc=time.time(), tac_vu=_tong_dung_luong(THU_MUC_BIEN_TAP / "jobs"), tai_len=_tong_dung_luong(THU_MUC_BIEN_TAP / "uploads"),
+                             so_tac_vu=len(_cac_tac_vu))
+    return dict(_dung_luong_da_do)
+
+
+def dung_luong_da_do() -> dict:
+    """Lần đo gần nhất của luồng dọn định kỳ: {luc, tac_vu, tai_len, so_tac_vu} (byte); rỗng nếu chưa đo. Đọc nhanh, không duyệt thư mục."""
+    return dict(_dung_luong_da_do)
+
+
+DON_DEP_NHIP = 3600            # giây giữa hai lần tự dọn tác vụ / file tải lên quá hạn
+DON_DEP_LAN_DAU = 120          # lần đầu sau khi server khởi động (không tranh việc với lúc khởi động)
+
+
+def start_don_dep_dinh_ky() -> None:
+    """Luồng nền tự dọn tác vụ và file tải lên quá hạn (`_don_dep_tac_vu`) mỗi `DON_DEP_NHIP` giây. Trước 27/11/2026 việc dọn chỉ chạy khi có người dùng
+    tab Chỉnh sửa, nên máy chạy dây chuyền tự động không bao giờ dọn (151 GB tác vụ trên máy người dùng). Tắt bằng `DON_TAC_VU=0`."""
+    if not CO_BIEN_TAP or os.environ.get("DON_TAC_VU", "1") == "0":
+        return
+
+    def vong() -> None:
+        time.sleep(DON_DEP_LAN_DAU)
+        while True:
+            try:
+                _don_dep_tac_vu()
+                do_dung_luong()                          # cho Tổng quan biết ổ đang dùng vào đâu (không đo lúc trang hỏi vì mất vài giây)
+            except Exception:                            # một lần lỗi không được làm chết luồng
+                pass
+            time.sleep(DON_DEP_NHIP)
+
+    threading.Thread(target=vong, name="don-tac-vu", daemon=True).start()
 
 
 _DINH_DANG_MA = re.compile(r"^[0-9a-f]{12}$")           # đúng dạng tao_ma_moi(): chặn mã có ký tự đường dẫn

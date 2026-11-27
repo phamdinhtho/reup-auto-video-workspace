@@ -110,5 +110,30 @@ class TongHopTest(unittest.TestCase):
         self.assertIsNone(qt._thoi_diem_sao_luu("la.db"))
 
 
+class DungLuongTacVuTest(unittest.TestCase):
+    """27/11/2026: khối Hệ thống chỉ có dung lượng Kho nên 151 GB kết quả tác vụ bị giữ mãi không ai thấy. Dòng mới đọc số đo của luồng dọn định kỳ."""
+    GB = 1024 ** 3
+
+    def dong(self, dl, ld=None, kho_gb=30):
+        from backend.shared.tac_vu import co_so_tac_vu
+        with mock.patch.object(co_so_tac_vu, "dung_luong_da_do", return_value=dl), mock.patch.object(co_so_tac_vu, "lan_don_gan_nhat", return_value=ld or {}):
+            return qt._dung_luong_tac_vu(kho_gb * self.GB)
+
+    def test_chua_do(self):
+        self.assertIn("Chưa đo", self.dong({})["chi_tiet"])
+
+    def test_binh_thuong_kem_lan_don(self):
+        luc = time.mktime((2026, 11, 27, 17, 56, 0, 0, 0, -1))
+        d = self.dong({"tac_vu": 12 * self.GB, "tai_len": self.GB // 2, "so_tac_vu": 40}, {"luc": luc, "tac_vu": 139, "tep": 74, "byte": 83 * self.GB})
+        self.assertEqual(d["trang_thai"], "ok")
+        self.assertEqual(d["chi_tiet"], "Kết quả tác vụ 12.0 GB (40 tác vụ) · file tải lên 0.5 GB · lần dọn 17:56 xoá 213 mục, 83.0 GB")
+
+    def test_nhieu_bat_thuong_thi_canh_bao(self):
+        d = self.dong({"tac_vu": 151 * self.GB, "tai_len": 0, "so_tac_vu": 233})
+        self.assertEqual(d["trang_thai"], "canh_bao")
+        self.assertIn("nhiều bất thường", d["chi_tiet"])
+        self.assertEqual(self.dong({"tac_vu": 50 * self.GB, "tai_len": 0}, kho_gb=60)["trang_thai"], "ok", "không lớn hơn Kho thì không cảnh báo")
+
+
 if __name__ == "__main__":
     unittest.main()

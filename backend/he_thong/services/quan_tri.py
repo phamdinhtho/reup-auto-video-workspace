@@ -132,6 +132,26 @@ def _muc(ma, ten, trang_thai, chi_tiet, href=None) -> dict:
     return {"ma": ma, "ten": ten, "trang_thai": trang_thai, "chi_tiet": chi_tiet, "href": href}
 
 
+TAC_VU_CANH_BAO = 40 * 1024 ** 3      # kết quả tác vụ trên mức này VÀ lớn hơn cả Kho: cảnh báo (27/11/2026 từng tới 151 GB mà không ai thấy)
+
+
+def _dung_luong_tac_vu(kho_byte: int) -> dict:
+    """Dòng "Kết quả tác vụ và file tải lên": số đo của luồng dọn định kỳ (`co_so_tac_vu.dung_luong_da_do`, không duyệt thư mục lúc trang hỏi) và lần dọn
+    gần nhất. Trước 27/11/2026 khối Hệ thống chỉ có dung lượng Kho, nên 151 GB kết quả lồng tiếng bị giữ mãi không ai thấy."""
+    from backend.shared.tac_vu import co_so_tac_vu
+    dl, ld = co_so_tac_vu.dung_luong_da_do(), co_so_tac_vu.lan_don_gan_nhat()
+    if not dl:
+        return _muc("du_lieu_tac_vu", "Kết quả tác vụ và file tải lên", "ok", "Chưa đo: đo sau lần dọn đầu, vài phút sau khi AutoReup khởi động", "library.html#files")
+    gb = lambda n: f"{(n or 0) / 1024 ** 3:.1f} GB"
+    chi_tiet = f"Kết quả tác vụ {gb(dl.get('tac_vu'))} ({dl.get('so_tac_vu') or 0} tác vụ) · file tải lên {gb(dl.get('tai_len'))}"
+    if ld.get("luc"):
+        chi_tiet += f" · lần dọn {time.strftime('%H:%M', time.localtime(ld['luc']))} xoá {(ld.get('tac_vu') or 0) + (ld.get('tep') or 0)} mục, {gb(ld.get('byte'))}"
+    nhieu = (dl.get("tac_vu") or 0) > max(TAC_VU_CANH_BAO, kho_byte)
+    if nhieu:
+        chi_tiet += ": nhiều bất thường, xem Kho → Dọn dẹp"
+    return _muc("du_lieu_tac_vu", "Kết quả tác vụ và file tải lên", "canh_bao" if nhieu else "ok", chi_tiet, "library.html#files")
+
+
 def he_thong() -> list:
     from backend.ai.services import loi_ai_web
     from backend.database import csdl_chinh
@@ -152,7 +172,9 @@ def he_thong() -> list:
 
     muc = kho.list_items()
     co_file = [m for m in muc if not m.get("archived") and not m.get("excluded")]
-    ra.append(_muc("kho", "Kho video", "ok", f"{len(co_file)} video còn file · {sum(int(m.get('size') or 0) for m in co_file) / 1024 ** 3:.1f} GB", "library.html"))
+    kho_byte = sum(int(m.get('size') or 0) for m in co_file)
+    ra.append(_muc("kho", "Kho video", "ok", f"{len(co_file)} video còn file · {kho_byte / 1024 ** 3:.1f} GB", "library.html"))
+    ra.append(_dung_luong_tac_vu(kho_byte))
 
     tt = csdl_chinh.thong_tin()
     if tt.get("enabled"):
