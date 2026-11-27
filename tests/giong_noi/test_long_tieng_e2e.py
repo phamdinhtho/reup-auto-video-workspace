@@ -53,7 +53,7 @@ class DubEndToEndTest(DubEnvCase):
         self.assertEqual(again["status"], "done", again.get("error"))
         self.assertEqual(self.tts_calls, [2], "không được đọc giọng lại")
         self.assertEqual(self.translate_calls, [2], "không được dịch lại")
-        self.assertEqual([t["by"] for t in again["result"]["translate"]], ["bản dịch đã nhớ"])
+        self.assertEqual([t["by"] for t in again["result"]["translate"]], ["AI (API key) (bản đã lưu)"])   # 28/11/2026: nhớ AI đã dịch
         info2 = co_so_tac_vu._do_file(str(Path(again["files"]["video-edited"][0])))
         self.assertEqual((info2["width"], info2["height"]), (1080, 1080))
 

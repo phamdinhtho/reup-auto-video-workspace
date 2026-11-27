@@ -927,9 +927,20 @@ def get_translation(item_id: str, lang: str, key: str, count: int) -> list | Non
     return texts
 
 
-def save_translation(item_id: str, lang: str, key: str, texts: list) -> bool:
+def translation_by(item_id: str, lang: str, key: str) -> str | None:
+    """AI đã dịch bản dịch đã lưu (đúng `key`), để lần dùng lại vẫn ghi được "Claude (bản đã lưu)" thay vì chỉ "bản dịch đã nhớ"; bản lưu trước 28/11/2026 không có."""
+    item = get_item(item_id)
+    entry = _read_translations(item).get(lang) if item else None
+    if not isinstance(entry, dict) or entry.get("key") != key:
+        return None
+    by = entry.get("by")
+    return by if isinstance(by, str) and by.strip() else None
+
+
+def save_translation(item_id: str, lang: str, key: str, texts: list, by: str | None = None) -> bool:
     """Lưu bản dịch một ngôn ngữ cạnh video (<tiêu đề>.tr.json). Chỉ gọi khi MỌI dòng đã dịch được (không dính dòng
-    rơi về nguyên văn do lỗi dịch), nếu không bản lỗi sẽ bị dùng lại mãi."""
+    rơi về nguyên văn do lỗi dịch), nếu không bản lỗi sẽ bị dùng lại mãi. `by`: AI đã dịch (không truyền thì giữ tên cũ khi cùng `key`,
+    ví dụ lúc lưu lại bản đã rút gọn dòng)."""
     if not LIBRARY_ENABLED or not texts:
         return False
     try:
@@ -942,7 +953,10 @@ def save_translation(item_id: str, lang: str, key: str, texts: list) -> bool:
             if not _inside(path):
                 return False
             langs = _read_translations(item)
-            langs[lang] = {"key": key, "texts": [str(t) for t in texts]}
+            cu = langs.get(lang) if isinstance(langs.get(lang), dict) else {}
+            if by is None and cu.get("key") == key and isinstance(cu.get("by"), str):
+                by = cu["by"]
+            langs[lang] = {"key": key, "texts": [str(t) for t in texts], **({"by": str(by)[:200]} if by else {})}
             partial = _read_partial(item)
             partial.pop(lang, None)                              # đã dịch xong: bản dở của ngôn ngữ này hết cần
             tmp = path.with_name(path.name + ".tmp")

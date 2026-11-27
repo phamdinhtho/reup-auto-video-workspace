@@ -987,6 +987,11 @@ def _translation_key(texts: list, gcode: str, genre, note) -> str:
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
+def _nhan_ban_dich_da_luu(by: str | None) -> str:
+    """Trường `by` khi dùng lại bản dịch đã lưu (28/11/2026, sau khi thử Tạm dừng / Chạy tiếp: kết quả chỉ ghi "bản dịch đã nhớ", mất tên AI đã dịch)."""
+    return f"{by} (bản đã lưu)" if by else engine_name("cache")
+
+
 QC_SILENT_DB = -50.0                    # tiếng lớn nhất thấp hơn mức này coi như video câm
 
 
@@ -1528,21 +1533,22 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         # tiếng Việt. Phần đầu đã dịch xong đã lưu (`nho`) nên lần chạy sau dịch tiếp từ đó.
                         raise RuntimeError(f"{label}: AI dịch lỗi ({res['error'] or 'không rõ'}), còn {len(res['failed'])}/{len(cues)} dòng chưa dịch được. "
                                            "Phần đã dịch đã được lưu, chạy lại để dịch tiếp (không còn dịch dự phòng bằng Google Translate).")
-                    if lib_item:
-                        kho.save_translation(lib_item, lang, tr_key, texts)
-                        if dich_som.DICH_SOM:
-                            kho.clear_checkpoint(lib_item, dich_som.ten_diem_dung(gcode))        # đã có bản dịch đủ: bỏ các lô dịch sớm
                     fb = res["error"] and res["degraded"]
                     # AI THẬT SỰ đã dịch (27/11/2026, người dùng: "hiển thị thêm dịch bằng AI nào"): `eng` chỉ là AI đứng đầu lúc bắt đầu, Claude hết lượt hay lỗi
                     # giữa chừng thì phần sau do ChatGPT / DeepSeek... dịch. Không có số liệu (bản dịch giả trong test, dùng lại hết bản cũ) thì như trước.
                     theo_ai = res.get("theo_ai") or {}
                     ten_ai = (next(iter(theo_ai)) if len(theo_ai) == 1 else
                               ", ".join(f"{t} {s} dòng" for t, s in sorted(theo_ai.items(), key=lambda x: -x[1]))) if theo_ai else engine_name(eng)
+                    ten_luu = ten_ai                             # tên lưu cạnh bản dịch (không kèm "dùng lại N dòng" của riêng lần này)
                     if res.get("dung_lai") and theo_ai:
                         ten_ai += f" (dùng lại {res['dung_lai']} dòng đã dịch lần trước)"
                     used = ten_ai + (" (đã rà lại cho nhất quán)" if pol and pol["changed"] else "")
                     if fb:
-                        used = f"{engine_name(eng)} lỗi, một phần dịch bằng AI qua API key"
+                        used = ten_luu = f"{engine_name(eng)} lỗi, một phần dịch bằng AI qua API key"
+                    if lib_item:
+                        kho.save_translation(lib_item, lang, tr_key, texts, by=ten_luu)   # 28/11/2026: nhớ AI đã dịch để lần dùng lại vẫn nói được
+                        if dich_som.DICH_SOM:
+                            kho.clear_checkpoint(lib_item, dich_som.ten_diem_dung(gcode))        # đã có bản dịch đủ: bỏ các lô dịch sớm
                     with lock:
                         if fb:
                             warnings.append(f"{label}: {engine_name(eng)} lỗi ({res['error']}), {res['degraded']} dòng "
@@ -1600,17 +1606,19 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         raise RuntimeError(f"{label}: AI dịch lỗi ({loi}), còn {len(fell_back)}/{len(cues)} dòng chưa dịch được. "
                                            + ("Các lô đã dịch xong đã được lưu, chạy lại để dịch tiếp" if ck_khoa else "Chạy lại để dịch")
                                            + " (không còn dịch dự phòng bằng Google Translate).")
+                    seen = [r["engine"] for r in reports if r.get("engine")]
+                    chinh = max(set(seen), key=seen.count) if seen else eng
+                    used = engine_name(chinh)
                     if lib_item:                        # lưu cạnh video: đổi giọng/dựng lại không phải dịch lại
-                        kho.save_translation(lib_item, lang, tr_key, texts)
+                        kho.save_translation(lib_item, lang, tr_key, texts, by=None if chinh == "cache" else used)
                         if ck_khoa:
                             kho.clear_checkpoint(lib_item, ten_ck)
-                    seen = [r["engine"] for r in reports if r.get("engine")]
-                    used = engine_name(max(set(seen), key=seen.count)) if seen else engine_name(eng)
                     with lock:
                         translators[lang] = {"code": lang, "name": label, "by": used, "fallback": False}
             else:
                 with lock:
-                    translators[lang] = {"code": lang, "name": label, "by": engine_name("cache"), "fallback": False}
+                    translators[lang] = {"code": lang, "name": label, "by": _nhan_ban_dich_da_luu(kho.translation_by(lib_item, lang, tr_key) if lib_item else None),
+                                         "fallback": False}
             if som is not None:
                 # Dịch xong: dừng bộ đọc sớm TRƯỚC lượt đọc chính (hai bên không được cùng đọc một dòng); dòng đã đọc sớm nằm trong bộ nhớ đệm nên lượt chính lấy lại ngay
                 so_som = som.ket_thuc()
