@@ -18,7 +18,7 @@
   --line-strong: #303a4d;
   --fg: #e9edf5;
   --muted: #9ba5b7;
-  --subtle: #687387;
+  --subtle: #808ba0;      /* ≥ 4,5:1 trên nền thanh bên và surface-2 tối (27/11/2026, trước #687387 chỉ 3,6 đến 3,8) */
   --accent: #4d8dff;
   --accent-fg: #a3c4ff;
   --accent-soft: #111d36;
@@ -41,15 +41,16 @@
   --line-strong: #c7cedb;
   --fg: #141824;
   --muted: #545d6e;
-  --subtle: #8790a0;
+  --subtle: #656e80;      /* ≥ 4,5:1 trên trắng / bg / surface-2 (27/11/2026, trước #8790a0 chỉ 2,8 đến 3,2) */
   --accent: #2459e8;
   --accent-fg: #1b46bd;
   --accent-soft: #e7eeff;
   --btn: #2a62f0;
   --btn-hover: #1f51d6;
-  --ok: #15803d;
-  --run: #0b78c9;
-  --warn: #a16207;
+  /* ok / run / warn đậm hơn bản đầu (27/11/2026) để chữ của huy hiệu (màu 12% làm nền) đạt ≥ 4,5:1 cả trên surface-2 */
+  --ok: #127035;
+  --run: #0966a6;
+  --warn: #8a5306;
   --err: #b42318;
   --idle: #727b8b;
 }

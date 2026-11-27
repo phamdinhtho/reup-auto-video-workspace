@@ -391,7 +391,7 @@ function TongQuanKhiChuaChon({ ds, onLoc, onMo }: { ds: KetQuaDong[]; onLoc: (nh
                           {so(r[k])}
                         </button>
                       ) : (
-                        <span className="text-subtle/60">·</span>
+                        <span aria-hidden="true" className="text-subtle/60">·</span>
                       )}
                     </td>
                   ))}
@@ -403,7 +403,7 @@ function TongQuanKhiChuaChon({ ds, onLoc, onMo }: { ds: KetQuaDong[]; onLoc: (nh
                 <td className="px-3 py-1.5 font-medium text-muted">Tổng {so(ds.length)}</td>
                 {cot.map((k) => (
                   <td key={k} className="so px-2.5 py-1.5 text-right font-semibold text-fg">
-                    {tong[k] ? so(tong[k]) : <span className="font-normal text-subtle/60">·</span>}
+                    {tong[k] ? so(tong[k]) : <span aria-hidden="true" className="font-normal text-subtle/60">·</span>}
                   </td>
                 ))}
               </tr>
