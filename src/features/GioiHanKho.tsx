@@ -1,6 +1,7 @@
 // Giới hạn tồn CẢ Kho để đỡ tốn ổ cứng (GET/PUT /api/tang/gioi-han-kho, autoreup/backend/tang/services/gioi_han_kho.py):
 // - tầng Lưu trữ: cả Kho đã có từ N video chưa xử lý thì không lấy thêm (mọi kênh cộng lại), mỗi lần chỉ lấy cho đủ N;
-// - tầng Xử lý: cả Kho đã có từ N thành phẩm chờ đăng thì lần chạy TỰ ĐỘNG không xử lý video mới (chạy tay không bị chặn).
+// - tầng Xử lý: một quy trình đã có từ N thành phẩm chờ đăng thì lần chạy TỰ ĐỘNG của chính nó không xử lý video mới (chạy tay, video làm lại không bị chặn).
+//   Từ 27/11/2026 đếm THEO TỪNG QUY TRÌNH (`cho_dang_theo` = "quy_trinh"); server cũ đếm cả Kho thì vẫn hiện như trước.
 // 0 = tắt.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,6 +17,8 @@ interface GioiHan {
   dang_chua_xu_ly: number;
   dang_cho_dang: number;
   toi_da: number;
+  cho_dang_theo?: "quy_trinh";
+  cho_dang_theo_quy_trinh?: { id: string; ten: string; so: number }[];
 }
 
 const NOI_DUNG = {
@@ -30,6 +33,8 @@ const NOI_DUNG = {
     dang: "dang_cho_dang" as const,
     ten: "thành phẩm chờ đăng",
     giai_thich: "Cả Kho (mọi quy trình cộng lại) đã có từ số này thành phẩm chờ đăng thì lần chạy TỰ ĐỘNG không xử lý video mới (việc lịch và lịch riêng của quy trình); chạy tay ở Chạy thủ công không bị chặn.",
+    giai_thich_qt:
+      "Mỗi quy trình đã có từ số này thành phẩm chờ đăng (đủ điều kiện) thì lần chạy TỰ ĐỘNG của chính nó không xử lý video mới; quy trình khác vẫn chạy. Chạy tay và video làm lại không bị chặn.",
   },
 };
 
@@ -47,6 +52,7 @@ export function GioiHanKho({ tang }: { tang: "luu_tru" | "xu_ly" }) {
   if (!q.data) return null;
   const n = q.data[nd.khoa];
   const dang = q.data[nd.dang];
+  const theoQt = tang === "xu_ly" && q.data.cho_dang_theo === "quy_trinh" ? (q.data.cho_dang_theo_quy_trinh ?? []) : null;
   const doi = o.trim() !== "" && Number(o) !== n;
   const luu = async () => {
     const v = Math.round(Number(o));
@@ -54,7 +60,7 @@ export function GioiHanKho({ tang }: { tang: "luu_tru" | "xu_ly" }) {
     setBan(true);
     try {
       await put("/api/tang/gioi-han-kho", { [nd.khoa]: v });
-      toast(v ? `Đã đặt giới hạn ${v} ${nd.ten} cho cả Kho` : "Đã tắt giới hạn", "ok");
+      toast(v ? `Đã đặt giới hạn ${v} ${nd.ten} cho ${tang === "xu_ly" && q.data?.cho_dang_theo === "quy_trinh" ? "mỗi quy trình" : "cả Kho"}` : "Đã tắt giới hạn", "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "err");
     }
@@ -67,7 +73,19 @@ export function GioiHanKho({ tang }: { tang: "luu_tru" | "xu_ly" }) {
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2 text-[13px]">
           <b>Giới hạn để đỡ tốn ổ cứng</b>
-          {n > 0 ? (
+          {theoQt ? (
+            <>
+              <Badge tone={n > 0 ? "ok" : "idle"}>{n > 0 ? `mỗi quy trình tối đa ${n} ${nd.ten}` : `tắt`}</Badge>
+              {theoQt
+                .filter((x) => x.so > 0 || n > 0)
+                .map((x) => (
+                  <Badge key={x.id} tone={n > 0 && x.so >= n ? "warn" : "idle"} title={n > 0 && x.so >= n ? "Đã đủ: lần chạy tự động của quy trình này tạm không xử lý video mới" : undefined}>
+                    {x.ten}: {so(x.so)}
+                    {n > 0 ? `/${n}` : ""}
+                  </Badge>
+                ))}
+            </>
+          ) : n > 0 ? (
             <Badge tone={dang >= n ? "warn" : "ok"}>
               cả Kho đang có {so(dang)}/{n} {nd.ten}
               {dang >= n ? " · đã đủ, tạm dừng" : ""}
@@ -78,11 +96,11 @@ export function GioiHanKho({ tang }: { tang: "luu_tru" | "xu_ly" }) {
             </Badge>
           )}
         </div>
-        <p className="mt-0.5 text-[11.5px] text-subtle">{nd.giai_thich}</p>
+        <p className="mt-0.5 text-[11.5px] text-subtle">{theoQt && "giai_thich_qt" in nd ? nd.giai_thich_qt : nd.giai_thich}</p>
       </div>
       <label className="flex items-center gap-2 text-[12.5px] text-muted">
         Tối đa
-        <input type="number" min={0} max={q.data.toi_da} className="o-nhap-nho so w-16" value={o} onChange={(e) => setO(e.target.value)} aria-label={`Tối đa ${nd.ten} của cả Kho`} />
+        <input type="number" min={0} max={q.data.toi_da} className="o-nhap-nho so w-16" value={o} onChange={(e) => setO(e.target.value)} aria-label={`Tối đa ${nd.ten}${theoQt ? " của mỗi quy trình" : " của cả Kho"}`} />
         <span>(0 = tắt)</span>
       </label>
       <Button size="xs" variant="primary" disabled={!doi} loading={ban} onClick={luu}>

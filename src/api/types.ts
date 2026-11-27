@@ -155,6 +155,8 @@ export interface QuyTrinhLon {
   tu_dong: { du: boolean; thieu: string[] };
   dang_chay: boolean;
   khau: Khau[];
+  /** Nhịp TỐI ĐA theo lịch, video/ngày (server từ 27/11/2026): xử lý = lịch x limit; đăng = việc đăng đang bật x số thành phẩm mỗi lần. */
+  nhip?: { xu_ly: number; dang: number; dang_chung: boolean };
 }
 export interface DieuPhoi {
   quy_trinh: QuyTrinhLon[];

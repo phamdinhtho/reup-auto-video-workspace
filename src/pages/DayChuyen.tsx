@@ -77,6 +77,22 @@ function OKhau({ k, chay }: { k: Khau; chay: boolean }) {
   );
 }
 
+const soNgay = (x: number) => String(Math.round(x * 10) / 10).replace(".", ",");
+
+/** Cân bằng xử lý / đăng theo lịch: xử lý nhanh hơn đăng thì thành phẩm dồn tới giới hạn chờ đăng rồi quy trình tạm dừng xử lý video mới. */
+function NhipQuyTrinh({ n }: { n: NonNullable<QuyTrinhLon["nhip"]> }) {
+  const don = n.xu_ly > n.dang + 0.5;
+  const giaiThich = don
+    ? "Theo lịch, quy trình xử lý nhiều video hơn số bài được đăng mỗi ngày: thành phẩm chờ đăng sẽ tăng tới giới hạn rồi quy trình tạm dừng xử lý video mới. Tăng số lần đăng (Điều phối) hoặc thưa lịch xử lý."
+    : "Số tối đa theo lịch; máy chỉ chạy một quy trình một lúc, giới hạn tồn Kho và ổ đĩa có thể làm thấp hơn.";
+  return (
+    <p className={cn("mt-1.5 pl-4 text-[11.5px] leading-4", don ? "text-warn" : "text-subtle")} title={giaiThich}>
+      Theo lịch: xử lý ~{soNgay(n.xu_ly)}/ngày · đăng ~{soNgay(n.dang)}/ngày{n.dang_chung ? " (việc đăng chung)" : ""}
+      {don && ` · thành phẩm dồn ~${soNgay(n.xu_ly - n.dang)}/ngày`}
+    </p>
+  );
+}
+
 function HangQuyTrinh({ q, onMo, onKhepKin }: { q: QuyTrinhLon; onMo: () => void; onKhepKin: () => void }) {
   const chay = coKhauChay(q);
   const tone = chay ? "run" : toneKhau(q.trang_thai);
@@ -111,6 +127,7 @@ function HangQuyTrinh({ q, onMo, onKhepKin }: { q: QuyTrinhLon; onMo: () => void
             {q.kenh.length > 2 && <Tag>+{q.kenh.length - 2}</Tag>}
           </div>
         )}
+        {q.nhip && <NhipQuyTrinh n={q.nhip} />}
       </div>
       {q.khau.map((k) => (
         <OKhau key={k.ma} k={k} chay={khauDangChay(k, q)} />
