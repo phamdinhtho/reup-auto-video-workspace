@@ -143,6 +143,11 @@ function TheVideo({
           {tab === "source" && (f ? <Badge tone={f.tone}>{f.nhan}</Badge> : m.split_into?.length ? <Badge tone="idle">Đã chia {m.split_into.length} phần</Badge> : <Badge tone="accent">Chờ xử lý</Badge>)}
           {p && <Badge tone={p.tone}>{p.nhan}</Badge>}
           {m.part_of && <Badge tone="idle">Phần {m.part_of.so_phan}/{m.part_of.tong}</Badge>}
+          {m.nhieu_phan && (
+            <Badge tone="idle" title={`Phần ${m.nhieu_phan.p} trong ${m.nhieu_phan.tong} phần của video này trên Bilibili; các phần còn thiếu được tự lấy khi quét kênh`}>
+              P{m.nhieu_phan.p}/{m.nhieu_phan.tong}
+            </Badge>
+          )}
           {cum?.kiem &&
             (cum.kiem.tt === "du" ? (
               <Badge tone="ok" title={`${cum.kiem.dong.join("\n")}\nKiểm lúc ${gio(cum.kiem.luc)}`}>

@@ -385,6 +385,8 @@ export interface MucKho {
   has_product?: boolean;
   excluded: boolean;
   part_of?: { so_phan: number; tong: number } | null;
+  /** một phần của video Bilibili NHIỀU PHẦN (分P) trên chính nền tảng: phần `p` trên `tong` của mã `bvid` */
+  nhieu_phan?: { bvid: string; p: number; tong: number } | null;
   // các trường dưới có ở cả danh sách lẫn chi tiết (GET /api/library/{id})
   edited?: unknown;
   audio_ext?: string | null;

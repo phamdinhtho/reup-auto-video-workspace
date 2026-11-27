@@ -217,8 +217,9 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
   const chiaDai = async () => {
     setBan("chia");
     try {
-      const kh = await get<{ phan: number; thoi_luong: number; moi_phan_phut: number }>(`/api/library/${enc(m.id)}/split-long?over_min=10&part_min=80`);
+      const kh = await get<{ phan: number; thoi_luong: number; moi_phan_phut: number; file_cut?: string }>(`/api/library/${enc(m.id)}/split-long?over_min=10&part_min=80`);
       setBan("");
+      if (kh.file_cut) return toast(kh.file_cut, "err");          // file trong Kho ngắn hơn hẳn video: file cụt, chia vô nghĩa
       if (kh.phan < 2) return toast("Video chưa đủ dài để chia thành các phần ~80 phút", "info");
       const ok = await confirm({
         title: "Chia video dài?",
