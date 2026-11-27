@@ -423,5 +423,116 @@ class SeriesCuaCacPhanTest(NenSeries):
         self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan_muc")[0][0], 0, "bản nhớ của phần chia cũng không đăng ký theo số phần trong tên")
 
 
+class SeriesBilibiliNhieuPhanTest(NenSeries):
+    """Các phần (分P) của MỘT video Bilibili nhiều phần, kể cả mảnh đã chia của từng phần, thành MỘT series `bili:<BV>` (danh sách phát YouTube lấy tên series)."""
+
+    BV = "BV1Cw1EzXEV8"
+
+    def setUp(self):
+        super().setUp()
+        self.kho: dict = {}
+        for b in (mock.patch.object(quy_trinh.lib, "list_items", lambda *a, **k: list(self.kho.values())),
+                  mock.patch.object(quy_trinh.lib, "get_item", lambda ma: self.kho.get(ma))):
+            self.ban_va.append(b)
+            b.start()
+
+    def p(self, ma, so, ten_phan="", moi=True, **them):
+        url = f"https://www.bilibili.com/video/{self.BV}" + (f"?p={so}" if so > 1 else "")
+        m = {"id": ma, "platform": "Bilibili", "channel": "Kênh A", "url": url, "title": f"穿越成皇帝外甥 p{so:02d} {ten_phan or so}"}
+        if moi:
+            m["nhieu_phan"] = {"bvid": self.BV, "p": so, "tong": 3}
+        m.update(them)
+        self.kho[ma] = m
+        return m
+
+    def manh(self, ma, goc, k, n):
+        g = self.kho[goc]
+        m = {"id": ma, "platform": "Bilibili", "channel": "Kênh A", "url": g["url"], "title": f"{g['title']} ({k}/{n})",
+             "part_of": {"source_id": goc, "so_phan": k, "tong": n}}
+        self.kho[ma] = m
+        return m
+
+    def chay(self, item, ai_tra):
+        da_nhan = {}
+
+        def ai_gia(title, description, genre, note, cues=None, chuoi=None):
+            da_nhan.update(title=title, chuoi=chuoi)
+            return ai_tra
+
+        with mock.patch.object(quy_trinh, "_translate_meta", ai_gia):
+            return quy_trinh._ten_theo_chuoi(item, item["title"], "mô tả", None, None), da_nhan
+
+    def test_nhan_ra_phan_cua_video_nhieu_phan(self):
+        self.assertEqual(chuoi_phan.phan_bilibili(self.p("a", 2)), (self.BV, 2))
+        self.assertEqual(chuoi_phan.phan_bilibili(self.p("b", 1, moi=False)), (self.BV, 1), "mục cũ chưa có nhieu_phan: nhận ra bằng đuôi ' p01' của yt-dlp")
+        self.assertEqual(chuoi_phan.phan_bilibili(self.p("c", 3, moi=False)), (self.BV, 3), "số phần lấy từ ?p= của link")
+        self.assertIsNone(chuoi_phan.phan_bilibili(dict(self.p("d", 1), nhieu_phan={"bvid": self.BV, "p": 1, "tong": 1})), "đã hỏi: chỉ một phần")
+        self.assertIsNone(chuoi_phan.phan_bilibili({"id": "x", "platform": "Bilibili", "url": f"https://www.bilibili.com/video/{self.BV}", "title": "Video thường"}))
+        self.assertIsNone(chuoi_phan.phan_bilibili({"id": "x", "platform": "YouTube", "url": "https://youtu.be/abc", "title": "Vlog p01 1"}))
+        self.assertIsNone(chuoi_phan.phan_bilibili(dict(self.p("e", 2), product={"source_id": "a"})), "thành phẩm không tính")
+
+    def test_cac_phan_cung_mot_series_ten_phan_sau_dung_lai(self):
+        p1, p2 = self.p("p1", 1), self.p("p2", 2, ten_phan="第二季")
+        kq, da = self.chay(p1, ("Cháu Hoàng Đế Xuyên Không", "Mô tả", ["a"]))
+        self.assertEqual(kq[0], "Phần 1 - Cháu Hoàng Đế Xuyên Không")
+        self.assertEqual(da["title"], "穿越成皇帝外甥", "AI nhận tên chung đã bỏ đuôi ' p01 <tên phần>'")
+        self.assertEqual(da["chuoi"], {"so_phan": 1, "ten_series": None, "nhan": "Phần 1"})
+        kq, da = self.chay(p2, ("Tên khác AI bịa", "Mô tả", []))
+        self.assertEqual(da["chuoi"]["ten_series"], "Cháu Hoàng Đế Xuyên Không")
+        self.assertEqual(kq[0], "Phần 2 - Cháu Hoàng Đế Xuyên Không")
+        self.assertEqual(self.sql("SELECT ten_goc FROM chuoi_phan"), [("bili:" + self.BV,)])
+        self.assertEqual(self.sql("SELECT so_phan, muc_id FROM chuoi_phan_muc ORDER BY so_phan"), [(1, "p1"), (2, "p2")])
+
+    def test_manh_da_chia_cua_phan_1_va_phan_2_cung_series(self):
+        self.p("p1", 1, moi=False, split_into=["m1", "m2"], archived={"reason": "Đã chia"})
+        m1, m2 = self.manh("m1", "p1", 1, 2), self.manh("m2", "p1", 2, 2)
+        p2 = self.p("p2", 2, moi=False)
+        kq, da = self.chay(m2, ("Cháu Hoàng Đế", "d", []))
+        self.assertEqual(kq[0], "Phần 1 (2/2) - Cháu Hoàng Đế")
+        self.assertEqual(da["chuoi"]["nhan"], "Phần 1 (2/2)")
+        self.assertEqual(da["title"], "穿越成皇帝外甥", "bỏ cả nhãn (k/n) của mảnh lẫn đuôi pNN")
+        self.assertEqual(self.chay(m1, ("x", "d", []))[0][0], "Phần 1 (1/2) - Cháu Hoàng Đế")
+        self.assertEqual(self.chay(p2, ("y", "d", []))[0][0], "Phần 2 - Cháu Hoàng Đế")
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 1)
+        self.assertEqual(self.sql("SELECT so_phan, muc_id FROM chuoi_phan_muc ORDER BY so_phan"), [(2, "p2"), (1001, "m1"), (1002, "m2")])
+        phan = chuoi_phan.danh_sach_phat()[0]["series"][0]["phan"]
+        self.assertEqual([(x["nhan"], x["p"]) for x in phan], [("Phần 2", 2), ("Phần 1 (1/2)", 1), ("Phần 1 (2/2)", 1)])
+        self.assertEqual(quy_trinh._nhan_phan("Phần 1 (2/2) - Cháu Hoàng Đế", m2), "Phần 1 (2/2) - Cháu Hoàng Đế", "lúc lưu thành phẩm không thêm nhãn lần nữa")
+        self.assertEqual(chuoi_phan.ten_danh_sach_phat({"id": "tp", "product": {"source_id": "m1"}})["ten"], "Cháu Hoàng Đế", "thành phẩm của mảnh vào danh sách phát của series")
+
+    def test_du_lieu_cu_manh_da_o_series_chia_thi_giu_cach_danh_so_cu(self):
+        self.p("p1", 1, moi=False, split_into=["m1", "m2"])
+        m1, m2 = self.manh("m1", "p1", 1, 2), self.manh("m2", "p1", 2, 2)
+        chuoi_phan.ghi_phan(m2, "chia:p1", 2, "Tên cũ", "Phần 2 - Tên cũ", anh_em=["m1", "m2"])       # đã xử lý trước khi có series bili
+        kq, _ = self.chay(m1, ("x", "d", []))
+        self.assertEqual(kq[0], "Phần 1 - Tên cũ", "mảnh cùng phần giữ cách đánh số của series chia cũ")
+        p2 = self.p("p2", 2, moi=False)
+        kq, da = self.chay(p2, ("y", "d", []))
+        self.assertEqual(da["chuoi"]["ten_series"], "Tên cũ", "phần khác mượn tên series cũ nên vào cùng danh sách phát")
+        self.assertEqual(kq[0], "Phần 2 - Tên cũ")
+        self.assertEqual(sorted(r[0] for r in self.sql("SELECT ten_goc FROM chuoi_phan")), ["bili:" + self.BV, "chia:p1"])
+
+    def test_khong_viet_lai_duoc_thi_giu_nguyen_khong_ghi(self):
+        p1 = self.p("p1", 1)
+        kq, _ = self.chay(p1, ("穿越成皇帝外甥", "d", []))
+        self.assertEqual(kq[0], "穿越成皇帝外甥")
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 0)
+
+    def test_ten_nho_tu_truoc_duoc_ghep_nhan_va_ghi_series(self):
+        p1, p2 = self.p("p1", 1), self.p("p2", 2)
+        self.chay(p1, ("Tên series", "d", []))
+        ten = quy_trinh._ten_nho_bilibili(p2, "Tên AI viết hồi trước")
+        self.assertEqual(ten, "Phần 2 - Tên series", "tên nhớ cũ chưa có nhãn: dùng tên series để đồng nhất")
+        quy_trinh._nho_chuoi(p2, p2["title"], ten)
+        self.assertEqual(quy_trinh._ten_nho_bilibili({"id": "x", "platform": "Bilibili", "title": "Video thường"}, "Tên"), "Tên", "video khác giữ nguyên tên nhớ")
+        self.assertEqual(self.sql("SELECT so_phan, muc_id FROM chuoi_phan_muc ORDER BY so_phan"), [(1, "p1"), (2, "p2")])
+
+    def test_quet_kho_bo_qua_video_nhieu_phan(self):
+        muc = [dict(self.p("p1", 1, moi=False, ten_phan="第1季"), meta_vi={"title": "Phần 1 - Tên"})]
+        with mock.patch("backend.kho_video.services.kho.list_items", return_value=muc):
+            tk = chuoi_phan.quet_kho()
+        self.assertEqual((tk["co_so_phan"], tk["da_ghi"]), (0, 0), "'第1季' trong tên phần không được ghép series theo độ giống tên")
+
+
 if __name__ == "__main__":
     unittest.main()

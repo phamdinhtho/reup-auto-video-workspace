@@ -236,6 +236,8 @@ def _nhan_phan(ten: str, item: dict) -> str:
     so = int(p["so_phan"])
     if re.match(rf"phần {so}(?:/\d+)?(?:\s*[-–—:|]|$)", goc.lower()):
         return goc                                       # tên đã mang nhãn "Phần k" do series ghép (`_ten_theo_chuoi_phan`): không thêm lần nữa
+    if re.match(rf"phần \d+ \({so}/{int(p['tong'])}\)(?:\s*[-–—:|]|$)", goc.lower()):
+        return goc                                       # mảnh của video Bilibili nhiều phần, series ghép "Phần p (k/n)" (`_ten_theo_bilibili`)
     nhan = f"{so}/{int(p['tong'])}"
     if not goc:
         return f"Phần {nhan}"
@@ -491,6 +493,9 @@ def _ten_theo_chuoi(item: dict, title: str, description: str, genre, note, cues:
     Có số phần: tìm series đã có của CÙNG kênh nguồn mà tên gốc (bỏ số phần) đủ giống; có thì AI nhận tên series đó và máy ghép "Phần N - <tên series>";
     chưa có thì AI viết tên chung không mang số phần, máy ghép số phần của chính video này rồi tạo series mới. Ghi video vào bảng `chuoi_phan`.
     Lỗi cơ sở dữ liệu của series không bao giờ làm hỏng việc viết tên (rơi về cách cũ, tên vẫn giữ số phần). Trả (tên, mô tả, hashtag)."""
+    bili = _phan_bilibili(item)
+    if bili:                                                                    # một phần (hoặc mảnh đã chia của một phần) của video Bilibili nhiều phần
+        return _ten_theo_bilibili(item, title, description, genre, note, cues, *bili)
     p = item.get("part_of")
     if isinstance(p, dict) and p.get("so_phan") and p.get("source_id"):         # phần của video dài đã chia: series riêng của video gốc
         return _ten_theo_chuoi_phan(item, title, description, genre, note, cues, p)
@@ -543,10 +548,102 @@ def _ten_theo_chuoi_phan(item: dict, title: str, description: str, genre, note, 
     return tieu_de, d, tags
 
 
-def _nho_chuoi(item: dict, title: str, title_vi: str) -> None:
-    """Tên đã viết từ lần chạy trước (dùng lại bản nhớ): bảo đảm video có trong bảng series để các phần sau nối tiếp được. Lỗi thì bỏ qua."""
+def _phan_bilibili(item: dict) -> tuple | None:
+    """(mã BV, số phần) nếu mục là một phần của video Bilibili nhiều phần, kể cả mảnh đã chia của phần đó (xét thêm video gốc của mảnh, vì mảnh không
+    chép `nhieu_phan`); None nếu không. Lỗi thì None (chỉ là gợi ý nối series)."""
     try:
-        chuoi_phan.dang_ky_tu_ban_luu(item, title, title_vi)
+        r = chuoi_phan.phan_bilibili(item)
+        po = item.get("part_of")
+        if r is None and isinstance(po, dict) and po.get("source_id"):
+            r = chuoi_phan.phan_bilibili(lib.get_item(po["source_id"]) or {})
+        return r
+    except Exception:                      # noqa: BLE001
+        return None
+
+
+def _manh_cua(item: dict) -> dict | None:
+    po = item.get("part_of")
+    return po if isinstance(po, dict) and po.get("so_phan") and po.get("source_id") and po.get("tong") else None
+
+
+def _nhan_bilibili(item: dict, p: int) -> tuple:
+    """(số phần ghi trong bảng series, nhãn) của một phần video Bilibili nhiều phần: phần nguyên = (p, "Phần p"); mảnh k/n đã chia của phần p =
+    (p * HE_SO_MANH + k, "Phần p (k/n)")."""
+    po = _manh_cua(item)
+    if not po:
+        return int(p), f"Phần {int(p)}"
+    k, n = int(po["so_phan"]), int(po["tong"])
+    return int(p) * chuoi_phan.HE_SO_MANH + k, f"Phần {int(p)} ({k}/{n})"
+
+
+def _ten_theo_bilibili(item: dict, title: str, description: str, genre, note, cues, bvid: str, p: int) -> tuple:
+    """`_ten_theo_chuoi` cho một phần của video Bilibili NHIỀU PHẦN (分P, người dùng 27/11/2026: "gom các phần thành series / danh sách phát YouTube"):
+    mọi phần của MỘT mã BV, kể cả các mảnh đã chia của từng phần (phần 1 dài gần 3 giờ thường bị chia), vào MỘT series khoá `bili:<BV>`, tên
+    "Phần p - <tên series>" hoặc "Phần p (k/n) - <tên series>" cho mảnh; lúc đăng YouTube bộ đăng lấy tên series làm tên danh sách phát nên chúng vào chung
+    một danh sách. Phần xử lý đầu tiên nhờ AI viết tên chung (tên gốc đã bỏ đuôi " pNN <tên phần>"), các phần sau dùng lại đúng tên đó.
+    Dữ liệu cũ: mảnh đã nằm trong series chia (`chia:<mã phần>`) trước ngày này thì giữ cách đánh số cũ của series đó (`_ten_theo_chuoi_phan`) cho các mảnh
+    cùng phần khỏi lệch nhau; phần khác của cùng BV mở series `bili:` nhưng mượn TÊN của series cũ nên vẫn vào cùng danh sách phát (chọn theo tên)."""
+    khoa = chuoi_phan.TIEN_TO_BILI + bvid
+    so_phan, nhan = _nhan_bilibili(item, p)
+    po = _manh_cua(item)
+    try:
+        chuoi = chuoi_phan.tim_chuoi(item, khoa, so_phan, anh_em=[])      # series của chính mục (chạy lại), không thì series chung của BV
+        if po and (chuoi is None or str(chuoi.get("ten_goc") or "").startswith("chia:")) and chuoi_phan.tim_theo_khoa(f"chia:{po['source_id']}"):
+            return _ten_theo_chuoi_phan(item, title, description, genre, note, cues, po)
+        if chuoi is None:                  # chưa có series `bili:`: mượn tên series cũ (series chia của một phần khác) của cùng BV nếu có
+            anh_em = [m["id"] for m in lib.list_items() if m.get("id") != item.get("id") and _phan_bilibili(m) and _phan_bilibili(m)[0] == bvid]
+            cu = chuoi_phan.chuoi_cua_cac_muc(anh_em)
+            ten_series = (cu[0].get("ten_moi") if cu else None) or None
+        else:
+            ten_series = chuoi.get("ten_moi") or None
+        db_ok = True
+    except Exception:                      # noqa: BLE001 - chỉ là gợi ý nối series
+        ten_series, db_ok = None, False
+    ten_goc = chuoi_phan.bnp.bo_duoi_tieu_de(_bo_nhan_phan_cu(title))
+    t, d, tags = _translate_meta(ten_goc, description, genre, note, cues, chuoi={"so_phan": int(p), "ten_series": ten_series, "nhan": nhan})
+    if not ten_series:
+        ten_moi, so = chuoi_phan.tach_phan(t)
+        if chuoi_phan.do_giong(t, ten_goc) >= 1.0:
+            return t, d, tags              # không viết lại được (rơi về nguyên văn do lỗi): giữ nguyên để người gọi không lưu bản chưa dịch
+        ten_series = ten_moi if so == int(p) else t         # AI chèn đúng số phần của phần này thì bỏ; số khác (tên gốc có "Phần 32") thì giữ
+    tieu_de = chuoi_phan.ghep_ten(ten_series, so_phan, nhan)
+    if db_ok:
+        try:
+            chuoi_phan.ghi_phan(item, khoa, so_phan, ten_series, tieu_de, anh_em=[])
+        except Exception:                  # noqa: BLE001
+            pass
+    return tieu_de, d, tags
+
+
+def _ten_nho_bilibili(item: dict, title_vi: str) -> str:
+    """Tên nhớ từ lần chạy trước của một PHẦN NGUYÊN của video Bilibili nhiều phần: bản viết trước khi có series `bili:` (27/11/2026) chưa mang nhãn
+    "Phần p" thì ghép nhãn, và dùng tên series đã có (nếu có) để các phần đồng nhất. Mục khác (hoặc lỗi) trả nguyên tên nhớ."""
+    try:
+        bili = _phan_bilibili(item)
+        if not bili or _manh_cua(item):
+            return title_vi
+        bvid, p = bili
+        ten_series, so = chuoi_phan.tach_phan(title_vi)
+        ten_series = ten_series if so == int(p) else title_vi
+        chuoi = chuoi_phan.tim_chuoi(item, chuoi_phan.TIEN_TO_BILI + bvid, int(p), anh_em=[])
+        if chuoi is not None and str(chuoi.get("ten_goc") or "").startswith(chuoi_phan.TIEN_TO_BILI):
+            ten_series = chuoi.get("ten_moi") or ten_series
+        return chuoi_phan.ghep_ten(ten_series, int(p))
+    except Exception:                      # noqa: BLE001
+        return title_vi
+
+
+def _nho_chuoi(item: dict, title: str, title_vi: str) -> None:
+    """Tên đã viết từ lần chạy trước (dùng lại bản nhớ): bảo đảm video có trong bảng series để các phần sau nối tiếp được. Phần nguyên của video Bilibili
+    nhiều phần ghi vào series `bili:<BV>` (`title_vi` đã qua `_ten_nho_bilibili`); mảnh chia không ghi (như trước). Lỗi thì bỏ qua."""
+    try:
+        bili = _phan_bilibili(item)
+        if not bili:
+            chuoi_phan.dang_ky_tu_ban_luu(item, title, title_vi)
+        elif not _manh_cua(item):
+            bvid, p = bili
+            ten_series, so = chuoi_phan.tach_phan(title_vi)
+            chuoi_phan.ghi_phan(item, chuoi_phan.TIEN_TO_BILI + bvid, int(p), ten_series if so == int(p) else title_vi, title_vi, anh_em=[])
     except Exception:                      # noqa: BLE001
         pass
 
@@ -1266,6 +1363,7 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         if cached:
             (title_vi, desc_vi), meta_cached = cached, True
             title_vi = chuoi_phan.dua_phan_len_dau(title_vi)   # bản lưu trước 20/11/2026 có số phần ở cuối: đưa lên đầu như tên mới
+            title_vi = _ten_nho_bilibili(item, title_vi)
             _nho_chuoi(item, title, title_vi)
             hashtags = lib.get_meta_tags(item["id"], mkey)   # bản lưu từ trước khi có hashtag thì None
         else:
@@ -1340,6 +1438,7 @@ def _rewrite_meta(item: dict, opts: WorkflowOptions, st: dict) -> tuple:
         if cached:
             (new_title, new_desc), tags = cached, lib.get_meta_tags(item["id"], mkey)
             new_title = chuoi_phan.dua_phan_len_dau(new_title)   # bản lưu trước 20/11/2026 có số phần ở cuối: đưa lên đầu như tên mới
+            new_title = _ten_nho_bilibili(item, new_title)
             _nho_chuoi(item, title, new_title)
         else:
             new_title, new_desc, tags = _ten_theo_chuoi(item, title, desc, opts.genre, opts.style_note)

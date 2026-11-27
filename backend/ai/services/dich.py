@@ -1203,12 +1203,13 @@ def _loi_nhac_chuoi(chuoi) -> str:
     if not chuoi or not chuoi.get("so_phan"):
         return ""
     n = int(chuoi["so_phan"])
+    nhan = str(chuoi.get("nhan") or f"Phần {n}")          # mảnh đã chia của video nhiều phần: "Phần 2 (1/3)"
     if chuoi.get("ten_series"):
         return (f" SERIES: this video is PART {n} of a multi-part series whose Vietnamese series title is already fixed: \"{chuoi['ten_series']}\". "
-                f"Return exactly that series title as the title (the app puts 'Phần {n} - ' in front of it itself; never write a part or episode number). "
+                f"Return exactly that series title as the title (the app puts '{nhan} - ' in front of it itself; never write a part or episode number). "
                 f"Write the description so it continues the story from the previous part and does not introduce the whole story again.")
     return (f" SERIES: the original title marks this video as PART {n} of a multi-part series. Write the Vietnamese title WITHOUT any part, "
-            f"episode or order number (no 'Phần', 'Tập', 'P1', 'Part', digits marking order): the app puts 'Phần {n} - ' in front of it itself. "
+            f"episode or order number (no 'Phần', 'Tập', 'P1', 'Part', digits marking order): the app puts '{nhan} - ' in front of it itself. "
             "Because every part of the series will share this title, make it name the WHOLE story or series (its main character or premise), "
             "not one single event of this part.")
 

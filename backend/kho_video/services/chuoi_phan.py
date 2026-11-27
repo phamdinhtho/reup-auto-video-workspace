@@ -17,10 +17,17 @@ import unicodedata
 
 from backend.database import csdl_chinh
 from backend.database.luu_tru import tao_ma_moi
+from backend.tai_ve.services import bilibili_nhieu_phan as bnp
 
 NGUONG_GIONG = 0.75        # tỉ lệ giống (0..1, difflib) của hai tên gốc đã bỏ số phần mới coi là cùng một series
 TEN_TOI_DA = 100           # tên video tối đa (khớp dich.META_TITLE_MAX)
 SO_PHAN_TOI_DA = 999
+# Series của MỘT video Bilibili nhiều phần (分P, 27/11/2026): khoá `bili:<mã BV>`; các phần (và các mảnh đã chia của từng phần) vào chung một series,
+# nên lúc đăng YouTube chúng vào chung một danh sách phát. Mảnh k của phần p ghi số phần `p * HE_SO_MANH + k` (số trong bảng phải khác nhau),
+# tên hiển thị "Phần p (k/n)" lấy từ tên đã ghép (`nhan_cua_phan`).
+TIEN_TO_BILI = "bili:"
+HE_SO_MANH = 1000
+_KHOA_MAY = ("chia:", TIEN_TO_BILI)   # khoá series do máy đặt (không phải tên thật): tra đúng khoá, không tra theo độ giống tên
 _khoa = threading.Lock()
 
 _CHU_SO = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "兩": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
@@ -87,10 +94,46 @@ def _ghep_nhan(ten: str, nhan: str) -> str:
     return dau + ten
 
 
-def ghep_ten(ten_series: str, so_phan: int) -> str:
+def ghep_ten(ten_series: str, so_phan: int, nhan: str | None = None) -> str:
     """"Phần N - <tên series>" (người dùng chọn 20/11/2026: số phần đứng ĐẦU tiêu đề; trước đó là "<tên series> - Phần N").
-    Cắt phần tên series cho vừa `TEN_TOI_DA` ký tự, số phần luôn giữ nguyên."""
-    return _ghep_nhan(ten_series, f"Phần {int(so_phan)}")
+    Cắt phần tên series cho vừa `TEN_TOI_DA` ký tự, số phần luôn giữ nguyên. `nhan` thay nhãn mặc định (mảnh đã chia của video nhiều phần: "Phần 2 (1/3)")."""
+    return _ghep_nhan(ten_series, nhan or f"Phần {int(so_phan)}")
+
+
+def phan_bilibili(item) -> tuple | None:
+    """(mã BV, số phần p) nếu mục Kho là MỘT PHẦN của video Bilibili NHIỀU PHẦN (hoặc một mảnh đã chia của phần đó); None nếu không.
+    Mục lưu từ 27/11/2026 có `nhieu_phan` = {bvid, p, tong} (tong = 1: đã hỏi, chỉ có một phần). Mục cũ và các mảnh chia (chép tiêu đề và link của
+    phần) nhận ra bằng đuôi tiêu đề " pNN <tên phần>" mà yt-dlp chỉ thêm cho video nhiều phần; số phần lấy từ `?p=` của link, không có thì từ đuôi đó.
+    Thành phẩm không tính."""
+    if not isinstance(item, dict) or item.get("product"):
+        return None
+    np_ = item.get("nhieu_phan")
+    if isinstance(np_, dict) and np_.get("bvid"):
+        try:
+            tong, p = int(np_.get("tong") or 0), int(np_.get("p") or 0)
+        except (TypeError, ValueError):
+            return None
+        return (str(np_["bvid"]), p) if tong > 1 and p >= 1 else None
+    if str(item.get("platform") or "").lower() != "bilibili":
+        return None
+    m = bnp.DUOI_TIEU_DE.search(str(item.get("title") or ""))
+    bv, p = bnp.bv_va_phan(str(item.get("url") or ""))
+    if not m or not bv:
+        return None
+    return bv, (p or int(m.group(1)))
+
+
+_NHAN_DAU = re.compile(r"^(Phần\s+\d+(?:\s*\(\s*\d+\s*/\s*\d+\s*\))?)\s*[-–—]", re.I)
+
+
+def nhan_cua_phan(so_phan: int, ten_moi_day_du: str = "") -> str:
+    """Nhãn hiển thị của một phần trong series: "Phần N", hoặc "Phần p (k/n)" cho mảnh đã chia của video nhiều phần (số trong bảng >= `HE_SO_MANH`;
+    lấy từ tên đã ghép, không có thì "Phần p.k")."""
+    so = int(so_phan or 0)
+    if so < HE_SO_MANH:
+        return f"Phần {so}"
+    m = _NHAN_DAU.match(str(ten_moi_day_du or "").strip())
+    return " ".join(m.group(1).split()) if m else f"Phần {so // HE_SO_MANH}.{so % HE_SO_MANH}"
 
 
 _SO_PHAN_CUOI = re.compile(r"^(.*\S)\s*[-–—]\s*Phần\s+(\d{1,3}(?:\s*/\s*\d{1,3})?)$", re.I)
@@ -152,6 +195,37 @@ def _tim(db, item: dict, ten_goc: str, so_phan: int):
     return None
 
 
+def _tim_khoa(db, ten_goc: str):
+    """Series có đúng khoá máy `ten_goc` (`chia:<mã>`, `bili:<BV>`); None nếu không có hoặc `ten_goc` không phải khoá máy (tên thật không tra kiểu này:
+    tên của video dài có thể trùng tên gốc đã bỏ số phần của một series phim)."""
+    if not str(ten_goc or "").startswith(_KHOA_MAY):
+        return None
+    r = db.execute("SELECT * FROM chuoi_phan WHERE ten_goc = ? ORDER BY tao_luc LIMIT 1", (ten_goc,)).fetchone()
+    return dict(r) if r is not None else None
+
+
+def tim_theo_khoa(ten_goc: str) -> dict | None:
+    """`_tim_khoa` cho người gọi ngoài (chỉ đọc)."""
+    db = csdl_chinh.ket_noi()
+    try:
+        return _tim_khoa(db, ten_goc)
+    finally:
+        db.close()
+
+
+def chuoi_cua_cac_muc(ids: list) -> list:
+    """Các series (không trùng) đang chứa ít nhất một mục trong `ids`, cũ trước. Chỉ đọc."""
+    ids = [m for m in (ids or []) if m]
+    if not ids:
+        return []
+    db = csdl_chinh.ket_noi()
+    try:
+        return [dict(r) for r in db.execute("SELECT DISTINCT c.* FROM chuoi_phan c JOIN chuoi_phan_muc m ON m.chuoi_id = c.id WHERE m.muc_id IN ("
+                                            + ",".join("?" * len(ids)) + ") ORDER BY c.tao_luc", ids)]
+    finally:
+        db.close()
+
+
 def _tim_anh_em(db, anh_em: list):
     """Series đang chứa một trong các mục ANH EM (các phần khác của cùng một video dài đã chia); None nếu chưa có. Khác `_tim`: KHÔNG tra theo độ giống tên, vì tên gốc của các phần
     là tên video gốc (có thể là "Phần 32" của cả một bộ phim) và sẽ khớp nhầm vào series của bộ phim."""
@@ -170,7 +244,7 @@ def tim_chuoi(item: dict, ten_goc: str, so_phan: int, anh_em: list | None = None
         cu = db.execute("SELECT c.* FROM chuoi_phan c JOIN chuoi_phan_muc m ON m.chuoi_id = c.id WHERE m.muc_id = ?", (item.get("id"),)).fetchone()
         if cu is not None:                                  # video này đã được ghi: giữ nguyên series cũ (chạy lại cho cùng kết quả)
             return dict(cu)
-        return _tim_anh_em(db, anh_em) if anh_em is not None else _tim(db, item, ten_goc, so_phan)
+        return (_tim_khoa(db, ten_goc) or _tim_anh_em(db, anh_em)) if anh_em is not None else _tim(db, item, ten_goc, so_phan)
     finally:
         db.close()
 
@@ -188,7 +262,7 @@ def ghi_phan(item: dict, ten_goc_day_du: str, so_phan: int, ten_series: str, ten
             try:
                 bay_gio = _bay_gio()
                 cu = db.execute("SELECT c.* FROM chuoi_phan c JOIN chuoi_phan_muc m ON m.chuoi_id = c.id WHERE m.muc_id = ?", (item["id"],)).fetchone()
-                chuoi = dict(cu) if cu is not None else (_tim_anh_em(db, anh_em) if anh_em is not None else _tim(db, item, ten_goc, so_phan))
+                chuoi = dict(cu) if cu is not None else ((_tim_khoa(db, ten_goc) or _tim_anh_em(db, anh_em)) if anh_em is not None else _tim(db, item, ten_goc, so_phan))
                 if chuoi is None:
                     chuoi = {"id": tao_ma_moi(), "kenh": khoa_kenh(item), "nen_tang": str(item.get("platform") or "")[:40],
                              "ten_kenh": str(item.get("channel") or "")[:120], "profile_id": item.get("profile_id") or None,
@@ -213,7 +287,7 @@ def ghi_phan(item: dict, ten_goc_day_du: str, so_phan: int, ten_series: str, ten
 def dang_ky_tu_ban_luu(item: dict, ten_goc_day_du: str, ten_moi_da_luu: str) -> None:
     """Video đã viết tên từ lần chạy trước (dùng lại bản nhớ): bảo đảm nó có trong series để các phần sau nối tiếp được. Không tìm được số phần
     trong tên gốc thì không làm gì. Nếu tên đã lưu chưa có "Phần N" (viết trước khi có tính năng này) thì lấy nguyên tên đó làm tên series."""
-    if item.get("part_of"):                               # phần của video dài đã chia: series riêng, ghi ở `quy_trinh._ten_theo_chuoi_phan`
+    if item.get("part_of") or phan_bilibili(item):        # phần của video dài đã chia / video Bilibili nhiều phần: series riêng, ghi ở `quy_trinh`
         return
     ten_goc, so_phan = tach_phan(ten_goc_day_du)
     if so_phan is None:
@@ -287,7 +361,7 @@ def quet_kho(thu: bool = False) -> dict:
         if it.get("excluded"):
             tk["da_loai_bo"] += 1
             continue
-        if it.get("part_of") or it.get("split_into"):         # phần của video dài đã chia (và video gốc đã chia): series riêng của chúng ghi lúc viết tên, không quét theo số phần trong tên
+        if it.get("part_of") or it.get("split_into") or phan_bilibili(it):   # phần của video dài đã chia (và video gốc đã chia), video Bilibili nhiều phần: series riêng ghi lúc viết tên, không quét theo số phần trong tên
             continue
         _, so_phan = tach_phan(it.get("title"))
         if so_phan is None:
@@ -333,7 +407,8 @@ def danh_sach_phat(kenh: str | None = None) -> list:
         cac_chuoi = db.execute(sql, (kenh,) if kenh else ()).fetchall()
         theo_kenh: dict = {}
         for c in cac_chuoi:
-            phan = [{"so_phan": m["so_phan"], "muc_id": m["muc_id"], "ten_goc": m["ten_goc_day_du"], "ten_moi": m["ten_moi_day_du"], "con_trong_kho": _muc_con(m["muc_id"])}
+            phan = [{"so_phan": m["so_phan"], "nhan": nhan_cua_phan(m["so_phan"], m["ten_moi_day_du"]), "p": m["so_phan"] // HE_SO_MANH or m["so_phan"],
+                     "muc_id": m["muc_id"], "ten_goc": m["ten_goc_day_du"], "ten_moi": m["ten_moi_day_du"], "con_trong_kho": _muc_con(m["muc_id"])}
                     for m in db.execute("SELECT * FROM chuoi_phan_muc WHERE chuoi_id = ? ORDER BY so_phan", (c["id"],))]
             ds_phat = [{"dich_id": d["dich_id"], "ten": d["ten"]} for d in db.execute("SELECT * FROM chuoi_phan_ds_phat WHERE chuoi_id = ? ORDER BY tao_luc", (c["id"],))]
             k = theo_kenh.setdefault(c["kenh"], {"kenh": c["kenh"], "nen_tang": c["nen_tang"], "ten_kenh": c["ten_kenh"], "series": []})
