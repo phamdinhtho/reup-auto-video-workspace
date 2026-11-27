@@ -4,6 +4,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { enc, get } from "@/lib/api";
 import type {
+  BanTin,
   ChuYPhanHoi,
   Csdl,
   DangPhanHoi,
@@ -45,6 +46,7 @@ export const khoa = {
   kiemBaiDang: ["kiem-bai-dang"] as const,
   luuGanDay: ["luu-gan-day"] as const,
   thongBao: ["thong-bao"] as const,
+  banTin: ["ban-tin"] as const,
 };
 
 /** Tác vụ lưu vào Kho gần đây (tải tay, dán link, quét kênh, các phần của video nhiều phần): hỏi dày khi còn tác vụ đang chạy. */
@@ -159,6 +161,10 @@ export const useCsdl = () => useQuery({ queryKey: khoa.csdl, queryFn: ({ signal 
 /** Thông báo của Windows khi "Cần chú ý" có mục mới: công tắc và lần báo gần nhất. */
 export const useThongBao = () =>
   useQuery({ queryKey: khoa.thongBao, queryFn: ({ signal }) => get<ThongBaoWindows>("/api/thong-bao", signal), refetchInterval: 60_000, retry: false });
+
+/** Bản tin buổi sáng gần nhất và cài đặt (giờ tạo, bật / tắt). */
+export const useBanTin = () =>
+  useQuery({ queryKey: khoa.banTin, queryFn: ({ signal }) => get<BanTin>("/api/ban-tin", signal), refetchInterval: 5 * 60_000, retry: false });
 
 export const useNhatKyLoi = () =>
   useQuery({

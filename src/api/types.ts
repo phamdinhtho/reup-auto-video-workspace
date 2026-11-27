@@ -521,6 +521,31 @@ export interface ThongBaoWindows {
   dang_theo_doi: number;
   lan_cuoi: { luc: number; tieu_de: string; so: number; ok: boolean; loi: string } | null;
 }
+/** Một bản tin buổi sáng (28/11/2026): những gì dây chuyền làm được từ bản tin trước (`tu`) tới lúc tạo (`den`). */
+export interface BanTinNoiDung {
+  tu: number;
+  den: number;
+  xu_ly: { ten: string; xong: number; loi: number }[];
+  xong: number;
+  loi: number;
+  loi_ds: { id: string; title: string; loi: string }[];
+  thanh_pham_moi: number;
+  /** null = bản tin đầu tiên, chưa có ảnh chụp bài đã đăng để so */
+  dang: { id: string; title: string; nen_tang: string }[] | null;
+  cho_dang: { ten: string; so: number }[];
+  tong_cho_dang: number;
+  o_dia: number | null;
+  can_chu_y: { loi: number; canh_bao: number; tieu_de: string[] };
+  tom_tat: string;
+  thong_bao?: { ok: boolean; loi: string };
+}
+/** GET /api/ban-tin */
+export interface BanTin {
+  bat: boolean;
+  gio: string;
+  ke_tiep: number | null;
+  gan_nhat: BanTinNoiDung | null;
+}
 export interface SuKienLoi {
   kind: string;
   at: number;

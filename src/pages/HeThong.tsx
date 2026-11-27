@@ -1,9 +1,9 @@
 // AI & hệ thống: từng AI làm việc gì và có sẵn sàng không, máy và công cụ, trình duyệt dùng chung, cơ sở dữ liệu, lỗi gần đây.
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Bell, Bot, Database, Globe, HardDriveDownload, ScrollText, ServerCog } from "lucide-react";
 import { Link } from "react-router";
 import { chuyenLienKet } from "@/lib/lien-ket";
-import { useCsdl, useLoiAiTomTat, useNhatKyLoi, useQuanTri, useThongBao, useTrinhDuyet } from "@/api/queries";
+import { useBanTin, useCsdl, useLoiAiTomTat, useNhatKyLoi, useQuanTri, useThongBao, useTrinhDuyet } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import { cn } from "@/lib/cn";
 import { dungLuong, gio, ngayGio, rutGon, so, tuongDoi } from "@/lib/format";
@@ -21,6 +21,36 @@ function LienKetServer({ href, className, children }: { href: string; className?
     <a href={l.href} target="_blank" rel="noreferrer" className={className}>
       {children}
     </a>
+  );
+}
+
+/** Bản tin buổi sáng: bật / tắt và giờ tạo (lưu khi rời ô giờ hoặc bấm Enter). Bản tin hiện ở Tổng quan. */
+function CaiDatBanTin() {
+  const bt = useBanTin();
+  const tt = useThaoTac();
+  const [gioNhap, setGioNhap] = useState("");
+  useEffect(() => {
+    if (bt.data) setGioNhap(bt.data.gio);
+  }, [bt.data?.gio]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!bt.data) return null;
+  const luuGio = () => {
+    if (/^([01]\d|2[0-3]):[0-5]\d$/.test(gioNhap) && gioNhap !== bt.data.gio) tt.caiDatBanTin({ gio: gioNhap });
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
+      <span className="text-fg">Bản tin buổi sáng lúc</span>
+      <input
+        type="time"
+        aria-label="Giờ tạo bản tin buổi sáng"
+        className="o-nhap-nho w-28"
+        value={gioNhap}
+        onChange={(e) => setGioNhap(e.target.value)}
+        onBlur={luuGio}
+        onKeyDown={(e) => e.key === "Enter" && luuGio()}
+      />
+      <Switch checked={bt.data.bat} label="Bật bản tin buổi sáng" size="sm" onChange={(v) => tt.caiDatBanTin({ bat: v })} />
+      <span className="basis-full text-[11.5px]">Tóm tắt những gì dây chuyền làm được từ bản tin trước; xem ở Tổng quan, kèm một thông báo Windows nếu đang bật.</span>
+    </div>
   );
 }
 
@@ -187,6 +217,7 @@ export function HeThong() {
                   <Button size="sm" icon={<Bell className="size-3.5" />} disabled={!tb.data.ho_tro} onClick={() => tt.guiThongBaoThu()}>
                     Gửi thông báo thử
                   </Button>
+                  <CaiDatBanTin />
                 </div>
               ) : tb.isError ? (
                 <p className="px-4 py-3 text-[12px] text-muted">Server chưa có tính năng này (cần khởi động lại AutoReup bản mới).</p>

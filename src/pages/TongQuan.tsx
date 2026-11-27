@@ -16,10 +16,11 @@ import {
   RotateCcw,
   Send,
   ServerCog,
+  Sunrise,
   TriangleAlert,
   Workflow,
 } from "lucide-react";
-import { useChuY, useDang, useDieuPhoi, useHoatDong, useQuanTri, useTang } from "@/api/queries";
+import { useBanTin, useChuY, useDang, useDieuPhoi, useHoatDong, useQuanTri, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import { NHAN_TANG } from "@/api/viec";
 import type { ChuY, CongDoan } from "@/api/types";
@@ -415,6 +416,90 @@ function HieuQuaCongDoan({ soNgay }: { soNgay: number }) {
   );
 }
 
+/** Bản tin buổi sáng (28/11/2026): những gì dây chuyền làm được từ bản tin trước; cài giờ / bật tắt ở trang AI & hệ thống. */
+function BanTinSang() {
+  const bt = useBanTin();
+  const tt = useThaoTac();
+  const g = bt.data?.gan_nhat;
+  const o = (nhan: string, gia: ReactNode, tone?: string) => (
+    <div className="rounded-md border border-line bg-surface-2 px-2.5 py-1.5">
+      <div className="text-[11px] text-muted">{nhan}</div>
+      <div className={cn("so text-[15px] font-semibold", tone)}>{gia}</div>
+    </div>
+  );
+  return (
+    <Card>
+      <CardHeader
+        icon={<Sunrise className="size-4" />}
+        title="Bản tin sáng"
+        sub={bt.data ? (bt.data.bat ? `Tự tạo lúc ${bt.data.gio} mỗi ngày${bt.data.ke_tiep ? ` · lần tới ${gio(bt.data.ke_tiep)}` : ""}` : "Đang tắt: bật ở trang AI & hệ thống") : undefined}
+        actions={
+          bt.data ? (
+            <Button size="xs" variant="subtle" onClick={() => tt.taoBanTinNgay()} title="Tạo bản tin từ bản tin trước tới giờ; bản tin sáng hôm sau sẽ tính từ lúc này">
+              Tạo ngay
+            </Button>
+          ) : null
+        }
+      />
+      {bt.isPending ? (
+        <SkeletonRows n={3} />
+      ) : bt.isError ? (
+        <p className="px-4 py-3 text-[12px] text-muted">Server chưa có tính năng này (cần khởi động lại AutoReup bản mới).</p>
+      ) : !g ? (
+        <Empty title="Chưa có bản tin nào">Bản tin đầu tiên được tạo lúc {bt.data?.gio} sáng mai, hoặc bấm Tạo ngay.</Empty>
+      ) : (
+        <div className="space-y-3 px-4 py-3 text-[12.5px]">
+          <div className="text-[11.5px] text-muted">
+            Từ {gio(g.tu)} đến {gio(g.den)}
+            {g.thong_bao && !g.thong_bao.ok && g.thong_bao.loi !== "tắt" ? ` · thông báo Windows không hiện được: ${g.thong_bao.loi}` : ""}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {o("Xử lý xong", <>{g.xong}{g.loi ? <span className="text-[12px] font-medium text-err"> · {g.loi} lỗi</span> : null}</>)}
+            {o("Bài mới lên", g.dang ? g.dang.length : "–")}
+            {o("Sẵn sàng đăng", g.tong_cho_dang)}
+            {o("Cần chú ý", g.can_chu_y.loi + g.can_chu_y.canh_bao, g.can_chu_y.loi ? "text-err" : g.can_chu_y.canh_bao ? "text-warn" : undefined)}
+          </div>
+          {g.xu_ly.length > 0 && (
+            <ul className="space-y-1">
+              {g.xu_ly.map((x) => (
+                <li key={x.ten} className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate" title={x.ten}>
+                    {x.ten}
+                  </span>
+                  <span className="so shrink-0 text-muted">
+                    {x.xong} xong{x.loi ? <span className="text-err"> · {x.loi} lỗi</span> : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {g.loi_ds.length > 0 && (
+            <div className="space-y-1 border-t border-line pt-2">
+              {g.loi_ds.map((x) => (
+                <Link key={x.id} to={`/ket-qua?id=${encodeURIComponent(x.id)}`} className="block hover:underline">
+                  <span className="text-err">Lỗi:</span> <span className="font-medium">{rutGon(x.title, 60)}</span>
+                  {x.loi && <span className="block truncate text-[11.5px] text-muted" title={x.loi}>{x.loi}</span>}
+                </Link>
+              ))}
+            </div>
+          )}
+          {g.dang && g.dang.length > 0 && (
+            <div className="space-y-0.5 border-t border-line pt-2 text-[12px]">
+              {g.dang.slice(0, 5).map((x) => (
+                <div key={`${x.id}-${x.nen_tang}`} className="truncate" title={x.title}>
+                  <span className="text-muted">{x.nen_tang} ·</span> {x.title}
+                </div>
+              ))}
+              {g.dang.length > 5 && <div className="text-muted">và {g.dang.length - 5} bài khác</div>}
+            </div>
+          )}
+          {g.dang === null && <p className="text-[11.5px] text-muted">Số bài mới lên có từ bản tin thứ hai (bản tin đầu chụp lại các bài đã đăng để so).</p>}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function TongQuan() {
   const [soNgay, setSoNgay] = useState<"7" | "30">("7");
   const n = Number(soNgay);
@@ -447,6 +532,7 @@ export function TongQuan() {
             <DayChuyenGon />
           </div>
           <div className="min-w-0 space-y-5">
+            <BanTinSang />
             <DangChay />
             <SucKhoeAi />
             <HeThongGon />

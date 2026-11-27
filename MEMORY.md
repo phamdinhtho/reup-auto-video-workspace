@@ -145,3 +145,7 @@ Backend (repo autoreup, `kiem_phien_ai`) thêm loại việc `kiem_phien_ai` ở
 ## Thẻ "Thông báo của Windows" ở AI & hệ thống (27/11/2026)
 
 Backend (repo autoreup, `thong_bao_windows`) hiện toast của Windows khi "Cần chú ý" có lỗi / cảnh báo mới. Ở đây: `useThongBao` (`GET /api/thong-bao`, `retry: false` để server cũ chưa có route thì hiện ngay câu "cần khởi động lại" thay vì thử lại mãi), công tắc (`batTatThongBao`), nút "Gửi thông báo thử" (`guiThongBaoThu`: server trả `{ok, loi}` chứ không ném lỗi, nên toast đọc `ok`), dòng lần báo gần nhất.
+
+## Thẻ "Bản tin sáng" ở Tổng quan, cài đặt ở AI & hệ thống (28/11/2026)
+
+Backend (repo autoreup, `ban_tin`) tạo bản tin mỗi sáng (mặc định 07:30) từ bản tin trước. Ở đây: `BanTinSang` (cột phải Tổng quan, trên "Đang chạy"): 4 ô số (xử lý xong + lỗi, bài mới lên, sẵn sàng đăng = chỉ thành phẩm đủ điều kiện, khác "chờ đăng" của thanh trên, cần chú ý), từng quy trình, video lỗi (link `/ket-qua?id=`), 5 bài mới lên; `dang === null` (bản tin đầu tiên) thì ô "Bài mới lên" là "–" kèm câu giải thích. Nút "Tạo ngay" (`taoBanTinNgay`; bản tin sáng hôm sau tính từ lúc này). Cài đặt `CaiDatBanTin` trong thẻ Thông báo của AI & hệ thống: ô giờ (lưu khi rời ô / Enter, không lưu mỗi lần gõ để khỏi bắn nhiều toast) + công tắc. Cảnh báo mới ở Cần chú ý (lịch trùng `lich-trung:*`, hạn mức Claude `claude-han-muc:*`) đi qua `CanChuY` có sẵn, không cần code riêng.

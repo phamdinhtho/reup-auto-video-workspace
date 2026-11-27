@@ -225,5 +225,15 @@ export function useThaoTac() {
     }
   }, [toast]);
 
-  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, huyLuuKho, batTatThongBao, guiThongBaoThu, lamMoi, chay };
+  /** Bản tin buổi sáng: bật / tắt, đổi giờ tạo. */
+  const caiDatBanTin = useCallback(
+    (body: { bat?: boolean; gio?: string }) =>
+      chay(() => put("/api/ban-tin", body), body.gio ? `Bản tin sẽ tạo lúc ${body.gio} mỗi sáng` : body.bat ? "Đã bật bản tin buổi sáng" : "Đã tắt bản tin buổi sáng", ["ban-tin"]),
+    [chay],
+  );
+
+  /** Tạo bản tin ngay (từ bản tin trước tới giờ); bản tin sáng hôm sau tính từ lúc này. */
+  const taoBanTinNgay = useCallback(() => chay(() => post("/api/ban-tin/tao"), "Đã tạo bản tin", ["ban-tin"]), [chay]);
+
+  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, lamMoi, chay };
 }
