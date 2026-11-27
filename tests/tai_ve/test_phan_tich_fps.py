@@ -245,3 +245,30 @@ class ConfigTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChiXemThuBilibiliTest(unittest.TestCase):
+    """Video Bilibili chỉ dành cho người ủng hộ (充电专属): yt-dlp chỉ CẢNH BÁO rồi trả đoạn xem thử (27/11/2026: mp4 55 phút của video 2 giờ 45)."""
+
+    def _phan_tich(self, canh_bao: str | None, nen_tang="Bilibili", url="https://www.bilibili.com/video/BV1sCy2zvEAY"):
+        info = {"title": "t", "id": "BV1sCy2zvEAY_p1", "url": "https://cdn/v.mp4", "ext": "mp4", "protocol": "https", "height": 1080, "width": 1920,
+                "formats": [{"url": "https://cdn/v.mp4", "protocol": "https", "vcodec": "avc1", "acodec": "mp4a", "ext": "mp4", "height": 1080, "width": 1920}]}
+
+        class CoCanhBao(FakeYDL):
+            def extract_info(self, u, download=False):
+                if canh_bao:
+                    FakeYDL.last_opts["logger"].warning(canh_bao)
+                return info
+        with mock.patch.object(phan_tich_video.yt_dlp, "YoutubeDL", CoCanhBao):
+            return phan_tich_video.phan_tich_video(url, nen_tang, 0)
+
+    def test_canh_bao_doan_xem_thu_thanh_co(self):
+        d = self._phan_tich("[BiliBili] BV1sCy2zvEAY: This is a supporter-only video, only the preview will be extracted: 专属. Use --cookies")
+        self.assertTrue(d["chi_xem_thu"])
+        self.assertEqual(d["phan_bilibili"], 1)
+
+    def test_khong_canh_bao_hoac_canh_bao_khac_thi_khong(self):
+        self.assertFalse(self._phan_tich(None)["chi_xem_thu"])
+        self.assertFalse(self._phan_tich("[BiliBili] x: Some other warning")["chi_xem_thu"])
+        self.assertFalse(self._phan_tich("This is a supporter-only video, only the preview will be extracted", nen_tang="YouTube",
+                                         url="https://youtu.be/x")["chi_xem_thu"])

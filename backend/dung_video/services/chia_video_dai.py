@@ -201,12 +201,20 @@ def _cat_phan(video: Path, audio, t0: float, t1: float, dst: Path, huy=None) -> 
     _chay(lenh + [str(dst)], huy)
 
 
+def loi_file_cut(ghi: float, thuc: float) -> str:
+    return (f"File video trong Kho bị cụt: chỉ dài {round(thuc / 60)} phút trong khi video dài {round(ghi / 60)} phút "
+            "(nền tảng chỉ phát một đoạn của video). Cần tải lại video này.")
+
+
 def thoi_luong_that(item_id: str, muc: dict, video) -> float:
-    """Thời lượng THẬT của file video gốc để tính số phần và điểm cắt. Số ghi trong Kho có thể sai (video Bilibili nhiều phần: yt-dlp báo TỔNG mọi
-    phần, file chỉ là phần p01; 27/11/2026 làm bước chia đặt điểm cắt quá cuối file và báo "Phần 2 dài 0 giây"), nên đo lại file; lệch hẳn thì dùng
-    số đo được và SỬA luôn chỉ mục (giao diện, lần lọc sau của quy trình dùng số đúng). Không đo được thì dùng số đã ghi."""
+    """Thời lượng THẬT của file video gốc để tính số phần và điểm cắt (đo bằng ffprobe; không đo được thì dùng số đã ghi).
+    File NGẮN hơn hẳn số ghi là file CỤT (`kho.file_bi_cut`): ném 409, KHÔNG hạ số ghi cho khớp file. Đã gặp 27/11/2026: Bilibili phát bản mp4 chỉ có
+    55 phút đầu của video 2 giờ 45, bước chia đặt điểm cắt quá cuối file ("Phần 2 dài 0 giây"); bản sửa đầu tiên hạ số ghi theo file và thế là che mất
+    file cụt. Số ghi nhỏ hơn hẳn file (nền tảng không báo / báo sai) thì sửa chỉ mục theo file."""
     ghi = float(muc.get("duration") or 0)
     thuc = lib.probe_duration(Path(video)) if video and Path(video).is_file() else None
+    if lib.file_bi_cut(ghi, thuc):
+        raise HTTPException(409, loi_file_cut(ghi, thuc))
     if lib.lech_thoi_luong(ghi, thuc):
         lib.set_duration(item_id, thuc)
         return float(thuc)
@@ -222,7 +230,11 @@ def ke_hoach(item_id: str, nguong_phut: float = NGUONG_MAC_DINH, phan_phut: floa
         video = lib.source_path(item_id)[0] if not (muc.get("split_into") or muc.get("archived") or muc.get("product")) else None
     except HTTPException:
         video = None
-    dai = thoi_luong_that(item_id, muc, video)
+    try:
+        dai = thoi_luong_that(item_id, muc, video)
+    except HTTPException as e:                                  # file cụt: xem trước vẫn trả lời được, kèm lý do
+        return {"phan": 1, "moi_phan_phut": 0, "thoi_luong": float(muc.get("duration") or 0), "da_chia": False, "la_phan": bool(muc.get("part_of")),
+                "file_cut": str(e.detail)}
     n = so_phan(dai, nguong_phut, phan_phut)
     return {"phan": n, "moi_phan_phut": round(dai / n / 60, 1) if n else 0, "thoi_luong": dai, "da_chia": bool(muc.get("split_into")), "la_phan": bool(muc.get("part_of"))}
 

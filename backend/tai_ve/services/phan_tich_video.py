@@ -5,6 +5,7 @@ import yt_dlp
 
 from backend.shared.constants.cau_hinh import so_nguyen_moi_truong
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang, tuy_chon_ytdlp
+from backend.tai_ve.services.bilibili_nhieu_phan import phan_tu_id
 
 
 # Trần độ phân giải (tính theo cạnh ngắn của khung hình) khi chọn bản để tải
@@ -168,14 +169,37 @@ def _header_tai(jar, goc: dict, url: str) -> dict:
     return h
 
 
+class _GhiCanhBao:
+    """Logger cho yt-dlp: chỉ giữ các cảnh báo. Video Bilibili chỉ dành cho người ủng hộ kênh (充电专属) không ném lỗi mà chỉ CẢNH BÁO
+    "This is a supporter-only video, only the preview will be extracted" rồi trả các định dạng của đoạn xem thử (đã gặp 27/11/2026: bản mp4 55 phút
+    của video 2 giờ 45, Kho lưu như video đầy đủ)."""
+
+    def __init__(self):
+        self.canh_bao: list = []
+
+    def debug(self, msg):
+        pass
+
+    def info(self, msg):
+        pass
+
+    def warning(self, msg):
+        self.canh_bao.append(str(msg))
+
+    def error(self, msg):
+        pass
+
+
 def phan_tich_video(url: str, nen_tang: str, fps_toi_da: int = 0, uu_tien_hd: bool = False) -> dict:
     # Chỉ lấy format đã gộp sẵn video+audio, cao nhất nhưng không quá 1080p (và ưu tiên ≤ fps_toi_da nếu đặt)
+    ghi = _GhiCanhBao()
     tuy_chon = {
         "quiet": True,
         "skip_download": True,
         "noplaylist": True,
         "format": _bo_chon_format(fps_toi_da),
         "cachedir": False,          # không để yt-dlp ghi cache ra đĩa
+        "logger": ghi,
         **tuy_chon_ytdlp(nen_tang),
     }
     tach_rieng = None
@@ -253,12 +277,19 @@ def phan_tich_video(url: str, nen_tang: str, fps_toi_da: int = 0, uu_tien_hd: bo
         "channel": thong_tin.get("channel") or thong_tin.get("uploader"),
         "channel_url": thong_tin.get("channel_url") or thong_tin.get("uploader_url"),
         "direct_url": url_truc_tiep,
+        # video Bilibili NHIỀU PHẦN: số phần vừa phân tích (yt-dlp đặt id `<BV>_p<N>`), None nếu không phải
+        "phan_bilibili": phan_tu_id(thong_tin.get("id")) if nen_tang == "Bilibili" else None,
+        # chỉ là ĐOẠN XEM THỬ (video Bilibili chỉ dành cho người ủng hộ kênh): các định dạng ở trên không phải video đầy đủ
+        "chi_xem_thu": nen_tang == "Bilibili" and any("supporter-only" in w and "preview" in w for w in ghi.canh_bao),
     }
 
 
 # Video YouTube chỉ dành cho thành viên trả phí của kênh: yt-dlp báo "Join this channel to get access to members-only content..." (bản mới
 # còn có "available to this channel's members on level ..."). Không phải lỗi tải hay bị chặn: không có tài khoản thành viên thì không xem được.
 LOI_CHI_THANH_VIEN = "Video chỉ dành cho thành viên trả phí của kênh (members-only)"
+# Bilibili 充电专属: chỉ người ủng hộ (充电) kênh mới xem hết, người khác chỉ có đoạn xem thử (`chi_xem_thu` của phan_tich_video). Kho không lưu,
+# quét kênh coi là BỎ QUA như video hội viên YouTube (không tính lỗi, không làm dừng lượt quét).
+LOI_CHI_NGUOI_UNG_HO = "Video chỉ dành cho người ủng hộ kênh trên Bilibili (充电专属)"
 _DAU_HIEU_THANH_VIEN = ("members-only", "join this channel", "this channel's members")
 
 

@@ -23,12 +23,13 @@ from yt_dlp.networking.exceptions import TransportError
 
 from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, so_nguyen_moi_truong
 from backend.kho_video.services import kho as lib
-from backend.tai_ve.services.phan_tich_video import MO_TA_TOI_DA, phan_tich_hoac_bao_loi
+from backend.tai_ve.services.phan_tich_video import LOI_CHI_NGUOI_UNG_HO, MO_TA_TOI_DA, phan_tich_hoac_bao_loi
 from backend.kho_video.services.kho import (
     ACTIVE_STATUSES, _index_lock, _jobs, _jobs_lock, _load_index, _prune_empty_dirs, _rel_for, _safe_name,
     _save_index, find_by_key, public_item, require_library, video_key,
 )
 from backend.tai_ve.services import snap_wc
+from backend.tai_ve.services import bilibili_nhieu_phan as bnp
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang
 from backend.database.luu_tru import tao_ma_moi
 
@@ -579,6 +580,108 @@ def _title_from_file(path: Path) -> str:
     return re.sub(r"\s*-\s*Original(\s*\(\d+\))?$", "", path.stem).strip() or "video"
 
 
+# ---------------------------------------------------------------- file cụt: nền tảng chỉ phát một đoạn của video
+class _FileCut(RuntimeError):
+    """Luồng / file tải về ngắn hơn hẳn thời lượng video (xem `kho.file_bi_cut`): thử cách tải khác, không lưu file cụt."""
+
+
+def _thoi_luong_luong(url: str, headers: dict | None) -> float | None:
+    """Thời lượng của một luồng trên CDN TRƯỚC khi tải (ffprobe chỉ đọc phần đầu / mục lục của file, gửi cùng header tải); None nếu không đọc được."""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe or not url:
+        return None
+    h = headers or {}
+    args = [ffprobe, "-v", "error"]
+    if h.get("User-Agent"):
+        args += ["-user_agent", h["User-Agent"]]
+    them = "".join(f"{k}: {v}\r\n" for k, v in h.items() if k != "User-Agent" and v)
+    if them:
+        args += ["-headers", them]
+    try:
+        out = subprocess.run(args + ["-show_entries", "format=duration", "-of", "csv=p=0", url], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=45).stdout.strip()
+        giay = float(out.splitlines()[0]) if out else 0.0
+        return giay if giay > 0 else None
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        return None
+
+
+def _ly_do_cut(thuc: float | None, ghi) -> str | None:
+    """Câu báo lỗi khi `thuc` (giây của file / luồng) ngắn hơn hẳn `ghi` (thời lượng nền tảng báo); None nếu không cụt hoặc không biết."""
+    if not lib.file_bi_cut(ghi, thuc):
+        return None
+    return (f"File tải về bị cụt: chỉ dài {round(thuc / 60)} phút trong khi video dài {round(float(ghi) / 60)} phút "
+            "(nền tảng chỉ phát một đoạn của video)")
+
+
+def _chi_cho_nguoi_ung_ho(url: str) -> bool:
+    """Link Bilibili là video chỉ dành cho người ủng hộ kênh (chỉ có đoạn xem thử); không hỏi được thì False (vẫn báo "file cụt")."""
+    bvid, _ = bnp.bv_va_phan(url)
+    if not bvid:
+        return False
+    try:
+        return bnp.chi_cho_nguoi_ung_ho(bvid)
+    except Exception as e:
+        print(f"Không hỏi được Bilibili video {bvid} có chỉ cho người ủng hộ không: {str(e)[:160]}")
+        return False
+
+
+# ---------------------------------------------------------------- video Bilibili nhiều phần (分P), xem tai_ve/services/bilibili_nhieu_phan.py
+def _nhieu_phan_bilibili(url: str, data: dict) -> dict | None:
+    """{bvid, p, tong, giay} khi video vừa phân tích là MỘT phần của video Bilibili nhiều phần (yt-dlp đặt id `<BV>_p<N>`), None nếu không phải
+    hoặc không hỏi được danh sách phần (Bilibili đang chặn...: vẫn lưu phần này như video thường, lần quét sau sẽ thử lại)."""
+    if not data.get("phan_bilibili"):
+        return None
+    bvid, p = bnp.bv_va_phan(url)
+    if not bvid:
+        return None
+    p = p or int(data["phan_bilibili"])
+    try:
+        cac_phan = bnp.danh_sach_phan(bvid)
+    except Exception as e:
+        print(f"Không lấy được danh sách phần của {bvid}: {str(e)[:160]}")
+        return None
+    if len(cac_phan) < 2:
+        return None
+    phan = next((x for x in cac_phan if x["p"] == p), None)
+    return {"bvid": bvid, "p": p, "tong": len(cac_phan), "giay": (phan or {}).get("giay"), "ten": bnp.bo_duoi_tieu_de(data.get("title") or "")}
+
+
+def phan_con_thieu(item: dict, hoi_bilibili: bool = False) -> list:
+    """[{url, title}] các phần CHƯA có trong Kho (theo thứ tự phần) của video Bilibili nhiều phần mà `item` là một phần; [] nếu không phải.
+    Mục lưu trước khi Kho ghi `nhieu_phan` chỉ được hỏi danh sách phần khi `hoi_bilibili` và tiêu đề có đuôi " pNN" của yt-dlp (dấu hiệu video
+    nhiều phần), rồi ghi lại kết quả (kể cả "không phải nhiều phần") để không hỏi nữa. Phần người dùng đã loại bỏ thì không lấy các phần khác;
+    phần đã có ở bất kỳ trạng thái nào (đã xử lý, đã dọn, đã loại bỏ) hay đang được lưu thì bỏ qua."""
+    if item.get("platform") != "Bilibili" or item.get("excluded") or item.get("product") or item.get("part_of"):
+        return []
+    np_ = item.get("nhieu_phan")
+    if not np_ and hoi_bilibili and bnp.DUOI_TIEU_DE.search(item.get("title") or ""):
+        bvid, p = bnp.bv_va_phan(item.get("url") or "")
+        if bvid:
+            try:
+                cac_phan = bnp.danh_sach_phan(bvid)
+            except Exception as e:
+                print(f"Không lấy được danh sách phần của {bvid}: {str(e)[:160]}")
+                return []
+            np_ = {"bvid": bvid, "p": p or 1, "tong": max(1, len(cac_phan))}
+            lib.set_nhieu_phan(item["id"], np_)
+    if not np_ or int(np_.get("tong") or 0) < 2 or not np_.get("bvid"):
+        return []
+    with _jobs_lock:
+        dang_luu = {j["key"] for j in _jobs.values() if j["status"] in ACTIVE_STATUSES}
+    ten = bnp.bo_duoi_tieu_de(item.get("title") or "")
+    ra = []
+    for k in range(1, min(int(np_["tong"]), bnp.PHAN_TOI_DA) + 1):
+        if k == np_.get("p"):
+            continue
+        url = bnp.link_phan(np_["bvid"], k)
+        key = video_key(url)
+        if key in dang_luu or find_by_key(key):
+            continue
+        ra.append({"url": url, "title": f"{ten} (phần {k}/{np_['tong']})"})
+    return ra
+
+
 def _frame_thumb(video: Path, dest: Path) -> bool:
     """Ảnh xem trước từ khung hình đầu của file (khi không lấy được ảnh bìa từ nền tảng)."""
     ffmpeg = shutil.which("ffmpeg")
@@ -770,6 +873,12 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             if not has_direct and not use_snap:
                 raise HTTPException(422, "Video này không có luồng tải trực tiếp nên chưa lưu vào kho được.")
             job["title"] = data.get("title")
+            if data.get("chi_xem_thu"):
+                raise HTTPException(422, f"{LOI_CHI_NGUOI_UNG_HO}: không phải người ủng hộ thì Bilibili chỉ phát đoạn xem thử, nên không lưu "
+                                         "(lưu vào sẽ là video thiếu phần lớn nội dung).")
+            nhieu_phan = _nhieu_phan_bilibili(url, data) if platform == "Bilibili" else None
+            if nhieu_phan and nhieu_phan.get("giay"):
+                data["duration"] = nhieu_phan["giay"]       # yt-dlp báo TỔNG mọi phần; snapwc kiểm file theo số này nên phải là của đúng phần
             phut = round(float(data.get("duration") or 0) / 60)
             _ghi_nhat_ky(job, "Đã phân tích: " + ("hình và tiếng tải riêng" if split else "một file gộp sẵn" if direct else "chỉ tải được qua snapwc")
                          + (f", {phut} phút" if phut else ""))
@@ -830,11 +939,22 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                                                     lam_moi=lambda c: luong_moi(c, "audio"))[0]
                     os.replace(audio_part, audio_final)
                 else:
+                    # Bilibili có video mà bản mp4 gộp sẵn chỉ chứa đoạn đầu (27/11/2026: 55 phút của video 2 giờ 45, đủ từng byte nên tải "thành công"):
+                    # đo luồng trước khi tải, cụt thì khỏi tải hàng trăm MB rồi bỏ
+                    ly_do = _ly_do_cut(_thoi_luong_luong(direct, dl.get(direct)), data.get("duration"))
+                    if ly_do:
+                        raise _FileCut(ly_do)
                     main = {"url": direct, "height": data.get("download_height"), "fps": fps}
                     size, used = _download_with_fallback(*dau_vao(main, chi_gan_1080(data.get("direct_alternates") or [])), dl, part, job, 0, 100, kw, patient, budget, deadline,
                                                      lam_moi=lambda c: luong_moi(c, "main"))
                     fps = used.get("fps") or fps
                 os.replace(part, final)
+                ly_do = _ly_do_cut(lib.probe_duration(final), data.get("duration"))      # chốt chặn sau khi tải (luồng không đo được trước, hình + tiếng riêng)
+                if ly_do:
+                    final.unlink(missing_ok=True)
+                    if audio_rel:
+                        (lib.LIBRARY_DIR / audio_rel).unlink(missing_ok=True)
+                    raise _FileCut(ly_do)
                 return {"rel": rel, "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "size": size, "final": final, "fps": fps}
 
             def attempt_snap() -> dict | None:
@@ -911,6 +1031,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             got = None
             last_error: BaseException | None = analysis_error
             tried_direct_patient = False
+            luong_cut = False                                # luồng trực tiếp chỉ có một đoạn của video: tải lại kiểu nào cũng cụt, chỉ còn snapwc
             for kind, patient in order:
                 if got:
                     break
@@ -919,12 +1040,21 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                     continue
                 if patient and tried_direct_patient:
                     break
+                if luong_cut:
+                    continue
                 for lan_thu in (1, 2):
                     try:
                         got = attempt_direct(patient)
                         break
                     except _Cancelled:
                         raise
+                    except _FileCut as e:
+                        last_error, luong_cut = e, True
+                        _ghi_nhat_ky(job, str(e)[:200])
+                        if platform == "Bilibili" and _chi_cho_nguoi_ung_ho(url):     # snapwc cũng chỉ lấy được đoạn xem thử: khỏi thử
+                            raise HTTPException(422, f"{LOI_CHI_NGUOI_UNG_HO}: không phải người ủng hộ thì Bilibili chỉ phát đoạn xem thử, nên không lưu "
+                                                     "(lưu vào sẽ là video thiếu phần lớn nội dung).") from e
+                        break
                     except Exception as e:
                         last_error = e
                         _ghi_nhat_ky(job, f"Tải trực tiếp không xong: {str(e)[:100]}")
@@ -958,7 +1088,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
                 "channel_url": (data.get("channel_url") or "")[:300] or None,
                 "description": (data.get("description") or "")[:MO_TA_TOI_DA],
                 # thời lượng của chính file đã tải (số của nền tảng có thể là tổng mọi phần của video Bilibili nhiều phần, xem lib.thoi_luong_dung)
-                "duration": lib.thoi_luong_dung(final, data.get("duration")), "width": width, "height": height or data.get("download_height"),
+                "duration": lib.thoi_luong_dung(final, (nhieu_phan or {}).get("giay") or data.get("duration")), "width": width, "height": height or data.get("download_height"),
                 "fps": got["fps"],
                 "ext": ext, "audio_rel": audio_rel, "audio_ext": audio_ext, "rel": rel, "thumb_rel": thumb_path.relative_to(lib.LIBRARY_DIR).as_posix() if has_thumb else None,
                 "size": size,
@@ -966,11 +1096,17 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             }
             if profile_id:
                 item["profile_id"] = profile_id            # kênh đã lưu mà video được lấy về từ đó (crawl)
+            if nhieu_phan:
+                item["nhieu_phan"] = {k: nhieu_phan[k] for k in ("bvid", "p", "tong")}
             with _index_lock:
                 items = _load_index()
                 items.append(item)
                 _save_index(items)
             job["item"] = public_item(item)
+            if nhieu_phan:                                  # người gọi (crawl, lưu tay) lưu tiếp các phần còn thiếu theo giới hạn của nó
+                job["phan_khac"] = phan_con_thieu(item)
+                if job["phan_khac"]:
+                    _ghi_nhat_ky(job, f"Video có {nhieu_phan['tong']} phần: còn {len(job['phan_khac'])} phần chưa có trong Kho")
             job["percent"] = 100
             _ghi_nhat_ky(job, "Đã lưu xong")
             job["status"] = "done"
@@ -1092,8 +1228,17 @@ def start_save(url: str, download_url: str | None = None, meta: dict | None = No
         title = title or str((meta or {}).get("title") or "")
     job_id, reused = _new_job(url, platform, key, title, extra)
     if not reused:
-        threading.Thread(target=_run_job, args=(job_id, url, platform, key), daemon=True).start()
+        threading.Thread(target=_luu_roi_xep_phan, args=(job_id, url, platform, key), daemon=True).start()
     return {"status": "started", "job_id": job_id}
+
+
+def _luu_roi_xep_phan(job_id: str, url: str, platform: str, key: str) -> None:
+    """Lưu một link dán tay; là một phần của video Bilibili nhiều phần thì xếp hàng lưu luôn các phần còn thiếu (người dùng 27/11/2026: "tự lấy
+    đủ mọi phần"), lần lượt như dán nhiều link."""
+    _run_job(job_id, url, platform, key)
+    phan = (_jobs.get(job_id) or {}).get("phan_khac") or []
+    if phan:
+        start_batch([p["url"] for p in phan])
 
 BATCH_MAX = 50                # tối đa link mỗi lần dán
 
@@ -1101,12 +1246,17 @@ BATCH_MAX = 50                # tối đa link mỗi lần dán
 def _run_batch(todo: list) -> None:
     """Lưu lần lượt từng video của một lô (không song song, nghỉ giữa các video) để nền tảng không chặn."""
     ahead = Lookahead()
+    phan: list = []
     for n, (job_id, url, platform, key) in enumerate(todo):
         if n:
             time.sleep(CRAWL_PAUSE)
         nxt = todo[n + 1][1] if n + 1 < len(todo) else None
         _run_job(job_id, url, platform, key, prefetch=ahead.take(url),   # tác vụ đã bị huỷ thì _run_job tự thoát ngay
                  on_analyzed=lambda nxt=nxt: ahead.start(nxt))
+        phan += [p["url"] for p in (_jobs.get(job_id) or {}).get("phan_khac") or [] if p["url"] not in phan]
+    if phan:                                              # phần còn thiếu của video Bilibili nhiều phần: lô kế tiếp (start_batch bỏ link đã có / đang lưu)
+        time.sleep(CRAWL_PAUSE)
+        start_batch(phan)
 
 
 def start_batch(urls: list) -> list:

@@ -2018,6 +2018,17 @@ def _mark_job_result(item_id: str, opts: WorkflowOptions, job: dict, truoc: list
             _mark(item_id, opts, "failed", (phase,), error=job.get("error"), job_id=jid, steps_by=buoc, timing_by=gio, work_by=lam)
 
 
+def _loi_file_cut(item: dict) -> str | None:
+    """Câu lỗi khi file video của mục ngắn hơn hẳn thời lượng nền tảng báo (`kho.file_bi_cut`), None nếu không cụt / không đo được."""
+    try:
+        video = lib.source_path(item["id"])[0]
+    except Exception:
+        return None
+    thuc = lib.probe_duration(Path(video))
+    ghi = item.get("duration")
+    return chia_video_dai.loi_file_cut(float(ghi), thuc) if lib.file_bi_cut(ghi, thuc) else None
+
+
 def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
     """Chạy một video và chờ xong; ghi kết quả vào st (status: done / error / paused / cancelled / skipped)."""
     fresh = lib.get_item(item["id"])
@@ -2028,6 +2039,13 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
     st["attempt"] = (flow["attempts"] if flow else 0) + 1
     # Tác vụ cũ bị server khởi động lại cắt ngang: nhớ mã TRƯỚC khi ghi dấu "đang chạy" bên dưới (dấu mới không còn mã tác vụ) để chạy tiếp, giữ phần đã làm
     jid_bi_cat = flow["job_id"] if flow and flow["status"] == "paused" and flow.get("cat") else None
+    # File CỤT (nền tảng chỉ phát một đoạn của video, 27/11/2026): xử lý nó là làm ra một thành phẩm thiếu phần lớn nội dung rồi đăng công khai.
+    # Ghi lỗi rõ ràng và không chạy (dấu lỗi đếm lượt như mọi lỗi khác, quá MAX_ATTEMPTS thì thôi); cần tải lại video.
+    cut = _loi_file_cut(fresh)
+    if cut:
+        lib.set_flow(item["id"], "error", error=cut, by=name, attempts=st["attempt"])
+        st.update(status="error", error=cut)
+        return
     if opts.mode == "original":
         lib.set_flow(item["id"], "running", langs=[], by=name, attempts=st["attempt"])
         st.update(status="running", stage="Đang lưu video gốc làm thành phẩm...")

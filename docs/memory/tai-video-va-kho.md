@@ -87,3 +87,22 @@ Người dùng: "Dọn video Hoàn thành sau 7 ngày giảm xuống còn 1 ngà
 - **Đã dò thật (chỉ đọc):** YouTube = oEmbed theo link (200 có, 400/404 không, 401/403 riêng tư). TikTok Studio `tiktokstudio/content` tự gọi `POST /tiktok/creator/manage/item_list/v1/` (cả 28 bài trong một trang, `cursor` 50); KHÔNG tự gọi API đó (TikTok ký yêu cầu bằng JS, giả chữ ký là né chống bot), chỉ gắn script ghi BẢN SAO phản hồi trang tự nhận (`Page.addScriptToEvaluateOnNewDocument`, gỡ sau khi đọc). Bài đang "Mọi người" có `status=102, visibility=1, in_review=false` (28/28); chỉ bộ đó là "đã lên". Business Suite: `latest/content_management` tự chuyển về trang chủ, trang đúng là `latest/posts/published_posts?asset_id=` (bảng `[role=grid]`, hàng `[role=row]`, KHÔNG có link bài, dữ liệu không nằm trong GraphQL mà nạp sẵn theo trang). Facebook cá nhân: tab thước phim (`sk=reels_tab`) chỉ có ảnh + lượt xem, phải dùng `professional_dashboard/content/content_library/` (hàng `[role=row]` có chữ). Khớp bài theo 60 ký tự đầu của tiêu đề đã chuẩn hoá (chữ của bài = tiêu đề + mô tả); đã thử trên dữ liệu thật: "…Theo Tháng" và "Phần 9" không khớp nhầm bài thật.
 - **Chạy thật:** 3 thành phẩm Hoàn thành, 15 giây, mọi nơi `co` (YouTube 2, TikTok 1 kèm link bài, 2 Page, tài khoản cá nhân).
 - **How to apply:** mỗi lần kiểm mở MỘT cửa sổ mới mỗi nơi đăng, giữ `_khoa_trinh_duyet[nền tảng]` (bận đăng quá 10 phút thì "không kiểm được"). Nền tảng đổi giao diện thì kết quả thành `khong_kiem` (không dọn, cảnh báo), sửa `_JS_BANG` / `TT_API_DS` / `TT_DA_LEN`. YouTube không có link thì không kiểm được (chưa làm tìm bài trong YouTube Studio). Test: `tests/tu_dong_hoa/test_kiem_bai_dang.py`, `TuDonSauNNgayTest`.
+
+## Video Bilibili nhiều phần (分P): tự lấy đủ mọi phần (27/11/2026)
+
+Người dùng: "có, làm thêm tự lấy đủ mọi phần" (sau khi thấy BV1sCy2zvEAY có p2 mà Kho chỉ có p1).
+- **Đã đo:** yt-dlp với `noplaylist` và link `/video/<BV>` (không `?p=`) chỉ trả phần 1, id `<BV>_p1`, tiêu đề đuôi " p01 <tên phần>", `duration` là của ĐÚNG phần 1 (khớp `pagelist`); danh sách kênh (cả API wbi) mỗi BV một mục nên các phần sau không bao giờ được lưu. Khoá Kho cũ bỏ mất `?p=` nên link `?p=2` bị coi là trùng phần 1.
+- **Đã làm:** mỗi phần là một video gốc riêng (khoá `?p=N` với N ≥ 2, phần 1 giữ khoá cũ), lưu tay thì xếp lô các phần còn thiếu, quét kênh chèn chúng ngay sau phần vừa lưu và bù phần thiếu của video đã có ở đầu lượt, theo đúng giới hạn tồn Kho; chi tiết ở `backend/AGENTS.md`, mục "File CỤT và video Bilibili NHIỀU PHẦN".
+- **Giới hạn Bilibili 412:** chỉ gọi `pagelist` cho video yt-dlp đã nhận ra nhiều phần (yt-dlp vốn đã gọi API này trong lúc phân tích), hoặc mục cũ có đuôi tiêu đề " pNN", qua `_bilibili_json` + cache 6 giờ, kết quả ghi vào mục (`nhieu_phan`) để không hỏi lại.
+- **Chưa làm:** gom các phần thành series / danh sách phát (series hiện chỉ cho phần do AutoReup tự chia, `part_of`); nhãn "Phần k/N" ở giao diện Kho (server đã trả `nhieu_phan` trong `public_item`).
+
+## Kho từ chối file CỤT (27/11/2026)
+
+Bilibili có video mà bản mp4 gộp sẵn (`durl`) chỉ chứa đoạn đầu (55 phút của video 2 giờ 45), đủ từng byte theo dung lượng nó báo nên trước đây tải "thành công" và Kho lưu luôn. Nay `_run_job` đo luồng trước khi tải và file sau khi tải; ngắn hơn 90% (và hụt quá 10 giây) `duration` của nền tảng thì không lưu, thử snapwc, hết cách thì lỗi "File tải về bị cụt...". Quy trình cũng không xử lý file cụt đã lỡ có trong Kho.
+- **How to apply:** đừng "sửa" thời lượng ghi cho khớp một file ngắn hơn: file ngắn hơn là file hỏng. Test chạy `_run_job` với link CDN giả phải vá `luu_vao_kho._thoi_luong_luong` (lớp `_LibraryCase` đã vá) để không ffprobe qua mạng.
+
+## Video Bilibili chỉ dành cho người ủng hộ (充电专属): Kho bỏ qua (27/11/2026)
+
+Người dùng: "ok, tải lại video bị cụt luôn". Kiểm trước khi xoá: BV1sCy2zvEAY có `is_upower_exclusive: true`, `is_upower_preview: true` (API `view`); tài khoản Bilibili đang dùng (có cookie) không phải người ủng hộ nên mọi đường (luồng `durl`, snapwc) chỉ có đoạn xem thử 55 phút: KHÔNG tải lại được bản đầy đủ. yt-dlp KHÔNG cảnh báo với video này (cảnh báo của nó chỉ có khi danh sách chất lượng có chữ 试看).
+- **Đã làm:** lỗi `LOI_CHI_NGUOI_UNG_HO` (cờ `chi_xem_thu` của bước phân tích, hoặc API `view` khi luồng đã bị cụt), quét kênh tính là bỏ qua. Lý do làm: sau khi thêm kiểm file cụt, kênh có 5 video loại này liền nhau sẽ làm lượt quét dừng ("5 lỗi liên tiếp").
+- **How to apply:** muốn lấy loại video này thì cần cookie Bilibili của tài khoản đã ủng hộ kênh đó; không thì bỏ qua.

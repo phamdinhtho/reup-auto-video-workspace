@@ -94,6 +94,11 @@ def video_key(url: str) -> str:
     if vid:
         return f"{'youtube' if yt else 'tiktok'}:{vid}"
     v = (qs.get("v") or [""])[0]                      # Facebook watch/?v=...
+    if host.endswith("bilibili.com") and u.path.startswith("/video/"):
+        # Video Bilibili nhiều phần (分P): mỗi phần `?p=N` là một video riêng. Phần 1 giữ khoá cũ (không có `?p=`) để video đã lưu trước đây
+        # (luôn là phần 1) vẫn khớp; chỉ phần từ 2 trở đi mới có hậu tố. Tham số khác (vd_source, spm...) không vào khoá.
+        p = (qs.get("p") or [""])[-1]
+        return host + u.path.rstrip("/") + (f"?p={int(p)}" if p.isdigit() and int(p) >= 2 else "")
     return host + u.path.rstrip("/") + (f"?v={v}" if v else "")
 
 
@@ -230,12 +235,37 @@ def lech_thoi_luong(ghi: float | None, thuc: float | None) -> bool:
     return not ghi or abs(float(ghi) - thuc) > max(10.0, 0.03 * thuc)
 
 
+TI_LE_FILE_CUT = 0.9            # file ngắn hơn chừng này lần thời lượng nền tảng báo (và hụt quá 10 giây) là file CỤT
+
+
+def file_bi_cut(ghi, thuc: float | None) -> bool:
+    """File (hoặc luồng) dài `thuc` giây là bản CỤT của video dài `ghi` giây theo nền tảng. Đã gặp 27/11/2026: Bilibili phát bản mp4 gộp sẵn chỉ
+    có 55 phút đầu của video 2 giờ 45 (đủ từng byte theo dung lượng nền tảng báo, nên tải "thành công"); trước đó Kho không kiểm và lưu luôn."""
+    try:
+        ghi = float(ghi or 0)
+    except (TypeError, ValueError):
+        return False
+    return bool(thuc and ghi and thuc < ghi * TI_LE_FILE_CUT and ghi - thuc > 10)
+
+
 def thoi_luong_dung(path: Path, ghi: float | None) -> float | None:
-    """Thời lượng nên ghi cho file vừa lưu: số đo được từ CHÍNH file khi nó lệch hẳn số của nền tảng, không đo được thì giữ số của nền tảng.
-    Lý do (27/11/2026): video Bilibili nhiều phần (分P) mà yt-dlp báo `duration` là TỔNG mọi phần (9893 giây) trong khi luồng tải chỉ là phần p01
-    (3300 giây); Kho ghi số sai gấp 3 làm bước chia video dài đặt điểm cắt quá cuối file và báo "Phần 2 dài 0 giây"."""
+    """Thời lượng nên ghi cho file vừa lưu (đã qua kiểm file cụt): số đo được từ CHÍNH file khi nó lệch hẳn số của nền tảng (nền tảng không báo,
+    báo ngắn hơn file...), không đo được thì giữ số của nền tảng. File ngắn hơn hẳn số của nền tảng là file CỤT (`file_bi_cut`), không phải số sai:
+    nơi lưu phải từ chối nó trước khi tới đây."""
     thuc = probe_duration(path)
     return round(thuc, 3) if lech_thoi_luong(ghi, thuc) else ghi
+
+
+def set_nhieu_phan(item_id: str, thong_tin: dict) -> bool:
+    """Ghi `nhieu_phan` = {bvid, p, tong} cho một mục là một phần của video Bilibili nhiều phần (`tong` = 1: đã hỏi, không phải nhiều phần)."""
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        item["nhieu_phan"] = dict(thong_tin)
+        _save_index(items)
+    return True
 
 
 def set_duration(item_id: str, giay: float) -> bool:
@@ -1854,6 +1884,8 @@ def public_item(item: dict) -> dict:
         "product": (item.get("product") or {}).get("workflow") or None,   # thành phẩm của một quy trình theo lịch (tên quy trình)
         "source_id": (item.get("product") or {}).get("source_id") or None,   # mã video gốc của thành phẩm (để xem so sánh)
         "part_of": item.get("part_of") or None,     # là một PHẦN của video dài đã chia: {source_id, so_phan, tong, tu, den}
+        # một phần của video Bilibili NHIỀU PHẦN (分P) trên chính nền tảng: {bvid, p, tong}; tong = 1 là đã hỏi mà không phải nhiều phần
+        "nhieu_phan": item.get("nhieu_phan") if (item.get("nhieu_phan") or {}).get("tong", 0) > 1 else None,
         "split_into": list(item.get("split_into") or []),   # video gốc đã chia thành các phần này (mã theo thứ tự phần); không còn là nguồn xử lý
         "completed": bool(item.get("completed")),   # đã đánh dấu hoàn thành: bỏ qua gửi Studio, ẩn ở Quy trình
         "completed_at": item.get("completed_at") or None,

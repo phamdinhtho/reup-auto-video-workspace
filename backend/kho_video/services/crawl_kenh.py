@@ -9,9 +9,9 @@ import time
 
 from fastapi import HTTPException
 
-from backend.kho_video.services.kho import ACTIVE_STATUSES, _jobs, cancel_job, find_by_key, require_library, tag_profile
-from backend.kho_video.services.luu_vao_kho import CRAWL_PAUSE, Lookahead, _check_link, _new_job, _run_job
-from backend.tai_ve.services.phan_tich_video import LOI_CHI_THANH_VIEN
+from backend.kho_video.services.kho import ACTIVE_STATUSES, _jobs, cancel_job, find_by_key, list_items, require_library, tag_profile
+from backend.kho_video.services.luu_vao_kho import CRAWL_PAUSE, Lookahead, _check_link, _new_job, _run_job, phan_con_thieu
+from backend.tai_ve.services.phan_tich_video import LOI_CHI_NGUOI_UNG_HO, LOI_CHI_THANH_VIEN
 from backend.database.luu_tru import tao_ma_moi
 
 
@@ -58,6 +58,23 @@ def _next_to_save(videos: list, after: int) -> str | None:
     return None
 
 
+def _phan_thieu_cua_kenh(profile: dict) -> list:
+    """Các phần còn thiếu (dạng mục danh sách, `_phan`) của mọi video Bilibili nhiều phần đã có trong Kho của kênh này, theo thứ tự lưu. Lỗi khi hỏi
+    danh sách phần thì bỏ qua video đó (lượt sau thử lại)."""
+    if profile.get("platform") != "Bilibili":
+        return []
+    ra, da_co = [], set()
+    for m in sorted((m for m in list_items() if m.get("profile_id") == profile["id"]), key=lambda m: m.get("added_at") or ""):
+        try:
+            for p in phan_con_thieu(m, hoi_bilibili=True):
+                if p["url"] not in da_co:
+                    da_co.add(p["url"])
+                    ra.append({"url": p["url"], "title": p["title"], "_phan": True})
+        except Exception:
+            continue
+    return ra
+
+
 def _run_crawl(crawl_id: str, profile: dict) -> None:
     from backend.kho_video.services.kenh import list_profile_videos, video_theo_con_tro   # nhập muộn: tránh phụ thuộc vòng
 
@@ -75,21 +92,34 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
             return
         c["total"] = len(videos)
         c["status"] = "running"
-        if not videos:
+        # Hàng lưu = phần còn thiếu của các video Bilibili nhiều phần của kênh (lượt trước chưa lưu hết, hoặc lưu trước khi có tính năng này) rồi tới
+        # danh sách kênh; lưu xong một phần thì chèn các phần còn thiếu ngay sau nó. `videos` vẫn là danh sách kênh (mốc "đã quét tới" chỉ tính nó).
+        hang = _phan_thieu_cua_kenh(profile) + list(videos)
+        da_xep = {v.get("url") for v in hang}
+
+        def them_phan(i: int, phan: list | None) -> None:
+            moi = [{"url": p["url"], "title": p["title"], "_phan": True} for p in phan or [] if p["url"] not in da_xep]
+            da_xep.update(p["url"] for p in moi)
+            hang[i + 1:i + 1] = moi
+
+        if not hang:
             c["status"] = "done"
             return
         streak = 0
         ahead = Lookahead()
-        for i, v in enumerate(videos):
+        for i, v in enumerate(hang):
+            la_phan = bool(v.get("_phan"))                  # phần thêm, không phải một mục của danh sách kênh: không cộng vào `done`
             if c["cancel"]:
                 c["status"] = "cancelled"
                 return
             url, title = v.get("url") or "", v.get("title") or ""
+            if la_phan and not c.get("toi_da_luu") and c.get("phan_luu", 0) >= c["limit"]:
+                continue                                  # không có giới hạn tồn Kho: mỗi lượt lưu thêm tối đa `limit` phần, lượt sau bù tiếp
             c["current"] = title or url
             if v.get("members_only"):                       # chỉ dành cho hội viên trả phí của kênh: bỏ qua, không gọi yt-dlp và không phải lỗi
                 c["skipped"] += 1
                 _log(c, title, "skipped", LOI_CHI_THANH_VIEN)
-                c["done"] += 1
+                c["done"] += int(not la_phan)
                 continue
             try:
                 platform, key = _check_link(url)
@@ -97,7 +127,7 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
                 c["failed"] += 1
                 c["errors"].append({"title": title, "error": str(e.detail)})
                 _log(c, title, "failed", str(e.detail))
-                c["done"] += 1
+                c["done"] += int(not la_phan)
                 continue
             existing = find_by_key(key)
             if existing:
@@ -105,23 +135,28 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
                     tag_profile(existing["id"], profile["id"])   # video đã có từ trước: gắn thêm kênh để quy trình theo lịch lọc theo kênh
                 c["skipped"] += 1
                 _log(c, title, "skipped", "Đã loại bỏ, không lưu lại" if existing.get("excluded") else None)   # video người dùng loại bỏ: lịch không bao giờ lưu lại
-                c["done"] += 1
+                c["done"] += int(not la_phan)
+                if not la_phan:
+                    them_phan(i, phan_con_thieu(existing, hoi_bilibili=True))   # video nhiều phần đã có phần này: lưu tiếp các phần còn thiếu
                 continue
             job_id, reused = _new_job(url, platform, key)
             c["job_id"] = job_id
             if not reused:
-                nxt = _next_to_save(videos, i)
+                nxt = _next_to_save(hang, i)
                 _run_job(job_id, url, platform, key, profile["id"],   # chạy ngay trong luồng crawl: lần lượt từng video
                          prefetch=ahead.take(url), on_analyzed=lambda nxt=nxt: ahead.start(nxt))
             else:                                           # đang được lưu ở nơi khác: chờ xong
                 while _jobs.get(job_id, {}).get("status") in ACTIVE_STATUSES and not c["cancel"]:
                     time.sleep(1)
             st = _jobs.get(job_id, {})
-            c["done"] += 1
+            c["done"] += int(not la_phan)
             if st.get("status") == "done":
                 c["saved"] += 1
+                if la_phan:
+                    c["phan_luu"] = c.get("phan_luu", 0) + 1
                 _log(c, title, "saved")
                 streak = 0
+                them_phan(i, st.get("phan_khac"))           # video Bilibili nhiều phần: các phần còn thiếu lưu ngay sau, cùng giới hạn của lượt
                 if c.get("toi_da_luu") and c["saved"] >= c["toi_da_luu"]:
                     break                                 # đã lưu đủ số video cần (lấy thêm video cũ): không tải thêm
             elif st.get("status") == "cancelled":
@@ -129,7 +164,7 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
                 return
             else:
                 err = st.get("error")
-                if (err or "").startswith(LOI_CHI_THANH_VIEN):   # danh sách không đánh dấu nhưng phân tích mới biết: cũng bỏ qua, không tính lỗi và không dừng crawl
+                if (err or "").startswith((LOI_CHI_THANH_VIEN, LOI_CHI_NGUOI_UNG_HO)):   # hội viên YouTube / người ủng hộ Bilibili: phân tích mới biết; bỏ qua, không tính lỗi và không dừng crawl
                     c["skipped"] += 1
                     _log(c, title, "skipped", err)
                 else:

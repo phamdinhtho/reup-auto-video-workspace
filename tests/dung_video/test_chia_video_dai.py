@@ -287,16 +287,25 @@ class ChiaThatTest(unittest.TestCase):
         self.assertNotIn("split_into", lib.get_item("a1"))
         self.assertEqual(sorted(p.name for p in (self.root / "YouTube/K").iterdir()), ["v.mp4"], "không còn file phần dở dang")
 
-    def test_recorded_duration_much_longer_than_the_file_is_measured_corrected_and_used(self):
-        """Lỗi thật 27/11/2026: video Bilibili nhiều phần, yt-dlp báo TỔNG mọi phần (9893 giây) mà file chỉ là phần p01 (3300 giây). Chia theo số ghi
-        đặt điểm cắt quá cuối file và báo "Phần 2 dài 0 giây". Nay đo lại file trước khi tính số phần và sửa luôn chỉ mục."""
-        self._muc(duration=2700.0)                                                   # file thật 900 giây, số ghi gấp 3
-        self.assertEqual(cv.ke_hoach("a1", 20, 10)["phan"], 1, "15 phút thật < 20 phút: không cần chia")
-        self.assertAlmostEqual(lib.get_item("a1")["duration"], 900.0, delta=1.0)
-        self.assertEqual(cv.chia_muc("a1", 20, 10), [])
-        self._muc(duration=2700.0)
-        phan = cv.chia_muc("a1", 6, 5)                                               # theo 900 giây thật: 3 phần (theo số ghi sai sẽ là 9 phần, phần sau rỗng)
+    def test_file_much_shorter_than_the_video_is_reported_as_cut_not_silently_shortened(self):
+        """Lỗi thật 27/11/2026: Bilibili phát bản mp4 chỉ có 55 phút đầu của video 2 giờ 45; Kho lưu file cụt đó, bước chia đặt điểm cắt quá cuối file
+        ("Phần 2 dài 0 giây"). Bản sửa đầu tiên hạ số ghi cho khớp file và che mất file cụt: nay báo rõ file cụt, KHÔNG đổi số ghi, không chia."""
+        self._muc(duration=2700.0)                                                   # file thật 900 giây, video "dài" 2700 giây
+        kh = cv.ke_hoach("a1", 6, 5)
+        self.assertEqual(kh["phan"], 1)
+        self.assertIn("bị cụt", kh["file_cut"])
+        with self.assertRaises(HTTPException) as e:
+            cv.chia_muc("a1", 6, 5)
+        self.assertEqual(e.exception.status_code, 409)
+        self.assertIn("bị cụt", e.exception.detail)
+        self.assertEqual(lib.get_item("a1")["duration"], 2700.0, "không hạ số ghi cho khớp file cụt")
+        self.assertEqual([i["id"] for i in lib.list_items()], ["a1"], "không tạo phần nào")
+
+    def test_recorded_duration_shorter_than_the_file_is_corrected_and_used(self):
+        self._muc(duration=300.0)                                                    # nền tảng báo 5 phút, file thật 15 phút
+        phan = cv.chia_muc("a1", 6, 5)                                               # theo 900 giây thật: 3 phần
         self.assertEqual(len(phan), 3)
+        self.assertAlmostEqual(lib.get_item("a1")["duration"], 900.0, delta=1.0)
         self.assertAlmostEqual(sum(_thoi_luong(self.root / lib.get_item(p["id"])["rel"]) for p in phan), 900.0, delta=2.0)
 
     def test_keyframes_outside_the_requested_window_are_not_used(self):
@@ -386,11 +395,18 @@ class ThoiLuongLuuKhoTest(unittest.TestCase):
 
     def test_measured_duration_wins_only_when_it_differs_clearly(self):
         with mock.patch.object(lib, "probe_duration", return_value=3300.1):
-            self.assertEqual(lib.thoi_luong_dung(Path("x.mp4"), 9893.67), 3300.1)       # tổng mọi phần của video nhiều phần
+            self.assertEqual(lib.thoi_luong_dung(Path("x.mp4"), 1200.0), 3300.1)        # nền tảng báo ngắn hơn file
             self.assertEqual(lib.thoi_luong_dung(Path("x.mp4"), 3302.0), 3302.0)        # lệch nhỏ (dưới 10 giây / 3%): giữ số của nền tảng
             self.assertEqual(lib.thoi_luong_dung(Path("x.mp4"), None), 3300.1)          # nền tảng không báo thời lượng
         with mock.patch.object(lib, "probe_duration", return_value=None):
             self.assertEqual(lib.thoi_luong_dung(Path("x.mp4"), 9893.67), 9893.67)      # không đo được: giữ nguyên
+
+    def test_file_much_shorter_than_the_platform_duration_is_cut(self):
+        self.assertTrue(lib.file_bi_cut(9893.67, 3300.1))                               # bản mp4 Bilibili chỉ có 55 phút đầu
+        self.assertFalse(lib.file_bi_cut(9893.67, 9000.0))                              # thiếu dưới 10%: không coi là cụt
+        self.assertFalse(lib.file_bi_cut(60.0, 52.0))                                   # video ngắn: hụt dưới 10 giây
+        self.assertFalse(lib.file_bi_cut(None, 3300.1))
+        self.assertFalse(lib.file_bi_cut(9893.67, None))
 
     @unittest.skipUnless(HAVE, "cần ffmpeg + ffprobe")
     def test_probe_duration_reads_a_real_file(self):
