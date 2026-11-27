@@ -9,6 +9,10 @@ import { useConfirm, useToast } from "@/components/ui/feedback";
 
 interface Phan {
   so_phan: number;
+  /** "Phần 3", hoặc "Phần 1 (2/4)" cho mảnh đã chia của video Bilibili nhiều phần (server mới có; bản cũ chỉ có so_phan). */
+  nhan?: string;
+  /** Số phần để tính phần còn thiếu (mảnh của phần p thì là p). */
+  p?: number;
   muc_id: string;
   ten_goc: string;
   ten_moi: string;
@@ -30,7 +34,7 @@ interface KenhSeries {
 
 /** Số phần còn thiếu giữa 1 và phần lớn nhất (có Phần 1, 3, 4 thì thiếu 2): chỉ để nhắc. */
 function thieu(phan: Phan[]) {
-  const co = new Set(phan.map((p) => p.so_phan));
+  const co = new Set(phan.map((p) => p.p ?? p.so_phan));
   const max = Math.max(0, ...co);
   const out: number[] = [];
   for (let n = 1; n < max && out.length < 8; n++) if (!co.has(n)) out.push(n);
@@ -156,7 +160,7 @@ export function DanhSachPhat({ onMo }: { onMo: (id: string) => void }) {
                       ) : (
                         <b className="block text-[13px]">{s.ten}</b>
                       )}
-                      {s.ten_goc && <p className="text-[11.5px] text-subtle">{s.ten_goc.startsWith("chia:") ? "Các phần của một video dài đã chia tự động" : `Tên gốc: ${s.ten_goc}`}</p>}
+                      {s.ten_goc && <p className="text-[11.5px] text-subtle">{s.ten_goc.startsWith("chia:") ? "Các phần của một video dài đã chia tự động" : s.ten_goc.startsWith("bili:") ? `Các phần của video Bilibili nhiều phần ${s.ten_goc.slice(5)}` : `Tên gốc: ${s.ten_goc}`}</p>}
                       <div className="flex flex-wrap items-center gap-1">
                         {s.phan.map((p) =>
                           p.con_trong_kho ? (
@@ -167,11 +171,11 @@ export function DanhSachPhat({ onMo }: { onMo: (id: string) => void }) {
                               title={p.ten_moi || p.ten_goc}
                               className="h-6 rounded-md border border-line bg-surface-2 px-2 text-[11.5px] font-medium hover:border-accent hover:text-accent"
                             >
-                              Phần {p.so_phan}
+                              {p.nhan ?? `Phần ${p.so_phan}`}
                             </button>
                           ) : (
                             <span key={p.muc_id} title="Video này đã bị xoá khỏi Kho" className="h-6 rounded-md border border-dashed border-line px-2 text-[11.5px] leading-6 text-subtle line-through">
-                              Phần {p.so_phan}
+                              {p.nhan ?? `Phần ${p.so_phan}`}
                             </span>
                           ),
                         )}
