@@ -105,7 +105,7 @@ def soan(tu: float, den: float, items: list, moc_dang: list | None, cho_dang: li
 def tom_tat(bt: dict) -> str:
     phan = [f"Xử lý xong {bt['xong']} video" + (f", {bt['loi']} lỗi" if bt["loi"] else "")]
     phan.append(f"lên {len(bt['dang'])} bài" if bt["dang"] is not None else "chưa đếm được bài đăng (bản tin đầu tiên)")
-    phan.append(f"chờ đăng {bt['tong_cho_dang']} thành phẩm")
+    phan.append(f"{bt['tong_cho_dang']} thành phẩm sẵn sàng đăng")      # chỉ thành phẩm ĐỦ điều kiện (thanh trên / Trạm 3 đếm cả thành phẩm còn kẹt)
     if bt.get("o_dia") is not None:
         phan.append(f"ổ trống {bt['o_dia'] / 1024 ** 3:.0f} GB")
     n = bt["can_chu_y"]["loi"] + bt["can_chu_y"]["canh_bao"]

@@ -40,7 +40,7 @@ class SoanTest(unittest.TestCase):
         self.assertEqual(x["loi_ds"][0]["loi"], "Gemini chưa đăng nhập")
         self.assertEqual((x["cho_dang"], x["tong_cho_dang"]), ([{"ten": "A", "so": 3}], 3))
         self.assertIsNone(x["dang"])
-        self.assertEqual(x["tom_tat"], "Xử lý xong 2 video, 1 lỗi · chưa đếm được bài đăng (bản tin đầu tiên) · chờ đăng 3 thành phẩm · ổ trống 140 GB · "
+        self.assertEqual(x["tom_tat"], "Xử lý xong 2 video, 1 lỗi · chưa đếm được bài đăng (bản tin đầu tiên) · 3 thành phẩm sẵn sàng đăng · ổ trống 140 GB · "
                                        "không có việc cần chú ý.")
 
     def test_bai_moi_so_voi_anh_chup_truoc(self):
