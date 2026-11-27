@@ -95,6 +95,15 @@ def _chay_quy_trinh(tham_so: dict) -> dict:
     return _tong_ket(cuoi)
 
 
+def _kiem_phien_ai(tham_so: dict) -> dict:
+    """Kiểm đăng nhập các AI web đang dùng (27/11/2026): AI không qua hiện ở Cần chú ý để đăng nhập lại TRƯỚC giờ chạy đêm."""
+    from backend.ai.services import kiem_phien_ai
+    return kiem_phien_ai.chay()
+
+
 def dang_ky_viec() -> None:
     lich_tang.dang_ky(TANG, "chay_quy_trinh", _chay_quy_trinh, "Chạy một quy trình (xử lý video chưa xử lý trong Kho)",
                       kiem_tra=_kiem_tra, tham_so_mau={"workflow_id": "<mã quy trình>", "giu_thanh_pham": 0}, ngoai_khung=_ngoai_khung)
+    lich_tang.dang_ky(TANG, "kiem_phien_ai", _kiem_phien_ai,
+                      "Kiểm đăng nhập các AI web đang dùng (mở trang từng AI, không gửi gì); AI mất phiên hiện ở Cần chú ý",
+                      kiem_tra=lambda tham_so: {}, tham_so_mau={})

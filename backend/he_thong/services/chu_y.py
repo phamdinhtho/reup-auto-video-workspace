@@ -300,14 +300,27 @@ def _o_dia(con_trong: int | None) -> list:
     return [_muc_chu_y("disk", muc_do, f"Ổ chứa Kho còn {_dung_luong_gb(con_trong)}", chi_tiet, "library.html", "Mở Kho")]
 
 
+def _phien_ai(ds: list, hien_tai: float) -> list:
+    """AI web không qua lần kiểm đăng nhập gần nhất (`kiem_phien_ai.dang_mat_phien`): mỗi AI một dòng lỗi, tự hết khi đăng nhập lại hoặc AI dùng được lần sau."""
+    ket_qua = []
+    for x in ds or []:
+        ten, loi = x["ten"], " ".join(str(x.get("loi") or "").split())
+        can_dang_nhap = "đăng nhập" in loi.lower() or "xác minh" in loi.lower()
+        tieu_de = f"{ten} cần đăng nhập lại" if can_dang_nhap else f"{ten} không mở được trang chat"
+        chi_tiet = (f"Lần kiểm lúc {_gio(x['luc'], hien_tai)}: {loi[:220].rstrip(' .')}. " if loi else f"Lần kiểm lúc {_gio(x['luc'], hien_tai)} không qua. ") \
+            + f"Các bước dùng {ten} sẽ lỗi hoặc chuyển sang AI khác cho tới khi sửa; đăng nhập lại rồi bấm Kiểm tra ở thẻ {ten}."
+        ket_qua.append(_muc_chu_y("ai-phien:" + x["ma"], LOI, tieu_de, chi_tiet, x.get("href") or "ai.html", "Mở trang AI"))
+    return ket_qua
+
+
 def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None,
-              viec_loi: list | None = None, cac_tp: list | None = None, chua_dang_du: list | None = None) -> list:
+              viec_loi: list | None = None, cac_tp: list | None = None, chua_dang_du: list | None = None, phien_ai: list | None = None) -> list:
     """Danh sách việc cần chú ý, lỗi lên trước, tối đa MUC_TOI_DA. `viec_loi`: việc lịch lỗi (`lich_tang.viec_loi_gan_day`); `cac_tp`: thành phẩm chưa đăng đã
-    kiểm cổng Studio (`_thu_thap_thanh_pham`); `chua_dang_du`: thành phẩm Hoàn thành chưa thấy đủ bài trên nền tảng (`_thu_thap_chua_dang_du`).
-    Các tham số cuối tuỳ chọn để phần cũ gọi như trước."""
+    kiểm cổng Studio (`_thu_thap_thanh_pham`); `chua_dang_du`: thành phẩm Hoàn thành chưa thấy đủ bài trên nền tảng (`_thu_thap_chua_dang_du`);
+    `phien_ai`: AI web không qua lần kiểm đăng nhập (`kiem_phien_ai.dang_mat_phien`). Các tham số cuối tuỳ chọn để phần cũ gọi như trước."""
     hien_tai = time.time() if hien_tai is None else hien_tai
-    ket_qua = (_xu_ly_muc(cac_muc) + _viec_lich_loi(viec_loi) + _cookie(trang_thai_cookie) + _luot_quy_trinh(cac_luot, hien_tai)
-               + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or []) + _o_dia(dung_luong_con))
+    ket_qua = (_xu_ly_muc(cac_muc) + _phien_ai(phien_ai, hien_tai) + _viec_lich_loi(viec_loi) + _cookie(trang_thai_cookie)
+               + _luot_quy_trinh(cac_luot, hien_tai) + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or []) + _o_dia(dung_luong_con))
     ket_qua.sort(key=lambda muc: {LOI: 0, CANH_BAO: 1}.get(muc["level"], 2))   # sort ổn định: giữ thứ tự gom trong cùng mức; mục thông tin xuống cuối
     return ket_qua[:MUC_TOI_DA]
 
@@ -351,6 +364,11 @@ def _thu_thap_thanh_pham(hien_tai: float) -> list:
     return ket_qua
 
 
+def _thu_thap_phien_ai(hien_tai: float) -> list:
+    from backend.ai.services import kiem_phien_ai          # nhập muộn: kéo theo các module AI web
+    return kiem_phien_ai.dang_mat_phien(hien_tai)
+
+
 def _an_toan(ham, mac_dinh):
     """Mục "Cần chú ý" không được làm hỏng cả trang Tổng quan: phần phụ lỗi thì bỏ qua phần đó."""
     try:
@@ -365,5 +383,6 @@ def chup_trang_thai() -> dict:
     cac_muc_chu_y = gom_chu_y(cac_muc, cookie.trang_thai(), quy_trinh.public_runs(), _dung_luong_con_lai(), hien_tai,
                               viec_loi=_an_toan(lambda: lich_tang.viec_loi_gan_day(LOI_GAN_DAY, hien_tai), []),
                               cac_tp=_an_toan(lambda: _thu_thap_thanh_pham(hien_tai), []),
-                              chua_dang_du=_an_toan(_thu_thap_chua_dang_du, []))
+                              chua_dang_du=_an_toan(_thu_thap_chua_dang_du, []),
+                              phien_ai=_an_toan(lambda: _thu_thap_phien_ai(hien_tai), []))
     return {"entries": cac_muc_chu_y, "errors": sum(1 for muc in cac_muc_chu_y if muc["level"] == LOI), "now": time.time()}
