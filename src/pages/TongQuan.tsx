@@ -337,7 +337,7 @@ function HeThongGon() {
         <ul className="divide-y divide-line">
           {ds.map((h) => (
             <li key={h.ma} className="flex items-start gap-2.5 px-4 py-2">
-              {h.ma === "o_dia" ? <HardDrive className={cn("mt-0.5 size-3.5", h.trang_thai === "ok" ? "text-ok" : h.trang_thai === "loi" ? "text-err" : "text-warn")} /> : <Dot tone={toneHeThong(h.trang_thai)} className="mt-1.5" />}
+              {h.ma === "o_dia" || h.ma === "du_lieu_tac_vu" ? <HardDrive className={cn("mt-0.5 size-3.5", h.trang_thai === "ok" ? "text-ok" : h.trang_thai === "loi" ? "text-err" : "text-warn")} /> : <Dot tone={toneHeThong(h.trang_thai)} className="mt-1.5" />}
               <div className="min-w-0 flex-1">
                 <div className="text-[13px]">{h.ten}</div>
                 <div className="truncate text-[11.5px] text-subtle" title={h.chi_tiet}>
