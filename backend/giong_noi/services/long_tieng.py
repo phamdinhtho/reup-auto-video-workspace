@@ -1533,7 +1533,14 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         if dich_som.DICH_SOM:
                             kho.clear_checkpoint(lib_item, dich_som.ten_diem_dung(gcode))        # đã có bản dịch đủ: bỏ các lô dịch sớm
                     fb = res["error"] and res["degraded"]
-                    used = engine_name(eng) + (" (đã rà lại cho nhất quán)" if pol and pol["changed"] else "")
+                    # AI THẬT SỰ đã dịch (27/11/2026, người dùng: "hiển thị thêm dịch bằng AI nào"): `eng` chỉ là AI đứng đầu lúc bắt đầu, Claude hết lượt hay lỗi
+                    # giữa chừng thì phần sau do ChatGPT / DeepSeek... dịch. Không có số liệu (bản dịch giả trong test, dùng lại hết bản cũ) thì như trước.
+                    theo_ai = res.get("theo_ai") or {}
+                    ten_ai = (next(iter(theo_ai)) if len(theo_ai) == 1 else
+                              ", ".join(f"{t} {s} dòng" for t, s in sorted(theo_ai.items(), key=lambda x: -x[1]))) if theo_ai else engine_name(eng)
+                    if res.get("dung_lai") and theo_ai:
+                        ten_ai += f" (dùng lại {res['dung_lai']} dòng đã dịch lần trước)"
+                    used = ten_ai + (" (đã rà lại cho nhất quán)" if pol and pol["changed"] else "")
                     if fb:
                         used = f"{engine_name(eng)} lỗi, một phần dịch bằng AI qua API key"
                     with lock:
@@ -1543,6 +1550,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         if pol and (pol["failed"] or pol["stopped"]):
                             warnings.append(f"{label}: bước rà lại cho nhất quán chưa xong ({pol['failed']} đoạn lỗi), phần đó giữ bản dịch nháp.")
                         translators[lang] = {"code": lang, "name": label, "by": used, "fallback": bool(fb)}
+                    step(lang, f"{label}: đã dịch xong bằng {used}", 0.14)    # giai đoạn cuối của bước Dịch ở trang Kết quả: nói rõ AI nào đã dịch
                 else:
                     batches = [[c[2] for c in cues[i:i + TRANSLATE_BATCH]] for i in range(0, len(cues), TRANSLATE_BATCH)]
                     fell_back: list = []                # dòng AI không dịch được (lỗi hoặc chưa bật AI): có thì bước Dịch báo lỗi

@@ -139,7 +139,7 @@ def _hoi_trinh(trinh: str, batch: list, target, genre, note, system: str, video:
 
 def _thu_lan_luot(trinh: list, batch: list, target, genre, note, system: str, video, check, tien_do, so_lan_thu: dict) -> tuple:
     """Dịch nháp `batch` bằng lần lượt từng AI trong `trinh` (thứ tự Claude → ChatGPT → DeepSeek → Meta AI → Grok → Qwen, chỉ các AI đang sẵn sàng), AI lỗi sau các lần thử lại
-    thì chuyển AI kế tiếp và báo ra dòng tiến độ (20/11/2026). Trả (các dòng dịch | None, lỗi của AI cuối cùng | None)."""
+    thì chuyển AI kế tiếp và báo ra dòng tiến độ (20/11/2026). Trả (các dòng dịch | None, lỗi của AI cuối cùng | None, mã AI đã dịch được | None)."""
     loi = None
     for k, t in enumerate(trinh):
         lan = so_lan_thu or ({"retries": RETRIES_DU_PHONG} if t not in ("chatgpt", "webchat") else {})
@@ -152,16 +152,19 @@ def _thu_lan_luot(trinh: list, batch: list, target, genre, note, system: str, vi
                 tien_do(f"{ten_trinh(t)} lỗi ({str(e)[:80]}), chuyển sang {ten_trinh(trinh[k + 1])}...")
             continue
         ghi_loi_trinh(t, None)
-        return res, None
-    return None, loi
+        return res, None, t
+    return None, loi, None
 
 
-def _draft(texts: list, target, genre, note, check, progress, video: str | None = None, da_co: list | None = None, ghi=None, on_stable=None) -> tuple:
+def _draft(texts: list, target, genre, note, check, progress, video: str | None = None, da_co: list | None = None, ghi=None, on_stable=None,
+           theo_ai: dict | None = None) -> tuple:
     """Dịch nháp cả danh sách. Trả (bản dịch, chỉ số dòng không dịch được bằng trình nào, số dòng do trình dịch khác làm,
     lỗi ChatGPT gần nhất hoặc None, ChatGPT có bị bỏ giữa chừng không).
     `da_co`: các dòng đã dịch nháp từ lần chạy trước (từ đầu danh sách): bỏ qua phần đó, dịch tiếp từ dòng kế. `ghi(các dòng đã dịch)`: gọi sau MỖI lô để
     lưu lại (làm đến đâu lưu đến đó); chỉ lưu khi mọi lô từ đầu tới giờ đều do ChatGPT dịch (lô rơi về trình dịch khác là bản kém, lần sau phải dịch lại
-    lô đó chứ không được coi là đã xong), nên bản lưu luôn là một đoạn đầu SẠCH của bản dịch."""
+    lô đó chứ không được coi là đã xong), nên bản lưu luôn là một đoạn đầu SẠCH của bản dịch.
+    `theo_ai` (dict, tuỳ chọn): điền {tên AI: số dòng đã dịch} theo AI THẬT SỰ dịch từng lô; dòng tiến độ cũng ghi "bằng <AI>" (27/11/2026, người dùng:
+    "hiển thị thêm dịch bằng AI nào"), nên mỗi AI là một giai đoạn nhỏ riêng ở trang Kết quả (đổi AI giữa chừng thì thấy rõ)."""
     n = len(texts)
     out: list = list(da_co or [])[:n]
     failed: list = []
@@ -176,6 +179,7 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
         check()
         batch = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts[lo:lo + size]]
         res = None
+        ai_lo = None
         so_loi_truoc = len(failed)
         lo_to = len(batch) > BATCH_TOI_THIEU                     # lô to: trang chat hay cụt câu trả lời, nên chỉ hỏi MỘT lần rồi chia đôi chứ không hỏi lại nguyên cỡ
         so_lan_thu = {"retries": 0} if lo_to else {}
@@ -186,7 +190,9 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
                 # Lô TO mà AI đầu hỏng thì chia đôi luôn, KHÔNG gửi nguyên lô đó sang AI kế tiếp: đã đo 17/11/2026 lô 500 dòng hỏng ở cả ChatGPT (498/500 dòng)
                 # lẫn DeepSeek (không trả đủ), lượt DeepSeek chỉ tốn thêm ~2-3 phút. Các AI sau là dự phòng ở lô <= BATCH_TOI_THIEU.
                 trinh = trinh[:1]
-            res, e = _thu_lan_luot(trinh, batch, target, genre, note, system, video, check, lambda t: progress(t, len(out) / n), so_lan_thu)
+            if trinh:
+                progress(f"đang dịch nháp {len(out)}/{n} dòng bằng {ten_trinh(trinh[0])}", len(out) / n)
+            res, e, ai_lo = _thu_lan_luot(trinh, batch, target, genre, note, system, video, check, lambda t: progress(t, len(out) / n), so_lan_thu)
             if res is not None:
                 strikes = 0
             elif e is not None:
@@ -203,6 +209,7 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
         if res is None:
             sach = False
             tr = translate_texts(batch, target, genre, note, use_web=False)
+            ai_lo = "api"
             res = []
             for i, (t, b) in enumerate(zip(tr, batch)):
                 if not b:
@@ -221,7 +228,10 @@ def _draft(texts: list, target, genre, note, check, progress, video: str | None 
                 ghi(list(out))
             except Exception:
                 pass                                             # lưu giữa chừng chỉ để khỏi mất việc, lỗi ghi file không được làm hỏng bản dịch
-        progress(f"đang dịch nháp {len(out)}/{n} dòng", len(out) / n)
+        ten_ai = (ten_trinh(ai_lo) if ai_lo != "api" else "AI qua API key") if ai_lo else ""
+        if theo_ai is not None and ten_ai:
+            theo_ai[ten_ai] = theo_ai.get(ten_ai, 0) + sum(1 for b in batch if b)
+        progress(f"đang dịch nháp {len(out)}/{n} dòng" + (f" bằng {ten_ai}" if ten_ai else ""), len(out) / n)
         lo = len(out)
     return out, failed, degraded, error, web_down
 
@@ -252,7 +262,7 @@ def dich_nhap_mot_lo(texts: list, out: list, lo: int, target: str, genre, note, 
     (người gọi dừng; phần còn lại để bước dịch chính lo). `check()` ném lỗi khi huỷ."""
     batch = [t.strip()[:TRANSLATE_MAX_CHARS] for t in texts[lo:lo + BATCH]]
     system = _draft_system(target, genre, note, _pairs(texts, out, lo, CONTEXT_LINES, "translation"), video)
-    res, _loi = _thu_lan_luot(trinh_web_san_sang(), batch, target, genre, note, system, video, check, None, {})
+    res, _loi, _ai = _thu_lan_luot(trinh_web_san_sang(), batch, target, genre, note, system, video, check, None, {})
     return res
 
 
@@ -491,10 +501,11 @@ def translate_series(texts: list, target: str, genre=None, note=None, check=_not
     # Bước rà lại có thể sửa bản nháp nên khi nó SẼ chạy thì bản nháp chưa ổn định: chỉ báo từng đoạn sau khi rà xong. Không rà lại (tắt, danh sách ngắn, trang chat
     # chưa sẵn sàng) thì bản nháp chính là bản cuối và được báo ngay sau mỗi lô.
     se_ra_soat = bool(lam_ra_soat and (chatgpt_web.van_ban_san_sang() or chat_web.enabled()) and len(texts) > BATCH)
+    theo_ai: dict = {}
     out, failed, degraded, error, web_down = _draft(
         texts, target, genre, note, check, lambda text, f: progress(text, f * draft_share), video,
         da_co=da_luu.get("drafts"), ghi=(lambda ds: nho["ghi"](ds, None)) if nho is not None else None,
-        on_stable=None if se_ra_soat else on_stable)
+        on_stable=None if se_ra_soat else on_stable, theo_ai=theo_ai)
     polish = None
     # Trang chat đã bỏ giữa chừng thì không thử rà lại (mỗi lần lỗi có thể chờ nhiều phút); chạy lại sau khi trang chat ổn
     if se_ra_soat and not web_down:
@@ -503,4 +514,5 @@ def translate_series(texts: list, target: str, genre=None, note=None, check=_not
         draft_luu = list(out)
         out, polish = _polish(texts, out, target, genre, note, check, lambda text, f: progress(text, draft_share + f * (1 - draft_share)), video,
                               luu=da_luu.get("polish") if sach else None, ghi=(lambda st: nho["ghi"](draft_luu, st)) if sach else None, on_stable=on_stable)
-    return {"texts": out, "failed": failed, "degraded": degraded, "error": error, "polish": polish}
+    return {"texts": out, "failed": failed, "degraded": degraded, "error": error, "polish": polish, "theo_ai": theo_ai,
+            "dung_lai": len(da_luu.get("drafts") or [])}

@@ -407,3 +407,9 @@ Người dùng gửi ảnh khối "Đang dịch bằng" kèm "thêm claude deskt
 - **Model mặc định là Opus** (người dùng hỏi "dùng model sonnet hay là opus5.5 sẽ tốt nhất dịch văn bản và biên tập phụ đề" sau bảng so sánh trên; mình trả lời Opus và đặt `MODEL_MAC_DINH = "opus"`). Muốn nhanh / tiết kiệm hạn mức hơn thì `PUT /api/translate/claude {"model": "sonnet"}`.
 - **Không dùng Fable (người dùng dặn "lưu ý khong sử dụng Fable", 26/11/2026, sau khi xem bảng so sánh):** `MODEL_HOP_LE` không có `fable`, chọn Fable thì 400. Đừng thêm lại khi chưa hỏi.
 - **How to apply:** đổi model / ngưỡng bằng `PUT /api/translate/claude {model, nguong}`. Thêm việc AI mới có chuỗi AI thì đặt `claude` đầu và xét `getattr(e, "het_luot", False)`. Test chạm chuỗi dịch phải vá `claude_code.CONFIG_FILE` vào thư mục tạm (mặc định TẮT nên không gọi CLI thật).
+
+### Hiện AI nào đang / đã dịch (27/11/2026)
+
+Người dùng gửi ảnh thẻ "Dịch nội dung và biên tập phụ đề" ở trang Kết quả (chỉ có "đang dịch nháp 1000/1290 dòng"), hỏi "hiển thị thêm dịch bằng AI nào".
+- **Đã làm:** `dich_dai._thu_lan_luot` trả thêm mã AI đã dịch được; `_draft` báo "đang dịch nháp X/N dòng bằng <AI>" (trước khi gửi lô: AI đầu chuỗi; sau lô: AI THẬT SỰ đã dịch, "AI qua API key" khi rơi về `translate_texts`) và đếm `theo_ai` {tên: số dòng}; `translate_series` trả thêm `theo_ai`, `dung_lai`. `long_tieng`: trường `by` của kết quả lấy theo AI thật ("Claude", hoặc "Claude 1000 dòng, ChatGPT 290 dòng"; trước là AI đứng đầu lúc bắt đầu dù giữa chừng đã đổi) và thêm giai đoạn cuối "đã dịch xong bằng <AI>". Chữ tiến độ đổi theo AI nên mỗi AI là một giai đoạn nhỏ riêng (khoá giai đoạn bỏ số, giữ tên AI).
+- **Chưa làm:** đường dịch từng lô (lời ngắn, API key) vẫn ghi theo `report.engine` như cũ. Test: `tests/ai/test_dich_bang_ai_nao.py`.
