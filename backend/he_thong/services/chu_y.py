@@ -50,8 +50,11 @@ def _xu_ly_muc(cac_muc: list) -> list:
                                   "flow.html", "Mở Quy trình"))
     muc_tam_dung = [muc for muc in muc_nguon if (muc.get("flow") or {}).get("status") == "paused"]
     for muc in muc_tam_dung[:MUC_HIEN_RIENG]:
-        ket_qua.append(_muc_chu_y("paused:" + muc["id"], CANH_BAO, "Video đang tạm dừng: " + (muc.get("title") or "(không có tiêu đề)"),
-                                  "Chờ bạn duyệt hoặc bấm tiếp tục.", _mo_muc_kho(muc["id"]), "Mở video"))
+        bi_cat = bool((muc.get("flow") or {}).get("cat"))
+        ket_qua.append(_muc_chu_y("paused:" + muc["id"], CANH_BAO,
+                                  ("Video bị cắt ngang khi server khởi động lại: " if bi_cat else "Video đang tạm dừng: ") + (muc.get("title") or "(không có tiêu đề)"),
+                                  "Lần chạy tới của quy trình sẽ tự làm tiếp phần còn lại (hoặc bấm Chạy tiếp ngay)." if bi_cat else "Chờ bạn duyệt hoặc bấm tiếp tục.",
+                                  _mo_muc_kho(muc["id"]), "Mở video"))
     if len(muc_tam_dung) > MUC_HIEN_RIENG:
         ket_qua.append(_muc_chu_y("paused:more", CANH_BAO, f"Còn {len(muc_tam_dung) - MUC_HIEN_RIENG} video tạm dừng nữa", "", "flow.html", "Mở Quy trình"))
     # Thành phẩm gửi Studio lỗi: tự gửi lại tối đa AUTO_MAX_RETRIES lần, hết lượt mới cần người

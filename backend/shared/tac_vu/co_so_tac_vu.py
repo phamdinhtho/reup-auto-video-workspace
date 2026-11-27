@@ -250,6 +250,16 @@ def _thong_tin_tac_vu_cong_khai(tac_vu: dict) -> dict:
             "can_resume": _co_the_tiep_tuc(tac_vu)}
 
 
+# Chữ tiến độ của tác vụ lồng tiếng bị server khởi động lại cắt ngang (`_nap_cac_tac_vu`): nhờ nó mà quy trình theo lịch phân biệt "bị cắt ngang" (tự làm tiếp,
+# người dùng chốt 27/11/2026) với tạm dừng do người dùng bấm (giữ nguyên chờ người dùng).
+DUNG_KHI_KHOI_DONG = "Server đã khởi động lại, có thể chạy tiếp"
+
+
+def bi_cat_khi_khoi_dong(tac_vu: dict | None) -> bool:
+    """Tác vụ đang tạm dừng VÌ server khởi động lại giữa chừng (không phải người dùng bấm tạm dừng)."""
+    return bool(tac_vu) and tac_vu.get("status") == "paused" and tac_vu.get("stage") == DUNG_KHI_KHOI_DONG
+
+
 def _co_the_tiep_tuc(tac_vu: dict) -> bool:
     """Tác vụ lồng tiếng dừng giữa chừng (tạm dừng, huỷ, lỗi) mà đã có lời gốc thì chạy tiếp được."""
     r = tac_vu.get("resume") or {}
@@ -314,7 +324,7 @@ def _nap_cac_tac_vu() -> None:
                 continue
             if tac_vu["status"] in ("queued", "running"):
                 if (tac_vu.get("resume") or {}).get("cues"):
-                    tac_vu.update(status="paused", error=None, stage="Server đã khởi động lại, có thể chạy tiếp")
+                    tac_vu.update(status="paused", error=None, stage=DUNG_KHI_KHOI_DONG)
                 else:
                     tac_vu.update(status="error", error="Server đã khởi động lại khi tác vụ đang chạy. Các ngôn ngữ đã xong vẫn tải được.")
                 _luu_tac_vu(tac_vu)

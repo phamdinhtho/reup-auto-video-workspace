@@ -38,6 +38,8 @@ def thong_ke() -> dict:
     thanh_pham = [m for m in muc if m.get("product") and not mat[id(m)]]
     return {
         "luu_tru": {"video_goc": len(co_file), "chua_xu_ly": sum(1 for s in flow if s in (None, "error"))},
-        "xu_ly": {"dang_xu_ly": flow.count("running") + flow.count("paused"), "da_xong": flow.count("done"), "loi": flow.count("error"), "thanh_pham": len(thanh_pham)},
+        # `dang_xu_ly` chỉ đếm video ĐANG CHẠY; tạm dừng đếm riêng (27/11/2026: gộp hai thứ làm thanh trên ghi "Đang xử lý 1" mà không gì chạy)
+        "xu_ly": {"dang_xu_ly": flow.count("running"), "tam_dung": flow.count("paused"), "da_xong": flow.count("done"), "loi": flow.count("error"),
+                  "thanh_pham": len(thanh_pham)},
         "studio": {"cho_dang": sum(1 for m in thanh_pham if not m.get("completed")), "hoan_thanh": sum(1 for m in thanh_pham if m.get("completed"))},
     }

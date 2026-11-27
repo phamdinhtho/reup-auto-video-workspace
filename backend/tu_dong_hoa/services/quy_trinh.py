@@ -273,9 +273,13 @@ def _crawl_profiles(wf: dict) -> list:
 
 
 def _eligible(flow: dict | None) -> bool:
-    """Video 'chưa xử lý thành công': chưa có dấu, hoặc dấu lỗi mà chưa thử quá MAX_ATTEMPTS lần.
-    Đang chạy, tạm dừng và đã xong thì không lấy."""
-    return flow is None or (flow["status"] == "error" and (flow.get("attempts") or 0) < MAX_ATTEMPTS)
+    """Video 'chưa xử lý thành công': chưa có dấu, hoặc dấu lỗi mà chưa thử quá MAX_ATTEMPTS lần, hoặc (27/11/2026, người dùng chốt "quy trình tự
+    làm tiếp") tạm dừng VÌ server khởi động lại giữa chừng (`flow.cat`) mà chưa thử quá MAX_ATTEMPTS lần: `_process_item` chạy tiếp tác vụ cũ.
+    Đang chạy, đã xong và tạm dừng do người dùng bấm thì không lấy."""
+    if flow is None:
+        return True
+    con_luot = (flow.get("attempts") or 0) < MAX_ATTEMPTS
+    return con_luot and (flow["status"] == "error" or (flow["status"] == "paused" and bool(flow.get("cat"))))
 
 
 def _snapshot() -> list:
@@ -1895,16 +1899,22 @@ def _cong_doan_cua_giai_doan(chu: str, truoc: str | None) -> str:
 def _chia_buoc_ngon_ngu(b: dict) -> list:
     """Bước `lang:<mã>` (dịch rồi đọc giọng một ngôn ngữ) thành các bước con theo công đoạn: [(mã công đoạn, bước con)]. Có giai đoạn nhỏ thì tách thành
     "Dịch: <ngôn ngữ>" (công đoạn translate) và "Đọc giọng: <ngôn ngữ>" (công đoạn voice), mỗi bước kèm giai đoạn của nó và thời gian riêng; nhờ vậy công
-    đoạn Dịch cũng có thời gian. Không có giai đoạn nào (bản ghi cũ, hoặc chưa bắt đầu) thì giữ nguyên là MỘT bước của công đoạn voice."""
+    đoạn Dịch cũng có thời gian. Không có giai đoạn nào (bản ghi cũ, hoặc chưa bắt đầu) thì giữ nguyên là MỘT bước của công đoạn voice; riêng bước ĐÃ XONG
+    (tác vụ chạy tiếp sau khi bị cắt ngang: ngôn ngữ xong từ trước nên không còn giai đoạn) thì thêm bước "Dịch: <ngôn ngữ>" xong, không có thời gian, để trang
+    Kết quả không ghi Dịch "Chờ" trong khi Lồng tiếng đã "Xong" (27/11/2026)."""
     gd = [p for p in (b.get("phases") or []) if isinstance(p, dict)]
+    ngon_ngu = str(b.get("name") or "").split(": ", 1)[-1]
     if not gd:
-        return [("voice", b)]
+        if b.get("status") != "done":
+            return [("voice", b)]
+        dich = {"key": f"{b.get('key')}:translate", "name": f"Dịch: {ngon_ngu}", "status": "done", "percent": 100,
+                "detail": f"Đã dịch xong, gộp trong bước «{b.get('name') or ngon_ngu}»", "phases": [], "started": None, "seconds": None}
+        return [("translate", dich), ("voice", b)]
     nhom: dict = {"translate": [], "voice": []}
     truoc = None
     for p in gd:
         truoc = _cong_doan_cua_giai_doan(p.get("text") or "", truoc)
         nhom[truoc].append(p)
-    ngon_ngu = str(b.get("name") or "").split(": ", 1)[-1]
     bay_gio = time.time()
     out = []
     for dich, tien_to in (("translate", "Dịch"), ("voice", "Đọc giọng")):
@@ -1982,8 +1992,9 @@ def tien_do_truc_tiep(item: dict) -> dict | None:
 _AFTER_TRANSLATE = ("render", "edit", "qc")
 
 
-def _mark_job_result(item_id: str, opts: WorkflowOptions, job: dict, truoc: list | None = None) -> None:
-    """Ghi các công đoạn mà tác vụ lồng tiếng đã làm xong hay làm hỏng. `truoc` = các bước con đã ghi trước khi có tác vụ (lấy lời gốc)."""
+def _mark_job_result(item_id: str, opts: WorkflowOptions, job: dict, truoc: list | None = None, giu_loi_goc: bool = False) -> None:
+    """Ghi các công đoạn mà tác vụ lồng tiếng đã làm xong hay làm hỏng. `truoc` = các bước con đã ghi trước khi có tác vụ (lấy lời gốc).
+    `giu_loi_goc`: công đoạn Lời gốc đã ghi xong từ trước (kèm các nguồn đã thử) thì không ghi lại bằng dòng "Dùng lời gốc có sẵn" của tác vụ."""
     jid = job.get("id")
     buoc = _buoc_theo_cong_doan(_gop_buoc_truoc(truoc, job.get("steps")))   # chi tiết từng bước con, lưu cùng bản ghi công đoạn (bền hơn tác vụ: tác vụ hết hạn sau 7 ngày)
     gio = _thoi_gian_theo_cong_doan(buoc)                        # thời gian từng công đoạn (trang Kết quả video cho biết công đoạn nào tốn thời gian)
@@ -1992,8 +2003,8 @@ def _mark_job_result(item_id: str, opts: WorkflowOptions, job: dict, truoc: list
         # Thời gian thật của tác vụ (dịch + đọc + dựng) để lần sau ước tính đúng
         uoc_tinh.ghi_lan_chay("job", (lib.get_item(item_id) or {}).get("duration"), time.time() - (job.get("created") or time.time()),
                       len(opts.langs or []) or 1)
-        _mark(item_id, opts, "success", ("transcript", "translate", "voice", "render", "qc") if buoc.get("transcript") else ("translate", "voice", "render", "qc"),
-              job_id=jid, steps_by=buoc, timing_by=gio, work_by=lam)
+        _mark(item_id, opts, "success", ("transcript", "translate", "voice", "render", "qc") if buoc.get("transcript") and not giu_loi_goc
+              else ("translate", "voice", "render", "qc"), job_id=jid, steps_by=buoc, timing_by=gio, work_by=lam)
         edit_error = (job.get("result") or {}).get("edit_error")
         if edit_error:                                           # chỉnh sửa tự động lỗi: thành phẩm giữ bản chưa chỉnh sửa
             _mark(item_id, opts, "failed", ("edit",), error=edit_error, job_id=jid, steps_by=buoc, timing_by=gio, work_by=lam)
@@ -2015,6 +2026,8 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         st["status"] = "skipped"
         return
     st["attempt"] = (flow["attempts"] if flow else 0) + 1
+    # Tác vụ cũ bị server khởi động lại cắt ngang: nhớ mã TRƯỚC khi ghi dấu "đang chạy" bên dưới (dấu mới không còn mã tác vụ) để chạy tiếp, giữ phần đã làm
+    jid_bi_cat = flow["job_id"] if flow and flow["status"] == "paused" and flow.get("cat") else None
     if opts.mode == "original":
         lib.set_flow(item["id"], "running", langs=[], by=name, attempts=st["attempt"])
         st.update(status="running", stage="Đang lưu video gốc làm thành phẩm...")
@@ -2041,7 +2054,11 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         st["stage"] = "Đang bắt đầu lồng tiếng..."
         title_som, moi_som = _ten_thanh_pham(req.meta or {}, fresh)
         _bat_dau_anh_bia_som(fresh, opts, title_som if moi_som else None, run)    # đã biết tên: ảnh bìa mới chạy song song với dịch lời / lồng tiếng / dựng
-        jid = create_dub_job(req, by=name)
+        jid = long_tieng.chay_tiep_neu_bi_cat(jid_bi_cat, req, by=name) if jid_bi_cat else None
+        if jid:
+            st["stage"] = "Đang chạy tiếp tác vụ bị cắt ngang khi server khởi động lại..."
+        else:
+            jid = create_dub_job(req, by=name)
     except Exception as e:
         if run["cancel"]:                                        # huỷ giữa lúc nhận dạng: không tính là lỗi của video
             lib.set_flow(item["id"], None)
@@ -2247,6 +2264,21 @@ def _bu_bia(item: dict, chua_dang: list, opts: WorkflowOptions, st: dict) -> Non
         st.update(status="error", error=_error_text(e)[:300] or "Không bù được ảnh bìa")
 
 
+def _ghi_cong_doan_tu_tac_vu(item: dict, opts: WorkflowOptions, job: dict) -> None:
+    """Ghi công đoạn (Dịch, Lồng tiếng, Dựng, Kiểm tra, Chỉnh sửa) từ tác vụ lồng tiếng đã xong khi CHƯA ghi theo đúng tác vụ đó. Tác vụ được chạy tiếp
+    bằng tay (nút "Chạy tiếp", sau khi bị cắt ngang hay tạm dừng) không có quy trình nào chờ nó, nên trước đây xong rồi mà công đoạn vẫn "Chờ" (27/11/2026:
+    trang Kết quả ghi Dịch "Chờ" trong khi đã lồng tiếng xong), cổng Studio chặn và `_dat_lai_buoc_thieu` có thể làm lại từ Dịch (dựng lại cả video).
+    Chỉ là sổ ghi nhận: lỗi ở đây không được làm hỏng việc lưu thành phẩm đi sau."""
+    try:
+        da = item.get("stages") or {}
+        giong = da.get("voice") or {}
+        if giong.get("status") == "success" and giong.get("job_id") == job.get("id"):
+            return
+        _mark_job_result(item["id"], opts, job, giu_loi_goc=(da.get("transcript") or {}).get("status") == "success")
+    except Exception:
+        pass
+
+
 def _lam_not(item: dict, opts: WorkflowOptions, name: str, st: dict) -> None:
     """Làm nốt việc còn lại của video đã dựng xong mà chưa có thành phẩm, TRƯỚC khi lấy video mới: lưu thành phẩm từ tác vụ lồng tiếng còn file
     (không dựng lại). Quy trình chỉ xử lý video và lưu thành phẩm; đăng là việc của tầng Studio."""
@@ -2261,7 +2293,9 @@ def _lam_not(item: dict, opts: WorkflowOptions, name: str, st: dict) -> None:
         return
     st.update(status="running", stage="Đang lưu thành phẩm...")
     try:
-        _save_product(_job_con_video(fresh), fresh, name, st, opts)
+        job = _job_con_video(fresh)
+        _ghi_cong_doan_tu_tac_vu(fresh, opts, job)
+        _save_product(job, fresh, name, st, opts)
         if not st.get("product_id"):
             st.update(status="error", error=(st.get("note") or "Không lưu được thành phẩm").strip())
             return
@@ -2556,6 +2590,34 @@ def _watch_job(item_id: str, opts: WorkflowOptions, jid: str) -> None:
         time.sleep(2)
     if job is not None:
         _mark_job_result(item_id, opts, job)
+
+
+def theo_doi_chay_tiep(item_id: str, jid: str) -> bool:
+    """Nút "Chạy tiếp" tác vụ lồng tiếng của một video Kho (`POST /api/dub/jobs/{mã}/resume`): không có quy trình nào chờ tác vụ đó, nên ghi công đoạn
+    khi nó xong (`_ghi_cong_doan_tu_tac_vu`) theo quy trình ghi trên video (`flow.by`; tên đã lệch thì như trang Kết quả, `san_sang._tim_quy_trinh`).
+    Không tìm được quy trình (chạy tay) thì thôi. Trả True khi đã bắt đầu theo dõi. Lỗi chỉ bỏ qua: chỉ là sổ ghi nhận."""
+    try:
+        from backend.tang.services import san_sang
+        ten = ((lib.get_item(item_id) or {}).get("flow") or {}).get("by")
+        wf = san_sang._tim_quy_trinh(ten) if ten else None
+        if not wf:
+            return False
+        opts = WorkflowOptions(**wf["options"])
+    except Exception:
+        return False
+
+    def cho() -> None:
+        while True:
+            job = _cac_tac_vu.get(jid)
+            if job is None or job["status"] in ("done", "error", "paused"):
+                break
+            time.sleep(2)
+        item = lib.get_item(item_id)
+        if job is not None and item:
+            _ghi_cong_doan_tu_tac_vu(item, opts, job)
+
+    threading.Thread(target=cho, daemon=True, name=f"clipnest-watch-tiep-{jid}").start()
+    return True
 
 
 MANUAL_NAME = "Chạy tay"           # tên nhóm thành phẩm của video chạy tay (Kho: AutoReup / Thành phẩm: Chạy tay)

@@ -230,7 +230,7 @@ class BuocConTest(LibraryCase):
                                                {"key": "edit", "name": "Chỉnh sửa", "status": "done"}, {"key": "render", "name": "Dựng", "status": "done"},
                                                {"key": "lạ", "name": "bỏ"}])
         self.assertEqual({k: [b["name"] for b in v] for k, v in chia.items()},
-                         {"voice": ["Dịch và đọc"], "edit": ["Dò chữ", "Chỉnh sửa"], "render": ["Dựng"]})
+                         {"translate": ["Dịch: Dịch và đọc"], "voice": ["Dịch và đọc"], "edit": ["Dò chữ", "Chỉnh sửa"], "render": ["Dựng"]})
         quy_trinh._mark("a1", WorkflowOptions(langs=["vi"]), "success", ("voice", "render"), steps_by=chia)
         st = lib.get_item("a1")["stages"]
         self.assertEqual(st["voice"]["steps"][0]["name"], "Dịch và đọc")
@@ -407,6 +407,11 @@ class GiaiDoanNhoTest(unittest.TestCase):
         # không có giai đoạn (bản ghi cũ, hoặc ngôn ngữ chưa bắt đầu): giữ nguyên là MỘT bước của công đoạn voice
         cu = quy_trinh._buoc_theo_cong_doan([{"key": "lang:vi", "name": "Dịch và đọc: Tiếng Việt", "status": "pending"}])
         self.assertEqual(list(cu), ["voice"])
+        # ĐÃ XONG mà không có giai đoạn (tác vụ chạy tiếp sau khi bị cắt ngang, 27/11/2026): Dịch cũng xong, không có thời gian
+        xong = quy_trinh._buoc_theo_cong_doan([{"key": "lang:vi", "name": "Dịch và đọc: Tiếng Việt", "status": "done", "started": 1000.0, "seconds": 30.0}])
+        self.assertEqual([(b["name"], b["status"]) for b in xong["translate"]], [("Dịch: Tiếng Việt", "done")])
+        self.assertEqual(xong["voice"][0]["name"], "Dịch và đọc: Tiếng Việt")
+        self.assertNotIn("translate", quy_trinh._thoi_gian_theo_cong_doan(xong), "không đoán thời gian của Dịch")
 
 
 class TienDoTrucTiepTest(LibraryCase):

@@ -1384,7 +1384,7 @@ def _public_flow(item: dict) -> dict | None:
         return None                              # không có dấu = chưa qua quy trình
     return {"status": f["status"], "job_id": f.get("job_id"), "langs": f.get("langs") or [],
             "error": f.get("error"), "at": f.get("at"), "by": f.get("by"), "attempts": f.get("attempts") or 0,
-            "title_vi": f.get("title_vi")}
+            "title_vi": f.get("title_vi"), "cat": bool(f.get("cat"))}
 
 
 TITLE_VI_MAX = 300
@@ -1392,12 +1392,13 @@ TITLE_VI_MAX = 300
 
 def set_flow(item_id: str, status: str | None, job_id: str | None = None, langs: list | None = None,
              error: str | None = None, only_job: str | None = None, by: str | None = None, attempts: int | None = None,
-             title_vi: str | None = None) -> bool:
+             title_vi: str | None = None, cat: bool = False) -> bool:
     """Đánh dấu một mục đang/đã qua quy trình lồng tiếng (status None = xoá dấu, coi như chưa xử lý).
     only_job: chỉ ghi khi dấu hiện tại thuộc đúng tác vụ đó, để tác vụ cũ kết thúc không đè lên tác vụ mới hơn.
     by: tên quy trình theo lịch đã chạy video này (None = chạy tay; giữ nguyên khi chỉ đổi trạng thái của cùng tác vụ).
     attempts: số lần quy trình theo lịch đã thử video này (None = giữ số cũ; xoá dấu thì về 0).
     title_vi: tên tiếng Việt của video (do bước dịch tên tạo ra) để danh sách hiện thay tên gốc; None = giữ tên cũ của cùng tác vụ.
+    cat: tác vụ bị server khởi động lại cắt ngang (`co_so_tac_vu.bi_cat_khi_khoi_dong`): quy trình theo lịch coi là việc cần làm tiếp.
     Dấu nằm trong chỉ mục nên còn nguyên sau khi tác vụ hết hạn; bước chạy tự động sau này chọn mục chưa có dấu."""
     if not LIBRARY_ENABLED:
         return False
@@ -1434,6 +1435,8 @@ def set_flow(item_id: str, status: str | None, job_id: str | None = None, langs:
             title = " ".join(str(title_vi or "").split())[:TITLE_VI_MAX]
             if title:
                 item["flow"]["title_vi"] = title
+            if cat:                              # tạm dừng vì server khởi động lại giữa chừng: quy trình theo lịch tự làm tiếp (quy_trinh._eligible)
+                item["flow"]["cat"] = True
         _save_index(items)
     return True
 

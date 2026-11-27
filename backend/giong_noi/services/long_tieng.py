@@ -28,7 +28,7 @@ from backend.kho_video.services import kho
 from backend.giong_noi.services import cam_xuc, giong_vieneu
 from fastapi import HTTPException
 
-from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _tac_vu_moi, _xoa_tac_vu, _yeu_cau_bien_tap, _giai_nguon, _luu_tac_vu, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _chay_tien_trinh, _thoi_gian_srt, tom_tat_loi_ffmpeg
+from backend.shared.tac_vu.co_so_tac_vu import bi_cat_khi_khoi_dong, _co_the_tiep_tuc, _kiem_tra_huy, _cac_tac_vu, _khoa_bien_tap, _cac_tep_tai_len, _tac_vu_moi, _xoa_tac_vu, _yeu_cau_bien_tap, _giai_nguon, _luu_tac_vu, _lay_bo_loc_ffmpeg, _tuy_chon_dau_vao_ffmpeg, _do_file, _chay_tien_trinh, _thoi_gian_srt, tom_tat_loi_ffmpeg
 from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP, FFMPEG
 from backend.database.luu_tru import tao_ma_moi
 from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _stt_api_configured, _transcribe, _whisper_model_path
@@ -2285,7 +2285,7 @@ def _sync_library_flow(item_id: str, jid: str, langs: list) -> None:
     elif job is not None and job["status"] == "error" and job.get("error") != "Đã huỷ":
         status, error = "error", job.get("error")
     kho.set_flow(item_id, status, job_id=jid, langs=langs, error=error, only_job=jid,
-                 title_vi=_title_vi(job) if status in ("done", "paused") else None)
+                 title_vi=_title_vi(job) if status in ("done", "paused") else None, cat=bi_cat_khi_khoi_dong(job))
 
 
 RENDER_VERSION = 1          # tăng khi đổi cách dựng video/chỉnh sửa để bản đã lưu theo cách cũ tự không khớp
@@ -2375,6 +2375,50 @@ def reusable_job(item_id: str, req: DubJob) -> str | None:
     return job["id"]
 
 
+def chay_tiep_tac_vu(jid: str, video, audio, by: str | None = None) -> str:
+    """Chạy tiếp một tác vụ lồng tiếng đã dừng (tạm dừng, lỗi, bị server khởi động lại cắt ngang): bỏ qua nhận dạng giọng nói và các ngôn ngữ đã xong.
+    Dùng chung cho nút "Chạy tiếp" (`POST /api/dub/jobs/{mã}/resume`) và quy trình theo lịch (`chay_tiep_neu_bi_cat`). Lỗi là HTTPException."""
+    _yeu_cau_bien_tap()
+    if not _tts_installed():
+        raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
+    tac_vu = _cac_tac_vu.get(jid)
+    if not tac_vu or tac_vu.get("kind") != "dub":
+        raise HTTPException(404, "Không tìm thấy tác vụ")
+    if not _co_the_tiep_tuc(tac_vu):
+        raise HTTPException(400, "Tác vụ này không chạy tiếp được (chưa có lời gốc hoặc đã xong)")
+    v, a = _giai_nguon(video), _giai_nguon(audio)
+    if not v and not a:
+        raise HTTPException(400, "Chưa chọn nguồn")
+    luu = tac_vu["resume"]
+    req = DubJob(**{**luu["req"], "cues": luu["cues"], "src_lang": luu.get("src_lang"), "video": video, "audio": audio, "meta": tac_vu.get("meta")})
+    music = _giai_nguon(req.music)
+    tac_vu.update(status="queued", error=None, cancel=False, pause=False, purge=False, stage="Đang chờ đến lượt...")
+    tac_vu.pop("proc", None)
+    _luu_tac_vu(tac_vu)
+    start_dub_thread(jid, req, v, a, True, music, by)
+    return jid
+
+
+def chay_tiep_neu_bi_cat(jid: str | None, req: DubJob, by: str | None = None) -> str | None:
+    """Quy trình theo lịch tới lượt một video có tác vụ bị server khởi động lại cắt ngang (người dùng chốt 27/11/2026: "quy trình tự làm tiếp"):
+    nếu yêu cầu mới GIỐNG HỆT yêu cầu cũ (mọi tuỳ chọn và lời gốc) thì chạy tiếp tác vụ cũ, giữ phần đã làm; trả mã tác vụ. Khác (đã đổi tuỳ chọn,
+    lời gốc) hoặc không chạy tiếp được thì None để người gọi tạo tác vụ mới như thường."""
+    job = _cac_tac_vu.get(jid) if jid else None
+    if not bi_cat_khi_khoi_dong(job) or not _co_the_tiep_tuc(job):
+        return None
+    luu = job.get("resume") or {}
+    try:
+        truoc = dict(luu.get("req") or {})
+        truoc.setdefault("emotion", False)
+        moi = req.model_dump(exclude={"video", "audio", "cues", "meta"})
+        moi["emotion"] = True                      # create_dub_job luôn bật giọng biểu cảm: so như tác vụ sẽ được tạo
+        if _chuan_hoa(truoc) != _chuan_hoa(moi) or not req.cues or _chuan_hoa(_cues_chuan(luu.get("cues") or [])) != _chuan_hoa(_cues_chuan(req.cues)):
+            return None
+    except (TypeError, ValueError, IndexError):
+        return None
+    return chay_tiep_tac_vu(jid, req.video, req.audio, by)
+
+
 def create_dub_job(req: DubJob, by: str | None = None) -> str:
     """Kiểm tra yêu cầu, tạo tác vụ lồng tiếng và chạy ở luồng nền; trả mã tác vụ, lỗi là HTTPException.
     Dùng chung cho POST /api/dub/jobs và quy trình theo lịch (by = tên quy trình, ghi vào dấu của mục Kho)."""
@@ -2440,6 +2484,11 @@ def reconcile_library_flow() -> None:
                 continue
             job = _cac_tac_vu.get(f["job_id"])
             if job is None or job["status"] not in ("queued", "running"):
+                _sync_library_flow(item["id"], f["job_id"], f.get("langs") or [])
+        # Dấu "tạm dừng" ghi TRƯỚC khi có cờ `cat` (27/11/2026) của tác vụ bị server khởi động lại cắt ngang: gắn cờ để quy trình theo lịch tự làm tiếp
+        for item in kho.list_items():
+            f = item.get("flow") or {}
+            if f.get("status") == "paused" and f.get("job_id") and not f.get("cat") and bi_cat_khi_khoi_dong(_cac_tac_vu.get(f["job_id"])):
                 _sync_library_flow(item["id"], f["job_id"], f.get("langs") or [])
         # Mục đã xử lý từ trước khi có `title_vi`: lấy tên từ tác vụ còn lưu (tác vụ hết hạn thì không bù được)
         rows = []

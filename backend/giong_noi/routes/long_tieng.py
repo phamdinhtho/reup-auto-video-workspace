@@ -8,9 +8,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 
 from backend.giong_noi.models.long_tieng import DocThuVanBan, DubJob, DubResume
-from backend.giong_noi.services.long_tieng import DUB_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _synthesize_sample, _tts_installed, _voice_ok, create_dub_job, start_dub_thread
+from backend.giong_noi.services.long_tieng import DUB_LANGS, DUB_RATE_LIMIT, DUB_SAMPLES, _list_voices, _pick_voice, _synthesize_sample, _tts_installed, _voice_ok, chay_tiep_tac_vu, create_dub_job
 from backend.giong_noi.services import doc_thu
-from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu, _co_the_tiep_tuc, _xoa_tac_vu, _yeu_cau_bien_tap, _luu_tac_vu, _giai_nguon, _dang_ky_tep_ket_qua
+from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu, _co_the_tiep_tuc, _xoa_tac_vu, _yeu_cau_bien_tap, _dang_ky_tep_ket_qua
 from backend.shared.constants.cau_hinh import CO_BIEN_TAP
 from backend.giong_noi.services import giong_vieneu
 from backend.kho_video.services import ban_xem_h264 as ban_xem
@@ -204,25 +204,10 @@ async def tam_dung_tac_vu_long_tieng(ma_tac_vu: str):
 
 @bo_dinh_tuyen.post("/api/dub/jobs/{ma_tac_vu}/resume")
 async def chay_tiep_tac_vu_long_tieng(ma_tac_vu: str, yeu_cau: DubResume):
-    """Chạy tiếp tác vụ đã dừng: bỏ qua nhận dạng giọng nói và các ngôn ngữ đã xong."""
-    _yeu_cau_bien_tap()
-    if not _tts_installed():
-        raise HTTPException(503, "Chưa cài edge-tts. Chạy: pip install -r requirements-local.txt")
-    tac_vu = _cac_tac_vu.get(ma_tac_vu)
-    if not tac_vu or tac_vu.get("kind") != "dub":
-        raise HTTPException(404, "Không tìm thấy tác vụ")
-    if not _co_the_tiep_tuc(tac_vu):
-        raise HTTPException(400, "Tác vụ này không chạy tiếp được (chưa có lời gốc hoặc đã xong)")
-    nguon_video = _giai_nguon(yeu_cau.video)
-    nguon_am_thanh = _giai_nguon(yeu_cau.audio)
-    if not nguon_video and not nguon_am_thanh:
-        raise HTTPException(400, "Chưa chọn nguồn")
-    du_lieu_da_luu = tac_vu["resume"]
-    yeu_cau_long_tieng = DubJob(**{**du_lieu_da_luu["req"], "cues": du_lieu_da_luu["cues"], "src_lang": du_lieu_da_luu.get("src_lang"),
-                                  "video": yeu_cau.video, "audio": yeu_cau.audio, "meta": tac_vu.get("meta")})
-    nguon_nhac = _giai_nguon(yeu_cau_long_tieng.music)
-    tac_vu.update(status="queued", error=None, cancel=False, pause=False, purge=False, stage="Đang chờ đến lượt...")
-    tac_vu.pop("proc", None)
-    _luu_tac_vu(tac_vu)
-    start_dub_thread(ma_tac_vu, yeu_cau_long_tieng, nguon_video, nguon_am_thanh, True, nguon_nhac)
-    return {"id": ma_tac_vu}
+    """Chạy tiếp tác vụ đã dừng: bỏ qua nhận dạng giọng nói và các ngôn ngữ đã xong (`long_tieng.chay_tiep_tac_vu`, dùng chung với quy trình theo lịch)."""
+    jid = chay_tiep_tac_vu(ma_tac_vu, yeu_cau.video, yeu_cau.audio)
+    if yeu_cau.video and yeu_cau.video.kind == "library" and yeu_cau.video.ref:
+        # Không có quy trình nào chờ tác vụ chạy tiếp bằng tay: ghi công đoạn (Dịch, Lồng tiếng, Dựng...) khi nó xong, để trang Kết quả không còn "Chờ"
+        from backend.tu_dong_hoa.services import quy_trinh
+        quy_trinh.theo_doi_chay_tiep(yeu_cau.video.ref, jid)
+    return {"id": jid}
