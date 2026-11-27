@@ -336,6 +336,21 @@ def _thanh_pham_chua_dang(products: list) -> list:
     return [p for p in products if not (p.get("completed") or p.get("archived") or p.get("excluded") or p.get("publish"))]
 
 
+def _la_lam_lai(item: dict, pm: dict) -> bool:
+    """Video gốc chờ xử lý mà ĐÃ có thành phẩm chưa đăng: bị đặt lại để làm lại công đoạn thiếu (`_dat_lai_buoc_thieu`, nút "Làm lại từ bước này") hoặc
+    lỗi giữa lần làm lại. Xử lý nó THAY thành phẩm cũ (`add_product(thay_ban_cu=True)`), không thêm thành phẩm mới."""
+    return bool(_thanh_pham_chua_dang(pm.get(item["id"]) or []))
+
+
+def _uu_tien_lam_lai(todo: list, pm: dict | None = None) -> list:
+    """Video làm lại (`_la_lam_lai`) đứng TRƯỚC video mới, giữ thứ tự cũ trong từng nhóm: thành phẩm của nó đang kẹt ngoài hàng chờ Studio cho tới đúng lần
+    xử lý này (27/11/2026: 5 thành phẩm của một quy trình `limit` 1 xếp sau 9 video mới, lại bị giới hạn tồn Kho chặn hẳn)."""
+    pm = _product_map() if pm is None else pm
+    lai = [i for i in todo if _la_lam_lai(i, pm)]
+    ma_lai = {i["id"] for i in lai}
+    return lai + [i for i in todo if i["id"] not in ma_lai]
+
+
 def _buoc_thieu(item: dict, opts: WorkflowOptions) -> list:
     """Khoá các công đoạn ÁP DỤNG của quy trình mà video gốc chưa đạt (chưa làm, cần làm lại hoặc lỗi), theo thứ tự công đoạn. Bỏ `publish` (đăng là việc
     của tầng Studio). Cùng cách tính với cổng vào hàng chờ Studio (`tang/services/san_sang.py`), nên rỗng = cổng không còn chặn vì thiếu công đoạn."""
@@ -2430,17 +2445,26 @@ def _public_run(r: dict) -> dict:
 def _cat_theo_gioi_han_kho(todo: list, run: dict) -> list:
     """Lần chạy TỰ ĐỘNG chỉ xử lý video MỚI cho vừa giới hạn thành phẩm chờ đăng của cả Kho (`tang.services.gioi_han_kho`, 26/11/2026:
     người dùng muốn đỡ tốn ổ cứng). Đã đủ thì không xử lý video mới nào và ghi `note` + `gioi_han` (lần chạy được ghi vào lịch sử để biết vì sao
-    không chạy). Lỗi khi đếm chỉ bỏ qua giới hạn, không chặn việc xử lý."""
+    không chạy). Video LÀM LẠI (`_la_lam_lai`) không bị cắt: nó thay thành phẩm đang chờ chứ không thêm, và chính thành phẩm kẹt đó đang làm đầy
+    giới hạn (trước 27/11/2026 bị cắt như video mới nên kẹt vĩnh viễn). Lỗi khi đếm chỉ bỏ qua giới hạn, không chặn việc xử lý."""
     try:
         from backend.tang.services import gioi_han_kho
         con = gioi_han_kho.con_duoc_xu_ly()
-        if con is None or con >= len(todo):
+        if con is None:
+            return todo
+        pm = _product_map()
+        lai = {i["id"] for i in todo if _la_lam_lai(i, pm)}
+        moi = [i for i in todo if i["id"] not in lai]
+        if con >= len(moi):
             return todo
         n = gioi_han_kho.doc()["cho_dang"]
         run["gioi_han"] = True
         run["note"] = (f"Cả Kho đã có từ {n} thành phẩm chờ đăng: không xử lý video mới cho tới khi đăng bớt (giới hạn để đỡ tốn ổ cứng)." if con <= 0
                        else f"Chỉ xử lý {con} video mới cho vừa giới hạn {n} thành phẩm chờ đăng của cả Kho.")
-        return todo[:con]
+        if lai:
+            run["note"] += f" Vẫn làm lại {len(lai)} video để thay thành phẩm đang chờ (không làm tăng số thành phẩm)."
+        giu = lai | {i["id"] for i in moi[:max(0, con)]}
+        return [i for i in todo if i["id"] in giu]
     except Exception:
         return todo
 
@@ -2471,7 +2495,7 @@ def _run(wf: dict, run: dict) -> None:
                 except Exception as e:                           # chỉ là bù thêm: lỗi không được chặn việc xử lý video bình thường
                     run["note"] = f"Không kiểm được công đoạn thiếu của thành phẩm: {_error_text(e)[:100]}"
             finishing = [] if run["cancel"] else _can_lam_not(sources, profiles, opts, wf["id"])[:limit]
-            todo = [] if run["cancel"] else _eligible_items(sources, profiles, wf["id"])[: max(0, limit - len(finishing))]
+            todo = [] if run["cancel"] else _uu_tien_lam_lai(_eligible_items(sources, profiles, wf["id"]))[: max(0, limit - len(finishing))]
             if run["trigger"] == "auto" and todo:
                 todo = _cat_theo_gioi_han_kho(todo, run)
         run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",
@@ -2916,8 +2940,10 @@ def _public(w: dict, snap: list) -> dict:
     profiles = _crawl_profiles(w)
     matched = [(i, pub) for i, pub in snap if _matches(i, sources, profiles, w["id"])]
     states = [(pub["flow"] or {}).get("status") for _, pub in matched]
-    eligible = [(i, pub) for i, pub in matched if _eligible(pub["flow"])]
     pm = _product_map()
+    eligible = [(i, pub) for i, pub in matched if _eligible(pub["flow"])]
+    lai = [t for t in eligible if _la_lam_lai(t[0], pm)]              # cùng thứ tự với `_run`: video làm lại trước video mới
+    eligible = lai + [t for t in eligible if not _la_lam_lai(t[0], pm)]
     # Dựng xong (flow done) mà chưa lưu được thành phẩm vào Kho: chưa tính là xong, gộp vào "đang xử lý"; lưu thành phẩm chạy trước video mới
     try:
         opts = WorkflowOptions(**(w.get("options") or {}))

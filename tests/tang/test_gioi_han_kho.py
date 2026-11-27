@@ -128,5 +128,47 @@ class XuLyTest(_CauHinhTam):
             self.assertEqual(len(quy_trinh._cat_theo_gioi_han_kho(list(self.TODO), {})), 3)
 
 
+class LamLaiKhongBiChanTest(_CauHinhTam):
+    """Vòng kẹt đã gặp 27/11/2026: 5 thành phẩm chưa đăng bị đặt lại để làm lại công đoạn thiếu, chính chúng làm đầy giới hạn "chờ đăng", rồi giới hạn
+    lại chặn lần làm lại (coi như video mới) nên không bao giờ thoát. Video làm lại thay thành phẩm cũ, không thêm, nên không bị giới hạn chặn và chạy trước."""
+
+    KHO = [{"id": "moi1"}, {"id": "lai1"}, {"id": "moi2"}, {"id": "lai2"},
+           {"id": "tp1", "product": {"source_id": "lai1"}}, {"id": "tp2", "product": {"source_id": "lai2"}},
+           {"id": "tp-da-dang", "product": {"source_id": "moi2"}, "completed": True}]     # thành phẩm đã Hoàn thành không biến video gốc thành "làm lại"
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(quy_trinh.lib, "list_items", lambda *a, **k: list(self.KHO))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def todo(self):
+        return [m for m in self.KHO if not m.get("product")]
+
+    def test_uu_tien_video_lam_lai(self):
+        self.assertEqual([m["id"] for m in quy_trinh._uu_tien_lam_lai(self.todo())], ["lai1", "lai2", "moi1", "moi2"])
+
+    def test_du_gioi_han_van_lam_lai(self):
+        self.dat(cho_dang=2)
+        run = {}
+        with mock.patch.object(gioi_han_kho, "dem_cho_dang", return_value=5):
+            todo = quy_trinh._cat_theo_gioi_han_kho(quy_trinh._uu_tien_lam_lai(self.todo()), run)
+        self.assertEqual([m["id"] for m in todo], ["lai1", "lai2"], "video mới bị chặn, video làm lại vẫn chạy")
+        self.assertIn("Vẫn làm lại 2 video", run["note"])
+
+    def test_con_cho_thi_lay_them_video_moi_sau_video_lam_lai(self):
+        self.dat(cho_dang=2)
+        with mock.patch.object(gioi_han_kho, "dem_cho_dang", return_value=1):
+            todo = quy_trinh._cat_theo_gioi_han_kho(quy_trinh._uu_tien_lam_lai(self.todo()), {})
+        self.assertEqual([m["id"] for m in todo], ["lai1", "lai2", "moi1"])
+
+    def test_chi_co_video_lam_lai_thi_khong_ghi_chu_gioi_han(self):
+        self.dat(cho_dang=2)
+        run = {}
+        with mock.patch.object(gioi_han_kho, "dem_cho_dang", return_value=5):
+            todo = quy_trinh._cat_theo_gioi_han_kho([{"id": "lai1"}], run)
+        self.assertEqual(([m["id"] for m in todo], run), (["lai1"], {}))
+
+
 if __name__ == "__main__":
     unittest.main()
