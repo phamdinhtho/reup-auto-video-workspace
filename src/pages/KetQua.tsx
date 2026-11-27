@@ -102,7 +102,8 @@ function DongVideo({ v, chon, onChon }: { v: KetQuaDong; chon: boolean; onChon: 
           {nh === "dang_xu_ly" ? <Xoay nho className="mt-1" /> : <Dot tone={n.tone} className="mt-[7px] size-1.5" />}
           <div className="line-clamp-2 text-[12.5px] leading-[18px] font-medium text-fg">{v.tieu_de}</div>
         </div>
-        <div className="mt-0.5 flex items-center gap-2 pl-3 text-[11.5px] text-subtle">
+        {/* dòng đang chọn nằm trên surface-3: --subtle chỉ đủ 4,5:1 tới surface-2 nên dùng --muted */}
+        <div className={cn("mt-0.5 flex items-center gap-2 pl-3 text-[11.5px]", chon ? "text-muted" : "text-subtle")}>
           <span className="truncate">{v.quy_trinh ?? "Chưa rõ quy trình"}</span>
           <span className="ml-auto shrink-0">{gio(v.luc)}</span>
         </div>
