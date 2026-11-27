@@ -69,3 +69,8 @@ Phát hiện khi chạy nó để kiểm việc khác: (1) `seed.py` đọc/ghi 
 Khi profile trang Kết quả video, mình chạy 4 script CHỈ ĐỌC với `DATA_DIR` thật (import `san_sang`, kéo theo `quy_trinh` → `chat_web` → `trinh_duyet_chung`). `trinh_duyet_chung` đăng ký `atexit` gọi `dong_het()` khi `bat()` đúng, mà `bat()` đọc cấu hình ở `DATA_DIR` thật, nên lúc mỗi script thoát nó gửi `Browser.close` tới trình duyệt chung THẬT của server (đúng lúc quy trình «Trẻ em» đang dịch bằng AI web; bước dịch vẫn xong nhưng có thể đã bị cắt cửa sổ rồi thử lại).
 - **Why:** bẫy đã ghi ở `ai-web-va-dich.md` cho script thử AI, nhưng nó áp dụng cho MỌI script import backend tới các module AI, kể cả script chỉ đọc số liệu.
 - **How to apply:** chạy script ngoài trên dữ liệu thật thì đặt `TRINH_DUYET_CHUNG=0` (làm `bat()` sai, `atexit` không làm gì), hoặc `atexit._clear()` ngay sau import. Dữ liệu tạm (`DATA_DIR` thư mục trống) thì không sao.
+
+## Gửi chữ có dấu tới API bằng curl trong Git Bash: dùng file, không để trên dòng lệnh (27/11/2026)
+
+Tạo việc lịch bằng `curl -d '{"ten":"Kiểm đăng nhập AI web"}'` lưu thành "Ki?m dang nh?p AI web": Windows đổi tham số dòng lệnh của `curl.exe` sang bảng mã ANSI (đổi "gần đúng": "đ" thành "d", chữ không có trong bảng thành "?"). Viết mã `ể` vào lệnh cũng không cứu được, vì lớp công cụ đã giải mã nó thành chữ thật trước khi tới bash.
+- **How to apply:** thân yêu cầu có chữ tiếng Việt thì ghi ra file UTF-8 (công cụ Write) rồi `curl --data-binary @file`, hoặc gửi bằng Python `urllib`. Sửa xong thì đọc lại bằng `encode('unicode_escape')` để chắc chắn.
