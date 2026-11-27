@@ -209,5 +209,21 @@ export function useThaoTac() {
     [chay],
   );
 
-  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, huyLuuKho, lamMoi, chay };
+  /** Thông báo của Windows khi "Cần chú ý" có mục mới: bật / tắt (không công khai gì, chỉ hiện trên máy này). */
+  const batTatThongBao = useCallback(
+    (bat: boolean) => chay(() => put("/api/thong-bao", { bat }), bat ? "Đã bật thông báo của Windows" : "Đã tắt thông báo của Windows", ["thong-bao"]),
+    [chay],
+  );
+
+  /** Gửi một thông báo thử; server báo được hay không (PowerShell / Windows có thể chặn) chứ không ném lỗi, nên đọc `ok`. */
+  const guiThongBaoThu = useCallback(async () => {
+    try {
+      const r = await post<{ ok: boolean; loi: string }>("/api/thong-bao/thu");
+      toast(r.ok ? "Đã gửi thông báo thử: xem góc phải dưới màn hình" : `Không hiện được thông báo: ${r.loi}`, r.ok ? "ok" : "err");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "err");
+    }
+  }, [toast]);
+
+  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, huyLuuKho, batTatThongBao, guiThongBaoThu, lamMoi, chay };
 }

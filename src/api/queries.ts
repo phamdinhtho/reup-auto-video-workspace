@@ -20,6 +20,7 @@ import type {
   TacVuLuuKho,
   Tang,
   TangTongQuan,
+  ThongBaoWindows,
   TrangKho,
   TrinhDuyet,
 } from "./types";
@@ -43,6 +44,7 @@ export const khoa = {
   quyTrinhNhe: ["quy-trinh-nhe"] as const,
   kiemBaiDang: ["kiem-bai-dang"] as const,
   luuGanDay: ["luu-gan-day"] as const,
+  thongBao: ["thong-bao"] as const,
 };
 
 /** Tác vụ lưu vào Kho gần đây (tải tay, dán link, quét kênh, các phần của video nhiều phần): hỏi dày khi còn tác vụ đang chạy. */
@@ -153,6 +155,10 @@ export const useTrinhDuyet = () =>
   useQuery({ queryKey: khoa.trinhDuyet, queryFn: ({ signal }) => get<TrinhDuyet>("/api/browser", signal), refetchInterval: 15_000 });
 
 export const useCsdl = () => useQuery({ queryKey: khoa.csdl, queryFn: ({ signal }) => get<Csdl>("/api/csdl", signal), refetchInterval: 60_000 });
+
+/** Thông báo của Windows khi "Cần chú ý" có mục mới: công tắc và lần báo gần nhất. */
+export const useThongBao = () =>
+  useQuery({ queryKey: khoa.thongBao, queryFn: ({ signal }) => get<ThongBaoWindows>("/api/thong-bao", signal), refetchInterval: 60_000, retry: false });
 
 export const useNhatKyLoi = () =>
   useQuery({

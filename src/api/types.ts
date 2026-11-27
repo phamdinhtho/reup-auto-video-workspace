@@ -512,6 +512,15 @@ export interface Csdl {
   sao_luu?: { file: string; luc?: string | number; bytes?: number }[] | Record<string, unknown>;
   [k: string]: unknown;
 }
+/** GET /api/thong-bao: thông báo của Windows khi "Cần chú ý" có mục mới (27/11/2026). */
+export interface ThongBaoWindows {
+  bat: boolean;
+  tat_bang_bien: boolean;
+  ho_tro: boolean;
+  nhip: number;
+  dang_theo_doi: number;
+  lan_cuoi: { luc: number; tieu_de: string; so: number; ok: boolean; loi: string } | null;
+}
 export interface SuKienLoi {
   kind: string;
   at: number;

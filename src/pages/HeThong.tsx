@@ -1,13 +1,13 @@
 // AI & hệ thống: từng AI làm việc gì và có sẵn sàng không, máy và công cụ, trình duyệt dùng chung, cơ sở dữ liệu, lỗi gần đây.
 import type { ReactNode } from "react";
-import { Bot, Database, Globe, HardDriveDownload, ScrollText, ServerCog } from "lucide-react";
+import { Bell, Bot, Database, Globe, HardDriveDownload, ScrollText, ServerCog } from "lucide-react";
 import { Link } from "react-router";
 import { chuyenLienKet } from "@/lib/lien-ket";
-import { useCsdl, useLoiAiTomTat, useNhatKyLoi, useQuanTri, useTrinhDuyet } from "@/api/queries";
+import { useCsdl, useLoiAiTomTat, useNhatKyLoi, useQuanTri, useThongBao, useTrinhDuyet } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import { cn } from "@/lib/cn";
 import { dungLuong, gio, ngayGio, rutGon, so, tuongDoi } from "@/lib/format";
-import { Badge, Button, Card, CardHeader, Dot, Empty, PageHeader, SkeletonRows, Tag } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, Empty, PageHeader, SkeletonRows, Switch, Tag } from "@/components/ui/core";
 import { NHAN_AI, toneAi, toneHeThong } from "@/components/ui/tone";
 
 /** Link do server gợi ý (href kiểu "ai.html#..."): có trang React thì chuyển sang, không thì mở giao diện cũ. */
@@ -30,6 +30,7 @@ export function HeThong() {
   const csdl = useCsdl();
   const loi = useNhatKyLoi();
   const loiAi = useLoiAiTomTat();
+  const tb = useThongBao();
   const tt = useThaoTac();
   const ai = qt.data?.ai ?? [];
 
@@ -149,6 +150,49 @@ export function HeThong() {
               <p className="px-4 py-3 text-[12px] text-muted">
                 {qt.data?.he_thong.find((h) => h.ma === "csdl")?.chi_tiet ?? "Sao lưu tự động mỗi ngày, giữ 7 bản."}
               </p>
+            </Card>
+            <Card>
+              <CardHeader
+                icon={<Bell className="size-4" />}
+                title="Thông báo của Windows"
+                sub="Báo ngay trên máy khi «Cần chú ý» có lỗi hoặc cảnh báo mới; bấm vào thông báo để mở giao diện"
+                actions={
+                  tb.data ? (
+                    <Switch
+                      checked={tb.data.bat && !tb.data.tat_bang_bien}
+                      disabled={tb.data.tat_bang_bien || !tb.data.ho_tro}
+                      label="Bật thông báo của Windows"
+                      onChange={(v) => tt.batTatThongBao(v)}
+                    />
+                  ) : null
+                }
+              />
+              {tb.data ? (
+                <div className="space-y-2 px-4 py-3 text-[12px] text-muted">
+                  {!tb.data.ho_tro ? (
+                    <p>Máy chạy AutoReup không phải Windows nên không có thông báo.</p>
+                  ) : tb.data.tat_bang_bien ? (
+                    <p>Đang tắt bằng biến môi trường THONG_BAO_WINDOWS=0 khi khởi động server.</p>
+                  ) : (
+                    <p>
+                      Xem «Cần chú ý» mỗi {Math.round(tb.data.nhip / 60)} phút; mục đã báo không báo lại khi còn đó. Thông báo hiện tên nguồn «Windows PowerShell».
+                    </p>
+                  )}
+                  {tb.data.lan_cuoi && (
+                    <p className={cn(!tb.data.lan_cuoi.ok && "text-err")}>
+                      Lần báo gần nhất {tuongDoi(tb.data.lan_cuoi.luc)}: {tb.data.lan_cuoi.tieu_de}
+                      {!tb.data.lan_cuoi.ok && tb.data.lan_cuoi.loi ? ` (không hiện được: ${tb.data.lan_cuoi.loi})` : ""}
+                    </p>
+                  )}
+                  <Button size="sm" icon={<Bell className="size-3.5" />} disabled={!tb.data.ho_tro} onClick={() => tt.guiThongBaoThu()}>
+                    Gửi thông báo thử
+                  </Button>
+                </div>
+              ) : tb.isError ? (
+                <p className="px-4 py-3 text-[12px] text-muted">Server chưa có tính năng này (cần khởi động lại AutoReup bản mới).</p>
+              ) : (
+                <SkeletonRows n={2} />
+              )}
             </Card>
           </div>
         </div>

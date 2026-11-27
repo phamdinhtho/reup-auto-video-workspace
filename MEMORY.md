@@ -141,3 +141,7 @@ Mục 5 của kế hoạch nâng cấp: hai script chụp trang và đo tương 
 ## Việc lịch "Kiểm đăng nhập AI web" (27/11/2026)
 
 Backend (repo autoreup, `kiem_phien_ai`) thêm loại việc `kiem_phien_ai` ở tầng Xử lý; AI không qua hiện ở Cần chú ý (khoá `ai-phien:<mã>`, mức lỗi, link trang AI). Ở đây: nhãn loại ở `NHAN_LOAI`, `ketQuaViec` đọc `ai_dat` / `ai_loi` / `ai_bo_qua` ("N AI cần đăng nhập lại" tone err), hộp tạo việc chọn loại này thì đặt sẵn hằng ngày 20:30 và tắt khung giờ (khung đêm 22h–6h mặc định của tầng Xử lý sẽ dời nó sang 22:00, sau giờ cần kiểm).
+
+## Thẻ "Thông báo của Windows" ở AI & hệ thống (27/11/2026)
+
+Backend (repo autoreup, `thong_bao_windows`) hiện toast của Windows khi "Cần chú ý" có lỗi / cảnh báo mới. Ở đây: `useThongBao` (`GET /api/thong-bao`, `retry: false` để server cũ chưa có route thì hiện ngay câu "cần khởi động lại" thay vì thử lại mãi), công tắc (`batTatThongBao`), nút "Gửi thông báo thử" (`guiThongBaoThu`: server trả `{ok, loi}` chứ không ném lỗi, nên toast đọc `ok`), dòng lần báo gần nhất.
