@@ -87,6 +87,7 @@ export function ketQuaViec(loai: string, l: LanChay | ViecBatKy["lan_cuoi"] | nu
   if (o.trang_thai === "van_cho") return { tone: "idle", text: "Vẫn trong hàng đợi", msg: o.ghi_chu || "" };
   if (o.trang_thai === "du_video") return { tone: "ok", text: "Đủ video, không lấy", msg: o.ghi_chu || "" };
   if (o.trang_thai === "du_video_kho") return { tone: "ok", text: "Kho đủ video, không lấy", msg: o.ghi_chu || "" };
+  if (o.trang_thai === "o_dia_day") return { tone: "warn", text: "Ổ gần đầy, không lấy", msg: o.ghi_chu || "" };
   if (o.trang_thai === "da_huy") return { tone: "idle", text: "Đã huỷ", msg: o.ghi_chu || "" };
   if (loai === "don_hoan_thanh" && "don" in o) {
     const gb = (Number(o.giai_phong) || 0) / 1e9;

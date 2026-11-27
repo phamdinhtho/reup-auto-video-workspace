@@ -123,3 +123,10 @@ Người dùng: "ok, làm tiếp 4, 5, 6" (4 series video Bilibili nhiều phầ
 - **How to apply:** thêm màu chữ mới thì kiểm ≥ 4,5:1 trên `surface-2` (nền thẻ / ô thấp nhất hay chứa chữ), không chỉ trên trắng. Trang mới phải thêm vào `TRANG` của `App.tsx`.
 - **Danh sách phát (Kho):** phần của video Bilibili nhiều phần hiện nhãn server trả (`nhan`: "Phần 2", "Phần 1 (2/4)" cho mảnh đã chia, số trong bảng là `p * 1000 + k`), "Chưa có: Phần N" tính theo `p`; series `bili:<BV>` ghi "Các phần của video Bilibili nhiều phần".
 - **Bẫy khi kiểm:** Git Bash đổi đối số "/day-chuyen" thành "C:/Program Files/Git/day-chuyen" (chụp nhầm trang 404): chạy script chụp với `MSYS_NO_PATHCONV=1`. Chụp CẢ TRANG `/kho` (cao tới 6000 px, nhiều ảnh) làm `Page.captureScreenshot` treo: trang nặng thì `FULL=0`.
+
+## Lệnh kiểm giao diện `npm run kiem-giao-dien` (27/11/2026)
+
+Mục 5 của kế hoạch nâng cấp: hai script chụp trang và đo tương phản trước đó chỉ nằm ở thư mục tạm của phiên làm việc. Nay là `scripts/kiem-giao-dien.mjs` (xem AGENTS.md, mục Kiểm tra); lần chạy đầu: 36/36 lượt (18 trang x sáng/tối) không lỗi.
+- **An toàn:** phép thử chỉ đọc là POST vào `/api/__kiem-chi-doc__` (đường dẫn không có ở AutoReup): proxy chỉ đọc trả 403, lọt tới backend thật thì chỉ 404 nên không ghi gì. Bản đầu thử bằng `POST /api/workflows` là SAI (trỏ nhầm `BASE` vào server thường sẽ gửi yêu cầu tạo quy trình thật).
+- **Bẫy:** dừng `npx vite preview` (tác vụ nền) KHÔNG giết tiến trình node con, cổng 5174 vẫn bị chiếm (đã gặp): script tự `spawn` thẳng `node node_modules/vite/bin/vite.js` nên tắt sạch; còn sót thì tìm theo cổng (`Get-NetTCPConnection -LocalPort 5174`) rồi kiểm dòng lệnh trước khi tắt.
+- **Chưa phủ:** hộp thoại và trạng thái sau khi bấm (chỉ đo trang lúc vừa mở); thêm đường dẫn có tham số mở hộp thoại qua `TRANG="/kho?mo=<mã>"`.
