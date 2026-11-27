@@ -360,7 +360,7 @@ export interface MucKho {
   split: boolean;
   /** video gốc đã được chia thành các phần (mã các phần) */
   split_into?: string[];
-  flow: { status: string; error: string | null; at: string; by: string; attempts: number; title_vi?: string } | null;
+  flow: { status: string; error: string | null; at: string; by: string; attempts: number; title_vi?: string; cat?: boolean } | null;
   publish: DauDang | null;
   product: string | null;
   source_id?: string | null;

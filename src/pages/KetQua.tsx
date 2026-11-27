@@ -1,27 +1,35 @@
 // Kết quả video: mỗi video gốc một dòng (tiến độ bước, nhóm), bên phải là dòng thời gian từng bước, lỗi, thành phẩm vào được hàng chờ Studio.
 import { useDeferredValue, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { AlertTriangle, CheckCircle2, ChevronDown, ListChecks, PackageCheck, RotateCcw, Search, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Eye, ListChecks, PackageCheck, RotateCcw, Search, ShieldCheck } from "lucide-react";
 import { useKetQua, useKetQuaChiTiet } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { KetQuaChiTiet, KetQuaDong, NhomBuoc, NhomKetQua } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { dongHo, gio, ngayGio, so, thoiLuong } from "@/lib/format";
-import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Meter, PageHeader, Seg, Skeleton, SkeletonRows, Tag } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Meter, PageHeader, Seg, Skeleton, SkeletonRows, Tag, Xoay } from "@/components/ui/core";
 import { NHAN_BUOC, toneBuoc, type Tone } from "@/components/ui/tone";
+import { HopKetQuaBuoc } from "@/features/kho/KetQuaBuoc";
 
-const NHOM: Record<NhomKetQua, { nhan: string; tone: Tone }> = {
+// "Tạm dừng" là nhóm HIỂN THỊ: server xếp video tạm dừng (kể cả bị server khởi động lại cắt ngang) vào "dang_xu_ly", nên tách theo `flow` để nhóm
+// "Đang xử lý" chỉ còn video đang chạy thật (27/11/2026: "đang xử lý phải thấy xoay xoay chớ").
+type NhomHien = NhomKetQua | "tam_dung";
+const nhomCua = (v: KetQuaDong): NhomHien => (v.nhom === "dang_xu_ly" && v.flow === "paused" ? "tam_dung" : v.nhom);
+const NHOM: Record<NhomHien, { nhan: string; tone: Tone }> = {
   dang_xu_ly: { nhan: "Đang xử lý", tone: "run" },
+  tam_dung: { nhan: "Tạm dừng", tone: "warn" },
   loi: { nhan: "Lỗi", tone: "err" },
   thieu: { nhan: "Thiếu bước", tone: "warn" },
   chua_co_tp: { nhan: "Chưa có thành phẩm", tone: "warn" },
   san_sang: { nhan: "Sẵn sàng đăng", tone: "ok" },
   da_dang: { nhan: "Đã đăng", tone: "idle" },
 };
-type Loc = "tat_ca" | NhomKetQua;
+type Loc = "tat_ca" | NhomHien;
+const THU_TU: NhomHien[] = ["dang_xu_ly", "tam_dung", "loi", "thieu", "chua_co_tp", "san_sang", "da_dang"];
 
 function DongVideo({ v, chon, onChon }: { v: KetQuaDong; chon: boolean; onChon: () => void }) {
-  const n = NHOM[v.nhom] ?? { nhan: v.nhom, tone: "idle" as Tone };
+  const nh = nhomCua(v);
+  const n = NHOM[nh] ?? { nhan: v.nhom, tone: "idle" as Tone };
   return (
     <button
       type="button"
@@ -29,7 +37,7 @@ function DongVideo({ v, chon, onChon }: { v: KetQuaDong; chon: boolean; onChon: 
       className={cn("block w-full border-l-2 px-4 py-2.5 text-left transition-colors", chon ? "border-l-accent bg-surface-3" : "border-l-transparent hover:bg-surface-2")}
     >
       <div className="flex items-start gap-2">
-        <Dot tone={n.tone} pulse={v.nhom === "dang_xu_ly"} className="mt-1.5" />
+        {nh === "dang_xu_ly" ? <Xoay className="mt-0.5" /> : <Dot tone={n.tone} className="mt-1.5" />}
         <div className="min-w-0 flex-1">
           <div className="line-clamp-2 text-[12.5px] leading-[18px] font-medium text-fg">{v.tieu_de}</div>
           <div className="mt-1 flex items-center gap-2 text-[11.5px] text-subtle">
@@ -48,16 +56,20 @@ function DongVideo({ v, chon, onChon }: { v: KetQuaDong; chon: boolean; onChon: 
   );
 }
 
-function BuocO({ b, ma, chay }: { b: NhomBuoc; ma: string; chay: boolean }) {
+type XemBuoc = { key: string; label: string };
+
+function BuocO({ b, ma, chay, onXem }: { b: NhomBuoc; ma: string; chay: boolean; onXem: (x: XemBuoc) => void }) {
   const tt = useThaoTac();
   const [mo, setMo] = useState(b.state === "running" || b.state === "failed");
   const tone = toneBuoc(b.state);
   const con = b.thanh_vien.flatMap((t) => t.steps.map((s) => ({ ...s, cha: t.label })));
   const thoiGian = b.work ?? b.seconds;
+  // Mọi công đoạn trong nhóm đều xem được kết quả đã lưu, kể cả khi đang ghi "Chờ" (ví dụ bản dịch đã có nhưng công đoạn chưa được ghi nhận)
+  const xemDuoc = b.thanh_vien.filter((t) => t.state !== "skip" && t.state !== "off");
   return (
     <li className="relative pl-7">
       <span className={cn("absolute top-1 left-0 flex size-[18px] items-center justify-center rounded-full border-2 bg-surface", tone === "ok" ? "border-ok" : tone === "err" ? "border-err" : tone === "run" ? "border-run" : tone === "warn" ? "border-warn" : "border-line-strong")}>
-        <Dot tone={tone} pulse={tone === "run"} className="size-1.5" />
+        {b.state === "running" ? <Xoay nho /> : <Dot tone={tone} className="size-1.5" />}
       </span>
       <div className="rounded-lg border border-line bg-surface-2/50 px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -79,7 +91,12 @@ function BuocO({ b, ma, chay }: { b: NhomBuoc; ma: string; chay: boolean }) {
               Chi tiết {con.length} bước con
             </button>
           )}
-          <div className="ml-auto flex gap-1">
+          <div className="ml-auto flex flex-wrap justify-end gap-1">
+            {xemDuoc.map((t) => (
+              <Button key={t.key} size="xs" variant="ghost" icon={<Eye className="size-3" />} onClick={() => onXem({ key: t.key, label: t.label })}>
+                {xemDuoc.length > 1 ? `Xem: ${t.label}` : "Xem kết quả"}
+              </Button>
+            ))}
             {!chay &&
               b.lam_lai.map((l) => (
                 <Button key={l.key} size="xs" variant="ghost" icon={<RotateCcw className="size-3" />} onClick={() => tt.lamLaiBuoc(ma, l.key, l.label, l.keo_theo)}>
@@ -93,7 +110,7 @@ function BuocO({ b, ma, chay }: { b: NhomBuoc; ma: string; chay: boolean }) {
             {con.map((s, i) => (
               <li key={i} className="text-[12px]">
                 <div className="flex items-center gap-2">
-                  <Dot tone={toneBuoc(s.status)} pulse={s.status === "running"} className="size-1.5" />
+                  {s.status === "running" ? <Xoay nho /> : <Dot tone={toneBuoc(s.status)} className="size-1.5" />}
                   <span className="text-fg">{s.name}</span>
                   {s.percent != null && s.status === "running" && <span className="so text-run">{Math.round(s.percent)}%</span>}
                   <span className="so ml-auto text-subtle">{s.seconds ? thoiLuong(s.seconds, true) : ""}</span>
@@ -113,8 +130,10 @@ function ChiTiet({ d }: { d: KetQuaChiTiet }) {
   const chay = d.flow === "running";
   const noiTiep = d.nhom.filter((n) => n.doan !== "doc_lap");
   const docLap = d.nhom.filter((n) => n.doan === "doc_lap");
+  const [xem, setXem] = useState<XemBuoc | null>(null);
   return (
     <div className="space-y-4 p-4">
+      <HopKetQuaBuoc ma={d.ma} buoc={xem} onClose={() => setXem(null)} />
       <div>
         <h2 className="text-[15px] leading-6 font-semibold text-fg">{d.tieu_de}</h2>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
@@ -123,7 +142,7 @@ function ChiTiet({ d }: { d: KetQuaChiTiet }) {
           {d.thoi_luong ? <Tag>{dongHo(d.thoi_luong)}</Tag> : null}
           {d.quy_trinh && <Tag>{d.quy_trinh}</Tag>}
           {d.flow && (
-            <Badge tone={toneBuoc(d.flow === "done" ? "done" : d.flow === "error" ? "failed" : d.flow)} dot pulse={chay}>
+            <Badge tone={toneBuoc(d.flow === "done" ? "done" : d.flow === "error" ? "failed" : d.flow)} dot spin={chay}>
               {NHAN_BUOC[d.flow === "error" ? "failed" : d.flow] ?? d.flow}
             </Badge>
           )}
@@ -175,7 +194,7 @@ function ChiTiet({ d }: { d: KetQuaChiTiet }) {
           <div className="nhan-nho mb-2">Các bước nối tiếp nhau</div>
           <ol className="relative space-y-2 before:absolute before:top-3 before:bottom-3 before:left-[8.5px] before:w-px before:bg-line-strong">
             {noiTiep.map((b) => (
-              <BuocO key={b.key} b={b} ma={d.ma} chay={chay} />
+              <BuocO key={b.key} b={b} ma={d.ma} chay={chay} onXem={setXem} />
             ))}
           </ol>
         </section>
@@ -184,7 +203,7 @@ function ChiTiet({ d }: { d: KetQuaChiTiet }) {
             <div className="nhan-nho mb-2">Các bước độc lập</div>
             <ol className="space-y-2">
               {docLap.map((b) => (
-                <BuocO key={b.key} b={b} ma={d.ma} chay={chay} />
+                <BuocO key={b.key} b={b} ma={d.ma} chay={chay} onXem={setXem} />
               ))}
             </ol>
           </section>
@@ -229,13 +248,13 @@ function ChiTiet({ d }: { d: KetQuaChiTiet }) {
 }
 
 function TomTatKhiChuaChon({ ds }: { ds: KetQuaDong[] }) {
-  const dem = Object.fromEntries((Object.keys(NHOM) as NhomKetQua[]).map((k) => [k, ds.filter((x) => x.nhom === k).length]));
+  const dem = Object.fromEntries(THU_TU.map((k) => [k, ds.filter((x) => nhomCua(x) === k).length]));
   const loi = ds.filter((x) => x.nhom === "loi" || x.nhom === "thieu").slice(0, 6);
   return (
     <div className="space-y-4 p-5">
       <p className="text-[13px] text-muted">Chọn một video bên trái để xem từng bước, lỗi và thành phẩm. Tổng quan hiện tại:</p>
       <div className="grid grid-cols-3 gap-2.5">
-        {(Object.keys(NHOM) as NhomKetQua[]).map((k) => (
+        {THU_TU.map((k) => (
           <div key={k} className="rounded-lg border border-line bg-surface-2/60 p-3">
             <div className="flex items-center gap-1.5 text-[12px] text-muted">
               <Dot tone={NHOM[k].tone} /> {NHOM[k].nhan}
@@ -250,7 +269,7 @@ function TomTatKhiChuaChon({ ds }: { ds: KetQuaDong[] }) {
           <ul className="space-y-1 text-[12.5px]">
             {loi.map((v) => (
               <li key={v.ma} className="flex items-center gap-2">
-                <Dot tone={NHOM[v.nhom].tone} />
+                <Dot tone={NHOM[nhomCua(v)].tone} />
                 <span className="truncate">{v.tieu_de}</span>
               </li>
             ))}
@@ -275,7 +294,7 @@ export function KetQua() {
   const cacQt = useMemo(() => [...new Set(tatCa.map((x) => x.quy_trinh).filter(Boolean) as string[])].sort(), [tatCa]);
   const loc_ = useMemo(() => {
     const t = timHoan.trim().toLowerCase();
-    return tatCa.filter((x) => (loc === "tat_ca" || x.nhom === loc) && (!qt || x.quy_trinh === qt) && (!t || x.tieu_de.toLowerCase().includes(t) || x.kenh.toLowerCase().includes(t)));
+    return tatCa.filter((x) => (loc === "tat_ca" || nhomCua(x) === loc) && (!qt || x.quy_trinh === qt) && (!t || x.tieu_de.toLowerCase().includes(t) || x.kenh.toLowerCase().includes(t)));
   }, [tatCa, loc, qt, timHoan]);
   const datSp = (k: string, v: string | null) => {
     const s = new URLSearchParams(sp);
@@ -283,7 +302,7 @@ export function KetQua() {
     else s.delete(k);
     setSp(s, { replace: true });
   };
-  const dem = (k: NhomKetQua) => tatCa.filter((x) => x.nhom === k && (!qt || x.quy_trinh === qt)).length;
+  const dem = (k: NhomHien) => tatCa.filter((x) => nhomCua(x) === k && (!qt || x.quy_trinh === qt)).length;
 
   return (
     <>
@@ -294,7 +313,7 @@ export function KetQua() {
           onChange={(v) => datSp("nhom", v === "tat_ca" ? null : v)}
           items={[
             { value: "tat_ca" as Loc, label: "Tất cả", count: tatCa.filter((x) => !qt || x.quy_trinh === qt).length },
-            ...(["dang_xu_ly", "loi", "thieu", "chua_co_tp", "san_sang", "da_dang"] as NhomKetQua[]).map((k) => ({ value: k as Loc, label: NHOM[k].nhan, count: dem(k), tone: NHOM[k].tone })),
+            ...THU_TU.map((k) => ({ value: k as Loc, label: NHOM[k].nhan, count: dem(k), tone: NHOM[k].tone })),
           ]}
         />
         <select className="o-nhap-nho max-w-[260px]" value={qt} onChange={(e) => datSp("qt", e.target.value || null)} aria-label="Lọc theo quy trình">

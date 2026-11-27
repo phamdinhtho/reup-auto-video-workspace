@@ -8,7 +8,7 @@ import { AUTOREUP_URL, CHI_DOC } from "@/lib/env";
 import { docLuu, ghiLuu } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 import { so } from "@/lib/format";
-import { Dot } from "@/components/ui/core";
+import { Dot, Xoay } from "@/components/ui/core";
 import type { Tone } from "@/components/ui/tone";
 import { NAV, type MucNav } from "./dieu-huong";
 import { TimTrang } from "./TimTrang";
@@ -196,7 +196,7 @@ function Sidebar({ onTim }: { onTim: () => void }) {
 function Tram({ nhan, n, tone, to }: { nhan: string; n: number | undefined; tone: "ok" | "warn" | "err" | "idle" | "run"; to: string }) {
   return (
     <NavLink to={to} className="group flex items-center gap-2 rounded-md px-2 py-1 transition-colors hover:bg-surface-2">
-      <Dot tone={tone} pulse={tone === "run"} />
+      {tone === "run" ? <Xoay nho /> : <Dot tone={tone} />}
       <span className="text-[12px] text-muted group-hover:text-fg">{nhan}</span>
       <span className="so text-[13px] font-semibold text-fg">{n == null ? "–" : so(n)}</span>
     </NavLink>
@@ -212,8 +212,10 @@ function Topbar() {
   const lt = tk("luu_tru");
   const xl = tk("xu_ly");
   const st = tk("studio");
+  // Xử lý video: lần chạy quy trình HOẶC video có dấu đang xử lý (tác vụ lồng tiếng chạy tiếp bằng tay không có lần chạy quy trình nào,
+  // còn `jobs` của /api/activity chỉ là việc tải vào Kho), lấy số lớn hơn để một video của quy trình không bị đếm hai lần.
   const dangChay =
-    (hd.data?.runs.filter((r) => r.status === "running").length ?? 0) +
+    Math.max(hd.data?.runs.filter((r) => r.status === "running").length ?? 0, xl?.dang_xu_ly ?? 0) +
     (hd.data?.jobs.length ?? 0) +
     (hd.data?.crawls.filter((c) => c.status === "running" || c.status === "listing").length ?? 0) +
     (tang.data?.filter((t) => t.dang_chay).length ?? 0);
@@ -235,7 +237,8 @@ function Topbar() {
         <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto" aria-label="Trạng thái dây chuyền">
           <Tram nhan="Chờ xử lý" n={lt?.chua_xu_ly} tone={lt?.chua_xu_ly ? "ok" : "warn"} to="/kho" />
           <ArrowRight className="size-3.5 shrink-0 text-subtle" />
-          <Tram nhan="Đang xử lý" n={xl?.dang_xu_ly} tone={xl?.dang_xu_ly ? "run" : "idle"} to="/ket-qua" />
+          <Tram nhan="Đang xử lý" n={xl?.dang_xu_ly} tone={xl?.dang_xu_ly ? "run" : "idle"} to="/ket-qua?nhom=dang_xu_ly" />
+          {(xl?.tam_dung ?? 0) > 0 && <Tram nhan="Tạm dừng" n={xl?.tam_dung} tone="warn" to="/ket-qua?nhom=tam_dung" />}
           <ArrowRight className="size-3.5 shrink-0 text-subtle" />
           <Tram nhan="Chờ đăng" n={st?.cho_dang} tone={(xl?.loi ?? 0) > 0 ? "err" : st?.cho_dang ? "ok" : "idle"} to="/dang" />
           <ArrowRight className="size-3.5 shrink-0 text-subtle" />

@@ -88,3 +88,11 @@ Người dùng: "/quy-trinh thêm nút xóa quy trình". Nút cũ có sẵn như
 
 Backend (repo autoreup, `kiem_bai_dang`) mở YouTube / TikTok Studio / Business Suite để xem bài; việc dọn chỉ dọn cụm đã thấy đủ bài. Ở đây: tab Hoàn thành của Kho có nhãn mỗi thẻ (Đã lên đủ nền tảng / Thiếu: … / Chưa kiểm bài đăng), các dòng nền tảng chưa ổn + nút "Mở thành phẩm để đăng lại", nút "Kiểm tra bài trên nền tảng" (`useThaoTac().kiemBaiDang`, `useKiemBaiDang` hỏi 3 giây/lần khi đang kiểm); "Dọn dẹp tất cả" chỉ gồm cụm đã kiểm đủ (gom kết quả theo `nguon` = mã video gốc, đủ khi số kết quả ≥ số thành phẩm và mọi kết quả `du`), dọn tay cụm chưa đủ thì hộp xác nhận "Vẫn dọn". Kết quả việc `don_hoan_thanh` ở Việc lịch: tone warn "Giữ N video chưa đăng đủ". Mặc định dọn 1 ngày (Khép kín, HopThoaiViec, VongKhepKin).
 - **Kiểm giao diện không ghi gì:** Edge ẩn chặn `GET /api/kiem-bai-dang` và trả bản sửa (một cụm "thiếu TikTok") để xem phần cảnh báo; mọi lệnh ghi trả 403 ngay trong trình duyệt.
+
+## Đang xử lý phải thấy xoay; xem kết quả từng bước (27/11/2026)
+
+Người dùng: thanh trên ghi "Đang xử lý 1" mà không có gì xoay, rồi "có xem luôn được kết quả của từng bước".
+- **Tạm dừng tách khỏi Đang xử lý:** server đếm riêng `xu_ly.tam_dung` (trước đó gộp vào `dang_xu_ly`); trang Kết quả có nhóm hiển thị `tam_dung` (`nhomCua`: nhóm `dang_xu_ly` mà `flow` = paused), thanh trên thêm chip "Tạm dừng", Trạm 2 ghi "N tạm dừng". Dòng / bước / bước con đang chạy có `Xoay`.
+- **Chip "N đang chạy":** `/api/activity` `jobs` chỉ là việc TẢI vào Kho, không gồm tác vụ lồng tiếng chạy tay; chip lấy `max(lần chạy quy trình đang chạy, xu_ly.dang_xu_ly)` để không đếm trùng.
+- **Xem kết quả:** `features/kho/KetQuaBuoc.tsx` (`HopKetQuaBuoc`) đọc `GET /api/library/{mã}/stages/{khoá}/result` (kind empty / cues / translation / audio / video / image / info; bảng lời hiện 200 dòng mỗi lần vì video dài có vài nghìn dòng). Mỗi công đoạn trong nhóm của trang Kết quả có nút "Xem kết quả" (nhóm nhiều công đoạn: "Xem: <tên>"), kể cả khi công đoạn đang "Chờ": kết quả đã lưu (bản dịch) có thể có trước khi công đoạn được ghi nhận.
+- **How to apply:** trạng thái "đang chạy" phải đến từ tín hiệu thật của server; số lệch giữa các chỗ (chip, trạm, trang Kết quả) là dấu hiệu server đếm sai, sửa ở server.

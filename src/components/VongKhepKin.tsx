@@ -88,7 +88,7 @@ export function useVongKhepKin() {
       icon: <Cog />,
       so: xl?.thong_ke?.dang_xu_ly,
       nhanSo: "đang xử lý",
-      phu: `${so(xl?.thong_ke?.thanh_pham)} thành phẩm · ${so(xl?.thong_ke?.loi)} lỗi`,
+      phu: `${so(xl?.thong_ke?.thanh_pham)} thành phẩm · ${so(xl?.thong_ke?.loi)} lỗi${xl?.thong_ke?.tam_dung ? ` · ${so(xl.thong_ke.tam_dung)} tạm dừng` : ""}`,
       viec: `${lichQt + vXuLy.bat} lịch xử lý đang bật`,
       ...k2,
       to: "/ket-qua",
