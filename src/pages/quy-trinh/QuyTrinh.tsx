@@ -100,7 +100,7 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
   };
   return (
     <Card className={cn(mo && "border-line-strong")}>
-      <div className="grid cursor-pointer grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_140px_auto] items-center gap-4 px-4 py-3 hover:bg-surface-2/50" onClick={onMo}>
+      <div className="grid cursor-pointer grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_150px_228px] items-center gap-4 px-4 py-3 hover:bg-surface-2/50" onClick={onMo}>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <Dot tone={chay ? "run" : w.cho ? "idle" : w.stats.failed ? "err" : "ok"} pulse={chay} />
@@ -134,7 +134,8 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
             <span className="text-subtle">Chưa chạy</span>
           )}
         </div>
-        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        {/* cột thao tác rộng cố định (không `auto`) để hàng tiêu đề và các hàng chia cột giống nhau */}
+        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
           <Switch checked={!!w.schedule.enabled} label={w.schedule.enabled ? "Tắt lịch tự chạy" : "Bật lịch tự chạy"} onChange={(on) => lam(() => put(`/api/workflows/${enc(w.id)}`, { schedule: { ...w.schedule, enabled: on } }), on ? "Đã bật lịch tự chạy" : "Đã tắt lịch tự chạy")} />
           {chay || w.cho ? (
             <Button size="xs" variant="danger" icon={<Square className="size-3" />} onClick={async () => (await confirm({ title: `Huỷ lần chạy của «${w.name}»?`, body: "Video đang làm dở dừng ở bước hiện tại; phần đã làm được giữ lại để lần sau làm tiếp.", confirm: "Huỷ", danger: true })) && lam(() => del(`/api/workflows/${enc(w.id)}/run`), "Đã gửi lệnh huỷ")}>
@@ -325,7 +326,7 @@ export function QuyTrinh() {
         </Card>
       ) : (
         <div className="space-y-3">
-          <div className="grid grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_140px_auto] gap-4 px-4">
+          <div className="grid grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_150px_228px] gap-4 px-4">
             {["Quy trình", "Lịch", "Video", "Lần chạy", ""].map((h) => (
               <span key={h} className="nhan-nho">
                 {h}

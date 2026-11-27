@@ -265,6 +265,20 @@ export interface KetQuaDong {
   thanh_pham: { id: string; san_sang: boolean; da_hoan_thanh: boolean }[];
   nhom: NhomKetQua;
   luc: string | null;
+  /** có ảnh bìa gốc (`/api/library/{ma}/thumb`) */
+  anh_bia?: boolean;
+  thoi_luong?: number | null;
+  tong_giay?: number | null;
+  /** bước video đang đứng: đang chạy → lỗi → chưa xong đầu tiên; null = đủ bước hoặc đã đăng */
+  buoc?: BuocKet | null;
+}
+export interface BuocKet {
+  key: string | null;
+  label: string;
+  state: string;
+  error: string | null;
+  tien_do: string | null;
+  phan_tram: number | null;
 }
 export interface BuocCon {
   key?: string;

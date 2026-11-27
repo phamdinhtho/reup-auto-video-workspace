@@ -11,6 +11,7 @@ import { ApiError, api, del, enc, get, post } from "@/lib/api";
 import { dongHo, dungLuong, slugify } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import type { MucKho } from "@/api/types";
+import { useKho } from "@/api/queries";
 import { Badge, Button, Card, CardHeader, Empty, ErrorBox, Field, Meter, PageHeader, Seg, SkeletonRows, Switch } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 import { useConfirm, useToast } from "@/components/ui/feedback";
@@ -36,6 +37,63 @@ const GOC = [
   { v: "bl", nhan: "Trái dưới" },
   { v: "br", nhan: "Phải dưới" },
 ] as const;
+
+/** Chưa có nguồn: các video mới nhất của Kho (gốc hoặc thành phẩm) để bấm là mở luôn, thay cho một khung trống. */
+function ChonNhanh({ onChon, onMoKho }: { onChon: (m: MucKho) => void; onMoKho: () => void }) {
+  const [tab, setTab] = useState<"source" | "product">("source");
+  const kho = useKho({ tab, limit: 12 });
+  const ds = (kho.data?.items ?? []).filter((m) => !m.missing);
+  return (
+    <Card>
+      <CardHeader
+        icon={<Film className="size-4" />}
+        title="Chọn nhanh từ Kho"
+        sub="Video mới vào Kho gần đây: bấm để mở trong trình chỉnh sửa. Hoặc tải file lên ở góc trên."
+        actions={
+          <div className="flex items-center gap-2">
+            <Seg value={tab} onChange={setTab} items={[{ value: "source", label: "Video gốc" }, { value: "product", label: "Thành phẩm" }]} />
+            <Button size="sm" icon={<FolderOpen className="size-3.5" />} onClick={onMoKho}>
+              Tìm trong Kho
+            </Button>
+          </div>
+        }
+      />
+      {kho.isPending ? (
+        <SkeletonRows n={3} />
+      ) : kho.isError && !kho.data ? (
+        <div className="p-4">
+          <ErrorBox error={kho.error} onRetry={() => kho.refetch()} />
+        </div>
+      ) : !ds.length ? (
+        <Empty icon={<Film className="size-8" />} title={tab === "source" ? "Kho chưa có video gốc nào còn file" : "Kho chưa có thành phẩm nào còn file"} />
+      ) : (
+        <ul className="grid grid-cols-3 gap-3 p-4 xl:grid-cols-4 2xl:grid-cols-6">
+          {ds.map((m) => (
+            <li key={m.id}>
+              <button type="button" onClick={() => onChon(m)} className="group block w-full overflow-hidden rounded-lg border border-line bg-surface-2/40 text-left transition-colors hover:border-accent/60">
+                <div className="relative aspect-video bg-black">
+                  {m.has_thumb && <img src={`/api/library/${enc(m.id)}/thumb`} alt="" loading="lazy" className="size-full object-contain" />}
+                  {m.duration ? <span className="so absolute right-1 bottom-1 rounded bg-bg/85 px-1 text-[11px] text-fg">{dongHo(m.duration)}</span> : null}
+                  <span className="absolute inset-0 flex items-center justify-center bg-bg/55 opacity-0 transition-opacity group-hover:opacity-100">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-btn px-2.5 py-1 text-[12px] font-medium text-white">
+                      <Scissors className="size-3.5" /> Mở để chỉnh sửa
+                    </span>
+                  </span>
+                </div>
+                <div className="px-2.5 py-2">
+                  <div className="line-clamp-2 text-[12.5px] leading-[18px] font-medium text-fg">{m.title}</div>
+                  <div className="mt-1 truncate text-[11.5px] text-subtle">
+                    {m.product ?? `${m.platform} · ${m.channel}`} · {dungLuong(m.size)}
+                  </div>
+                </div>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
 
 function ChonTuKho({ open, onClose, onChon }: { open: boolean; onClose: () => void; onChon: (m: MucKho) => void }) {
   const [tab, setTab] = useState<"source" | "product">("source");
@@ -341,11 +399,7 @@ export function ChinhSua() {
       />
       {status.data && !status.data.enabled && <ErrorBox className="mb-4" error="Máy chưa có ffmpeg nên chưa chỉnh sửa được (cài: winget install Gyan.FFmpeg rồi khởi động lại AutoReup)." />}
       {!nguon ? (
-        <Card>
-          <Empty icon={<Film className="size-8" />} title="Chọn một video từ Kho hoặc tải file lên để bắt đầu">
-            Mở từ trang Kho bằng đường dẫn <code className="font-mono">/chinh-sua?lib=&lt;mã&gt;</code>.
-          </Empty>
-        </Card>
+        <ChonNhanh onChon={chonKho} onMoKho={() => setMoKho(true)} />
       ) : (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(340px,1fr)]">
           <div className="space-y-3">

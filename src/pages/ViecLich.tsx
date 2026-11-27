@@ -16,6 +16,7 @@ const NHAN_TK: Record<string, string> = {
   video_goc: "video gốc",
   chua_xu_ly: "chờ xử lý",
   dang_xu_ly: "đang xử lý",
+  tam_dung: "tạm dừng",
   da_xong: "đã xong",
   loi: "lỗi",
   thanh_pham: "thành phẩm",

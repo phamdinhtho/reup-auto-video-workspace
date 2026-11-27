@@ -1,14 +1,15 @@
-// Kết quả video: mỗi video gốc một dòng (tiến độ bước, nhóm), bên phải là dòng thời gian từng bước, lỗi, thành phẩm vào được hàng chờ Studio.
-import { useDeferredValue, useMemo, useState } from "react";
+// Kết quả video: mỗi video gốc một dòng (ảnh bìa, bước đang kẹt và vì sao, tiến độ), gom theo nhóm; bên phải là dòng thời gian từng bước, lỗi,
+// thành phẩm vào được hàng chờ Studio. Chưa chọn video thì bên phải là bảng tổng quan theo quy trình và bước hay kẹt nhất.
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { AlertTriangle, CheckCircle2, ChevronDown, Eye, ListChecks, PackageCheck, RotateCcw, Search, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Eye, Film, ListChecks, PackageCheck, RotateCcw, Search, ShieldCheck, X } from "lucide-react";
 import { useKetQua, useKetQuaChiTiet } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { KetQuaChiTiet, KetQuaDong, NhomBuoc, NhomKetQua } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { dongHo, gio, ngayGio, so, thoiLuong } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Meter, PageHeader, Seg, Skeleton, SkeletonRows, Tag, Xoay } from "@/components/ui/core";
-import { NHAN_BUOC, toneBuoc, type Tone } from "@/components/ui/tone";
+import { NHAN_BUOC, TONE_TEXT, toneBuoc, type Tone } from "@/components/ui/tone";
 import { HopKetQuaBuoc } from "@/features/kho/KetQuaBuoc";
 
 // "Tạm dừng" là nhóm HIỂN THỊ: server xếp video tạm dừng (kể cả bị server khởi động lại cắt ngang) vào "dang_xu_ly", nên tách theo `flow` để nhóm
@@ -26,6 +27,63 @@ const NHOM: Record<NhomHien, { nhan: string; tone: Tone }> = {
 };
 type Loc = "tat_ca" | NhomHien;
 const THU_TU: NhomHien[] = ["dang_xu_ly", "tam_dung", "loi", "thieu", "chua_co_tp", "san_sang", "da_dang"];
+/** nhóm cần người xem (bảng tổng quan, "cần xem trước") */
+const CAN_XEM: NhomHien[] = ["loi", "tam_dung", "thieu", "chua_co_tp"];
+/** nhãn cột của bảng theo quy trình (khung phải hẹp, 7 cột) */
+const NHAN_NGAN: Record<NhomHien, string> = { dang_xu_ly: "Đang xử lý", tam_dung: "Tạm dừng", loi: "Lỗi", thieu: "Thiếu bước", chua_co_tp: "Chưa có TP", san_sang: "Sẵn sàng", da_dang: "Đã đăng" };
+const MOI_LAN = 120;
+
+const anhBia = (ma: string) => `/api/library/${encodeURIComponent(ma)}/thumb`;
+
+/** Ảnh bìa nhỏ của dòng (16:9), thời lượng ở góc; không có ảnh hoặc ảnh lỗi thì ô trống có biểu tượng phim. */
+function AnhNho({ v, className }: { v: KetQuaDong; className?: string }) {
+  const [loi, setLoi] = useState(false);
+  return (
+    <div className={cn("relative aspect-video shrink-0 self-start overflow-hidden rounded-md border border-line bg-surface-3", className)}>
+      {v.anh_bia && !loi ? (
+        <img src={anhBia(v.ma)} alt="" loading="lazy" onError={() => setLoi(true)} className="size-full object-cover" />
+      ) : (
+        <Film className="absolute top-1/2 left-1/2 size-4 -translate-x-1/2 -translate-y-1/2 text-subtle" />
+      )}
+      {v.thoi_luong ? <span className="so absolute right-0.5 bottom-0.5 rounded bg-bg/85 px-1 text-[10.5px] leading-4 text-fg">{dongHo(v.thoi_luong)}</span> : null}
+    </div>
+  );
+}
+
+/** Một câu nói video đang đứng ở đâu: đang chạy bước nào (kèm %), lỗi ở bước nào và vì sao, hay đang chờ bước nào. */
+function ChoKet({ v }: { v: KetQuaDong }) {
+  const b = v.buoc;
+  const nh = nhomCua(v);
+  if (!b) {
+    if (nh === "san_sang") return <span className="text-ok">Đủ bước · {v.so_san_sang} thành phẩm chờ đăng</span>;
+    if (nh === "da_dang") return <span className="text-subtle">Đã đăng · {v.so_thanh_pham} thành phẩm</span>;
+    if (nh === "chua_co_tp") return <span className="text-warn">Đủ bước nhưng không còn thành phẩm trong Kho</span>;
+    return null;
+  }
+  if (b.state === "running")
+    return (
+      <span className="flex min-w-0 items-center gap-1.5 text-run">
+        <Xoay nho />
+        <span className="truncate">
+          {b.label}
+          {b.phan_tram != null ? ` · ${Math.round(b.phan_tram)}%` : ""}
+          {b.tien_do ? ` · ${b.tien_do}` : ""}
+        </span>
+      </span>
+    );
+  if (b.state === "failed")
+    return (
+      <span className="block truncate text-err" title={b.error ?? undefined}>
+        Lỗi ở «{b.label}»{b.error ? `: ${b.error}` : ""}
+      </span>
+    );
+  const tamDung = nh === "tam_dung";
+  return (
+    <span className={cn("block truncate", tamDung || nh === "thieu" ? "text-warn" : "text-muted")}>
+      {tamDung ? "Tạm dừng trước" : b.state === "stale" ? "Cần làm lại" : "Chờ"} «{b.label}»
+    </span>
+  );
+}
 
 function DongVideo({ v, chon, onChon }: { v: KetQuaDong; chon: boolean; onChon: () => void }) {
   const nh = nhomCua(v);
@@ -33,23 +91,31 @@ function DongVideo({ v, chon, onChon }: { v: KetQuaDong; chon: boolean; onChon: 
   return (
     <button
       type="button"
+      data-ma={v.ma}
       onClick={onChon}
-      className={cn("block w-full border-l-2 px-4 py-2.5 text-left transition-colors", chon ? "border-l-accent bg-surface-3" : "border-l-transparent hover:bg-surface-2")}
+      aria-current={chon || undefined}
+      className={cn("flex w-full gap-3 border-l-2 px-3.5 py-2.5 text-left transition-colors", chon ? "border-l-accent bg-surface-3" : "border-l-transparent hover:bg-surface-2")}
     >
-      <div className="flex items-start gap-2">
-        {nh === "dang_xu_ly" ? <Xoay className="mt-0.5" /> : <Dot tone={n.tone} className="mt-1.5" />}
-        <div className="min-w-0 flex-1">
+      <AnhNho v={v} className="mt-0.5 w-[92px]" />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start gap-1.5">
+          {nh === "dang_xu_ly" ? <Xoay nho className="mt-1" /> : <Dot tone={n.tone} className="mt-[7px] size-1.5" />}
           <div className="line-clamp-2 text-[12.5px] leading-[18px] font-medium text-fg">{v.tieu_de}</div>
-          <div className="mt-1 flex items-center gap-2 text-[11.5px] text-subtle">
-            <span className="truncate">{v.quy_trinh ?? "Chưa rõ quy trình"}</span>
-            <span className="ml-auto shrink-0">{gio(v.luc)}</span>
+        </div>
+        <div className="mt-0.5 flex items-center gap-2 pl-3 text-[11.5px] text-subtle">
+          <span className="truncate">{v.quy_trinh ?? "Chưa rõ quy trình"}</span>
+          <span className="ml-auto shrink-0">{gio(v.luc)}</span>
+        </div>
+        <div className="mt-1 flex items-center gap-2 pl-3 text-[11.5px]">
+          <div className="min-w-0 flex-1">
+            <ChoKet v={v} />
           </div>
-          <div className="mt-1.5 flex items-center gap-2">
-            <Meter value={v.nhom_tong ? v.nhom_xong / v.nhom_tong : 0} tone={n.tone === "idle" ? "ok" : n.tone} className="flex-1" />
-            <span className="so text-[11px] text-muted">
-              {v.nhom_xong}/{v.nhom_tong}
-            </span>
+          <div className="w-12 shrink-0">
+            <Meter value={v.nhom_tong ? v.nhom_xong / v.nhom_tong : 0} tone={n.tone === "idle" ? "ok" : n.tone} />
           </div>
+          <span className="so w-7 shrink-0 text-right text-[11px] text-muted">
+            {v.nhom_xong}/{v.nhom_tong}
+          </span>
         </div>
       </div>
     </button>
@@ -125,7 +191,7 @@ function BuocO({ b, ma, chay, onXem }: { b: NhomBuoc; ma: string; chay: boolean;
   );
 }
 
-function ChiTiet({ d }: { d: KetQuaChiTiet }) {
+function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
   const tt = useThaoTac();
   const chay = d.flow === "running";
   const noiTiep = d.nhom.filter((n) => n.doan !== "doc_lap");
@@ -134,22 +200,25 @@ function ChiTiet({ d }: { d: KetQuaChiTiet }) {
   return (
     <div className="space-y-4 p-4">
       <HopKetQuaBuoc ma={d.ma} buoc={xem} onClose={() => setXem(null)} />
-      <div>
-        <h2 className="text-[15px] leading-6 font-semibold text-fg">{d.tieu_de}</h2>
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
-          <Tag>{d.nen_tang}</Tag>
-          <Tag>{d.kenh}</Tag>
-          {d.thoi_luong ? <Tag>{dongHo(d.thoi_luong)}</Tag> : null}
-          {d.quy_trinh && <Tag>{d.quy_trinh}</Tag>}
-          {d.flow && (
-            <Badge tone={toneBuoc(d.flow === "done" ? "done" : d.flow === "error" ? "failed" : d.flow)} dot spin={chay}>
-              {NHAN_BUOC[d.flow === "error" ? "failed" : d.flow] ?? d.flow}
-            </Badge>
-          )}
-          <div className="ml-auto flex gap-1.5">
-            <Link to={`/kho?mo=${encodeURIComponent(d.ma)}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[12.5px] font-medium hover:border-line-strong">
-              Mở ở Kho
-            </Link>
+      <div className="flex gap-3.5">
+        {dong && <AnhNho v={dong} className="w-[168px]" />}
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] leading-6 font-semibold text-fg">{d.tieu_de}</h2>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
+            <Tag>{d.nen_tang}</Tag>
+            <Tag>{d.kenh}</Tag>
+            {d.thoi_luong ? <Tag>{dongHo(d.thoi_luong)}</Tag> : null}
+            {d.quy_trinh && <Tag>{d.quy_trinh}</Tag>}
+            {d.flow && (
+              <Badge tone={toneBuoc(d.flow === "done" ? "done" : d.flow === "error" ? "failed" : d.flow)} dot spin={chay}>
+                {NHAN_BUOC[d.flow === "error" ? "failed" : d.flow] ?? d.flow}
+              </Badge>
+            )}
+            <div className="ml-auto flex gap-1.5">
+              <Link to={`/kho?mo=${encodeURIComponent(d.ma)}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[12.5px] font-medium hover:border-line-strong">
+                Mở ở Kho
+              </Link>
+            </div>
           </div>
         </div>
       </div>
@@ -189,7 +258,7 @@ function ChiTiet({ d }: { d: KetQuaChiTiet }) {
           </ul>
         </div>
       )}
-      <div className={cn("grid gap-4", docLap.length ? "lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" : "")}>
+      <div className={cn("grid gap-4", docLap.length ? "xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" : "")}>
         <section>
           <div className="nhan-nho mb-2">Các bước nối tiếp nhau</div>
           <ol className="relative space-y-2 before:absolute before:top-3 before:bottom-3 before:left-[8.5px] before:w-px before:bg-line-strong">
@@ -247,34 +316,163 @@ function ChiTiet({ d }: { d: KetQuaChiTiet }) {
   );
 }
 
-function TomTatKhiChuaChon({ ds }: { ds: KetQuaDong[] }) {
-  const dem = Object.fromEntries(THU_TU.map((k) => [k, ds.filter((x) => nhomCua(x) === k).length]));
-  const loi = ds.filter((x) => x.nhom === "loi" || x.nhom === "thieu").slice(0, 6);
+/** Bước hay kẹt nhất: gom các video chưa xong theo bước đang đứng (không tính video đang chạy, đó là đang làm chứ không kẹt). */
+function demBuocKet(ds: KetQuaDong[]) {
+  const m = new Map<string, { label: string; n: number; loi: number }>();
+  for (const v of ds) {
+    const b = v.buoc;
+    if (!b || b.state === "running" || nhomCua(v) === "da_dang") continue;
+    const x = m.get(b.label) ?? { label: b.label, n: 0, loi: 0 };
+    x.n += 1;
+    if (b.state === "failed") x.loi += 1;
+    m.set(b.label, x);
+  }
+  return [...m.values()].sort((a, b) => b.n - a.n);
+}
+
+/** Chưa chọn video: bảng quy trình × nhóm (bấm ô để lọc), bước hay kẹt nhất, và các video cần xem trước (bấm để mở). */
+function TongQuanKhiChuaChon({ ds, onLoc, onMo }: { ds: KetQuaDong[]; onLoc: (nhom: Loc, qt: string | null, buoc?: string) => void; onMo: (ma: string) => void }) {
+  const bang = useMemo(() => {
+    const m = new Map<string, Record<NhomHien, number> & { tong: number }>();
+    for (const v of ds) {
+      const k = v.quy_trinh ?? "";
+      const r = m.get(k) ?? ({ ...Object.fromEntries(THU_TU.map((x) => [x, 0])), tong: 0 } as Record<NhomHien, number> & { tong: number });
+      r[nhomCua(v)] += 1;
+      r.tong += 1;
+      m.set(k, r);
+    }
+    return [...m.entries()].sort((a, b) => CAN_XEM.reduce((s, k) => s + b[1][k], 0) - CAN_XEM.reduce((s, k) => s + a[1][k], 0) || b[1].tong - a[1].tong);
+  }, [ds]);
+  const tong = Object.fromEntries(THU_TU.map((k) => [k, ds.filter((x) => nhomCua(x) === k).length])) as Record<NhomHien, number>;
+  // Chỉ hiện cột có video (cột toàn 0 không nói gì mà chiếm chỗ của tên quy trình khi khung hẹp)
+  const cot = THU_TU.filter((k) => tong[k] > 0);
+  const ket = useMemo(() => demBuocKet(ds), [ds]);
+  const canXem = ds.filter((x) => CAN_XEM.includes(nhomCua(x))).slice(0, 8);
   return (
-    <div className="space-y-4 p-5">
-      <p className="text-[13px] text-muted">Chọn một video bên trái để xem từng bước, lỗi và thành phẩm. Tổng quan hiện tại:</p>
-      <div className="grid grid-cols-3 gap-2.5">
-        {THU_TU.map((k) => (
-          <div key={k} className="rounded-lg border border-line bg-surface-2/60 p-3">
-            <div className="flex items-center gap-1.5 text-[12px] text-muted">
-              <Dot tone={NHOM[k].tone} /> {NHOM[k].nhan}
-            </div>
-            <div className="so mt-1 text-[20px] font-semibold">{so(dem[k])}</div>
-          </div>
-        ))}
+    <div className="space-y-5 p-5">
+      <div>
+        <div className="flex items-baseline gap-2">
+          <h2 className="text-[14px] font-semibold text-fg">Theo quy trình</h2>
+          <span className="text-[12px] text-subtle">bấm một ô để lọc danh sách · chọn video bên trái để xem từng bước</span>
+        </div>
+        <div className="mt-2.5 overflow-hidden rounded-lg border border-line">
+          <table className="w-full table-fixed text-[12.5px]">
+            <colgroup>
+              <col />
+              {cot.map((k) => (
+                <col key={k} className="w-[62px]" />
+              ))}
+            </colgroup>
+            <thead>
+              <tr className="border-b border-line bg-surface-2/60 text-left align-bottom">
+                <th className="px-3 py-2 font-medium text-muted">Quy trình</th>
+                {cot.map((k) => (
+                  <th key={k} className="px-1.5 py-2 text-right text-[11.5px] leading-4 font-medium text-muted">
+                    <span className="flex flex-col items-end gap-1">
+                      <Dot tone={NHOM[k].tone} className="size-1.5" />
+                      {NHAN_NGAN[k]}
+                    </span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {bang.map(([qt, r]) => (
+                <tr key={qt || "_"} className="hover:bg-surface-2/50">
+                  <td className="truncate px-3 py-1.5 text-fg" title={qt || undefined}>
+                    <button type="button" className="max-w-full truncate text-left hover:text-accent-fg" onClick={() => onLoc("tat_ca", qt || null)}>
+                      {qt || <span className="text-subtle">Chưa rõ quy trình</span>}
+                    </button>
+                  </td>
+                  {cot.map((k) => (
+                    <td key={k} className="px-1 py-1.5 text-right">
+                      {r[k] ? (
+                        <button type="button" onClick={() => onLoc(k, qt || null)} className={cn("so rounded px-1.5 py-0.5 font-medium hover:bg-surface-3", k === "da_dang" ? "text-muted" : TONE_TEXT[NHOM[k].tone])}>
+                          {so(r[k])}
+                        </button>
+                      ) : (
+                        <span className="text-subtle/60">·</span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-line-strong bg-surface-2/40">
+                <td className="px-3 py-1.5 font-medium text-muted">Tổng {so(ds.length)}</td>
+                {cot.map((k) => (
+                  <td key={k} className="so px-2.5 py-1.5 text-right font-semibold text-fg">
+                    {tong[k] ? so(tong[k]) : <span className="font-normal text-subtle/60">·</span>}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       </div>
-      {loi.length > 0 && (
+      {ket.length > 0 && (
         <div>
-          <div className="nhan-nho mb-2">Video cần xem trước</div>
-          <ul className="space-y-1 text-[12.5px]">
-            {loi.map((v) => (
-              <li key={v.ma} className="flex items-center gap-2">
-                <Dot tone={NHOM[nhomCua(v)].tone} />
-                <span className="truncate">{v.tieu_de}</span>
+          <div className="nhan-nho mb-2">Đang kẹt ở bước</div>
+          <div className="flex flex-wrap gap-2">
+            {ket.map((k) => (
+              <button
+                key={k.label}
+                type="button"
+                onClick={() => onLoc("tat_ca", null, k.label)}
+                className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface-2/60 px-3 py-1.5 text-[12.5px] hover:border-line-strong"
+              >
+                <Dot tone={k.loi ? "err" : "warn"} className="size-1.5" />
+                <span className="text-fg">{k.label}</span>
+                <span className="so text-muted">
+                  {k.n} video{k.loi ? ` · ${k.loi} lỗi` : ""}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div>
+        <div className="nhan-nho mb-2">Cần xem trước</div>
+        {canXem.length ? (
+          <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+            {canXem.map((v) => (
+              <li key={v.ma}>
+                <button type="button" onClick={() => onMo(v.ma)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-surface-2">
+                  <AnhNho v={v} className="w-[64px]" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[12.5px] font-medium text-fg">{v.tieu_de}</div>
+                    <div className="mt-0.5 text-[11.5px]">
+                      <ChoKet v={v} />
+                    </div>
+                  </div>
+                  <Badge tone={NHOM[nhomCua(v)].tone}>{NHOM[nhomCua(v)].nhan}</Badge>
+                </button>
               </li>
             ))}
           </ul>
-        </div>
+        ) : (
+          <p className="flex items-center gap-2 text-[12.5px] text-ok">
+            <CheckCircle2 className="size-4" /> Không có video nào lỗi hay kẹt.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Đầu một nhóm trong danh sách (dính khi cuộn). */
+function DauNhom({ k, n, mo, onBat }: { k: NhomHien; n: number; mo: boolean; onBat?: () => void }) {
+  return (
+    <div className="sticky top-0 z-[1] flex items-center gap-2 border-b border-line bg-surface/95 px-3.5 py-1.5 backdrop-blur-sm">
+      {k === "dang_xu_ly" ? <Xoay nho /> : <Dot tone={NHOM[k].tone} className="size-1.5" />}
+      <span className="text-[12px] font-semibold text-fg">{NHOM[k].nhan}</span>
+      <span className="so text-[12px] text-subtle">{so(n)}</span>
+      {onBat && (
+        <button type="button" onClick={onBat} className="ml-auto inline-flex items-center gap-1 text-[12px] text-muted hover:text-fg">
+          <ChevronDown className={cn("size-3.5 transition-transform", !mo && "-rotate-90")} />
+          {mo ? "Thu gọn" : "Hiện"}
+        </button>
       )}
     </div>
   );
@@ -286,37 +484,98 @@ export function KetQua() {
   const chon = sp.get("id");
   const loc = (sp.get("nhom") as Loc) || "tat_ca";
   const qt = sp.get("qt") ?? "";
+  const locBuoc = sp.get("buoc") ?? "";
   const [tim, setTim] = useState("");
   const timHoan = useDeferredValue(tim);
-  const [soHien, setSoHien] = useState(120);
+  const [soHien, setSoHien] = useState(MOI_LAN);
+  const [moDaDang, setMoDaDang] = useState(false);
   const ct = useKetQuaChiTiet(chon);
-  const tatCa = ds.data ?? [];
+  const tatCa = useMemo(() => ds.data ?? [], [ds.data]);
   const cacQt = useMemo(() => [...new Set(tatCa.map((x) => x.quy_trinh).filter(Boolean) as string[])].sort(), [tatCa]);
   const loc_ = useMemo(() => {
     const t = timHoan.trim().toLowerCase();
-    return tatCa.filter((x) => (loc === "tat_ca" || nhomCua(x) === loc) && (!qt || x.quy_trinh === qt) && (!t || x.tieu_de.toLowerCase().includes(t) || x.kenh.toLowerCase().includes(t)));
-  }, [tatCa, loc, qt, timHoan]);
-  const datSp = (k: string, v: string | null) => {
+    return tatCa.filter(
+      (x) =>
+        (loc === "tat_ca" || nhomCua(x) === loc) &&
+        (!qt || x.quy_trinh === qt) &&
+        (!locBuoc || (x.buoc?.label === locBuoc && x.buoc.state !== "running")) &&
+        (!t || x.tieu_de.toLowerCase().includes(t) || x.kenh.toLowerCase().includes(t)),
+    );
+  }, [tatCa, loc, qt, locBuoc, timHoan]);
+  // Gom theo nhóm khi xem "Tất cả" (không tìm): việc cần làm lên trên, "Đã đăng" (thường chiếm gần hết) gập lại.
+  const gom = loc === "tat_ca" && !timHoan.trim();
+  const nhomDs = useMemo(() => (gom ? THU_TU.map((k) => ({ k, ds: loc_.filter((x) => nhomCua(x) === k) })).filter((g) => g.ds.length) : []), [gom, loc_]);
+  const chiDaDang = nhomDs.length === 1 && nhomDs[0].k === "da_dang";
+  const moNhom = (k: NhomHien) => k !== "da_dang" || moDaDang || chiDaDang;
+  /** thứ tự các dòng ĐANG HIỆN (cho phím ↑/↓) */
+  const hien = gom ? nhomDs.flatMap((g) => (moNhom(g.k) ? g.ds.slice(0, g.k === "da_dang" ? soHien : undefined) : [])) : loc_.slice(0, soHien);
+  const datSp = (doi: Record<string, string | null>) => {
     const s = new URLSearchParams(sp);
-    if (v) s.set(k, v);
-    else s.delete(k);
+    for (const [k, v] of Object.entries(doi)) {
+      if (v) s.set(k, v);
+      else s.delete(k);
+    }
     setSp(s, { replace: true });
   };
   const dem = (k: NhomHien) => tatCa.filter((x) => nhomCua(x) === k && (!qt || x.quy_trinh === qt)).length;
+  const dongChon = chon ? tatCa.find((x) => x.ma === chon) : undefined;
+
+  // Phím ↑/↓ (hoặc j/k) chuyển video, Esc bỏ chọn: không áp dụng khi đang gõ chữ hay có hộp thoại mở.
+  const dsRef = useRef<HTMLDivElement>(null);
+  const hienRef = useRef(hien);
+  hienRef.current = hien;
+  const chonRef = useRef(chon);
+  chonRef.current = chon;
+  const datSpRef = useRef(datSp);
+  datSpRef.current = datSp;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (document.querySelector("dialog[open]")) return;
+      const len = hienRef.current.length;
+      if (!len) return;
+      let buoc = 0;
+      if (e.key === "ArrowDown" || e.key === "j") buoc = 1;
+      else if (e.key === "ArrowUp" || e.key === "k") buoc = -1;
+      else if (e.key === "Escape" && chonRef.current) {
+        datSpRef.current({ id: null });
+        return;
+      } else return;
+      e.preventDefault();
+      const i = hienRef.current.findIndex((x) => x.ma === chonRef.current);
+      const j = i < 0 ? (buoc > 0 ? 0 : len - 1) : Math.min(len - 1, Math.max(0, i + buoc));
+      const ma = hienRef.current[j].ma;
+      datSpRef.current({ id: ma });
+      requestAnimationFrame(() => dsRef.current?.querySelector(`[data-ma="${CSS.escape(ma)}"]`)?.scrollIntoView({ block: "nearest" }));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const xemThem = (con: number) =>
+    con > 0 && (
+      <div className="p-3 text-center">
+        <Button size="sm" onClick={() => setSoHien((n) => n + MOI_LAN)}>
+          Xem thêm {so(con)} video
+        </Button>
+      </div>
+    );
 
   return (
     <>
-      <PageHeader title="Kết quả video" sub="Mỗi video gốc đi qua những bước nào, bước nào lỗi hay cần làm lại, thành phẩm nào đủ điều kiện vào hàng chờ đăng." />
+      <PageHeader title="Kết quả video" sub="Mỗi video gốc đi qua những bước nào, kẹt ở đâu và vì sao, thành phẩm nào đủ điều kiện vào hàng chờ đăng." />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Seg
           value={loc}
-          onChange={(v) => datSp("nhom", v === "tat_ca" ? null : v)}
+          onChange={(v) => datSp({ nhom: v === "tat_ca" ? null : v })}
           items={[
             { value: "tat_ca" as Loc, label: "Tất cả", count: tatCa.filter((x) => !qt || x.quy_trinh === qt).length },
             ...THU_TU.map((k) => ({ value: k as Loc, label: NHOM[k].nhan, count: dem(k), tone: NHOM[k].tone })),
           ]}
         />
-        <select className="o-nhap-nho max-w-[260px]" value={qt} onChange={(e) => datSp("qt", e.target.value || null)} aria-label="Lọc theo quy trình">
+        <select className="o-nhap-nho max-w-[260px]" value={qt} onChange={(e) => datSp({ qt: e.target.value || null })} aria-label="Lọc theo quy trình">
           <option value="">Mọi quy trình</option>
           {cacQt.map((q) => (
             <option key={q} value={q}>
@@ -324,14 +583,31 @@ export function KetQua() {
             </option>
           ))}
         </select>
+        {locBuoc && (
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-warn/30 bg-warn/8 pr-1 pl-2.5 text-[12.5px] text-warn">
+            Kẹt ở «{locBuoc}»
+            <button type="button" aria-label="Bỏ lọc theo bước" onClick={() => datSp({ buoc: null })} className="rounded p-0.5 hover:bg-warn/15">
+              <X className="size-3.5" />
+            </button>
+          </span>
+        )}
         <label className="relative ml-auto">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
           <input className="o-nhap-nho w-64 pl-8" placeholder="Tìm tiêu đề, kênh..." value={tim} onChange={(e) => setTim(e.target.value)} />
         </label>
       </div>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[400px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(420px,36%)_minmax(0,1fr)]">
         <Card className="overflow-hidden lg:sticky lg:top-[76px] lg:max-h-[calc(100dvh-96px)]">
-          <CardHeader icon={<ListChecks className="size-4" />} title={`${so(loc_.length)} video`} />
+          <CardHeader
+            icon={<ListChecks className="size-4" />}
+            title={`${so(loc_.length)} video`}
+            actions={
+              <span className="hidden items-center gap-1 text-[11.5px] text-subtle xl:inline-flex">
+                <span className="phim">↑</span>
+                <span className="phim">↓</span> chuyển video
+              </span>
+            }
+          />
           {ds.isPending ? (
             <SkeletonRows n={8} />
           ) : ds.isError && !ds.data ? (
@@ -341,23 +617,51 @@ export function KetQua() {
           ) : !loc_.length ? (
             <Empty icon={<CheckCircle2 className="size-7" />} title="Không có video nào khớp bộ lọc" />
           ) : (
-            <div className="divide-y divide-line overflow-y-auto lg:max-h-[calc(100dvh-150px)]">
-              {loc_.slice(0, soHien).map((v) => (
-                <DongVideo key={v.ma} v={v} chon={v.ma === chon} onChon={() => datSp("id", v.ma)} />
-              ))}
-              {loc_.length > soHien && (
-                <div className="p-3 text-center">
-                  <Button size="sm" onClick={() => setSoHien((n) => n + 120)}>
-                    Xem thêm {so(loc_.length - soHien)} video
-                  </Button>
-                </div>
-              )}
+            <div ref={dsRef} className="overflow-y-auto lg:max-h-[calc(100dvh-150px)]">
+              {gom
+                ? nhomDs.map((g) => {
+                    const mo = moNhom(g.k);
+                    const hienNhom = g.k === "da_dang" ? g.ds.slice(0, soHien) : g.ds;
+                    return (
+                      <div key={g.k}>
+                        <DauNhom k={g.k} n={g.ds.length} mo={mo} onBat={g.k === "da_dang" && !chiDaDang ? () => setMoDaDang((x) => !x) : undefined} />
+                        {mo ? (
+                          <div className="divide-y divide-line">
+                            {hienNhom.map((v) => (
+                              <DongVideo key={v.ma} v={v} chon={v.ma === chon} onChon={() => datSp({ id: v.ma })} />
+                            ))}
+                            {g.k === "da_dang" && xemThem(g.ds.length - soHien)}
+                          </div>
+                        ) : (
+                          <button type="button" onClick={() => setMoDaDang(true)} className="w-full px-3.5 py-2.5 text-left text-[12px] text-muted hover:bg-surface-2 hover:text-fg">
+                            {so(g.ds.length)} video đã đăng xong, không cần làm gì. Bấm để hiện.
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                : (
+                  <div className="divide-y divide-line">
+                    {loc_.slice(0, soHien).map((v) => (
+                      <DongVideo key={v.ma} v={v} chon={v.ma === chon} onChon={() => datSp({ id: v.ma })} />
+                    ))}
+                    {xemThem(loc_.length - soHien)}
+                  </div>
+                )}
             </div>
           )}
         </Card>
         <Card className="min-h-[420px]">
           {!chon ? (
-            <TomTatKhiChuaChon ds={tatCa} />
+            ds.data ? (
+              <TongQuanKhiChuaChon
+                ds={tatCa}
+                onLoc={(nhom, q, buoc) => datSp({ nhom: nhom === "tat_ca" ? null : nhom, qt: q, buoc: buoc ?? null })}
+                onMo={(ma) => datSp({ id: ma })}
+              />
+            ) : (
+              <SkeletonRows n={6} className="p-5" />
+            )
           ) : ct.isPending ? (
             <div className="space-y-3 p-4">
               <Skeleton className="h-6 w-3/4" />
@@ -369,7 +673,7 @@ export function KetQua() {
               <ErrorBox error={ct.error} onRetry={() => ct.refetch()} />
             </div>
           ) : ct.data ? (
-            <ChiTiet d={ct.data} />
+            <ChiTiet d={ct.data} dong={dongChon} />
           ) : null}
         </Card>
       </div>
