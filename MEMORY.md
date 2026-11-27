@@ -130,3 +130,10 @@ Mục 5 của kế hoạch nâng cấp: hai script chụp trang và đo tương 
 - **An toàn:** phép thử chỉ đọc là POST vào `/api/__kiem-chi-doc__` (đường dẫn không có ở AutoReup): proxy chỉ đọc trả 403, lọt tới backend thật thì chỉ 404 nên không ghi gì. Bản đầu thử bằng `POST /api/workflows` là SAI (trỏ nhầm `BASE` vào server thường sẽ gửi yêu cầu tạo quy trình thật).
 - **Bẫy:** dừng `npx vite preview` (tác vụ nền) KHÔNG giết tiến trình node con, cổng 5174 vẫn bị chiếm (đã gặp): script tự `spawn` thẳng `node node_modules/vite/bin/vite.js` nên tắt sạch; còn sót thì tìm theo cổng (`Get-NetTCPConnection -LocalPort 5174`) rồi kiểm dòng lệnh trước khi tắt.
 - **Hộp thoại (thêm cùng ngày):** chi tiết video ở Kho (`?mo=`), sửa quy trình (`?sua=`), tạo việc lịch (bấm "Thêm việc", chỉ MỞ hộp), chi tiết ở Kết quả (`?id=`); mã lấy qua API GET, chỉ đo bên trong `dialog[open]`, hộp không mở được tính là lỗi. Lần đầu: 8/8 đạt. Chưa phủ: trạng thái sau khi bấm nút trong hộp.
+
+## Nhịp xử lý / đăng, giới hạn chờ đăng theo quy trình, nút Tạm dừng quy trình (27/11/2026)
+
+- **Dây chuyền:** dòng "Theo lịch: xử lý ~X/ngày · đăng ~Y/ngày" dưới tên mỗi quy trình (`NhipQuyTrinh`, dữ liệu `nhip` của `/api/tang/dieu-phoi`); xử lý nhanh hơn đăng thì màu cảnh báo kèm "thành phẩm dồn ~Z/ngày". Là trần theo lịch, không phải số thật.
+- **Khối giới hạn (tầng Xử lý):** server đếm chờ đăng THEO TỪNG QUY TRÌNH (`cho_dang_theo: "quy_trinh"`, `cho_dang_theo_quy_trinh`): hiện mỗi quy trình một huy hiệu `số/giới hạn`; server cũ thì như trước (cả Kho).
+- **Cấu hình quy trình:** đang chạy có nút "Tạm dừng" cạnh "Huỷ" (`POST /api/workflows/{id}/pause`); đang tạm dừng (`w.tam_dung`) có nhãn "Tạm dừng từ HH:MM" và nút "Chạy tiếp" thay "Chạy" (`/resume`). Lúc đang dừng, lần chạy có cả `cancel` nên nút Huỷ phải xét `!w.tam_dung` mới ghi "Đang huỷ..." (đã gặp: ghi nhầm "Đang huỷ..." khi tạm dừng). Cột thao tác 300px (trước 228px) ở CẢ hàng tiêu đề lẫn từng hàng.
+- **Kiểm trạng thái khó tạo thật** (tạm dừng, đang dừng) mà không đụng app thật: lấy JSON `/api/workflows` thật, sửa vài quy trình, trả giả bằng `Fetch.fulfillRequest` trong Edge ẩn (script ở scratchpad), dev/preview vẫn chỉ đọc.
