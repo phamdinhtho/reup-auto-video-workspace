@@ -2834,6 +2834,9 @@ def _public(w: dict, snap: list) -> dict:
         "retry": len([1 for _, pub in eligible if pub["flow"]]),              # lỗi, sẽ thử lại
         "done": len(completed),                                              # video đã xử lý xong (đã có thành phẩm trong Kho)
         "active": states.count("running") + states.count("paused") + len(finishing),
+        # tách riêng ba thứ gộp trong `active` (27/11/2026: giao diện ghi "2 đang làm" khi không có gì chạy, thực ra là 2 video chờ lưu thành phẩm)
+        "running": states.count("running"),
+        "paused": states.count("paused"),
         "finishing": len(finishing),                                         # trong số đang xử lý: sẽ được lưu thành phẩm ở lần chạy tới
         "failed": len([1 for _, pub in matched if pub["flow"] and pub["flow"]["status"] == "error" and not _eligible(pub["flow"])]),
     }
@@ -2936,7 +2939,9 @@ def create(name: str, options: WorkflowOptions, sources: list, limit: int, sched
               "created_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "history": []}
         wfs.append(wf)
         _save(wfs)
-    return get_overview()
+    # `id` của quy trình vừa tạo: giao diện "Tạo và sửa tiếp" mở khung sửa theo mã này (27/11/2026: trước đó chỉ trả bảng tổng quan, giao diện
+    # đọc `id` ra undefined nên khung sửa không bao giờ mở)
+    return {**get_overview(), "id": wf["id"]}
 
 
 def update(wf_id: str, patch: dict) -> dict:

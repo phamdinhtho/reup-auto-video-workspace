@@ -180,3 +180,18 @@ class TongQuanHangChoTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TaoQuyTrinhTraMaTest(unittest.TestCase):
+    """27/11/2026: nút "Tạo và sửa tiếp" của giao diện mở khung sửa theo `id` trong phản hồi; trước đó `create` chỉ trả bảng tổng quan nên khung
+    sửa không bao giờ mở (lộ ra khi bấm thật trên bản cách ly)."""
+
+    def test_tra_ma_quy_trinh_vua_tao_kem_bang_tong_quan(self):
+        from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
+        luu: list = []
+        with mock.patch.object(quy_trinh.lib, "require_library"), mock.patch.object(quy_trinh, "_load", return_value=[]), \
+                mock.patch.object(quy_trinh, "_save", side_effect=lambda ds: luu.extend(ds)), \
+                mock.patch.object(quy_trinh, "get_overview", return_value={"workflows": ["x"]}):
+            ra = quy_trinh.create("QT mới", WorkflowOptions(langs=["vi"]), [], 2, {"enabled": False})
+        self.assertEqual(ra["id"], luu[0]["id"])
+        self.assertEqual(ra["workflows"], ["x"])

@@ -305,3 +305,20 @@ class QuetKenhTest(_LibraryCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TacVuGanDayTest(_LibraryCase):
+    """GET /api/library/jobs: tác vụ lưu vào Kho gần đây (đang chạy, xong, lỗi), mới nhất trước, để giao diện hiện lý do không vào Kho."""
+
+    def test_liet_ke_moi_trang_thai_moi_nhat_truoc(self):
+        a, _ = save._new_job("https://youtu.be/a", "YouTube", "youtube:a", "Video A")
+        b, _ = save._new_job("https://youtu.be/b", "YouTube", "youtube:b")
+        lib._jobs[a].update(status="error", error="File tải về bị cụt", created=100.0, log=[{"at": 150.0, "text": "x"}])
+        lib._jobs[b].update(status="done", item={"id": "m1", "title": "B"}, title="B", created=200.0)
+        ds = lib.recent_jobs()
+        self.assertEqual([j["id"] for j in ds], [b, a])
+        self.assertEqual((ds[0]["item"], ds[0]["dang_chay"], ds[0]["title"]), ("m1", False, "B"))
+        self.assertEqual((ds[1]["error"], ds[1]["title"], ds[1]["luc"]), ("File tải về bị cụt", "Video A", 150.0))
+        lib._jobs[b]["status"] = "downloading"
+        self.assertTrue(lib.recent_jobs(1)[0]["dang_chay"])
+        self.assertEqual(len(lib.recent_jobs(1)), 1)

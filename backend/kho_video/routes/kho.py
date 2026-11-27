@@ -2,6 +2,7 @@
 
 import re
 import shutil
+import time
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
@@ -214,6 +215,12 @@ async def api_library_crawl_cancel(crawl_id: str):
     if not crawl.cancel_crawl(crawl_id):
         raise HTTPException(404, "Không tìm thấy tác vụ crawl")
     return {"ok": True}
+
+
+@router.get("/api/library/jobs")
+async def api_library_jobs(limit: int = Query(30, ge=1, le=100)):
+    """Tác vụ lưu vào Kho gần đây (đang chạy, xong, lỗi), mới nhất trước: khối "Lưu vào Kho gần đây" của giao diện."""
+    return {"jobs": lib.recent_jobs(limit), "now": time.time()}
 
 
 @router.get("/api/library/jobs/{job_id}")

@@ -2225,6 +2225,24 @@ def active_jobs() -> list:
     ]
 
 
+def recent_jobs(limit: int = 30) -> list:
+    """Các tác vụ lưu vào Kho GẦN ĐÂY (đang chạy, xong, lỗi, huỷ), mới nhất trước, cho khối "Lưu vào Kho gần đây" của giao diện (27/11/2026: lỗi như
+    "file tải về bị cụt", "chỉ dành cho người ủng hộ" trước đây chỉ nằm trong nhật ký, và lô tự xếp hàng các phần của video nhiều phần không có
+    chỗ nào theo dõi). Chỉ trong bộ nhớ (tối đa 100 tác vụ, mất khi khởi động lại). `item` = mã mục Kho khi đã lưu; `luc` = lần ghi gần nhất."""
+    ra = []
+    for jid, j in _jobs.items():
+        nhat_ky = j.get("log") or []
+        ra.append({
+            "id": jid, **{k: j.get(k) for k in ("status", "percent", "url", "platform", "error", "note")},
+            "title": j.get("title") or j.get("title_hint") or None,
+            "item": (j.get("item") or {}).get("id"), "created": j.get("created"),
+            "luc": nhat_ky[-1]["at"] if nhat_ky else j.get("created"),
+            "dang_chay": j["status"] in ACTIVE_STATUSES,
+        })
+    ra.sort(key=lambda x: x["created"] or 0, reverse=True)
+    return ra[:max(1, min(int(limit), 100))]
+
+
 def display_name(item: dict, name: str = "", audio: bool = False) -> str:
     base = _slug(name or item.get("title") or "")
     base = re.sub(r"[.](mp4|m4a|webm|mp3|mkv)$", "", base)
