@@ -34,6 +34,10 @@ class LuatGiuCuaKhoTest(unittest.TestCase):
         ]
         with mock.patch.object(kho, "list_items", return_value=muc):
             self.assertEqual(kho.ma_tac_vu_dang_giu(), {"j1", "j2", "j7"})
+            self.assertEqual(kho.ma_tac_vu_cua_video_da_xong(), {"j3", "j4", "j5", "j6"}, "video đã xong hẳn: tác vụ chỉ giữ 2 ngày")
+
+    def test_kho_da_dang_ky_nguon_da_xong(self):
+        self.assertIn(kho.ma_tac_vu_cua_video_da_xong, co_so_tac_vu._cac_ham_tac_vu_da_xong)
 
 
 class DonDepTest(unittest.TestCase):
@@ -46,6 +50,7 @@ class DonDepTest(unittest.TestCase):
         for p in (mock.patch.object(co_so_tac_vu, "THU_MUC_BIEN_TAP", self.goc), mock.patch.object(co_so_tac_vu, "_cac_tac_vu", self.tac_vu),
                   mock.patch.object(co_so_tac_vu, "_cac_tep_tai_len", self.tep),
                   mock.patch.object(co_so_tac_vu, "_cac_ham_giu_tac_vu", [lambda: {"a00000000001", "a00000000006"}]),
+                  mock.patch.object(co_so_tac_vu, "_cac_ham_tac_vu_da_xong", [lambda: {"c00000000001", "c00000000002"}]),
                   mock.patch.object(co_so_tac_vu, "_lan_don_gan_nhat", {})):
             p.start()
             self.addCleanup(p.stop)
@@ -102,6 +107,19 @@ class DonDepTest(unittest.TestCase):
         tk = co_so_tac_vu.lan_don_gan_nhat()
         self.assertEqual((tk["tac_vu"], tk["tep"]), (2, 2))
         self.assertEqual(tk["byte"], 2 * (1000 + len(json.dumps({"id": "x" * 12}))) + 2 * 500)
+
+    def test_tac_vu_cua_video_da_xong_chi_giu_2_ngay(self):
+        ngay = 86400
+        cu = self.thu_muc("c00000000001", bo_nho=True, cu=False)
+        self.tac_vu["c00000000001"]["created"] = time.time() - 3 * ngay       # video đã xong, 3 ngày: xoá
+        moi = self.thu_muc("c00000000002", bo_nho=True, cu=False)
+        self.tac_vu["c00000000002"]["created"] = time.time() - 1 * ngay       # video đã xong, 1 ngày: giữ
+        khac = self.thu_muc("c00000000003", bo_nho=True, cu=False)
+        self.tac_vu["c00000000003"]["created"] = time.time() - 3 * ngay       # không phải video đã xong: theo hạn 7 ngày
+        co_so_tac_vu._don_dep_tac_vu()
+        self.assertFalse(cu.exists())
+        self.assertTrue(moi.exists())
+        self.assertTrue(khac.exists())
 
     def test_do_dung_luong(self):
         self.thu_muc("a00000000002", bo_nho=True, so_byte=1000)

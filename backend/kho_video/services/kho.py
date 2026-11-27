@@ -2299,29 +2299,46 @@ def giai_nguon_kho(nguon) -> tuple:
     return duong_dan, duoi, None
 
 
-def ma_tac_vu_dang_giu() -> set:
-    """Mã tác vụ lồng tiếng `co_so_tac_vu` giữ file sau hạn: kết quả HIỆN TẠI (`flow` = xong) của một video gốc CÒN CẦN nó, tức chưa có thành phẩm
-    (lưu thành phẩm từ tác vụ, `quy_trinh._ke_hoach_lam_not`) hoặc còn thành phẩm CHƯA đăng (làm lại cùng yêu cầu thì dùng lại tác vụ,
-    `long_tieng.reusable_job`). Video gốc đã Hoàn thành, đã dọn, đã loại bỏ, hoặc mọi thành phẩm đã đăng / Hoàn thành thì không giữ: tác vụ hết hạn
-    sau `THOI_HAN_TAC_VU_LONG_TIENG` như mọi tác vụ. Trước 27/11/2026 chỉ xét `flow` = xong nên giữ MÃI cả tác vụ của video đã đăng và dọn xong
-    (đo trên máy người dùng: 125 tác vụ quá hạn, 62 GB, trong khi ổ còn 21 GB)."""
+def _phan_loai_tac_vu() -> tuple:
+    """(giữ, đã xong): mã tác vụ lồng tiếng hiện tại (`flow` = xong) của video gốc còn CẦN nó / của video gốc đã XONG HẲN. Xem `ma_tac_vu_dang_giu`,
+    `ma_tac_vu_cua_video_da_xong`. Tác vụ không phải kết quả hiện tại của video nào thì không nằm trong tập nào (hạn thường)."""
     cac_muc = list_items()
     tp_theo_goc: dict = {}
     for p in cac_muc:
         ma_goc = (p.get("product") or {}).get("source_id")
         if ma_goc:
             tp_theo_goc.setdefault(ma_goc, []).append(p)
-    giu = set()
+    giu, da_xong = set(), set()
     for i in cac_muc:
         flow = i.get("flow") or {}
-        if flow.get("status") != "done" or not flow.get("job_id") or i.get("product") or i.get("excluded") or i.get("archived") or i.get("completed"):
+        if flow.get("status") != "done" or not flow.get("job_id") or i.get("product"):
             continue
         tp = tp_theo_goc.get(i.get("id")) or []
-        if not tp or any(not (p.get("completed") or p.get("archived") or p.get("excluded") or p.get("publish")) for p in tp):
+        if i.get("excluded") or i.get("archived") or i.get("completed"):
+            da_xong.add(flow["job_id"])
+        elif not tp or any(not (p.get("completed") or p.get("archived") or p.get("excluded") or p.get("publish")) for p in tp):
             giu.add(flow["job_id"])
-    return giu
+        else:
+            da_xong.add(flow["job_id"])
+    return giu, da_xong
+
+
+def ma_tac_vu_cua_video_da_xong() -> set:
+    """Mã tác vụ lồng tiếng của video gốc đã XONG HẲN (Hoàn thành, đã dọn, đã loại bỏ, hoặc mọi thành phẩm đã đăng / Hoàn thành): `co_so_tac_vu` chỉ giữ
+    `THOI_HAN_TAC_VU_DA_XONG` (2 ngày) thay vì 7 ngày (27/11/2026, người dùng: "rút còn 2 ngày", sau khi lần dọn đầu còn 66 GB tác vụ phần lớn là loại này)."""
+    return _phan_loai_tac_vu()[1]
+
+
+def ma_tac_vu_dang_giu() -> set:
+    """Mã tác vụ lồng tiếng `co_so_tac_vu` giữ file sau hạn: kết quả HIỆN TẠI (`flow` = xong) của một video gốc CÒN CẦN nó, tức chưa có thành phẩm
+    (lưu thành phẩm từ tác vụ, `quy_trinh._ke_hoach_lam_not`) hoặc còn thành phẩm CHƯA đăng (làm lại cùng yêu cầu thì dùng lại tác vụ,
+    `long_tieng.reusable_job`). Video gốc đã Hoàn thành, đã dọn, đã loại bỏ, hoặc mọi thành phẩm đã đăng / Hoàn thành thì không giữ: tác vụ hết hạn
+    sau `THOI_HAN_TAC_VU_LONG_TIENG` như mọi tác vụ. Trước 27/11/2026 chỉ xét `flow` = xong nên giữ MÃI cả tác vụ của video đã đăng và dọn xong
+    (đo trên máy người dùng: 125 tác vụ quá hạn, 62 GB, trong khi ổ còn 21 GB)."""
+    return _phan_loai_tac_vu()[0]
 
 
 # hạ tầng tác vụ (shared) không import domain: Kho đăng ký vào đó khi được nạp
 co_so_tac_vu.dang_ky_bo_giai_nguon("library", giai_nguon_kho)
 co_so_tac_vu.dang_ky_nguon_giu_tac_vu(ma_tac_vu_dang_giu)
+co_so_tac_vu.dang_ky_nguon_tac_vu_da_xong(ma_tac_vu_cua_video_da_xong)

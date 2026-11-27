@@ -39,6 +39,25 @@ def dang_ky_bo_giai_nguon(loai: str, ham: Callable) -> None:
     _cac_bo_giai_nguon[loai] = ham
 
 
+_cac_ham_tac_vu_da_xong: list = []
+
+
+def dang_ky_nguon_tac_vu_da_xong(ham: Callable) -> None:
+    """Đăng ký hàm trả tập mã tác vụ lồng tiếng của video đã XONG hẳn: chỉ giữ `THOI_HAN_TAC_VU_DA_XONG` thay vì `THOI_HAN_TAC_VU_LONG_TIENG`."""
+    if ham not in _cac_ham_tac_vu_da_xong:
+        _cac_ham_tac_vu_da_xong.append(ham)
+
+
+def _tac_vu_cua_video_da_xong() -> set:
+    ra: set = set()
+    for ham in _cac_ham_tac_vu_da_xong:
+        try:
+            ra |= set(ham())
+        except Exception:
+            continue
+    return ra
+
+
 def dang_ky_nguon_giu_tac_vu(ham: Callable) -> None:
     """Đăng ký hàm trả tập mã tác vụ lồng tiếng cần giữ file sau hạn (những tác vụ đang là kết quả hiện tại của một mục Kho)."""
     if ham not in _cac_ham_giu_tac_vu:
@@ -65,6 +84,7 @@ THOI_HAN_TAC_VU = 3600
 THOI_HAN_TAI_LEN = 6 * 3600
 
 THOI_HAN_TAC_VU_LONG_TIENG = 7 * 24 * 3600                 # tác vụ lồng tiếng giữ 7 ngày để xem lại trong Lịch sử (xoá tay ở Cài đặt)
+THOI_HAN_TAC_VU_DA_XONG = 2 * 24 * 3600                     # ...trừ tác vụ của video đã XONG hẳn (domain đăng ký, `dang_ky_nguon_tac_vu_da_xong`): 2 ngày (27/11/2026)
 
 SO_DONG_BIEN_TAP_TOI_DA = 10000
 
@@ -151,20 +171,34 @@ def _don_dep_tac_vu() -> None:
     kết quả, giờ sửa là giờ của file gốc) thì bỏ qua: xoá cũng không lấy lại chỗ. Chọn việc trong khoá, xoá file NGOÀI khoá: lần dọn đầu trên máy
     người dùng xoá ~85 GB, không được chặn các route chỉnh sửa suốt lúc đó."""
     bay_gio = time.time()
-    giu = None
+    giu = da_xong = None
     xoa_thu_muc: list = []
     xoa_tep: list = []
     with _khoa_bien_tap:
         tac_vu_trong_bo_nho = set(_cac_tac_vu)          # chụp TRƯỚC khi gỡ: thứ vừa chọn xoá không bị lượt quét đĩa bên dưới chọn lần nữa
         tep_trong_bo_nho = set(_cac_tep_tai_len)
         for jid, tac_vu in list(_cac_tac_vu.items()):
-            if tac_vu["status"] in ("done", "error") and bay_gio - tac_vu["created"] > (THOI_HAN_TAC_VU_LONG_TIENG if tac_vu.get("kind") == "dub" else THOI_HAN_TAC_VU):
-                if tac_vu.get("kind") == "dub" and tac_vu["status"] == "done":
-                    giu = _tac_vu_dang_la_thanh_pham() if giu is None else giu
-                    if jid in giu:
+            if tac_vu["status"] not in ("done", "error"):
+                continue
+            tuoi = bay_gio - tac_vu["created"]
+            if tac_vu.get("kind") != "dub":
+                if tuoi <= THOI_HAN_TAC_VU:
+                    continue
+            elif tac_vu["status"] != "done":
+                if tuoi <= THOI_HAN_TAC_VU_LONG_TIENG:
+                    continue
+            else:
+                if tuoi <= min(THOI_HAN_TAC_VU_DA_XONG, THOI_HAN_TAC_VU_LONG_TIENG):
+                    continue
+                giu = _tac_vu_dang_la_thanh_pham() if giu is None else giu
+                if jid in giu:
+                    continue
+                if tuoi <= THOI_HAN_TAC_VU_LONG_TIENG:       # chưa tới hạn 7 ngày: chỉ xoá sớm khi là tác vụ của video đã XONG hẳn (hạn 2 ngày)
+                    da_xong = _tac_vu_cua_video_da_xong() if da_xong is None else da_xong
+                    if jid not in da_xong:
                         continue
-                xoa_thu_muc.append(THU_MUC_BIEN_TAP / "jobs" / jid)
-                del _cac_tac_vu[jid]
+            xoa_thu_muc.append(THU_MUC_BIEN_TAP / "jobs" / jid)
+            del _cac_tac_vu[jid]
         for uid, tep in list(_cac_tep_tai_len.items()):
             if bay_gio - tep["created"] > THOI_HAN_TAI_LEN:
                 xoa_tep.append(Path(tep["path"]))
