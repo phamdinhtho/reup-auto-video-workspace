@@ -220,7 +220,7 @@ function Topbar() {
     (hd.data?.jobs.length ?? 0) +
     (hd.data?.crawls.filter((c) => c.status === "running" || c.status === "listing").length ?? 0) +
     (tang.data?.filter((t) => t.dang_chay).length ?? 0);
-  const canChuY = chuY.data?.entries.length ?? 0;
+  const canChuY = chuY.data?.entries.filter((e) => e.level !== "info").length ?? 0;   // mục "info": dây chuyền sẽ tự làm tiếp, không cần người
   const ai = qt.data?.ai.filter((a) => a.bat) ?? [];
   const aiOk = ai.filter((a) => a.trang_thai === "san_sang").length;
   const aiLoi = ai.some((a) => a.trang_thai === "loi");

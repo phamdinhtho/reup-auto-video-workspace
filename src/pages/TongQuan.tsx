@@ -89,7 +89,7 @@ function SanLuong({ soNgay }: { soNgay: number }) {
 
 function DongChuY({ e }: { e: ChuY }) {
   const tt = useThaoTac();
-  const tone: Tone = e.level === "error" ? "err" : e.level === "warn" ? "warn" : "accent";
+  const tone: Tone = e.level === "error" ? "err" : e.level === "warn" ? "warn" : e.level === "info" ? "run" : "accent";   // info: đã có lần tự chạy sẽ làm tiếp
   return (
     <li className="flex gap-3 px-4 py-3">
       <Dot tone={tone} className="mt-1.5" />
@@ -119,6 +119,7 @@ function DongChuY({ e }: { e: ChuY }) {
 function CanChuY() {
   const q = useChuY();
   const ds = q.data?.entries ?? [];
+  const canLam = ds.filter((e) => e.level !== "info").length;   // mục "info" chỉ để biết: dây chuyền đã xếp lịch tự làm tiếp
   return (
     <Card>
       <CardHeader
@@ -129,7 +130,7 @@ function CanChuY() {
           </span>
         }
         sub="Việc dây chuyền không tự gỡ được: cần bạn quyết định hoặc bấm làm lại"
-        actions={ds.length ? <Badge tone="warn">{ds.length}</Badge> : <Badge tone="ok">Không có</Badge>}
+        actions={canLam ? <Badge tone="warn">{canLam}</Badge> : ds.length ? <Badge tone="run">Dây chuyền tự làm tiếp</Badge> : <Badge tone="ok">Không có</Badge>}
       />
       {q.isPending ? (
         <SkeletonRows n={3} />
