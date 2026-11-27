@@ -22,6 +22,9 @@ os.environ.setdefault("ANH_BIA_SOM", "0")
 os.environ.setdefault("KHO_O_DIA_LAY_GB", "0")
 os.environ.setdefault("KHO_O_DIA_XU_LY_GB", "0")
 
+# Không hiện thông báo thật của Windows khi test chạy lifespan hoặc gọi `thong_bao_windows`; test riêng của nó tự bật lại với hàm hiện giả.
+os.environ.setdefault("THONG_BAO_WINDOWS", "0")
+
 # Cũng không bao giờ đọc/ghi thư mục dữ liệu thật `data/` khi chạy test: cấu hình AI web chat (data/webchat.json, chatgptweb.json...) đang bật trên máy
 # làm test dịch/viết nội dung thật sự mở trình duyệt và gọi DeepSeek/ChatGPT (chậm hàng trăm giây, kết quả đổi theo máy). Test nào cần cấu hình
 # thì tự patch `CONFIG_FILE` của module như trước. Đồng thời tách luôn cơ sở dữ liệu (lỗi AI web chat được ghi tự động khi hàm AI bị mock cho lỗi).

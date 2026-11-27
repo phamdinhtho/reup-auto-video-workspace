@@ -15,3 +15,8 @@ class YeuCauKiemTra(BaseModel):
     """Một lần chạy kiểm tra ở trang Kiểm tra tính năng."""
     url: str = Field("", max_length=2000)   # link video mẫu do người dùng đặt (chỉ kiểm tra phân tích; server tự kiểm whitelist)
     sau: bool = False                        # kiểm tra sâu: mở cửa sổ trình duyệt thật để thử trang web chat (chậm hơn)
+
+
+class YeuCauBatTatThongBao(BaseModel):
+    """Bật / tắt thông báo của Windows khi "Cần chú ý" có mục mới."""
+    bat: bool
