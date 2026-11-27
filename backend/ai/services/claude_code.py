@@ -42,6 +42,7 @@ MODEL_HOP_LE = ("sonnet", "opus", "haiku")       # KHÔNG có Fable: người d�
 EFFORT = os.environ.get("CLAUDE_CODE_EFFORT") or "low"     # dịch không cần suy nghĩ dài: nghĩ ít thì trả lời nhanh hơn
 HOI_TOI_DA = 900.0                              # giây chờ MỘT lần gọi (lô 500 dòng của dịch dài cần vài phút)
 NGUONG_MAC_DINH = 0.9                           # một cửa sổ hạn mức đã dùng tới mức này thì nghỉ tới giờ reset của nó
+CANH_BAO_TRUOC = 0.1                            # hạn mức TUẦN còn cách ngưỡng tự nghỉ ít hơn chừng này thì báo ở Cần chú ý (ngưỡng 90% -> báo từ 80%)
 TAM_NGHI_LOI = 600                              # giây tạm bỏ qua Claude sau một lỗi không phải sai định dạng
 NGHI_KHI_KHONG_RO_GIO = 3600                    # bị từ chối vì hết hạn mức mà CLI không báo giờ reset
 GOI_CUNG_LUC = 2                                # số lần gọi CLI chạy song song (các quy trình song song)
@@ -257,6 +258,30 @@ def status() -> dict:
     return {"label": LABEL, "enabled": cfg.get("enabled") is True, "cli": cli or "", "model": model(), "nguong": round(nguong() * 100),
             "han_muc": cfg.get("han_muc") or {}, "nghi_con": con_nghi_giay(), "nghi_ly_do": str(cfg.get("nghi_ly_do") or ""),
             "tam_nghi_con": con_tam_nghi_giay(), "tam_nghi_loi": str(cfg.get("tam_nghi_loi") or ""), "last": cfg.get("last") or {}}
+
+
+def canh_bao_han_muc(bay_gio: float | None = None) -> dict | None:
+    """Cho Cần chú ý (28/11/2026): Claude đứng đầu chuỗi dịch, tới ngưỡng thì tự nghỉ và mọi bước dịch chuyển sang AI kế tiếp (có lúc AI đó đang bị Cloudflare
+    chặn), nên báo TRƯỚC. {"kieu": "nghi", "ly_do", "den"} khi đang nghỉ vì hạn mức; {"kieu": "gan_het", "cua_so", "ti_le", "reset", "nguong"} khi một cửa sổ TUẦN
+    đã dùng từ `nguong() - CANH_BAO_TRUOC` (số đo từ lần gọi gần nhất, cửa sổ đã qua giờ reset thì bỏ); None khi tắt hoặc chưa tới mức báo."""
+    if not enabled():
+        return None
+    bay_gio = time.time() if bay_gio is None else bay_gio
+    cfg = _read_config()
+    try:
+        den = float(cfg.get("nghi_den") or 0)
+    except (TypeError, ValueError):
+        den = 0.0
+    if den > bay_gio:
+        return {"kieu": "nghi", "ly_do": str(cfg.get("nghi_ly_do") or "hạn mức gói"), "den": den}
+    muc = max(0.0, nguong() - CANH_BAO_TRUOC)
+    cua_so = ((cfg.get("han_muc") or {}).get("cua_so") or {})
+    tuan = [(ma, x) for ma, x in cua_so.items() if ma.startswith("seven_day") and isinstance(x, dict)
+            and float(x.get("ti_le") or 0) >= muc and float(x.get("reset") or 0) > bay_gio]
+    if not tuan:
+        return None
+    ma, x = max(tuan, key=lambda kv: float(kv[1].get("ti_le") or 0))
+    return {"kieu": "gan_het", "cua_so": _ten_cua_so(ma), "ti_le": float(x["ti_le"]), "reset": float(x["reset"]), "nguong": nguong()}
 
 
 def ghi_chu() -> str:

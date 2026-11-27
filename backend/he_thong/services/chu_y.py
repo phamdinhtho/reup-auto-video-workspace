@@ -313,14 +313,36 @@ def _phien_ai(ds: list, hien_tai: float) -> list:
     return ket_qua
 
 
+def _lich_trung(ds: list) -> list:
+    """Quy trình bị hai lịch cùng chạy (`dieu_phoi.cac_lich_trung`): xử lý gấp đôi số video mà việc đăng theo kịp, thành phẩm dồn tới giới hạn tồn Kho."""
+    return [_muc_chu_y("lich-trung:" + x["id"], CANH_BAO, f"Quy trình «{x['ten']}» có hai lịch xử lý cùng bật", x["chi_tiet"] + ".", "tang.html", "Mở Dây chuyền")
+            for x in ds or []]
+
+
+def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
+    """Claude (Claude Code) sắp hết hoặc đang nghỉ vì hạn mức gói (`claude_code.canh_bao_han_muc`)."""
+    if not x:
+        return []
+    if x["kieu"] == "nghi":
+        return [_muc_chu_y("claude-han-muc:nghi", CANH_BAO, f"Claude đang nghỉ tới {_gio(x['den'], hien_tai)} vì hạn mức gói",
+                           f"Lý do: {x['ly_do']}. Trong lúc đó dịch, viết tên và mô tả đi AI kế tiếp (ChatGPT, DeepSeek, Meta AI...): xem các AI đó còn "
+                           "đăng nhập tốt không ở trang AI.", "ai.html", "Mở trang AI")]
+    return [_muc_chu_y("claude-han-muc:tuan", CANH_BAO, f"Claude đã dùng {round(x['ti_le'] * 100)}% hạn mức {x['cua_so']}",
+                       f"Tới {round(x['nguong'] * 100)}% sẽ tự nghỉ tới lúc hạn mức đặt lại ({_gio(x['reset'], hien_tai)}); khi đó dịch, viết tên và mô tả đi AI "
+                       "kế tiếp. Nên kiểm trước ChatGPT / DeepSeek đã đăng nhập tốt, hoặc nâng ngưỡng tự nghỉ ở khối «Đang dịch bằng».", "ai.html", "Mở trang AI")]
+
+
 def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None,
-              viec_loi: list | None = None, cac_tp: list | None = None, chua_dang_du: list | None = None, phien_ai: list | None = None) -> list:
+              viec_loi: list | None = None, cac_tp: list | None = None, chua_dang_du: list | None = None, phien_ai: list | None = None,
+              lich_trung: list | None = None, han_muc_claude: dict | None = None) -> list:
     """Danh sách việc cần chú ý, lỗi lên trước, tối đa MUC_TOI_DA. `viec_loi`: việc lịch lỗi (`lich_tang.viec_loi_gan_day`); `cac_tp`: thành phẩm chưa đăng đã
     kiểm cổng Studio (`_thu_thap_thanh_pham`); `chua_dang_du`: thành phẩm Hoàn thành chưa thấy đủ bài trên nền tảng (`_thu_thap_chua_dang_du`);
-    `phien_ai`: AI web không qua lần kiểm đăng nhập (`kiem_phien_ai.dang_mat_phien`). Các tham số cuối tuỳ chọn để phần cũ gọi như trước."""
+    `phien_ai`: AI web không qua lần kiểm đăng nhập (`kiem_phien_ai.dang_mat_phien`); `lich_trung`: quy trình bị hai lịch cùng chạy
+    (`dieu_phoi.cac_lich_trung`); `han_muc_claude`: `claude_code.canh_bao_han_muc`. Các tham số cuối tuỳ chọn để phần cũ gọi như trước."""
     hien_tai = time.time() if hien_tai is None else hien_tai
     ket_qua = (_xu_ly_muc(cac_muc) + _phien_ai(phien_ai, hien_tai) + _viec_lich_loi(viec_loi) + _cookie(trang_thai_cookie)
-               + _luot_quy_trinh(cac_luot, hien_tai) + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or []) + _o_dia(dung_luong_con))
+               + _luot_quy_trinh(cac_luot, hien_tai) + _han_muc_claude(han_muc_claude, hien_tai) + _lich_trung(lich_trung)
+               + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or []) + _o_dia(dung_luong_con))
     ket_qua.sort(key=lambda muc: {LOI: 0, CANH_BAO: 1}.get(muc["level"], 2))   # sort ổn định: giữ thứ tự gom trong cùng mức; mục thông tin xuống cuối
     return ket_qua[:MUC_TOI_DA]
 
@@ -369,6 +391,16 @@ def _thu_thap_phien_ai(hien_tai: float) -> list:
     return kiem_phien_ai.dang_mat_phien(hien_tai)
 
 
+def _thu_thap_lich_trung() -> list:
+    from backend.tang.services import dieu_phoi              # nhập muộn: dieu_phoi nhập lại quy trình, Kho
+    return dieu_phoi.cac_lich_trung()
+
+
+def _thu_thap_han_muc_claude(hien_tai: float) -> dict | None:
+    from backend.ai.services import claude_code
+    return claude_code.canh_bao_han_muc(hien_tai)
+
+
 def _an_toan(ham, mac_dinh):
     """Mục "Cần chú ý" không được làm hỏng cả trang Tổng quan: phần phụ lỗi thì bỏ qua phần đó."""
     try:
@@ -384,5 +416,7 @@ def chup_trang_thai() -> dict:
                               viec_loi=_an_toan(lambda: lich_tang.viec_loi_gan_day(LOI_GAN_DAY, hien_tai), []),
                               cac_tp=_an_toan(lambda: _thu_thap_thanh_pham(hien_tai), []),
                               chua_dang_du=_an_toan(_thu_thap_chua_dang_du, []),
-                              phien_ai=_an_toan(lambda: _thu_thap_phien_ai(hien_tai), []))
+                              phien_ai=_an_toan(lambda: _thu_thap_phien_ai(hien_tai), []),
+                              lich_trung=_an_toan(_thu_thap_lich_trung, []),
+                              han_muc_claude=_an_toan(lambda: _thu_thap_han_muc_claude(hien_tai), None))
     return {"entries": cac_muc_chu_y, "errors": sum(1 for muc in cac_muc_chu_y if muc["level"] == LOI), "now": time.time()}

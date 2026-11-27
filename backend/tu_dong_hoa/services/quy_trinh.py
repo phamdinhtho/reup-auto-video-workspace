@@ -2824,6 +2824,12 @@ def lookup(wf_id: str | None = None, name: str | None = None) -> dict | None:
     return {"id": w["id"], "name": w.get("name") or "", "options": options}
 
 
+def lich_cac_quy_trinh() -> list:
+    """[{id, name, schedule}] của mọi quy trình: chỉ đọc cấu hình (nhẹ, không kèm lịch sử chạy như `get_overview`). Dùng cho cảnh báo lịch trùng ở Cần chú ý."""
+    with _lock:
+        return [{"id": w["id"], "name": w.get("name") or "", "schedule": dict(w.get("schedule") or {})} for w in _load()]
+
+
 # ---------------------------------------------------------------- gán tay video vào quy trình
 _TRANG_THAI_FLOW = {"done": "đã xử lý xong", "error": "xử lý lỗi", "paused": "đang tạm dừng", "running": "đang xử lý"}
 

@@ -147,6 +147,48 @@ def _khau_lay(w: dict, kenh: list, viec_luu_tru: list) -> dict:
 
 
 # ---------------------------------------------------------------- khâu 2: xử lý video
+def mo_ta_lich_rieng(lich: dict) -> str:
+    """Lịch riêng của quy trình (tab Quy trình) bằng chữ ngắn."""
+    if lich.get("mode") == "daily":
+        return f"hằng ngày {lich.get('at') or '?'}"
+    if lich.get("mode") == "after_crawl":
+        return "sau mỗi lần lấy video xong"
+    return f"mỗi {lich.get('every_hours') or '?'} giờ"
+
+
+def mo_ta_viec(v: dict) -> str:
+    """Lịch của một việc lịch tầng bằng chữ ngắn."""
+    if v.get("che_do") == "hang_ngay":
+        return f"hằng ngày {v.get('luc') or '?'}"
+    return f"mỗi {float(v.get('moi_gio') or 0):g} giờ"
+
+
+def lich_trung(w: dict, viec_xu_ly: list) -> list:
+    """Việc lịch «Chạy quy trình» đang BẬT cho quy trình `w` mà lịch riêng của nó cũng đang bật (28/11/2026: "Trẻ em" có lịch riêng 03:00 và việc
+    lịch 10:00 cùng bật nên bị xử lý gấp đôi số video đăng được, không chỗ nào báo). Rỗng = không trùng."""
+    if not (w.get("schedule") or {}).get("enabled"):
+        return []
+    return [v for v in viec_xu_ly if v["loai"] == "chay_quy_trinh" and v.get("bat") and (v.get("tham_so") or {}).get("workflow_id") == w["id"]]
+
+
+def cau_lich_trung(w: dict, trung: list) -> str:
+    ds = "; ".join(f"«{v['ten']}» ({mo_ta_viec(v)})" for v in trung)
+    return (f"Hai lịch cùng chạy quy trình này: lịch riêng ({mo_ta_lich_rieng(w.get('schedule') or {})}) và việc lịch {ds}, nên số lần xử lý mỗi ngày "
+            "cộng dồn. Tắt một trong hai (lịch riêng ở Cấu hình quy trình, hoặc việc lịch ở Việc lịch)")
+
+
+def cac_lich_trung() -> list:
+    """Mọi quy trình bị hai lịch cùng chạy: [{id, ten, chi_tiet}] cho Cần chú ý. Chỉ đọc cấu hình (nhẹ)."""
+    from backend.tu_dong_hoa.services import quy_trinh
+    viec = lich_tang.danh_sach("xu_ly")
+    ra = []
+    for w in quy_trinh.lich_cac_quy_trinh():
+        trung = lich_trung(w, viec)
+        if trung:
+            ra.append({"id": w["id"], "ten": w["name"], "chi_tiet": cau_lich_trung(w, trung), "viec_id": trung[0]["id"]})
+    return ra
+
+
 def _khau_xu_ly(w: dict, active: str | None, viec_xu_ly: list) -> dict:
     loi, cho, hd, nghi = [], [], [], []
     st = w.get("stats") or {}
@@ -169,6 +211,10 @@ def _khau_xu_ly(w: dict, active: str | None, viec_xu_ly: list) -> dict:
     if w.get("tam_dung"):
         cho.append("Quy trình đang tạm dừng: lịch tự chạy dừng cho tới khi bấm Chạy tiếp ở Cấu hình quy trình")
         hd.append({"kieu": "lien_ket", "nhan": "Mở Cấu hình quy trình", "href": f"schedule.html?wf={quote(w.get('name') or '')}"})
+    trung = lich_trung(w, viec_xu_ly)
+    if trung:
+        cho.append(cau_lich_trung(w, trung))
+        hd.append({"kieu": "sua_viec", "tang": "xu_ly", "id": trung[0]["id"], "nhan": "Sửa việc lịch trùng"})
     if not tu_chay:
         cho.append("Lịch tự chạy của quy trình đang tắt")
         hd.append({"kieu": "lien_ket", "nhan": "Mở trang Quy trình", "href": f"schedule.html?wf={quote(w.get('name') or '')}"})
