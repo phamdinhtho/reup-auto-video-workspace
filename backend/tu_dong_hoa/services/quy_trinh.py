@@ -2448,6 +2448,11 @@ def _cat_theo_gioi_han_kho(todo: list, run: dict) -> list:
     không chạy). Video LÀM LẠI (`_la_lam_lai`) không bị cắt: nó thay thành phẩm đang chờ chứ không thêm, và chính thành phẩm kẹt đó đang làm đầy
     giới hạn (trước 27/11/2026 bị cắt như video mới nên kẹt vĩnh viễn). Lỗi khi đếm chỉ bỏ qua giới hạn, không chặn việc xử lý."""
     try:
+        het = lib.thieu_cho(lib.O_DIA_XU_LY_TOI_THIEU)     # ổ gần đầy: dựng video cần chỗ cho file tạm, không xử lý video nào (kể cả làm lại)
+        if het:
+            run["gioi_han"] = True
+            run["note"] = f"{het}: không xử lý video nào cho tới khi giải phóng chỗ (đăng rồi dọn video Hoàn thành, hoặc loại bỏ video không dùng)."
+            return []
         from backend.tang.services import gioi_han_kho
         con = gioi_han_kho.con_duoc_xu_ly()
         if con is None:

@@ -249,7 +249,13 @@ def _o_dia(con_trong: int | None) -> list:
     if con_trong is None or con_trong >= DUNG_LUONG_CANH_BAO:
         return []
     muc_do = LOI if con_trong < DUNG_LUONG_NGHIEM_TRONG else CANH_BAO
-    return [_muc_chu_y("disk", muc_do, f"Ổ chứa Kho còn {_dung_luong_gb(con_trong)}", "Tải và dựng video cần nhiều chỗ trống; hãy dọn Kho.", "library.html", "Mở Kho")]
+    dung = []                                            # việc tự động đã dừng vì ổ (kho.O_DIA_*): nói rõ để người dùng không tưởng dây chuyền hỏng
+    if 0 < kho.O_DIA_LAY_TOI_THIEU and con_trong < kho.O_DIA_LAY_TOI_THIEU:
+        dung.append("tự lấy video vào Kho")
+    if 0 < kho.O_DIA_XU_LY_TOI_THIEU and con_trong < kho.O_DIA_XU_LY_TOI_THIEU:
+        dung.append("quy trình tự chạy")
+    chi_tiet = ("Đã tạm dừng " + " và ".join(dung) + " cho tới khi giải phóng chỗ. " if dung else "") + "Tải và dựng video cần nhiều chỗ trống; hãy dọn Kho."
+    return [_muc_chu_y("disk", muc_do, f"Ổ chứa Kho còn {_dung_luong_gb(con_trong)}", chi_tiet, "library.html", "Mở Kho")]
 
 
 def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None,

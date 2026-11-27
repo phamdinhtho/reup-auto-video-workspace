@@ -573,6 +573,16 @@ class CrawlTest(_LibraryCase):
         self.assertEqual(lib.get_item("old")["profile_id"], "p1")
         remember.assert_called_once_with("p1", 0, 3, exhausted=True)
 
+    def test_o_dia_gan_day_thi_dung_truoc_video_ke_tiep(self):
+        """Ổ chứa Kho xuống dưới ngưỡng giữa lượt quét (27/11/2026): video đã lưu giữ nguyên, không tải video kế tiếp, không tính là lỗi."""
+        gb = 1024 ** 3
+        con = iter([50 * gb, 4 * gb])                               # đủ chỗ cho video đầu, video thứ hai thì ổ đã gần đầy
+        with mock.patch.object(lib, "O_DIA_LAY_TOI_THIEU", 10 * gb), mock.patch.object(lib, "con_trong", lambda: next(con)):
+            c, _ = self._run(self._videos(3), self._finish("done"))
+        self.assertEqual((c["status"], c["saved"], c["failed"]), ("done", 1, 0))
+        self.assertIn("Ổ chứa Kho chỉ còn 4,0 GB (dưới 10,0 GB)", c["o_dia_day"])
+        self.assertEqual(c["log"][-1]["status"], "skipped")
+
     def test_next_unsaved_video_is_analysed_ahead(self):
         self._save_item("old", "youtube:v1")                       # v1 đã có: bản phân tích trước phải nhảy qua nó tới v2
         seen = []

@@ -78,7 +78,11 @@ def con_duoc_xu_ly() -> int | None:
 
 
 def chan_lay_video() -> dict | None:
-    """Kết quả "đủ video" cho việc lấy video khi cả Kho đã đủ, None nếu còn được lấy."""
+    """Kết quả "không lấy" cho việc lấy video khi ổ chứa Kho gần đầy (`kho.O_DIA_LAY_TOI_THIEU`) hoặc cả Kho đã đủ video chưa xử lý, None nếu còn được lấy."""
+    from backend.kho_video.services import kho
+    het = kho.thieu_cho(kho.O_DIA_LAY_TOI_THIEU)
+    if het:
+        return {"trang_thai": "o_dia_day", "ghi_chu": f"{het}: không lấy video mới. Giải phóng chỗ bằng cách đăng rồi dọn video Hoàn thành, hoặc loại bỏ video không dùng."}
     n = doc()["chua_xu_ly"]
     if n <= 0:
         return None

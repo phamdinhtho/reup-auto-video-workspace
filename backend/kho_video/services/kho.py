@@ -34,6 +34,48 @@ from backend.database.luu_tru import chu_ky_file, doc_json, ghi_json, tao_ma_moi
 
 LIBRARY_ENABLED = os.environ.get("LIBRARY", "1") != "0"
 LIBRARY_DIR = Path(os.environ.get("LIBRARY_DIR") or THU_MUC_DU_LIEU / "library")
+
+
+def _gb_moi_truong(ten: str, mac_dinh: int) -> int:
+    """Ngưỡng tính bằng GB từ biến môi trường (0 = tắt; bỏ trống hoặc sai thì `mac_dinh`), trả về số byte."""
+    try:
+        v = os.environ.get(ten)
+        return max(0, int(v) if v not in (None, "") else mac_dinh) * 1024 ** 3
+    except ValueError:
+        return mac_dinh * 1024 ** 3
+
+
+# Ổ chứa Kho còn dưới các mức này thì việc TỰ ĐỘNG dừng (27/11/2026, ổ máy người dùng còn ~21 GB trong khi quét kênh nay tự lấy đủ mọi phần của
+# video Bilibili nhiều phần, mỗi phần có thể vài GB): tự lấy video (việc lịch tầng Lưu trữ, mỗi video của một lượt quét kênh) dừng dưới
+# `O_DIA_LAY_TOI_THIEU`; lần tự chạy của quy trình không xử lý video nào dưới `O_DIA_XU_LY_TOI_THIEU` (dựng video cần chỗ cho file tạm). Trước đó chỉ có
+# kiểm "file này còn vừa ổ không" lúc tải (chừa 512 MB), nên ổ có thể đầy tới mức dựng video và ghi cơ sở dữ liệu hỏng. Thao tác tay không bị chặn.
+O_DIA_LAY_TOI_THIEU = _gb_moi_truong("KHO_O_DIA_LAY_GB", 10)
+O_DIA_XU_LY_TOI_THIEU = _gb_moi_truong("KHO_O_DIA_XU_LY_GB", 5)
+
+
+def con_trong() -> int | None:
+    """Số byte còn trống trên ổ chứa Kho (thư mục Kho chưa có thì đo thư mục cha gần nhất); None nếu không đo được."""
+    d = LIBRARY_DIR
+    while not d.exists() and d.parent != d:
+        d = d.parent
+    try:
+        return shutil.disk_usage(d).free
+    except OSError:
+        return None
+
+
+def _so_gb(n: int) -> str:
+    return f"{n / 1024 ** 3:.1f}".replace(".", ",") + " GB"
+
+
+def thieu_cho(toi_thieu: int) -> str | None:
+    """Câu báo khi ổ chứa Kho còn ít hơn `toi_thieu` byte ("Ổ chứa Kho chỉ còn 8,2 GB (dưới 10 GB)"); None nếu còn đủ, ngưỡng tắt (0) hoặc không đo được."""
+    if toi_thieu <= 0:
+        return None
+    con = con_trong()
+    if con is None or con >= toi_thieu:
+        return None
+    return f"Ổ chứa Kho chỉ còn {_so_gb(con)} (dưới {_so_gb(toi_thieu)})"
 LEGACY_FILES_DIR = LIBRARY_DIR / "files"   # bản cũ: files/<mã>.<đuôi>, tự chuyển sang cấu trúc mới
 INDEX_FILE = LIBRARY_DIR / "index.json"
 

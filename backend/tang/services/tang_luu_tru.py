@@ -156,6 +156,8 @@ def _crawl_mot_kenh(tham_so: dict) -> dict:
         raise HTTPException(500, f"Lấy video từ kênh {kenh.get('name') or ''} lỗi: {cuoi.get('error') or 'không rõ'}")
     kq = {"trang_thai": "da_huy" if cuoi.get("status") == "cancelled" else "xong", "tong": cuoi.get("total"), "luu": cuoi.get("saved"),
           "bo_qua": cuoi.get("skipped"), "loi": cuoi.get("failed")}
+    if cuoi.get("o_dia_day"):                            # lượt quét dừng giữa chừng vì ổ gần đầy (crawl_kenh)
+        kq.update(trang_thai="o_dia_day", ghi_chu=cuoi["o_dia_day"])
     if cuoi.get("status") == "done":
         if tham_so.get("tu_bo_sung"):                  # kênh sắp hết video để xử lý: lấy thêm video cũ cho đủ ngưỡng
             kq["bo_sung"] = _lay_them_video_cu(kenh, tham_so)

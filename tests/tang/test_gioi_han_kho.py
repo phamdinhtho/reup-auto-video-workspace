@@ -128,6 +128,44 @@ class XuLyTest(_CauHinhTam):
             self.assertEqual(len(quy_trinh._cat_theo_gioi_han_kho(list(self.TODO), {})), 3)
 
 
+class ODiaTest(_CauHinhTam):
+    """Ổ chứa Kho gần đầy (27/11/2026): việc TỰ ĐỘNG dừng theo chỗ trống thật, không chỉ theo số video."""
+    GB = 1024 ** 3
+
+    def vá(self, con_gb, lay=10, xu_ly=5):
+        for p in (mock.patch.object(kho, "con_trong", lambda: None if con_gb is None else con_gb * self.GB),
+                  mock.patch.object(kho, "O_DIA_LAY_TOI_THIEU", lay * self.GB), mock.patch.object(kho, "O_DIA_XU_LY_TOI_THIEU", xu_ly * self.GB)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_thieu_cho(self):
+        self.vá(8.25)
+        self.assertEqual(kho.thieu_cho(10 * self.GB), "Ổ chứa Kho chỉ còn 8,2 GB (dưới 10,0 GB)")
+        self.assertIsNone(kho.thieu_cho(5 * self.GB), "còn đủ")
+        self.assertIsNone(kho.thieu_cho(0), "ngưỡng 0 = tắt")
+
+    def test_khong_do_duoc_thi_khong_chan(self):
+        self.vá(None)
+        self.assertIsNone(gioi_han_kho.chan_lay_video())
+
+    def test_tang_luu_tru_khong_lay_khi_o_gan_day(self):
+        self.vá(8)
+        kq = gioi_han_kho.chan_lay_video()                       # chặn cả khi giới hạn số video đang tắt
+        self.assertEqual(kq["trang_thai"], "o_dia_day")
+        self.assertIn("không lấy video mới", kq["ghi_chu"])
+
+    def test_quy_trinh_tu_chay_khong_xu_ly_khi_o_rat_day(self):
+        self.vá(4)
+        run = {}
+        self.assertEqual(quy_trinh._cat_theo_gioi_han_kho([{"id": "v1"}], run), [])
+        self.assertTrue(run["gioi_han"])
+        self.assertIn("Ổ chứa Kho chỉ còn 4,0 GB (dưới 5,0 GB)", run["note"])
+
+    def test_du_cho_xu_ly_thi_nhu_cu(self):
+        self.vá(8)                                               # dưới ngưỡng lấy video nhưng còn trên ngưỡng xử lý
+        self.assertEqual(quy_trinh._cat_theo_gioi_han_kho([{"id": "v1"}], {}), [{"id": "v1"}])
+
+
 class LamLaiKhongBiChanTest(_CauHinhTam):
     """Vòng kẹt đã gặp 27/11/2026: 5 thành phẩm chưa đăng bị đặt lại để làm lại công đoạn thiếu, chính chúng làm đầy giới hạn "chờ đăng", rồi giới hạn
     lại chặn lần làm lại (coi như video mới) nên không bao giờ thoát. Video làm lại thay thành phẩm cũ, không thêm, nên không bị giới hạn chặn và chạy trước."""

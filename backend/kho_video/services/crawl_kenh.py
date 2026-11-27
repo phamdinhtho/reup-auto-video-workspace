@@ -9,6 +9,7 @@ import time
 
 from fastapi import HTTPException
 
+from backend.kho_video.services import kho as _kho
 from backend.kho_video.services.kho import ACTIVE_STATUSES, _jobs, cancel_job, find_by_key, list_items, require_library, tag_profile
 from backend.kho_video.services.luu_vao_kho import CRAWL_PAUSE, Lookahead, _check_link, _new_job, _run_job, phan_con_thieu
 from backend.tai_ve.services.phan_tich_video import LOI_CHI_NGUOI_UNG_HO, LOI_CHI_THANH_VIEN
@@ -139,6 +140,11 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
                 if not la_phan:
                     them_phan(i, phan_con_thieu(existing, hoi_bilibili=True))   # video nhiều phần đã có phần này: lưu tiếp các phần còn thiếu
                 continue
+            het = _kho.thieu_cho(_kho.O_DIA_LAY_TOI_THIEU)
+            if het:                                         # ổ gần đầy: dừng trước video kế tiếp (video đã lưu giữ nguyên), không tính là lỗi
+                c["o_dia_day"] = f"{het}: dừng lấy video để không làm đầy ổ."
+                _log(c, title, "skipped", c["o_dia_day"])
+                break
             job_id, reused = _new_job(url, platform, key)
             c["job_id"] = job_id
             if not reused:
