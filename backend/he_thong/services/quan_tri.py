@@ -132,10 +132,10 @@ def _muc(ma, ten, trang_thai, chi_tiet, href=None) -> dict:
     return {"ma": ma, "ten": ten, "trang_thai": trang_thai, "chi_tiet": chi_tiet, "href": href}
 
 
-TAC_VU_CANH_BAO = 40 * 1024 ** 3      # kết quả tác vụ trên mức này VÀ lớn hơn cả Kho: cảnh báo (27/11/2026 từng tới 151 GB mà không ai thấy)
+TAC_VU_CANH_BAO = 40 * 1024 ** 3      # kết quả tác vụ trên mức này, lớn hơn cả Kho VÀ ổ đang thiếu chỗ: cảnh báo (27/11/2026 từng tới 151 GB mà không ai thấy)
 
 
-def _dung_luong_tac_vu(kho_byte: int) -> dict:
+def _dung_luong_tac_vu(kho_byte: int, con_trong: int | None = None) -> dict:
     """Dòng "Kết quả tác vụ và file tải lên": số đo của luồng dọn định kỳ (`co_so_tac_vu.dung_luong_da_do`, không duyệt thư mục lúc trang hỏi) và lần dọn
     gần nhất. Trước 27/11/2026 khối Hệ thống chỉ có dung lượng Kho, nên 151 GB kết quả lồng tiếng bị giữ mãi không ai thấy."""
     from backend.shared.tac_vu import co_so_tac_vu
@@ -146,9 +146,11 @@ def _dung_luong_tac_vu(kho_byte: int) -> dict:
     chi_tiet = f"Kết quả tác vụ {gb(dl.get('tac_vu'))} ({dl.get('so_tac_vu') or 0} tác vụ) · file tải lên {gb(dl.get('tai_len'))}"
     if ld.get("luc"):
         chi_tiet += f" · lần dọn {time.strftime('%H:%M', time.localtime(ld['luc']))} xoá {(ld.get('tac_vu') or 0) + (ld.get('tep') or 0)} mục, {gb(ld.get('byte'))}"
-    nhieu = (dl.get("tac_vu") or 0) > max(TAC_VU_CANH_BAO, kho_byte)
+    # Tác vụ của video vừa xong được giữ 7 ngày theo thiết kế nên vài chục GB là bình thường khi dây chuyền chạy đều: chỉ cảnh báo khi ổ đang thiếu chỗ
+    # (dưới O_DIA_CANH_BAO, cùng ngưỡng dòng "Ổ đĩa chứa Kho"), lúc đó đáng xem có nên xoá bớt ở Kho → Dọn dẹp không
+    nhieu = (dl.get("tac_vu") or 0) > max(TAC_VU_CANH_BAO, kho_byte) and con_trong is not None and con_trong < O_DIA_CANH_BAO
     if nhieu:
-        chi_tiet += ": nhiều bất thường, xem Kho → Dọn dẹp"
+        chi_tiet += ": chiếm nhiều chỗ trong lúc ổ sắp đầy, xem Kho → Dọn dẹp"
     return _muc("du_lieu_tac_vu", "Kết quả tác vụ và file tải lên", "canh_bao" if nhieu else "ok", chi_tiet, "library.html#files")
 
 
@@ -174,7 +176,7 @@ def he_thong() -> list:
     co_file = [m for m in muc if not m.get("archived") and not m.get("excluded")]
     kho_byte = sum(int(m.get('size') or 0) for m in co_file)
     ra.append(_muc("kho", "Kho video", "ok", f"{len(co_file)} video còn file · {kho_byte / 1024 ** 3:.1f} GB", "library.html"))
-    ra.append(_dung_luong_tac_vu(kho_byte))
+    ra.append(_dung_luong_tac_vu(kho_byte, con))
 
     tt = csdl_chinh.thong_tin()
     if tt.get("enabled"):

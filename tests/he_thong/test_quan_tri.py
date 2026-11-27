@@ -114,10 +114,10 @@ class DungLuongTacVuTest(unittest.TestCase):
     """27/11/2026: khối Hệ thống chỉ có dung lượng Kho nên 151 GB kết quả tác vụ bị giữ mãi không ai thấy. Dòng mới đọc số đo của luồng dọn định kỳ."""
     GB = 1024 ** 3
 
-    def dong(self, dl, ld=None, kho_gb=30):
+    def dong(self, dl, ld=None, kho_gb=30, trong_gb=20):
         from backend.shared.tac_vu import co_so_tac_vu
         with mock.patch.object(co_so_tac_vu, "dung_luong_da_do", return_value=dl), mock.patch.object(co_so_tac_vu, "lan_don_gan_nhat", return_value=ld or {}):
-            return qt._dung_luong_tac_vu(kho_gb * self.GB)
+            return qt._dung_luong_tac_vu(kho_gb * self.GB, trong_gb * self.GB)
 
     def test_chua_do(self):
         self.assertIn("Chưa đo", self.dong({})["chi_tiet"])
@@ -131,8 +131,9 @@ class DungLuongTacVuTest(unittest.TestCase):
     def test_nhieu_bat_thuong_thi_canh_bao(self):
         d = self.dong({"tac_vu": 151 * self.GB, "tai_len": 0, "so_tac_vu": 233})
         self.assertEqual(d["trang_thai"], "canh_bao")
-        self.assertIn("nhiều bất thường", d["chi_tiet"])
+        self.assertIn("chiếm nhiều chỗ trong lúc ổ sắp đầy", d["chi_tiet"])
         self.assertEqual(self.dong({"tac_vu": 50 * self.GB, "tai_len": 0}, kho_gb=60)["trang_thai"], "ok", "không lớn hơn Kho thì không cảnh báo")
+        self.assertEqual(self.dong({"tac_vu": 66 * self.GB, "tai_len": 0}, trong_gb=91)["trang_thai"], "ok", "ổ còn nhiều chỗ: tác vụ giữ 7 ngày là bình thường")
 
 
 if __name__ == "__main__":
