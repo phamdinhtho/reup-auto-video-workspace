@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
+import { ChevronDown, Pause, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
 import { del, enc, post, put } from "@/lib/api";
 import { useTang } from "@/api/queries";
 import { dongHo, gio, ngayGio, rutGon, thoiLuong } from "@/lib/format";
@@ -100,7 +100,7 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
   };
   return (
     <Card className={cn(mo && "border-line-strong")}>
-      <div className="grid cursor-pointer grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_150px_228px] items-center gap-4 px-4 py-3 hover:bg-surface-2/50" onClick={onMo}>
+      <div className="grid cursor-pointer grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_150px_300px] items-center gap-4 px-4 py-3 hover:bg-surface-2/50" onClick={onMo}>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <Dot tone={chay ? "run" : w.cho ? "idle" : w.stats.failed ? "err" : "ok"} pulse={chay} />
@@ -131,8 +131,14 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
           {w.stats.failed ? <span><b className="so text-err">{w.stats.failed}</b> lỗi</span> : null}
         </div>
         <div className="text-[12px]">
-          {chay ? (
+          {chay && w.tam_dung ? (
+            <Badge tone="warn" dot pulse>Đang tạm dừng...</Badge>
+          ) : chay ? (
             <Badge tone="run" dot pulse>Đang chạy {w.run!.items.filter((i) => i.status === "done").length}/{w.run!.items.length}</Badge>
+          ) : w.tam_dung ? (
+            <Badge tone="warn" dot title="Lịch tự chạy và việc lịch tầng Xử lý không chạy quy trình này cho tới khi bấm Chạy tiếp">
+              Tạm dừng từ {gio(w.tam_dung.luc)}
+            </Badge>
           ) : w.cho ? (
             <Badge tone="idle">Trong hàng đợi</Badge>
           ) : lanCuoi ? (
@@ -146,9 +152,31 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
         {/* cột thao tác rộng cố định (không `auto`) để hàng tiêu đề và các hàng chia cột giống nhau */}
         <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
           <Switch checked={!!w.schedule.enabled} label={w.schedule.enabled ? "Tắt lịch tự chạy" : "Bật lịch tự chạy"} onChange={(on) => lam(() => put(`/api/workflows/${enc(w.id)}`, { schedule: { ...w.schedule, enabled: on } }), on ? "Đã bật lịch tự chạy" : "Đã tắt lịch tự chạy")} />
+          {chay && (
+            <Button
+              size="xs"
+              variant="subtle"
+              icon={<Pause className="size-3" />}
+              disabled={!!w.tam_dung}
+              title="Tạm dừng video đang lồng tiếng (giữ phần đã làm), không nhận video mới và dừng lịch tự chạy cho tới khi bấm Chạy tiếp"
+              onClick={() => lam(() => post(`/api/workflows/${enc(w.id)}/pause`), "Đã tạm dừng: video đang làm dừng ở bước hiện tại, phần đã làm được giữ lại")}
+            >
+              {w.tam_dung ? "Đang dừng..." : "Tạm dừng"}
+            </Button>
+          )}
           {chay || w.cho ? (
             <Button size="xs" variant="danger" icon={<Square className="size-3" />} onClick={async () => (await confirm({ title: `Huỷ lần chạy của «${w.name}»?`, body: "Video đang làm dở dừng ở bước hiện tại; phần đã làm được giữ lại để lần sau làm tiếp.", confirm: "Huỷ", danger: true })) && lam(() => del(`/api/workflows/${enc(w.id)}/run`), "Đã gửi lệnh huỷ")}>
-              {w.run?.cancel ? "Đang huỷ..." : "Huỷ"}
+              {w.run?.cancel && !w.tam_dung ? "Đang huỷ..." : "Huỷ"}
+            </Button>
+          ) : w.tam_dung ? (
+            <Button
+              size="xs"
+              variant="primary"
+              icon={<Play className="size-3" />}
+              title="Chạy tiếp video đang dở bằng chính tác vụ cũ (giữ phần đã dịch, đã đọc giọng) và bật lại lịch tự chạy"
+              onClick={() => lam(() => post(`/api/workflows/${enc(w.id)}/resume`), "Đã chạy tiếp (máy bận thì vào hàng đợi)")}
+            >
+              Chạy tiếp
             </Button>
           ) : (
             <Button size="xs" icon={<Play className="size-3" />} onClick={() => lam(() => post(`/api/workflows/${enc(w.id)}/run`, {}), "Đã bắt đầu chạy (máy bận thì vào hàng đợi)")}>
@@ -335,7 +363,7 @@ export function QuyTrinh() {
         </Card>
       ) : (
         <div className="space-y-3">
-          <div className="grid grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_150px_228px] gap-4 px-4">
+          <div className="grid grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_150px_300px] gap-4 px-4">
             {["Quy trình", "Lịch", "Video", "Lần chạy", ""].map((h) => (
               <span key={h} className="nhan-nho">
                 {h}

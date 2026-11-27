@@ -132,6 +132,8 @@ export interface QuyTrinh {
   sources: string[];
   limit: number;
   schedule: LichQt;
+  /** Đang tạm dừng (nút Tạm dừng, server từ 27/11/2026): lịch tự chạy và việc lịch tầng Xử lý không chạy nó cho tới khi bấm Chạy tiếp. */
+  tam_dung?: { luc: number } | null;
   created_at: string;
   /** `active` = running + paused + finishing (server gộp); `running` / `paused` có từ 27/11/2026, server cũ không có thì suy từ `active - finishing` */
   stats: { total: number; pending: number; fresh: number; retry: number; done: number; active: number; finishing: number; failed: number; running?: number; paused?: number };
