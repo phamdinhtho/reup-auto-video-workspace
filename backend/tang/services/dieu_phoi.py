@@ -256,6 +256,54 @@ def _khau_dang(w: dict, viec_studio: list, items: list) -> dict:
                  {"cho_dang": len(pl["cho_dang"]), "dang_dang": len(pl["dang_dang"]), "chua_du": len(pl["chua_du"]), "loi_dang": len(pl["loi_dang"])}, nghi)
 
 
+# ---------------------------------------------------------------- nhịp xử lý / đăng
+def _gio_khung(bat, tu, den) -> float:
+    """Số giờ mỗi ngày của khung giờ chạy ("06:00" đến "21:00" = 15; qua nửa đêm được); không bật / sai thì 24."""
+    if not bat or not tu or not den:
+        return 24.0
+    try:
+        a = int(tu[:2]) * 60 + int(tu[3:5])
+        b = int(den[:2]) * 60 + int(den[3:5])
+    except (TypeError, ValueError):
+        return 24.0
+    return ((b - a) % 1440 or 1440) / 60
+
+
+def _lan_moi_ngay_viec(v: dict) -> float:
+    """Số lần chạy mỗi ngày của một việc lịch theo tầng đang BẬT (hằng ngày = 1; mỗi N giờ = số giờ khung / N, ít nhất 1)."""
+    if not v.get("bat"):
+        return 0.0
+    if v.get("che_do") == "hang_ngay":
+        return 1.0
+    moi = float(v.get("moi_gio") or 0)
+    return max(1.0, _gio_khung(v.get("khung_bat"), v.get("khung_tu"), v.get("khung_den")) / moi) if moi > 0 else 0.0
+
+
+def nhip(w: dict, viec_xu_ly: list, viec_studio: list) -> dict:
+    """Nhịp TỐI ĐA theo lịch (27/11/2026, người dùng muốn thấy cân bằng xử lý / đăng): {xu_ly, dang} video mỗi ngày, `dang_chung` = có việc đăng không lọc
+    quy trình (đăng cho mọi quy trình, nên số đăng là chia chung). Xử lý = (lịch riêng của quy trình + việc "Chạy quy trình" của tầng Xử lý) x `limit`;
+    đăng = các việc "Đăng thành phẩm" đang bật của quy trình x số thành phẩm mỗi lần. Là trần theo lịch: máy chạy một quy trình một lúc, giới hạn tồn Kho
+    và ổ đĩa có thể làm thấp hơn."""
+    lich = w.get("schedule") or {}
+    limit = int(w.get("limit") or 5)
+    lan = 0.0
+    if lich.get("enabled"):
+        if lich.get("mode") == "daily":
+            lan += 1.0
+        elif lich.get("mode") == "interval" and float(lich.get("every_hours") or 0) > 0:
+            lan += max(1.0, _gio_khung(lich.get("window_on"), lich.get("window_from"), lich.get("window_to")) / float(lich["every_hours"]))
+    lan += sum(_lan_moi_ngay_viec(v) for v in viec_xu_ly if v["loai"] == "chay_quy_trinh" and (v.get("tham_so") or {}).get("workflow_id") == w["id"])
+    ten = w.get("name") or ""
+    dang, chung = 0.0, False
+    for v in viec_studio:
+        ts = v.get("tham_so") or {}
+        if v["loai"] != "dang_thanh_pham" or (ts.get("quy_trinh") and ts["quy_trinh"] != ten):
+            continue
+        dang += _lan_moi_ngay_viec(v) * int(ts.get("limit") or 1)
+        chung = chung or (bool(v.get("bat")) and not ts.get("quy_trinh"))
+    return {"xu_ly": round(lan * limit, 1), "dang": round(dang, 1), "dang_chung": chung}
+
+
 # ---------------------------------------------------------------- ghép
 def danh_gia_quy_trinh(w: dict, active, profiles: list, items: list, viec: dict) -> dict:
     kenh = kenh_nguon(w, profiles, items)
@@ -269,6 +317,7 @@ def danh_gia_quy_trinh(w: dict, active, profiles: list, items: list, viec: dict)
         "tu_dong": {"du": all(k["tu_dong"] for k in khau), "thieu": [k["ten"] for k in khau if not k["tu_dong"]]},
         "dang_chay": bool(khau[1]["so"].get("dang_chay")),
         "khau": khau,
+        "nhip": nhip(w, viec["xu_ly"], viec["studio"]),
     }
 
 

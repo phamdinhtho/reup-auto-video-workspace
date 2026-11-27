@@ -166,6 +166,33 @@ class ODiaTest(_CauHinhTam):
         self.assertEqual(quy_trinh._cat_theo_gioi_han_kho([{"id": "v1"}], {}), [{"id": "v1"}])
 
 
+class TheoQuyTrinhTest(_CauHinhTam):
+    """27/11/2026: giới hạn chờ đăng tính theo TỪNG quy trình: quy trình A dồn hàng không chặn quy trình B."""
+
+    def test_dem_theo_dung_quy_trinh(self):
+        self.dat(cho_dang=5)
+        dem = {"A": 5, "B": 1}
+        with mock.patch.object(tang_xu_ly, "dem_thanh_pham_cho_dang", side_effect=lambda ma: dem[ma]):
+            self.assertEqual(gioi_han_kho.con_duoc_xu_ly("A"), 0)
+            self.assertEqual(gioi_han_kho.con_duoc_xu_ly("B"), 4)
+            run = {}
+            self.assertEqual(quy_trinh._cat_theo_gioi_han_kho([{"id": "v1"}, {"id": "v2"}], run, "A"), [])
+            self.assertIn("Quy trình này đã có từ 5 thành phẩm chờ đăng", run["note"])
+            self.assertEqual(len(quy_trinh._cat_theo_gioi_han_kho([{"id": "v1"}, {"id": "v2"}], {}, "B")), 2)
+
+    def test_trang_thai_co_so_cua_tung_quy_trinh(self):
+        self.dat(cho_dang=5)
+        wfs = [{"id": "w1", "name": "A"}, {"id": "w2", "name": "B"}]
+        muc = [{"id": "p1", "product": {"workflow": "A"}}, {"id": "p2", "product": {"workflow": "A"}}, {"id": "p3", "product": {"workflow": "B"}},
+               {"id": "p4", "product": {"workflow": "B"}, "completed": True}]
+        with mock.patch.object(quy_trinh, "_load", return_value=wfs), mock.patch.object(kho, "list_items", return_value=muc), \
+                mock.patch.object(dieu_phoi, "_phan_loai_thanh_pham", side_effect=lambda tp: {"cho_dang": tp}), \
+                mock.patch.object(gioi_han_kho, "dem_chua_xu_ly", return_value=0):
+            tt = gioi_han_kho.trang_thai()
+        self.assertEqual(tt["cho_dang_theo_quy_trinh"], [{"id": "w1", "ten": "A", "so": 2}, {"id": "w2", "ten": "B", "so": 1}])
+        self.assertEqual((tt["dang_cho_dang"], tt["cho_dang_theo"]), (3, "quy_trinh"))
+
+
 class LamLaiKhongBiChanTest(_CauHinhTam):
     """Vòng kẹt đã gặp 27/11/2026: 5 thành phẩm chưa đăng bị đặt lại để làm lại công đoạn thiếu, chính chúng làm đầy giới hạn "chờ đăng", rồi giới hạn
     lại chặn lần làm lại (coi như video mới) nên không bao giờ thoát. Video làm lại thay thành phẩm cũ, không thêm, nên không bị giới hạn chặn và chạy trước."""

@@ -2442,9 +2442,9 @@ def _public_run(r: dict) -> dict:
     return out
 
 
-def _cat_theo_gioi_han_kho(todo: list, run: dict) -> list:
-    """Lần chạy TỰ ĐỘNG chỉ xử lý video MỚI cho vừa giới hạn thành phẩm chờ đăng của cả Kho (`tang.services.gioi_han_kho`, 26/11/2026:
-    người dùng muốn đỡ tốn ổ cứng). Đã đủ thì không xử lý video mới nào và ghi `note` + `gioi_han` (lần chạy được ghi vào lịch sử để biết vì sao
+def _cat_theo_gioi_han_kho(todo: list, run: dict, wf_id: str | None = None) -> list:
+    """Lần chạy TỰ ĐỘNG chỉ xử lý video MỚI cho vừa giới hạn thành phẩm chờ đăng (`tang.services.gioi_han_kho`, 26/11/2026: người dùng muốn đỡ tốn
+    ổ cứng), đếm theo CHÍNH quy trình `wf_id` từ 27/11/2026 (trước đó cả Kho: một quy trình dồn hàng chặn mọi quy trình khác). Đã đủ thì không xử lý video mới nào và ghi `note` + `gioi_han` (lần chạy được ghi vào lịch sử để biết vì sao
     không chạy). Video LÀM LẠI (`_la_lam_lai`) không bị cắt: nó thay thành phẩm đang chờ chứ không thêm, và chính thành phẩm kẹt đó đang làm đầy
     giới hạn (trước 27/11/2026 bị cắt như video mới nên kẹt vĩnh viễn). Lỗi khi đếm chỉ bỏ qua giới hạn, không chặn việc xử lý."""
     try:
@@ -2454,7 +2454,7 @@ def _cat_theo_gioi_han_kho(todo: list, run: dict) -> list:
             run["note"] = f"{het}: không xử lý video nào cho tới khi giải phóng chỗ (đăng rồi dọn video Hoàn thành, hoặc loại bỏ video không dùng)."
             return []
         from backend.tang.services import gioi_han_kho
-        con = gioi_han_kho.con_duoc_xu_ly()
+        con = gioi_han_kho.con_duoc_xu_ly(wf_id)
         if con is None:
             return todo
         pm = _product_map()
@@ -2464,8 +2464,9 @@ def _cat_theo_gioi_han_kho(todo: list, run: dict) -> list:
             return todo
         n = gioi_han_kho.doc()["cho_dang"]
         run["gioi_han"] = True
-        run["note"] = (f"Cả Kho đã có từ {n} thành phẩm chờ đăng: không xử lý video mới cho tới khi đăng bớt (giới hạn để đỡ tốn ổ cứng)." if con <= 0
-                       else f"Chỉ xử lý {con} video mới cho vừa giới hạn {n} thành phẩm chờ đăng của cả Kho.")
+        pham_vi = "Quy trình này" if wf_id else "Cả Kho"
+        run["note"] = (f"{pham_vi} đã có từ {n} thành phẩm chờ đăng: không xử lý video mới cho tới khi đăng bớt (giới hạn tồn thành phẩm)." if con <= 0
+                       else f"Chỉ xử lý {con} video mới cho vừa giới hạn {n} thành phẩm chờ đăng của {pham_vi.lower()}.")
         if lai:
             run["note"] += f" Vẫn làm lại {len(lai)} video để thay thành phẩm đang chờ (không làm tăng số thành phẩm)."
         giu = lai | {i["id"] for i in moi[:max(0, con)]}
@@ -2502,7 +2503,7 @@ def _run(wf: dict, run: dict) -> None:
             finishing = [] if run["cancel"] else _can_lam_not(sources, profiles, opts, wf["id"])[:limit]
             todo = [] if run["cancel"] else _uu_tien_lam_lai(_eligible_items(sources, profiles, wf["id"]))[: max(0, limit - len(finishing))]
             if run["trigger"] == "auto" and todo:
-                todo = _cat_theo_gioi_han_kho(todo, run)
+                todo = _cat_theo_gioi_han_kho(todo, run, wf["id"])
         run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",
                          "job_id": None, "percent": None, "stage": None, "error": None, "finishing": n < len(finishing)}
                         for n, i in enumerate(finishing + todo)]

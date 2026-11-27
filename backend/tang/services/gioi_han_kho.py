@@ -4,9 +4,10 @@ nữa, vì hiện tại ổ cứng đang ít dung lượng", rồi "tương tự
 - `chua_xu_ly`: tầng Lưu trữ KHÔNG lấy video mới khi cả Kho (mọi kênh cộng lại) đã có từ N video gốc chưa xử lý, và mỗi lần lấy chỉ lấy
   cho đủ N. Khác ngưỡng `nguong` / `bo_qua_khi_du` của từng việc "Lấy video một kênh" (chỉ đếm video của MỘT kênh: 5 kênh ngưỡng 2 vẫn có
   thể dồn 10 video chưa xử lý). Cả hai cùng áp dụng.
-- `cho_dang`: lần chạy TỰ ĐỘNG của quy trình (việc lịch tầng Xử lý và lịch riêng của quy trình) KHÔNG xử lý video mới khi cả Kho (mọi quy
-  trình cộng lại) đã có từ N thành phẩm chờ đăng, và mỗi lần chỉ xử lý cho đủ N. Chạy tay (tab Chạy thủ công, nút Chạy) không bị chặn vì là
-  người dùng tự chọn; làm nốt thành phẩm dở cũng không bị chặn.
+- `cho_dang`: lần chạy TỰ ĐỘNG của một quy trình (việc lịch tầng Xử lý và lịch riêng của quy trình) KHÔNG xử lý video mới khi CHÍNH quy trình đó
+  đã có từ N thành phẩm chờ đăng (đủ điều kiện vào hàng chờ Studio), và mỗi lần chỉ xử lý cho đủ N. Từ 27/11/2026 đếm THEO TỪNG QUY TRÌNH (trước đó
+  cả Kho cộng lại: một quy trình xử lý nhanh hơn tốc độ đăng của nó, như "Thơ Phạm Review" 8 video/ngày so với ~5 bài/ngày, chặn luôn mọi quy trình
+  khác). Chạy tay (tab Chạy thủ công, nút Chạy) không bị chặn vì là người dùng tự chọn; làm nốt thành phẩm dở và video làm lại cũng không bị chặn.
 
 0 = tắt (mặc định, để máy khác và test không đổi hành vi). Cấu hình ở `data/gioi_han_kho.json`, API `GET/PUT /api/tang/gioi-han-kho`."""
 
@@ -59,10 +60,24 @@ def dem_chua_xu_ly() -> int:
     return sum(1 for m in kho.list_items() if tang_luu_tru.la_chua_xu_ly(m))
 
 
-def dem_cho_dang() -> int:
-    """Số thành phẩm CHỜ ĐĂNG của CẢ Kho (mọi quy trình), cùng cách đếm với khâu Đăng của Điều phối."""
+def dem_cho_dang(workflow_id: str | None = None) -> int:
+    """Số thành phẩm CHỜ ĐĂNG của một quy trình (hoặc của CẢ Kho khi `workflow_id` là None), cùng cách đếm với khâu Đăng của Điều phối."""
     from backend.tang.services import tang_xu_ly
-    return tang_xu_ly.dem_thanh_pham_cho_dang(None)
+    return tang_xu_ly.dem_thanh_pham_cho_dang(workflow_id)
+
+
+def cho_dang_theo_quy_trinh() -> list:
+    """[{id, ten, so}] số thành phẩm chờ đăng của TỪNG quy trình (nhiều trước), để giao diện cho thấy quy trình nào đang gần giới hạn. Một lần đọc Kho."""
+    from backend.kho_video.services import kho
+    from backend.tang.services import dieu_phoi
+    from backend.tu_dong_hoa.services import quy_trinh
+    theo_ten: dict = {}
+    for m in kho.list_items():
+        if m.get("product") and not m.get("completed") and not m.get("archived") and not m.get("excluded"):
+            theo_ten.setdefault((m.get("product") or {}).get("workflow") or "", []).append(m)
+    ra = [{"id": w.get("id"), "ten": w.get("name") or "", "so": len(dieu_phoi._phan_loai_thanh_pham(theo_ten.get(w.get("name") or "", []))["cho_dang"])}
+          for w in quy_trinh._load()]
+    return sorted(ra, key=lambda x: -x["so"])
 
 
 def con_duoc_lay() -> int | None:
@@ -71,10 +86,11 @@ def con_duoc_lay() -> int | None:
     return None if n <= 0 else max(0, n - dem_chua_xu_ly())
 
 
-def con_duoc_xu_ly() -> int | None:
-    """Lần chạy tự động còn được xử lý thêm bao nhiêu video mới (None = không giới hạn)."""
+def con_duoc_xu_ly(workflow_id: str | None = None) -> int | None:
+    """Lần chạy tự động của quy trình `workflow_id` còn được xử lý thêm bao nhiêu video mới (None = không giới hạn). Không truyền mã thì tính theo cả Kho
+    (chỉ còn cho người gọi cũ)."""
     n = doc()["cho_dang"]
-    return None if n <= 0 else max(0, n - dem_cho_dang())
+    return None if n <= 0 else max(0, n - dem_cho_dang(workflow_id))
 
 
 def chan_lay_video() -> dict | None:
@@ -95,4 +111,6 @@ def chan_lay_video() -> dict | None:
 
 def trang_thai() -> dict:
     cfg = doc()
-    return {**cfg, "dang_chua_xu_ly": dem_chua_xu_ly(), "dang_cho_dang": dem_cho_dang(), "toi_da": TOI_DA}
+    theo_qt = cho_dang_theo_quy_trinh()
+    return {**cfg, "dang_chua_xu_ly": dem_chua_xu_ly(), "dang_cho_dang": sum(x["so"] for x in theo_qt), "cho_dang_theo_quy_trinh": theo_qt,
+            "cho_dang_theo": "quy_trinh", "toi_da": TOI_DA}
