@@ -1208,8 +1208,18 @@ def _dat_anh_bia_youtube(cs: _CuaSo, anh: Path, buoc) -> bool:
 # `#title-textarea #textbox` (gõ được bằng `cs.nhap`), mô tả, "Chế độ hiển thị" mặc định "Công khai" và nút `ytcp-button#create-button` chữ "Tạo" (`aria-disabled="true"` cho tới khi gõ
 # tên). Hộp tạo KHÔNG có nút Huỷ. **Chưa thử thật (cần tạo một danh sách phát thật):** bấm "Tạo" thì hộp tạo đóng và danh sách phát mới có tự được tick trong hộp không, và cấu trúc
 # DÒNG của danh sách phát có sẵn (`ytcp-checkbox-lit`... vẫn là bản đoán), nên tính năng vẫn TẮT mặc định (`DANH_SACH_PHAT_YOUTUBE=1` để bật; chạy thử luôn kiểm bước này).
-YT_DS_PHAT_BAT = os.environ.get("DANH_SACH_PHAT_YOUTUBE", "0") == "1"
+# **Chạy thật 27/11/2026 (người dùng cho phép tạo danh sách phát thật của series trên kênh Thơ Phạm Review):** bấm Tạo thì YouTube TẠO thật và hộp tạo đóng; dòng
+# danh sách phát là `#playlists-list` > `tp-yt-iron-list` > `div[role=listitem]` > `ytcp-ve` > `label#checkbox-item-N` gồm `ytcp-checkbox-lit` (ô tick
+# `div[role=checkbox][aria-checked]`) và `span.checkbox-label` (TÊN nằm ở đây, KHÔNG nằm trong `ytcp-checkbox-lit`: bản đoán cũ đọc chữ trong đó nên không bao giờ khớp).
+# Hộp hiện TRƯỚC, danh sách tải SAU vài giây: bản cũ đọc ngay nên tưởng chưa có và TẠO TRÙNG (đã gặp: 2 danh sách cùng tên). Nay chờ danh sách tải (`YT_DS_TAI_CHO`),
+# kênh nhiều danh sách thì lọc bằng ô tìm của hộp (`tp-yt-iron-list` chỉ vẽ các dòng đang thấy), và không tạo lại khi bảng `chuoi_phan_ds_phat` đã ghi series này có
+# danh sách phát trên nơi đăng này (`da_tao`). Bật mặc định từ 27/11/2026 (người dùng: "nếu video thuộc danh sách phát trong hệ thống thì cần áp dụng vào youtube").
+YT_DS_PHAT_BAT = os.environ.get("DANH_SACH_PHAT_YOUTUBE", "1") == "1"
 YT_DS_PHAT_CHO = 10            # giây chờ hộp danh sách phát / ô tên hiện ra
+YT_DS_TAI_CHO = 10             # giây chờ các dòng danh sách phát tải xong sau khi hộp hiện (kênh chưa có danh sách nào thì hết giờ này mới coi là trống)
+YT_DS_SAU_TAO_CHO = 30         # giây chờ danh sách phát vừa tạo hiện trong hộp
+YT_DS_DONG_LOC = 10            # từ chừng này dòng trở lên mà chưa thấy tên thì lọc bằng ô tìm của hộp
+YT_DS_O_TIM = "ytcp-playlist-dialog ytcp-search-bar input"
 LUU_Y_KHONG_THEM_DS_PHAT = ("Lưu ý: không thêm được video vào danh sách phát \"{ten}\" của YouTube ({ly_do}) nên bài đăng KHÔNG nằm trong danh sách phát; "
                             "hãy thêm bằng tay ở YouTube Studio.")
 YT_DS_O_TEN = "ytcp-playlist-creation-dialog #title-textarea #textbox"            # đã dò thật: gõ được, nút Tạo bật sau khi gõ
@@ -1217,7 +1227,12 @@ _YT_DS_JS = ("const vis=e=>!!(e&&(e.offsetParent||e.getClientRects().length));"
              "const norm=s=>(s||'').normalize('NFC').replace(/[\\u200b\\n\\r]/g,' ').replace(/\\s+/g,' ').trim().toLowerCase();"
              "const hop=()=>[...document.querySelectorAll('ytcp-playlist-dialog')].find(vis);"
              "const theo_chu=(goc,sel,W)=>goc&&[...goc.querySelectorAll(sel)].filter(vis).find(b=>W.includes(norm(b.innerText)||norm(b.getAttribute('aria-label'))));"
-             "const bam=e=>{e.scrollIntoView({block:'center'});e.click();return true;};")
+             "const bam=e=>{e.scrollIntoView({block:'center'});e.click();return true;};"
+             # dòng danh sách phát (đã dò thật 27/11/2026): label#checkbox-item-N trong #playlists-list; tên ở .checkbox-label; ô tick div[role=checkbox]
+             "const dongs=h=>{let r=[...h.querySelectorAll('#playlists-list label[id^=\"checkbox-item\"]')].filter(vis);"
+             "if(!r.length)r=[...h.querySelectorAll('[role=listitem]')].filter(vis);return r;};"
+             "const tenDong=d=>norm((d.querySelector('.checkbox-label .label-text')||d.querySelector('.checkbox-label')||d).innerText);"
+             "const oTick=d=>d.querySelector('[role=checkbox]')||d.querySelector('ytcp-checkbox-lit')||d;")
 
 
 def _yt_ds_js(than: str) -> str:
@@ -1225,15 +1240,16 @@ def _yt_ds_js(than: str) -> str:
 
 
 def _yt_ds_js_dong(ten: str, hanh_dong: str) -> str:
-    """Tìm dòng danh sách phát tên `ten` trong hộp. 'doc' trả khong_hop | khong_co | chua_chon | da_chon; 'chon' thì bấm ô tick nếu chưa chọn rồi trả như 'doc'."""
+    """Tìm dòng danh sách phát tên `ten` trong hộp. 'doc' trả khong_hop | khong_co | chua_chon | da_chon; 'chon' thì bấm ô tick nếu chưa chọn rồi trả như 'doc'.
+    Nhiều dòng trùng tên (đã có danh sách trùng do bản cũ tạo) thì lấy dòng đầu."""
     return _yt_ds_js(
         f"const h=hop();if(!h)return 'khong_hop';const want=norm({json.dumps(ten)});"
-        "let dong=[...h.querySelectorAll('ytcp-checkbox-lit')].filter(vis);if(!dong.length)dong=[...h.querySelectorAll('[role=checkbox]')].filter(vis);"
-        "const nhan=d=>[d.querySelector('#checkbox-label'),d.querySelector('.label-text'),d.querySelector('#label')].filter(Boolean).map(x=>norm(x.innerText));"
-        "const d=dong.find(x=>norm(x.innerText)===want||nhan(x).includes(want));if(!d)return 'khong_co';"
-        "const o=d.matches('[role=checkbox]')?d:(d.querySelector('[role=checkbox],#checkbox')||d);"
-        "const tick=()=>o.getAttribute('aria-checked')==='true'||d.getAttribute('aria-checked')==='true'||d.hasAttribute('checked');"
+        "const d=dongs(h).find(x=>tenDong(x)===want);if(!d)return 'khong_co';const o=oTick(d);"
+        "const tick=()=>o.getAttribute('aria-checked')==='true'||d.getAttribute('aria-checked')==='true';"
         + ("if(!tick())bam(o);" if hanh_dong == "chon" else "") + "return tick()?'da_chon':'chua_chon';")
+
+
+YT_DS_JS_SO_DONG = _yt_ds_js("const h=hop();return h?dongs(h).length:-1;")      # số dòng danh sách phát đang vẽ trong hộp (-1: hộp chưa hiện)
 
 
 YT_DS_JS_MO = _yt_ds_js("const t=document.querySelector('ytcp-video-metadata-playlists ytcp-dropdown-trigger, ytcp-video-metadata-playlists ytcp-text-dropdown-trigger, "
@@ -1314,10 +1330,29 @@ def _yt_ds_dong_hop(cs: _CuaSo) -> None:
         pass
 
 
-def _yt_ds_phat(cs: _CuaSo, ten: str, chay_thu: bool, ghi=None) -> str:
+def _yt_ds_tim(cs: _CuaSo, ten: str) -> str:
+    """Trạng thái dòng danh sách phát `ten` (như `_yt_ds_js_dong` 'doc'). Không thấy mà hộp đang vẽ nhiều dòng thì gõ tên vào ô tìm của hộp để lọc
+    (`tp-yt-iron-list` chỉ vẽ các dòng đang thấy, kênh nhiều danh sách có thể chưa vẽ dòng cần tìm) rồi đọc lại."""
+    tt = cs.js(_yt_ds_js_dong(ten, "doc"))
+    if tt != "khong_co" or (cs.js(YT_DS_JS_SO_DONG) or 0) < YT_DS_DONG_LOC:
+        return tt
+    try:
+        cs.nhap(YT_DS_O_TIM, ten, "ô tìm danh sách phát")
+    except DangLoi:
+        return tt
+    han = time.time() + YT_DS_PHAT_CHO
+    while True:
+        tt = cs.js(_yt_ds_js_dong(ten, "doc"))
+        if tt != "khong_co" or time.time() >= han:
+            return tt
+        time.sleep(BUOC_NGHI)
+
+
+def _yt_ds_phat(cs: _CuaSo, ten: str, chay_thu: bool, ghi=None, da_tao: bool = False) -> str:
     """Chọn danh sách phát tên `ten` ở trang Chi tiết, tạo mới nếu chưa có. Trả 'co' (đã có sẵn, đã chọn), 'moi' (đã tạo và chọn) hoặc 'se_tao' (chạy
     thử: chưa có, KHÔNG tạo). Lỗi thì DangLoi (người gọi biến thành Lưu ý); luôn đóng hộp ở cuối. `ghi(nhãn)`: chỉ truyền khi chạy thử, để lưu
-    cấu trúc giao diện thấy được ở từng bước (`_yt_ds_chan_doan`)."""
+    cấu trúc giao diện thấy được ở từng bước (`_yt_ds_chan_doan`). `da_tao`: series này đã từng có danh sách phát trên nơi đăng này (bảng
+    `chuoi_phan_ds_phat`): không thấy thì KHÔNG tạo nữa (tránh trùng), báo lỗi để thành Lưu ý."""
     ghi = ghi or (lambda nhan: None)
     try:
         if cs.js(YT_DS_JS_MO) != "ok":
@@ -1329,12 +1364,19 @@ def _yt_ds_phat(cs: _CuaSo, ten: str, chay_thu: bool, ghi=None) -> str:
             ghi("hop_khong_hien")
             raise
         ghi("sau_khi_mo")
-        tt = cs.js(_yt_ds_js_dong(ten, "doc"))
+        han = time.time() + YT_DS_TAI_CHO                 # hộp hiện trước, danh sách tải sau: đọc ngay thì tưởng chưa có và tạo trùng (đã gặp 27/11/2026)
+        while (cs.js(YT_DS_JS_SO_DONG) or 0) <= 0 and time.time() < han:
+            time.sleep(BUOC_NGHI)
+        ghi("da_tai_danh_sach")
+        tt = _yt_ds_tim(cs, ten)
         if tt in ("da_chon", "chua_chon"):
             if tt == "chua_chon":
                 cs.js(_yt_ds_js_dong(ten, "chon"))
                 cs.cho(f"({_yt_ds_js_dong(ten, 'doc')})==='da_chon'", YT_DS_PHAT_CHO, "YouTube ghi nhận đã chọn danh sách phát")
             return "co"
+        if da_tao:
+            ghi("khong_thay_ds_da_tao")
+            raise DangLoi("không thấy danh sách phát đã tạo từ lần trước trong hộp chọn (không tạo thêm để khỏi trùng)")
         if not cs.js(YT_DS_JS_NUT_MOI):
             ghi("khong_thay_nut_moi")
             raise DangLoi("không thấy nút Danh sách phát mới")
@@ -1360,7 +1402,20 @@ def _yt_ds_phat(cs: _CuaSo, ten: str, chay_thu: bool, ghi=None) -> str:
         if not cs.js(YT_DS_JS_TAO):
             raise DangLoi("không thấy nút Tạo danh sách phát")
         cs.cho(f"!({YT_DS_JS_HOP_TAO_MO})", YT_DS_PHAT_CHO, "hộp tạo danh sách phát đóng sau khi bấm Tạo")
-        cs.cho(f"['chua_chon','da_chon'].includes({_yt_ds_js_dong(ten, 'doc')})", YT_DS_PHAT_CHO, "danh sách phát mới hiện trong hộp")
+        ghi("sau_khi_tao")
+        han = time.time() + YT_DS_SAU_TAO_CHO             # danh sách vừa tạo hiện trong hộp sau vài giây; hộp chọn đóng theo thì mở lại
+        while True:
+            if not cs.js(YT_DS_JS_HIEN):
+                cs.js(YT_DS_JS_MO)
+            tt = cs.js(_yt_ds_js_dong(ten, "doc"))
+            if tt in ("chua_chon", "da_chon") or time.time() >= han:
+                break
+            time.sleep(BUOC_NGHI)
+        if tt not in ("chua_chon", "da_chon"):
+            tt = _yt_ds_tim(cs, ten)
+        if tt not in ("chua_chon", "da_chon"):
+            ghi("khong_thay_ds_moi")
+            raise DangLoi("đã tạo danh sách phát nhưng không thấy nó trong hộp chọn để tick")
         if cs.js(_yt_ds_js_dong(ten, "doc")) == "chua_chon":
             cs.js(_yt_ds_js_dong(ten, "chon"))
         cs.cho(f"({_yt_ds_js_dong(ten, 'doc')})==='da_chon'", YT_DS_PHAT_CHO, "YouTube ghi nhận đã chọn danh sách phát mới")
@@ -1378,7 +1433,7 @@ def _chon_danh_sach_phat_youtube(cs: _CuaSo, ds: dict, buoc, chay_thu: bool = Fa
         ds["chan_doan"] = []                              # chạy thử thì ghi lại giao diện thấy được ở từng bước, để dò bộ chọn thật
     ghi = (lambda nhan: ds["chan_doan"].append(f"[{nhan}] {_yt_ds_chan_doan(cs)}")) if chay_thu else None
     try:
-        ds["ket_qua"] = _yt_ds_phat(cs, ten, chay_thu, ghi)
+        ds["ket_qua"] = _yt_ds_phat(cs, ten, chay_thu, ghi, da_tao=bool(ds.get("da_tao")))
     except DangLoi as e:
         buoc(LUU_Y_KHONG_THEM_DS_PHAT.format(ten=ten, ly_do=str(e)[:120]))
         return
@@ -2305,7 +2360,11 @@ def _chay_viec(job: dict) -> None:
             except Exception:                                      # bảng series hỏng không được chặn việc đăng
                 cd = None
             if cd:
-                ds_phat = {"ten": cd["ten"], "chuoi_id": cd["chuoi_id"], "ket_qua": None}
+                try:                                               # series đã từng có danh sách phát trên nơi đăng này: không thấy thì không tạo lại (chống trùng)
+                    da_tao = chuoi_phan.co_ds_phat(cd["chuoi_id"], dich["id"])
+                except Exception:
+                    da_tao = False
+                ds_phat = {"ten": cd["ten"], "chuoi_id": cd["chuoi_id"], "ket_qua": None, "da_tao": da_tao}
 
         if not chay_thu:                                           # đếm lượt thử và nhớ nơi đăng; đặt lại cờ "đã bấm Đăng" của lần trước
             try:
@@ -2357,8 +2416,8 @@ def _chay_viec(job: dict) -> None:
         else:
             v.update(trang_thai="done", buoc="Đã đăng", link=link or None)
         return
-    if ds_phat and ds_phat.get("ket_qua") in ("co", "moi") and not loi:
-        try:                                                  # nhớ series này đã có danh sách phát trên nơi đăng này (chỉ để hiển thị)
+    if ds_phat and (ds_phat.get("ket_qua") == "moi" or (ds_phat.get("ket_qua") == "co" and not loi)):
+        try:                                                  # nhớ series này đã có danh sách phát trên nơi đăng này: hiển thị, và chặn tạo trùng lần sau (đã tạo thì ghi cả khi đăng lỗi)
             chuoi_phan.ghi_ds_phat(ds_phat["chuoi_id"], dich["id"], ds_phat["ten"])
         except Exception:
             pass

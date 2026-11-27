@@ -257,6 +257,15 @@ def ghi_ds_phat(chuoi_id: str, dich_id: str, ten: str) -> None:
         db.close()
 
 
+def co_ds_phat(chuoi_id: str, dich_id: str) -> bool:
+    """Series này đã từng có danh sách phát trên nơi đăng `dich_id` chưa (bộ đăng YouTube dùng để không tạo trùng)."""
+    db = csdl_chinh.ket_noi()
+    try:
+        return db.execute("SELECT 1 FROM chuoi_phan_ds_phat WHERE chuoi_id = ? AND dich_id = ?", (chuoi_id, dich_id)).fetchone() is not None
+    finally:
+        db.close()
+
+
 def _dem(db) -> tuple:
     return (db.execute("SELECT COUNT(*) FROM chuoi_phan").fetchone()[0], db.execute("SELECT COUNT(*) FROM chuoi_phan_muc").fetchone()[0])
 
