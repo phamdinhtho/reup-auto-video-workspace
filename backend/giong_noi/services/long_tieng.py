@@ -2407,12 +2407,13 @@ def chay_tiep_tac_vu(jid: str, video, audio, by: str | None = None) -> str:
     return jid
 
 
-def chay_tiep_neu_bi_cat(jid: str | None, req: DubJob, by: str | None = None) -> str | None:
+def chay_tiep_neu_bi_cat(jid: str | None, req: DubJob, by: str | None = None, ca_tam_dung: bool = False) -> str | None:
     """Quy trình theo lịch tới lượt một video có tác vụ bị server khởi động lại cắt ngang (người dùng chốt 27/11/2026: "quy trình tự làm tiếp"):
     nếu yêu cầu mới GIỐNG HỆT yêu cầu cũ (mọi tuỳ chọn và lời gốc) thì chạy tiếp tác vụ cũ, giữ phần đã làm; trả mã tác vụ. Khác (đã đổi tuỳ chọn,
-    lời gốc) hoặc không chạy tiếp được thì None để người gọi tạo tác vụ mới như thường."""
+    lời gốc) hoặc không chạy tiếp được thì None để người gọi tạo tác vụ mới như thường. `ca_tam_dung`: nhận cả tác vụ do người dùng tạm dừng (nút "Tạm dừng"
+    của quy trình rồi "Chạy tiếp", 27/11/2026); mặc định chỉ tác vụ bị server khởi động lại cắt ngang (video người dùng tạm dừng thì quy trình không tự lấy)."""
     job = _cac_tac_vu.get(jid) if jid else None
-    if not bi_cat_khi_khoi_dong(job) or not _co_the_tiep_tuc(job):
+    if not (bi_cat_khi_khoi_dong(job) or (ca_tam_dung and job and job.get("status") == "paused")) or not _co_the_tiep_tuc(job):
         return None
     luu = job.get("resume") or {}
     try:

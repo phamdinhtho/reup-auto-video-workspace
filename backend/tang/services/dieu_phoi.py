@@ -166,6 +166,9 @@ def _khau_xu_ly(w: dict, active: str | None, viec_xu_ly: list) -> dict:
         e = next((i.get("error") for i in h.get("items") or [] if i.get("status") == "error" and i.get("error")), "")
         loi.append(f"Lần chạy {_gio(h.get('started_at'))} lỗi {h['failed']} video" + (f": {e[:200]}" if e else ""))
         hd.append({"kieu": "lien_ket", "nhan": "Xem video lỗi", "href": "ket-qua.html#loi"})
+    if w.get("tam_dung"):
+        cho.append("Quy trình đang tạm dừng: lịch tự chạy dừng cho tới khi bấm Chạy tiếp ở Cấu hình quy trình")
+        hd.append({"kieu": "lien_ket", "nhan": "Mở Cấu hình quy trình", "href": f"schedule.html?wf={quote(w.get('name') or '')}"})
     if not tu_chay:
         cho.append("Lịch tự chạy của quy trình đang tắt")
         hd.append({"kieu": "lien_ket", "nhan": "Mở trang Quy trình", "href": f"schedule.html?wf={quote(w.get('name') or '')}"})

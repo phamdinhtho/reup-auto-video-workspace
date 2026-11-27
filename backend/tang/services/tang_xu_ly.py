@@ -56,7 +56,7 @@ def _ngoai_khung(tham_so: dict) -> str | None:
 def _tong_ket(lan: dict) -> dict:
     """Kết quả THẬT của một lần chạy quy trình, tính từ trạng thái từng video (các tổng ok/failed của lần chạy chỉ đủ sau khi nó dọn xong). Lỗi cả lần, hoặc
     mọi video đều lỗi, thì ném HTTPException để lần chạy của việc lịch ghi "lỗi" (Điều phối và mục Cần chú ý thấy)."""
-    mat = lan.get("status") not in ("running", "done", "cancelled", "error")
+    mat = lan.get("status") not in ("running", "done", "cancelled", "error", "paused")
     if lan.get("status") == "queued" and lan.get("finished_at") is None:
         return {"trang_thai": "van_cho", "ghi_chu": "Quá thời gian chờ, quy trình vẫn trong hàng đợi: xem ở tab Quy trình."}
     if lan.get("status") == "running" and lan.get("finished_at") is None:
@@ -72,7 +72,7 @@ def _tong_ket(lan: dict) -> dict:
         raise HTTPException(500, f"Quy trình dừng vì lỗi: {lan.get('error') or 'không rõ'}")
     if loi and not ok:
         raise HTTPException(500, f"{'Video' if loi == 1 else f'Cả {loi} video'} xử lý lỗi: " + "; ".join(loi_video[:3]))
-    kq = {"trang_thai": "da_huy" if lan.get("status") == "cancelled" else "xong", "xong": ok, "loi": loi, "bo_qua": bo_qua}
+    kq = {"trang_thai": {"cancelled": "da_huy", "paused": "tam_dung"}.get(lan.get("status"), "xong"), "xong": ok, "loi": loi, "bo_qua": bo_qua}
     if loi_video:
         kq["loi_chi_tiet"] = loi_video[:3]
     if lan.get("note"):
@@ -86,6 +86,8 @@ def _chay_quy_trinh(tham_so: dict) -> dict:
     lần chạy sau này, nên `lan_chay` theo được từ lúc chờ tới lúc xong; bị bỏ khỏi hàng hoặc không bắt đầu được thì kết thúc với trạng thái tương ứng."""
     from backend.tu_dong_hoa.services import quy_trinh
     ma = tham_so["workflow_id"]
+    if quy_trinh.dang_tam_dung(ma):
+        return {"trang_thai": "tam_dung", "ghi_chu": "Quy trình đang tạm dừng: bấm Chạy tiếp ở Cấu hình quy trình."}
     lan = quy_trinh.run_now(ma, "auto")
     mat = {**lan, "status": "khong_ro", "finished_at": time.time()}
     cuoi = cho_xong.cho(lambda: quy_trinh.lan_chay(ma, lan["id"]) or mat,

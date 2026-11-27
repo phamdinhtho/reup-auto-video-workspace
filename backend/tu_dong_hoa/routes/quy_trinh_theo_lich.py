@@ -74,6 +74,18 @@ async def chay_quy_trinh(ma_quy_trinh: str, yeu_cau: ChayQuyTrinh | None = None)
     return await run_in_threadpool(dich_vu_quy_trinh.run_now, ma_quy_trinh, "manual", ma_video)
 
 
+@bo_dinh_tuyen.post("/api/workflows/{ma_quy_trinh}/pause")
+async def tam_dung_quy_trinh(ma_quy_trinh: str):
+    """Tạm dừng quy trình: video đang lồng tiếng được tạm dừng (giữ phần đã làm), lịch tự chạy dừng cho tới khi Chạy tiếp."""
+    return await run_in_threadpool(dich_vu_quy_trinh.tam_dung, ma_quy_trinh)
+
+
+@bo_dinh_tuyen.post("/api/workflows/{ma_quy_trinh}/resume")
+async def chay_tiep_quy_trinh(ma_quy_trinh: str):
+    """Chạy tiếp quy trình đang tạm dừng: video dở chạy tiếp bằng chính tác vụ cũ, lịch tự chạy hoạt động lại."""
+    return await run_in_threadpool(dich_vu_quy_trinh.chay_tiep, ma_quy_trinh)
+
+
 @bo_dinh_tuyen.delete("/api/workflows/{ma_quy_trinh}/run")
 async def huy_quy_trinh(ma_quy_trinh: str):
     if not dich_vu_quy_trinh.cancel_run(ma_quy_trinh):

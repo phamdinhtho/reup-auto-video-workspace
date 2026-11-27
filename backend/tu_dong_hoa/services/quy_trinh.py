@@ -2143,6 +2143,20 @@ def _loi_file_cut(item: dict) -> str | None:
     return chia_video_dai.loi_file_cut(float(ghi), thuc) if lib.file_bi_cut(ghi, thuc) else None
 
 
+def _dung_tac_vu_theo_lan_chay(job: dict, run: dict) -> bool:
+    """Lần chạy bị tạm dừng (`tam_dung`) thì TẠM DỪNG tác vụ lồng tiếng đang chạy (như nút Tạm dừng của tác vụ: giữ phần đã làm để chạy tiếp); bị huỷ thì
+    huỷ tác vụ. Trả True khi đã gửi lệnh dừng (không gửi lại lần nữa)."""
+    if run.get("tam_dung"):
+        job["pause"] = True
+    elif not run["cancel"]:
+        return False
+    job["cancel"] = True
+    proc = job.get("proc")
+    if proc and proc.poll() is None:
+        proc.terminate()
+    return True
+
+
 def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
     """Chạy một video và chờ xong; ghi kết quả vào st (status: done / error / paused / cancelled / skipped)."""
     fresh = lib.get_item(item["id"])
@@ -2186,7 +2200,7 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         st["stage"] = "Đang bắt đầu lồng tiếng..."
         title_som, moi_som = _ten_thanh_pham(req.meta or {}, fresh)
         _bat_dau_anh_bia_som(fresh, opts, title_som if moi_som else None, run)    # đã biết tên: ảnh bìa mới chạy song song với dịch lời / lồng tiếng / dựng
-        jid = long_tieng.chay_tiep_neu_bi_cat(jid_bi_cat, req, by=name) if jid_bi_cat else None
+        jid = long_tieng.chay_tiep_neu_bi_cat(jid_bi_cat, req, by=name, ca_tam_dung=True) if jid_bi_cat else None
         if jid:
             st["stage"] = "Đang chạy tiếp tác vụ bị cắt ngang khi server khởi động lại..."
         else:
@@ -2216,12 +2230,8 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         st["steps"] = [dict(b) for b in _gop_buoc_truoc(pre["steps"], job.get("steps"))]
         if job["status"] in ("done", "error", "paused"):
             break
-        if run["cancel"] and not stopped:                        # huỷ: dừng cả tác vụ đang chạy
-            stopped = True
-            job["cancel"] = True
-            proc = job.get("proc")
-            if proc and proc.poll() is None:
-                proc.terminate()
+        if not stopped:
+            stopped = _dung_tac_vu_theo_lan_chay(job, run)
         time.sleep(2)
     st["steps"] = [dict(b) for b in _gop_buoc_truoc(pre["steps"], job.get("steps"))]
     _mark_job_result(item["id"], opts, job, truoc=pre["steps"])
@@ -2521,7 +2531,7 @@ def _run(wf: dict, run: dict) -> None:
                 _lam_not(item, opts, wf["name"], st)
             else:
                 _process_item(item, opts, wf["name"], st, run)
-        run["status"] = "cancelled" if run["cancel"] else "done"
+        run["status"] = "paused" if run.get("tam_dung") else "cancelled" if run["cancel"] else "done"
     except Exception as e:                                       # không để luồng chết im lặng
         run["status"], run["error"] = "error", _error_text(e)[:200]
     finally:
@@ -2661,6 +2671,8 @@ def run_now(wf_id: str, trigger: str = "manual", item_ids: list | None = None, _
     with _lock:
         wfs = _load()
         wf = _find(wfs, wf_id)
+    if trigger == "auto" and wf.get("tam_dung"):
+        raise HTTPException(409, f"Quy trình «{wf.get('name') or ''}» đang tạm dừng: bấm Chạy tiếp ở Cấu hình quy trình.")
     wf_opts = wf.get("options") or {}
     if wf_opts.get("mode") != "original":                        # giữ video gốc thì không cần ffmpeg/giọng đọc (trừ khi chỉnh sửa tự động)
         _yeu_cau_bien_tap()
@@ -2903,6 +2915,67 @@ def bo_gan_quy_trinh(item_id: str) -> dict:
     return {"ok": True}
 
 
+def dang_tam_dung(wf_id: str) -> bool:
+    """Quy trình đang tạm dừng (nút "Tạm dừng"): lịch riêng và việc lịch tầng Xử lý không tự chạy nó cho tới khi bấm "Chạy tiếp"."""
+    with _lock:
+        w = next((x for x in _load() if x.get("id") == wf_id), None)
+    return bool(w and w.get("tam_dung"))
+
+
+def tam_dung(wf_id: str) -> dict:
+    """Nút "Tạm dừng" của một quy trình (27/11/2026, người dùng: "thêm nút tạm dừng cho quy trình"). Đánh dấu quy trình tạm dừng (bền, qua cả khởi động
+    lại): bộ hẹn giờ và việc lịch tầng Xử lý không tự chạy nó. Đang chạy thì: video đang LỒNG TIẾNG được tạm dừng như nút Tạm dừng của tác vụ (giữ mọi phần
+    đã làm, dấu `flow` = paused), video đang lấy lời gốc thì dừng như huỷ (lời đã lấy vẫn lưu cạnh video), không nhận video kế tiếp. Lần chờ trong hàng đợi
+    bị bỏ. Chạy tay (chọn video ở Chạy thủ công) vẫn được: người dùng tự chọn. Trả {tam_dung, dang_chay}."""
+    with _lock:
+        wfs = _load()
+        w = _find(wfs, wf_id)
+        w["tam_dung"] = {"luc": time.time()}
+        _save(wfs)
+        dang_chay = _active == wf_id and wf_id in _runs
+        if dang_chay:
+            run = _runs[wf_id]
+            run["tam_dung"] = True
+            run["cancel"] = True                                 # không nhận video kế tiếp; video đang lồng tiếng được TẠM DỪNG ở vòng chờ (`_process_item`)
+            pre = run.get("pre_job")
+            if pre is not None:
+                pre["cancel"] = True
+                proc = pre.get("proc")
+                try:
+                    if proc is not None and proc.poll() is None:
+                        proc.terminate()
+                except Exception:
+                    pass
+        ds = _doc_hang_cho()
+        bo = [m for m in ds if m["wf_id"] == wf_id]
+        if bo:
+            _ghi_hang_cho([m for m in ds if m["wf_id"] != wf_id])
+            for m in bo:
+                _ket_thuc_cho(m, "cancelled", "Quy trình đã tạm dừng")
+    return {"tam_dung": True, "dang_chay": dang_chay}
+
+
+def chay_tiep(wf_id: str) -> dict:
+    """Nút "Chạy tiếp" của quy trình đang tạm dừng: bỏ dấu tạm dừng rồi chạy NGAY các video nó đã tạm dừng bằng CHÍNH tác vụ cũ (giữ phần đã dịch, đã đọc
+    giọng; `chay_tiep_neu_bi_cat(..., ca_tam_dung=True)`), lần tạm dừng không tính là một lần thử. Không có video dở thì chạy như bấm Chạy. Trả lần chạy (hoặc
+    lần chờ nếu máy đang bận)."""
+    with _lock:
+        wfs = _load()
+        w = _find(wfs, wf_id)
+        w.pop("tam_dung", None)
+        _save(wfs)
+        ten = w.get("name") or ""
+        sources, profiles = w.get("sources") or [], _crawl_profiles(w)
+    dung = []
+    for i, pub in _snapshot():
+        f = i.get("flow") or {}
+        if (f.get("status") == "paused" and not f.get("cat") and f.get("job_id") and f.get("by") == ten
+                and _matches(i, sources, profiles, wf_id)):
+            lib.set_flow(i["id"], "paused", job_id=f["job_id"], langs=f.get("langs"), by=ten, attempts=max(0, int(f.get("attempts") or 1) - 1), cat=True)
+            dung.append(i["id"])
+    return run_now(wf_id, "manual", dung or None)
+
+
 def cancel_run(wf_id: str) -> bool:
     with _lock:
         if _active == wf_id and wf_id in _runs:
@@ -2985,7 +3058,7 @@ def _public(w: dict, snap: list) -> dict:
         source_info.append({"key": s, "total": len(hit), "pending": len([1 for p in hit if _eligible(p["flow"])])})
     return {
         "id": w["id"], "name": w.get("name") or "", "options": w.get("options") or {}, "sources": sources,
-        "limit": limit, "schedule": _public_schedule(w),
+        "limit": limit, "schedule": _public_schedule(w), "tam_dung": w.get("tam_dung") or None,
         "created_at": w.get("created_at"), "pending": stats["pending"], "stats": stats, "source_info": source_info,
         "channels": sorted(chans.values(), key=lambda c: (-c["pending"], c["key"]))[:50],
         # Video có thể CHỌN chạy riêng (nút "Chạy video này"): video chờ xử lý khớp nguồn, tối đa PICK_MAX, không bị giới hạn `limit`
@@ -3021,11 +3094,12 @@ def hang_tu_chay() -> dict:
         hang = [i for i, pub in matched if _xong_xu_ly(pub) and _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts)]
         hang += _uu_tien_lam_lai([i for i, pub in matched if _eligible(pub["flow"])], pm)
         s = _public_schedule(w)
-        lich = bool(s.get("enabled")) and s.get("mode") in ("interval", "daily", "after_crawl")
+        lich = bool(s.get("enabled")) and s.get("mode") in ("interval", "daily", "after_crawl") and not w.get("tam_dung")
         for k, i in enumerate(hang):
             if i["id"] in out and out[i["id"]]["vi_tri"] <= k:
                 continue
             out[i["id"]] = {"wf_id": w["id"], "wf": w.get("name") or "", "vi_tri": k, "limit": int(w.get("limit") or 5), "lich": lich,
+                            "tam_dung": bool(w.get("tam_dung")),
                             "kieu_lich": s.get("mode"), "next_run": s.get("next_run") if lich and s.get("mode") != "after_crawl" else None}
     return out
 
@@ -3190,7 +3264,7 @@ def _tick() -> None:
     if con_cho and chay_hang_cho():
         return                                                   # lần chờ trong hàng đợi (người dùng bấm khi máy bận) đi trước quy trình đến hạn theo lịch
     due = [w for w in wfs if (w.get("schedule") or {}).get("enabled") and (w["schedule"].get("next_run") or 0) and w["schedule"]["next_run"] <= now
-           and in_window(w["schedule"], now)]                    # ngoài khung giờ thì giữ nguyên "đến hạn", mở khung là chạy
+           and in_window(w["schedule"], now) and not w.get("tam_dung")]   # ngoài khung giờ thì giữ nguyên "đến hạn", mở khung là chạy; đang tạm dừng thì không
     if not due:
         return
     wf = min(due, key=lambda w: w["schedule"]["next_run"])

@@ -198,9 +198,11 @@ def _cau_tu_lam(ds: list) -> tuple:
     if qt:
         phan.append("Sẽ tự làm tiếp: " + "; ".join(qt) + ".")
     if khong:
-        tat = sorted({tp["tu_lam"]["wf"] for tp in khong if tp.get("tu_lam")})
+        tat = sorted({tp["tu_lam"]["wf"] for tp in khong if tp.get("tu_lam") and not tp["tu_lam"].get("tam_dung")})
+        dung = sorted({tp["tu_lam"]["wf"] for tp in khong if tp.get("tu_lam") and tp["tu_lam"].get("tam_dung")})
+        ly_do = ([f"quy trình «{'», «'.join(dung)}» đang tạm dừng"] if dung else []) + ([f"quy trình «{'», «'.join(tat)}» đang tắt lịch tự chạy"] if tat else [])
         cau = ("Không có lần tự chạy nào làm tiếp" if not theo_qt else f"{len(khong)} video không có lần tự chạy nào làm tiếp") \
-            + (f" (quy trình «{'», «'.join(tat)}» đang tắt lịch tự chạy)" if tat else "") + "."
+            + (f" ({'; '.join(ly_do)})" if ly_do else "") + "."
         lois = [tp["loi_cu"][0] for tp in khong if tp.get("loi_cu")]
         if lois:
             cau += " Lỗi lần cuối: " + (_loi_chung(lois) or lois[0])[:160].rstrip(" .") + "."
