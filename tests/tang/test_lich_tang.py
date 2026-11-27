@@ -439,7 +439,7 @@ class CaThongKeTang(unittest.TestCase):
                 mock.patch("backend.kho_video.services.kho.public_item", side_effect=AssertionError("thanh bên không được gọi public_item cho mọi mục")):
             kq = tang.thong_ke()
         self.assertEqual(kq["luu_tru"], {"video_goc": 3, "chua_xu_ly": 1})      # d mất file nên không tính
-        self.assertEqual(kq["xu_ly"], {"dang_xu_ly": 1, "da_xong": 1, "loi": 0, "thanh_pham": 2})   # p1 và p2; p3 mất file
+        self.assertEqual(kq["xu_ly"], {"dang_xu_ly": 1, "tam_dung": 0, "da_xong": 1, "loi": 0, "thanh_pham": 2})   # p1 và p2; p3 mất file (tam_dung: đếm riêng từ 27/11/2026)
         self.assertEqual(kq["studio"], {"cho_dang": 1, "hoan_thanh": 1})        # p3 mất file nên không tính
 
     def test_kho_loi_thi_tra_rong_khong_ném_loi(self):
