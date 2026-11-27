@@ -11,7 +11,8 @@ from backend.he_thong.routes.tac_vu_nen import bo_dinh_tuyen as tac_vu_nen_bo_di
 from backend.tai_ve.routes.phan_tich import bo_dinh_tuyen as phan_tich_bo_dinh_tuyen
 from backend.he_thong.routes.chu_y import bo_dinh_tuyen as chu_y_bo_dinh_tuyen
 from backend.he_thong.routes.thong_bao import bo_dinh_tuyen as thong_bao_bo_dinh_tuyen
-from backend.he_thong.services import thong_bao_windows
+from backend.he_thong.routes.ban_tin import bo_dinh_tuyen as ban_tin_bo_dinh_tuyen
+from backend.he_thong.services import ban_tin, thong_bao_windows
 from backend.he_thong.routes.quan_tri import bo_dinh_tuyen as quan_tri_bo_dinh_tuyen
 from backend.he_thong.routes.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuyen
 from backend.he_thong.routes.dong_bo_firebase import bo_dinh_tuyen as dong_bo_firebase_bo_dinh_tuyen
@@ -106,6 +107,7 @@ async def lifespan(_app):
     csdl_chinh.start_sao_luu_hang_ngay()   # mỗi ngày một bản sao lưu SQLite về data/backup/ (CSDL_SAO_LUU=0 để tắt)
     dong_bo_firebase.start_sao_luu_hang_ngay()   # chế độ Firebase CHÍNH: mỗi ngày một bản sao lưu về data/backup/ (FIREBASE_BACKUP=0 để tắt)
     thong_bao_windows.start()   # thông báo của Windows khi "Cần chú ý" có mục mới (THONG_BAO_WINDOWS=0 để tắt hẳn; công tắc ở trang AI & hệ thống)
+    ban_tin.start()             # bản tin buổi sáng (mặc định 07:30): thẻ ở Tổng quan + thông báo Windows (BAN_TIN_SANG=0 để tắt luồng)
     yield
     await run_in_threadpool(trinh_duyet_chung.dong_het)   # tắt server bình thường thì đóng luôn trình duyệt chung (bị giết đột ngột thì lần sau tự nối lại)
     await run_in_threadpool(dong_bo_firebase.xa_het)   # tắt server: đẩy nốt các thay đổi còn chờ (ở chế độ CHÍNH chúng chỉ còn trong RAM)
@@ -117,6 +119,7 @@ app.include_router(tac_vu_nen_bo_dinh_tuyen)
 app.include_router(phan_tich_bo_dinh_tuyen)
 app.include_router(chu_y_bo_dinh_tuyen)
 app.include_router(thong_bao_bo_dinh_tuyen)
+app.include_router(ban_tin_bo_dinh_tuyen)
 app.include_router(quan_tri_bo_dinh_tuyen)
 app.include_router(sao_luu_bo_dinh_tuyen)
 app.include_router(dong_bo_firebase_bo_dinh_tuyen)

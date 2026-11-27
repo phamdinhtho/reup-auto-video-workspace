@@ -20,3 +20,9 @@ class YeuCauKiemTra(BaseModel):
 class YeuCauBatTatThongBao(BaseModel):
     """Bật / tắt thông báo của Windows khi "Cần chú ý" có mục mới."""
     bat: bool
+
+
+class YeuCauBanTin(BaseModel):
+    """Cài đặt bản tin buổi sáng: bật / tắt, giờ tạo (HH:MM)."""
+    bat: bool | None = None
+    gio: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")

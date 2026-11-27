@@ -176,6 +176,13 @@ def gui_thu() -> dict:
     return {"ok": ok, "loi": loi}
 
 
+def hien_ngay(tieu_de: str, noi_dung: str) -> tuple[bool, str]:
+    """Hiện một thông báo cho module khác (bản tin buổi sáng); tôn trọng công tắc: tắt thì không hiện, trả (False, "tắt")."""
+    if not bat():
+        return False, "tắt"
+    return _hien(tieu_de[:120], noi_dung[:240], _dia_chi_mo())
+
+
 def _vong() -> None:
     time.sleep(LAN_DAU)
     while True:
