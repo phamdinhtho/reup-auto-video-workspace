@@ -163,3 +163,8 @@ Backend (repo autoreup, `luot_xem`): sổ bài đã đăng + đo lượt xem m�
 
 Backend (repo autoreup) chuẩn hoá link bài (`chuan_hoa_link_bai`) và tự tìm link YouTube theo tiêu đề khi kiểm bài đăng. Ở đây (`features/kho/ChiTietKho.tsx`): "Đã lên rồi" mở hộp riêng (không dùng `useConfirm` vì hộp chung không trả chữ đã gõ) có ô link không bắt buộc, nhắc "bản nháp / riêng tư thì chưa phải đã lên"; nơi đã đăng YouTube / TikTok mà `link` rỗng có nút "Thêm link" (bắt buộc nhập). `npm run kiem-giao-dien` thêm ca `kho-them-link` (thành phẩm Hoàn thành chưa có link, bấm "Thêm link" chỉ để MỞ hộp, đo hộp con bằng `dialog[open] ~ dialog[open]`; không có dữ liệu như vậy thì bỏ qua ca này).
 - **Bẫy:** chạy `TRANG=/kho npm run kiem-giao-dien` trong Git Bash phải kèm `MSYS_NO_PATHCONV=1`, không thì script nhận đường dẫn Windows và lặng lẽ không kiểm trang nào.
+
+## Dòng "YouTube Studio" (hạn chế bài đăng) trong thẻ Lượt xem (28/11/2026)
+
+Backend (repo autoreup, `suc_khoe_bai`) đọc cột "Thông báo" và "Chế độ hiển thị" của YouTube Studio > Nội dung cuối mỗi lượt đo lượt xem, trả ở `han_che` của `/api/luot-xem` (và `GET /api/suc-khoe-bai`). Ở đây: `HanCheYoutubeDong` dưới bảng của `LuotXemQuyTrinh`: không có vấn đề thì một dòng xám "N bài, không bài nào bị hạn chế hay chưa công khai: 0 lượt xem là do chưa được đề xuất, không phải bị chặn"; có thì tối đa 5 dòng cảnh báo `kênh · tiêu đề: vấn đề` (phần còn lại ở Cần chú ý, khoá `yt-han-che:*`), kênh đọc lỗi thì một dòng riêng. Không có nút riêng: nút "Cập nhật" của thẻ đã chạy cả bước này.
+- **Why:** người dùng hỏi vì sao YouTube / TikTok 0 lượt xem; cần phân biệt "bị chặn" với "chưa được đề xuất". TikTok Studio không có trường hạn chế trong dữ liệu danh sách bài nên chỉ có YouTube.

@@ -24,7 +24,7 @@ import {
 import { useBanTin, useChuY, useDang, useDieuPhoi, useHoatDong, useLuotXem, useQuanTri, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import { NHAN_TANG } from "@/api/viec";
-import type { ChuY, CongDoan } from "@/api/types";
+import type { ChuY, CongDoan, HanCheYoutube } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { gio, phanTram, rutGon, so, thoiLuong, tuongDoi } from "@/lib/format";
 import { chuyenLienKet } from "@/lib/lien-ket";
@@ -512,7 +512,42 @@ function LuotXemQuyTrinh() {
           {cotFb && cotFb !== "Lượt xem" && <div className="text-muted">Facebook không có cột lượt xem: số Facebook là «{cotFb}».</div>}
         </div>
       )}
+      {d?.han_che && <HanCheYoutubeDong hc={d.han_che} />}
     </Card>
+  );
+}
+
+/** Hạn chế của bài YouTube (28/11/2026): cột "Thông báo" (bản quyền, vi phạm...) và "Chế độ hiển thị" của YouTube Studio, đọc cùng lượt đo lượt xem. */
+function HanCheYoutubeDong({ hc }: { hc: HanCheYoutube }) {
+  const t = hc.tom_tat;
+  const loi = Object.entries(hc.loi ?? {});
+  if (hc.dang_chay && !t) return <div className="border-t border-line px-4 py-2 text-[11.5px] text-muted">Đang đọc hạn chế bài đăng trên YouTube Studio...</div>;
+  if (!t && !loi.length) return null;
+  const ds = t?.han_che ?? [];
+  return (
+    <div className="space-y-0.5 border-t border-line px-4 py-2 text-[11.5px]">
+      {t && (
+        <div className={ds.length ? "text-warn" : "text-muted"}>
+          YouTube Studio{hc.luc ? ` (đọc ${gio(hc.luc)})` : ""}:{" "}
+          {!t.so_bai
+            ? "chưa thấy bài nào của AutoReup trong bảng Nội dung."
+            : ds.length
+              ? `${ds.length}/${so(t.so_bai)} bài có vấn đề`
+              : `${so(t.so_bai)} bài, không bài nào bị hạn chế hay chưa công khai: 0 lượt xem là do chưa được đề xuất, không phải bị chặn.`}
+        </div>
+      )}
+      {ds.slice(0, 5).map((x, i) => (
+        <div key={i} className="truncate text-warn" title={`${x.kenh} · ${x.tieu_de}: ${x.van_de}`}>
+          {x.kenh} · {rutGon(x.tieu_de, 50)}: {x.van_de}
+        </div>
+      ))}
+      {ds.length > 5 && <div className="text-muted">và {ds.length - 5} bài khác (xem ở Cần chú ý)</div>}
+      {loi.map(([kenh, l]) => (
+        <div key={kenh} className="truncate text-warn" title={l}>
+          Không đọc được YouTube Studio của {kenh}: {l}
+        </div>
+      ))}
+    </div>
   );
 }
 

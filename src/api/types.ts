@@ -573,6 +573,17 @@ export interface LuotXem {
   giu_ngay: number;
   dang_chay: boolean;
   bat_dau: number | null;
+  /** hạn chế / chế độ hiển thị bài YouTube đọc ở YouTube Studio cùng lượt đo (server từ 28/11/2026); null khi server lỗi đọc */
+  han_che?: HanCheYoutube | null;
+}
+/** GET /api/suc-khoe-bai (cũng nằm ở `han_che` của /api/luot-xem): cột "Thông báo" + "Chế độ hiển thị" của YouTube Studio > Nội dung */
+export interface HanCheYoutube {
+  luc: number | null;
+  /** tên kênh → lỗi khi đọc kênh đó */
+  loi: Record<string, string> | null;
+  tom_tat: { so_kenh: number; so_bai: number; xem: number; han_che: { kenh: string; tieu_de: string; van_de: string }[] } | null;
+  dang_chay: boolean;
+  bat_dau: number | null;
 }
 /** GET /api/ban-tin */
 export interface BanTin {
