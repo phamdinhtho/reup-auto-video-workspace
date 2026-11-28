@@ -1320,6 +1320,52 @@ def compose_meta(title: str, description: str, lines: list, genre=None, note=Non
                 raise
 
 
+SHORTS_TEN_MAX = 60       # ký tự tối đa của tiêu đề Shorts do AI viết (Shorts chỉ hiện khoảng 40–60 ký tự đầu)
+
+
+def viet_tieu_de_shorts(tieu_de: str, loi_thoai: list) -> str:
+    """Tiêu đề RIÊNG cho bản Shorts (28/11/2026, người dùng chọn cách A: "bản short nên đặt tiêu đề khác"): MỘT câu tiếng Việt ≤ `SHORTS_TEN_MAX` ký tự, gây tò mò
+    về ĐÚNG đoạn được cắt (lời thoại `loi_thoai` của đoạn đó), không lặp tên video dài. Hỏi Claude, rồi ChatGPT, rồi DeepSeek như `compose_meta`; AI cuối cùng lỗi
+    thì ném lỗi đó (người gọi dùng công thức dự phòng). Chữ trả về đã bỏ dấu ngoặc / hashtag và cắt độ dài."""
+    loi = " ".join(str(x).strip() for x in loi_thoai or [] if str(x).strip())[:1500]
+    instruction = (
+        "You write the title of a YouTube Short: a clip of under one minute cut from a long Vietnamese video (title of the long video and the DIALOGUE "
+        f"of the clip are in the JSON below). Write ONE Vietnamese title of AT MOST {SHORTS_TEN_MAX} characters (count spaces) that makes viewers curious "
+        "about what happens in THIS clip, using what is really said or shown in the dialogue; do not copy the long video's title, do not mention part "
+        "numbers (a part label is added automatically), never invent plot, characters or facts. Natural modern Vietnamese with correct diacritics, "
+        "no emoji, no hashtags, no quotes. Reply with a JSON array containing exactly one string: [title]."
+    )
+    payload = json.dumps({"long_video_title": tieu_de or "", "clip_dialogue": loi}, ensure_ascii=False)
+
+    def hop_le(arr) -> bool:
+        return bool(arr) and len(arr) == 1 and isinstance(arr[0], str) and bool(arr[0].strip())
+
+    def done(answer: str) -> bool:
+        return hop_le(chat_web.extract_json_array(answer))
+
+    def viet(ask_fn, label: str) -> str:
+        arr = chat_web.extract_json_array(ask_fn(instruction + WEB_FORMAT_NOTE + "\n\n" + payload, done))
+        if not hop_le(arr):
+            raise chat_web.WebChatError(f"{label} trả về tiêu đề Shorts sai định dạng.")
+        ten = re.sub(r"[#\"“”«»]", "", arr[0])
+        return clip_text(" ".join(ten.split()), SHORTS_TEN_MAX)
+
+    def chatgpt(prompt: str, done_fn) -> str:
+        text, _link = chatgpt_web.ask(prompt, done_fn, url=chatgpt_web.CUOC_VAN_BAN)
+        return text
+    cac = ([(lambda p, d: claude_code.hoi(p, d), "Claude")] if claude_code.san_sang() else []) \
+        + ([(chatgpt, "ChatGPT")] if chatgpt_web.van_ban_san_sang() else []) + ([(chat_web.ask, "DeepSeek")] if chat_web.enabled() else [])
+    if not cac:
+        raise RuntimeError("Chưa bật Claude, ChatGPT hoặc DeepSeek để viết tiêu đề Shorts.")
+    for k, (ask_fn, label) in enumerate(cac):
+        try:
+            return viet(ask_fn, label)
+        except Exception:
+            if k + 1 == len(cac):
+                raise
+    raise RuntimeError("Không viết được tiêu đề Shorts.")
+
+
 GIONG_TEN_NGUONG = 0.8    # tỉ lệ giống (0..1, difflib) từ mức này trở lên thì coi tên mới là "còn y nguyên tên gốc"
 
 

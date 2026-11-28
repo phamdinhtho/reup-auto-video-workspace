@@ -430,6 +430,11 @@ def lam_lai_tu_buoc(item_id: str, key: str) -> dict:
     if key in BUOC_CUOI_BU_TAI_CHO:
         products = _product_map().get(item_id) or []
         chua_dang = _thanh_pham_chua_dang(products)
+        if key in BUOC_PHU and _thanh_pham_goc_cho_phu(products) and (item.get("flow") or {}).get("status") == "done":
+            # thành phẩm phụ (Shorts, bản Facebook) cắt lại được kể cả khi thành phẩm chính đã đăng: bản phụ CHƯA đăng cũ bị thay ở lần chạy tới
+            dropped = quy_trinh_chuan.invalidate(item_id, key)
+            lib.bu_buoc_xoa(item_id, [key])
+            return {"dropped": dropped, "tai_cho": True}
         if products and not chua_dang:
             raise HTTPException(409, "Mọi thành phẩm của video này đã đăng hoặc đã Hoàn thành nên làm lại ảnh bìa không còn tác dụng. Muốn ảnh khác cho một "
                                      "thành phẩm, dùng nút Tạo ảnh bìa mới ở Kho.")
@@ -2441,6 +2446,44 @@ def _mm_ss(giay: float) -> str:
     return f"{g // 3600}:{g % 3600 // 60:02d}:{g % 60:02d}" if g >= 3600 else f"{g // 60}:{g % 60:02d}"
 
 
+def _loi_thoai_doan(source_id: str, tu: float, giay: float) -> list:
+    """Lời thoại của đoạn [tu, tu + giay) theo mốc lời gốc của video gốc: bản dịch tiếng Việt đã lưu (đúng số dòng) nếu có, không thì lời gốc."""
+    cues = (lib.get_cues(source_id) or (None, []))[1] or []
+    goc = lib.get_item(source_id) or {}
+    vi = (lib._read_translations(goc).get("vi") or {}).get("texts") if goc else None
+    chu = vi if isinstance(vi, list) and len(vi) == len(cues) else [c[2] if len(c) > 2 else "" for c in cues]
+    ra = []
+    for c, t in zip(cues, chu):
+        try:
+            bd, dai = float(c[0]), float(c[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if bd < tu + giay and bd + dai > tu and str(t).strip():
+            ra.append(str(t).strip())
+    return ra
+
+
+def _tieu_de_shorts(title: str, source_id: str, tu: float, giay: float) -> tuple:
+    """(tiêu đề, cách) của bản Shorts (28/11/2026, người dùng chọn cách A): AI viết câu gây tò mò về đúng đoạn được cắt (`dich.viet_tieu_de_shorts`) rồi nối nhãn
+    phần ("| Phần 2"); AI lỗi hoặc không có lời thoại thì dự phòng "<tên rút gọn> | trích Phần N". `cách` = "ai" | "du_phong"."""
+    m = chuoi_phan._NHAN_DAU.match(title or "")
+    nhan = m.group(1) if m else ""
+    goc = (title[m.end():] if m else title or "").strip(" -–—") or (title or "video")
+    duoi = f" | {nhan}" if nhan else ""
+    loi = _loi_thoai_doan(source_id, tu, giay)
+    if loi:
+        try:
+            from backend.ai.services import dich              # nhập muộn: quy_trinh nhập từng tên của dich ở đầu file
+            moc = dich.viet_tieu_de_shorts(goc, loi)
+            if moc:
+                return (moc + duoi)[:100], "ai"
+        except Exception:
+            pass
+    ngan = re.split(r"[,:;.!?]", goc)[0].strip() or goc
+    ngan = ngan if len(ngan) <= 55 else ngan[:55].rsplit(" ", 1)[0]
+    return (f"{ngan} | trích {nhan}" if nhan else f"{ngan} (trích đoạn)")[:100], "du_phong"
+
+
 def _make_shorts(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict) -> None:
     """Công đoạn `shorts` (28/11/2026): cắt MỘT bản Shorts dọc 9:16 (`cat_shorts.cat`: đoạn ồn nhất, `opts.shorts_giay` giây) từ thành phẩm dài `product_id`
     rồi lưu thành THÀNH PHẨM PHỤ của cùng video gốc (`kho.danh_dau_shorts`: `product.kind = "shorts"`, `product.cha` = thành phẩm dài). Bản Shorts chưa đăng
@@ -2463,13 +2506,15 @@ def _make_shorts(product_id: str, source_id: str, title: str, opts: WorkflowOpti
         with tempfile.TemporaryDirectory(prefix="ar-shorts-") as tmp:
             dst = Path(tmp) / "shorts.mp4"
             kq = cat_shorts.cat(src, dst, opts.shorts_giay, tl, tp.get("width"), tp.get("height"))
+            ten_shorts, cach_ten = _tieu_de_shorts(tp.get("title") or title, source_id, kq["tu"], kq["giay"])
             for cu in lib.shorts_chua_dang(source_id):
                 lib.delete_item(cu["id"])
-            out = lib.add_product(dst, title, (tp.get("product") or {}).get("workflow") or "", source_id, float(kq["giay"]), None,
+            out = lib.add_product(dst, ten_shorts, (tp.get("product") or {}).get("workflow") or "", source_id, float(kq["giay"]), None,
                                   description=tp.get("description") or "", hashtags=tp.get("hashtags"), thay_ban_cu=False)
         lib.danh_dau_shorts(out["id"], product_id, kq["tu"])
         cach = "đoạn ồn nhất" if kq["cach"] == "am_luong" else "không đo được tiếng, lấy đoạn ở 30% thời lượng"
-        mo_ta = f"Đoạn {_mm_ss(kq['tu'])}–{_mm_ss(kq['tu'] + kq['giay'])} ({kq['giay']} giây, {cach}), khung dọc 9:16"
+        mo_ta = (f"Đoạn {_mm_ss(kq['tu'])}–{_mm_ss(kq['tu'] + kq['giay'])} ({kq['giay']} giây, {cach}), khung dọc 9:16 · tiêu đề "
+                 + ("AI viết" if cach_ten == "ai" else "dự phòng (AI lỗi hoặc không có lời thoại)") + f": «{ten_shorts}»")
         st.update(shorts="done", shorts_id=out["id"], shorts_info=mo_ta)
         _mark(source_id, opts, "success", ("shorts",), steps_by={"shorts": [_buoc("Cắt bản Shorts", "done", mo_ta, time.time() - t0)]})
     except Exception as e:

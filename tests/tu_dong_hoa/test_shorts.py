@@ -55,7 +55,7 @@ class MakeShortsTest(unittest.TestCase):
                 mock.patch.object(quy_trinh.cat_shorts, "cat", side_effect=cat) as goi_cat, \
                 mock.patch.object(lib, "shorts_chua_dang", return_value=[{"id": "s_cu"}]), mock.patch.object(lib, "delete_item") as xoa, \
                 mock.patch.object(lib, "add_product", return_value={"id": "s_moi"}) as them, mock.patch.object(lib, "danh_dau_shorts") as dau, \
-                mock.patch.object(quy_trinh, "_mark", side_effect=lambda *a, **k: mark.append((a, k))):
+                mock.patch.object(quy_trinh, "_tieu_de_shorts", return_value=("Tên Shorts | Phần 2", "ai")),                 mock.patch.object(quy_trinh, "_mark", side_effect=lambda *a, **k: mark.append((a, k))):
             quy_trinh._make_shorts("dai", "g1", "Tên video", opts, st)
         return st, mark, goi_cat, xoa, them, dau
 
@@ -64,12 +64,12 @@ class MakeShortsTest(unittest.TestCase):
         self.assertEqual(goi_cat.call_args[0][2:], (50, 3600.0, 1920, 1080))
         xoa.assert_called_once_with("s_cu")
         a, k = them.call_args
-        self.assertEqual((a[1], a[2], a[3], a[4], k["thay_ban_cu"], k["hashtags"]), ("Tên video", "QT", "g1", 50.0, False, ["phim"]),
-                         "thành phẩm PHỤ: không thay thành phẩm chính")
+        self.assertEqual((a[1], a[2], a[3], a[4], k["thay_ban_cu"], k["hashtags"]), ("Tên Shorts | Phần 2", "QT", "g1", 50.0, False, ["phim"]),
+                         "thành phẩm PHỤ: không thay thành phẩm chính; tiêu đề riêng của Shorts")
         dau.assert_called_once_with("s_moi", "dai", 120.0)
         (args, kw), = mark
         self.assertEqual((args[2], args[3]), ("success", ("shorts",)))
-        self.assertEqual(kw["steps_by"]["shorts"][0]["detail"], "Đoạn 2:00–2:50 (50 giây, đoạn ồn nhất), khung dọc 9:16")
+        self.assertEqual(kw["steps_by"]["shorts"][0]["detail"], "Đoạn 2:00–2:50 (50 giây, đoạn ồn nhất), khung dọc 9:16 · tiêu đề AI viết: «Tên Shorts | Phần 2»")
         self.assertEqual((st["shorts"], st["shorts_id"]), ("done", "s_moi"))
 
     def test_thanh_pham_ngan_thi_khong_cat(self):
@@ -273,3 +273,45 @@ class BuPhuNgoaiGioiHanTest(unittest.TestCase):
                 self.assertFalse(quy_trinh._chi_bu_phu({"id": "g"}, [chua_dang], opts), "còn ảnh bìa: là làm nốt thường, tính giới hạn")
         self.assertEqual((quy_trinh._da_dang_dau_do([da_dang]), quy_trinh._da_dang_dau_do([loi_chua_len])), (1, 0),
                          "video chưa lên nơi nào (kể cả dấu lỗi) được cắt trước")
+
+
+class TieuDeShortsTest(unittest.TestCase):
+    """Tiêu đề riêng cho Shorts (28/11/2026, cách A): AI viết câu gây tò mò về ĐÚNG đoạn được cắt + nhãn phần; AI lỗi thì công thức dự phòng."""
+    CUES = ("zh", [[1800.0, 4.0, "原文一"], [1805.0, 5.0, "原文二"], [1900.0, 3.0, "原文三"]])
+    TEN = "Phần 2 - Toàn Dân Đối Đầu Trò Chơi Kinh Dị, Cao Thủ Đại Hạ Dùng Dị Đàm Trấn Áp Chư Quốc"
+
+    def setUp(self):
+        for p in (mock.patch.object(lib, "get_cues", return_value=self.CUES), mock.patch.object(lib, "get_item", return_value={"id": "g1"}),
+                  mock.patch.object(lib, "_read_translations", return_value={"vi": {"texts": ["Câu một", "Câu hai", "Câu ba"]}})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_loi_thoai_dung_doan(self):
+        self.assertEqual(quy_trinh._loi_thoai_doan("g1", 1802.0, 50.0), ["Câu một", "Câu hai"], "bản dịch tiếng Việt, chỉ dòng chồng lên đoạn cắt")
+
+    def test_ai_viet_roi_noi_nhan_phan(self):
+        from backend.ai.services import dich
+        with mock.patch.object(dich, "viet_tieu_de_shorts", return_value="Cao thủ ra tay, cả thế giới câm lặng") as viet:
+            ten, cach = quy_trinh._tieu_de_shorts(self.TEN, "g1", 1802.0, 50.0)
+        self.assertEqual((ten, cach), ("Cao thủ ra tay, cả thế giới câm lặng | Phần 2", "ai"))
+        self.assertEqual(viet.call_args[0], ("Toàn Dân Đối Đầu Trò Chơi Kinh Dị, Cao Thủ Đại Hạ Dùng Dị Đàm Trấn Áp Chư Quốc", ["Câu một", "Câu hai"]))
+
+    def test_ai_loi_thi_du_phong(self):
+        from backend.ai.services import dich
+        with mock.patch.object(dich, "viet_tieu_de_shorts", side_effect=RuntimeError("hết lượt")):
+            self.assertEqual(quy_trinh._tieu_de_shorts(self.TEN, "g1", 1802.0, 50.0), ("Toàn Dân Đối Đầu Trò Chơi Kinh Dị | trích Phần 2", "du_phong"))
+        self.assertEqual(quy_trinh._tieu_de_shorts("Bỏ 167 tệ đi ăn một bữa ở Thành Đô", "g1", 0.0, 10.0),
+                         ("Bỏ 167 tệ đi ăn một bữa ở Thành Đô (trích đoạn)", "du_phong"), "không có lời thoại trong đoạn: khỏi hỏi AI")
+
+
+class LamLaiBuocPhuTest(unittest.TestCase):
+    def test_lam_lai_shorts_khi_video_dai_da_dang(self):
+        dai = tp("dai", publish={"dang": {"youtube": {"link": "x"}}}, completed=True)
+        with mock.patch.object(lib, "get_item", return_value={"id": "g1", "flow": {"status": "done"}}), \
+                mock.patch.object(quy_trinh, "_product_map", return_value={"g1": [dai]}), mock.patch.object(lib, "public_item", side_effect=lambda p: {"missing": False}), \
+                mock.patch.object(quy_trinh, "_nang_chu_ky_cua_muc"), mock.patch.object(quy_trinh.quy_trinh_chuan, "invalidate", return_value=["shorts"]) as inv, \
+                mock.patch.object(lib, "bu_buoc_xoa"), mock.patch.object(lib, "set_flow") as flow:
+            kq = quy_trinh.lam_lai_tu_buoc("g1", "shorts")
+        self.assertEqual(kq, {"dropped": ["shorts"], "tai_cho": True})
+        inv.assert_called_once_with("g1", "shorts")
+        flow.assert_not_called()                                      # không đặt video về "chưa xử lý": chỉ cắt lại tại chỗ
