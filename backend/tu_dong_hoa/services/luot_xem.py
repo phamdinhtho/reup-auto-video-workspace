@@ -276,6 +276,9 @@ def _do_facebook(st: dict, bay_gio: float, kq: dict) -> None:
         i = cot_luot_xem(cot)
         if i is None:
             kq["chan_doan"]["facebook"] = {"cot": cot[:20], "o_dau": (hang[1]["o"] if len(hang) > 1 else [])[:20]}
+        else:
+            kq.setdefault("cot_dung", {})["facebook"] = cot[i]       # biết số Facebook là lượt xem hay lượt tiếp cận (giao diện ghi kèm)
+            kq["chan_doan"].setdefault("facebook_bang", {"cot": cot[:20], "o_dau": (hang[1]["o"] if len(hang) > 1 else [])[:20]})
         for x in cac:
             n = x["nen_tang"]["facebook"]
             khoa = kiem_bai_dang.khoa_tieu_de(x.get("title"))
@@ -364,7 +367,17 @@ def trang_thai(bay_gio: float | None = None) -> dict:
         chay = dict(_chay)
     bai = st.get("bai") or {}
     return {"quy_trinh": tong_hop(st, bay_gio), "so_bai": len(bai), "so_luc": st.get("so_luc"), "lan_cuoi": st.get("lan_cuoi"),
-            "ke_tiep": ke_tiep(st, bay_gio), "gio": GIO_MAC_DINH, "giu_ngay": GIU_NGAY, **chay}
+            "loi_ds": loi_ds(st), "ke_tiep": ke_tiep(st, bay_gio), "gio": GIO_MAC_DINH, "giu_ngay": GIU_NGAY, **chay}
+
+
+def loi_ds(st: dict, toi_da: int = 20) -> list:
+    """[{id, title, quy_trinh, nen_tang, loi}] các bài / nền tảng lần đo gần nhất không đo được (mới vào sổ trước)."""
+    ra = []
+    for ma, x in sorted((st.get("bai") or {}).items(), key=lambda t: -float(t[1].get("thay_luc") or 0)):
+        for nt, n in (x.get("nen_tang") or {}).items():
+            if n.get("loi"):
+                ra.append({"id": ma, "title": x.get("title") or "", "quy_trinh": x.get("quy_trinh") or "", "nen_tang": TEN_NEN_TANG.get(nt, nt), "loi": n["loi"]})
+    return ra[:toi_da]
 
 
 def chay_nen() -> dict:

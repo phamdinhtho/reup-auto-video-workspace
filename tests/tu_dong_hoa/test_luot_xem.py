@@ -116,6 +116,14 @@ class DoTest(unittest.TestCase):
         self.assertIn("chưa đăng nhập TikTok", kq["nen_tang_loi"]["tiktok"])
         self.assertEqual(kq["do"], 2, "YouTube và Facebook vẫn đo")
 
+    def test_ghi_cot_facebook_da_dung_va_ds_bai_khong_do_duoc(self):
+        self.tiktok = []                                      # TikTok Studio không còn bài nào: cả hai bài TikTok không đo được
+        kq = lx.do(T0)
+        self.assertEqual(kq["cot_dung"], {"facebook": "Lượt xem"})
+        ds = lx.trang_thai(T0)["loi_ds"]
+        self.assertEqual(sorted((x["id"], x["nen_tang"], x["loi"]) for x in ds),
+                         [("p1", "TikTok", "không thấy bài trên TikTok Studio"), ("p2", "TikTok", "không thấy bài trên TikTok Studio")])
+
     def test_den_han_moi_ngay(self):
         st = {"lan_cuoi": {"luc": T0}}
         moc = lx._gio_hen(T0 + 86400)
