@@ -340,6 +340,10 @@ export interface ThanhPhamKetQua {
   mat_file: boolean;
   da_hoan_thanh: boolean;
   duyet_tay: { at: string; ghi_chu: string } | null;
+  /** thành phẩm phụ cắt từ video dài: shorts (đăng YouTube) | fb_ngan (N phút đầu, đăng Facebook); null = video dài (server từ 28/11/2026) */
+  phu?: "shorts" | "fb_ngan" | null;
+  /** giây */
+  thoi_luong?: number | null;
   san_sang: boolean;
   ly_do: string[];
   tao_luc: string | null;

@@ -12,6 +12,13 @@ import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Meter, PageHeade
 import { NHAN_BUOC, TONE_TEXT, toneBuoc, type Tone } from "@/components/ui/tone";
 import { HopKetQuaBuoc } from "@/features/kho/KetQuaBuoc";
 
+/** Nhãn từng loại thành phẩm (28/11/2026): các bản trùng tên của một video phải phân biệt được là video dài, Shorts hay bản rút gọn cho Facebook. */
+const LOAI_THANH_PHAM: Record<string, string> = {
+  chinh: "Video dài",
+  shorts: "Bản Shorts → YouTube",
+  fb_ngan: "Bản rút gọn → Facebook",
+};
+
 // "Tạm dừng" là nhóm HIỂN THỊ: server xếp video tạm dừng (kể cả bị server khởi động lại cắt ngang) vào "dang_xu_ly", nên tách theo `flow` để nhóm
 // "Đang xử lý" chỉ còn video đang chạy thật (27/11/2026: "đang xử lý phải thấy xoay xoay chớ").
 type NhomHien = NhomKetQua | "tam_dung";
@@ -290,6 +297,8 @@ function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] font-medium">{t.tieu_de}</div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <Badge tone="accent">{LOAI_THANH_PHAM[t.phu ?? "chinh"]}</Badge>
+                      {t.thoi_luong ? <span className="so text-[12px] text-muted">{dongHo(t.thoi_luong)}</span> : null}
                       <Badge tone={t.da_hoan_thanh ? "idle" : t.san_sang ? "ok" : "warn"}>{t.da_hoan_thanh ? "Đã Hoàn thành" : t.san_sang ? "Vào được hàng chờ Studio" : "Chưa đủ điều kiện"}</Badge>
                       {t.duyet_tay && <Badge tone="accent">Duyệt tay {gio(t.duyet_tay.at)}</Badge>}
                       {t.mat_file && <Badge tone="err">Mất file</Badge>}
