@@ -149,3 +149,7 @@ Backend (repo autoreup, `thong_bao_windows`) hiện toast của Windows khi "C�
 ## Thẻ "Bản tin sáng" ở Tổng quan, cài đặt ở AI & hệ thống (28/11/2026)
 
 Backend (repo autoreup, `ban_tin`) tạo bản tin mỗi sáng (mặc định 07:30) từ bản tin trước. Ở đây: `BanTinSang` (cột phải Tổng quan, trên "Đang chạy"): 4 ô số (xử lý xong + lỗi, bài mới lên, sẵn sàng đăng = chỉ thành phẩm đủ điều kiện, khác "chờ đăng" của thanh trên, cần chú ý), từng quy trình, video lỗi (link `/ket-qua?id=`), 5 bài mới lên; `dang === null` (bản tin đầu tiên) thì ô "Bài mới lên" là "–" kèm câu giải thích. Nút "Tạo ngay" (`taoBanTinNgay`; bản tin sáng hôm sau tính từ lúc này). Cài đặt `CaiDatBanTin` trong thẻ Thông báo của AI & hệ thống: ô giờ (lưu khi rời ô / Enter, không lưu mỗi lần gõ để khỏi bắn nhiều toast) + công tắc. Cảnh báo mới ở Cần chú ý (lịch trùng `lich-trung:*`, hạn mức Claude `claude-han-muc:*`) đi qua `CanChuY` có sẵn, không cần code riêng.
+
+## Giới hạn "video chưa xử lý" theo từng quy trình (28/11/2026)
+
+Backend (repo autoreup, `gioi_han_kho.dem_cho_kenh`) đổi giới hạn tồn của tầng Lưu trữ từ "cả Kho" sang "theo quy trình của kênh" (lỗi thật: 13 video của quy trình khác chặn quy trình Trẻ em đã hết video). Ở đây: `GioiHanKho` (tầng Lưu trữ) đọc `chua_xu_ly_theo` = "quy_trinh" thì hiện mỗi quy trình một huy hiệu `số/giới hạn` (giống tầng Xử lý) cộng huy hiệu "N video không thuộc quy trình nào" (`chua_xu_ly_ngoai_quy_trinh`); server cũ thì như trước. Cảnh báo "quy trình sắp hết / đã hết video" (`het-video:*`) đi qua `CanChuY` có sẵn.

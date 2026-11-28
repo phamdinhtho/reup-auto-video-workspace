@@ -1,5 +1,6 @@
-// Giới hạn tồn CẢ Kho để đỡ tốn ổ cứng (GET/PUT /api/tang/gioi-han-kho, autoreup/backend/tang/services/gioi_han_kho.py):
-// - tầng Lưu trữ: cả Kho đã có từ N video chưa xử lý thì không lấy thêm (mọi kênh cộng lại), mỗi lần chỉ lấy cho đủ N;
+// Giới hạn tồn Kho để đỡ tốn ổ cứng (GET/PUT /api/tang/gioi-han-kho, autoreup/backend/tang/services/gioi_han_kho.py):
+// - tầng Lưu trữ: (các) quy trình của một kênh đã có từ N video chưa xử lý thì việc lấy video của kênh đó không lấy thêm, mỗi lần chỉ lấy cho đủ N.
+//   Từ 28/11/2026 đếm THEO TỪNG QUY TRÌNH (`chua_xu_ly_theo` = "quy_trinh"; trước đó cả Kho cộng lại làm quy trình hết video không lấy được gì);
 // - tầng Xử lý: một quy trình đã có từ N thành phẩm chờ đăng thì lần chạy TỰ ĐỘNG của chính nó không xử lý video mới (chạy tay, video làm lại không bị chặn).
 //   Từ 27/11/2026 đếm THEO TỪNG QUY TRÌNH (`cho_dang_theo` = "quy_trinh"); server cũ đếm cả Kho thì vẫn hiện như trước.
 // 0 = tắt.
@@ -19,6 +20,9 @@ interface GioiHan {
   toi_da: number;
   cho_dang_theo?: "quy_trinh";
   cho_dang_theo_quy_trinh?: { id: string; ten: string; so: number }[];
+  chua_xu_ly_theo?: "quy_trinh";
+  chua_xu_ly_theo_quy_trinh?: { id: string; ten: string; so: number }[];
+  chua_xu_ly_ngoai_quy_trinh?: number;
 }
 
 const NOI_DUNG = {
@@ -27,6 +31,9 @@ const NOI_DUNG = {
     dang: "dang_chua_xu_ly" as const,
     ten: "video chưa xử lý",
     giai_thich: "Cả Kho (mọi kênh cộng lại) đã có từ số này video chưa xử lý thì các việc lấy video không lấy thêm; mỗi lần chỉ lấy cho đủ số này. Áp dụng cùng ngưỡng riêng của từng kênh.",
+    giai_thich_qt:
+      "Quy trình đã có từ số này video chưa xử lý thì việc lấy video của các kênh nguồn của nó không lấy thêm (mỗi lần chỉ lấy cho đủ); quy trình khác vẫn lấy. Kênh không thuộc quy trình nào tính theo video của chính kênh. Áp dụng cùng ngưỡng riêng của từng kênh.",
+    du: "Đã đủ: việc lấy video của các kênh nguồn của quy trình này tạm không lấy thêm",
   },
   xu_ly: {
     khoa: "cho_dang" as const,
@@ -35,6 +42,7 @@ const NOI_DUNG = {
     giai_thich: "Cả Kho (mọi quy trình cộng lại) đã có từ số này thành phẩm chờ đăng thì lần chạy TỰ ĐỘNG không xử lý video mới (việc lịch và lịch riêng của quy trình); chạy tay ở Chạy thủ công không bị chặn.",
     giai_thich_qt:
       "Mỗi quy trình đã có từ số này thành phẩm chờ đăng (đủ điều kiện) thì lần chạy TỰ ĐỘNG của chính nó không xử lý video mới; quy trình khác vẫn chạy. Chạy tay và video làm lại không bị chặn.",
+    du: "Đã đủ: lần chạy tự động của quy trình này tạm không xử lý video mới",
   },
 };
 
@@ -52,7 +60,15 @@ export function GioiHanKho({ tang }: { tang: "luu_tru" | "xu_ly" }) {
   if (!q.data) return null;
   const n = q.data[nd.khoa];
   const dang = q.data[nd.dang];
-  const theoQt = tang === "xu_ly" && q.data.cho_dang_theo === "quy_trinh" ? (q.data.cho_dang_theo_quy_trinh ?? []) : null;
+  const theoQt =
+    tang === "xu_ly"
+      ? q.data.cho_dang_theo === "quy_trinh"
+        ? (q.data.cho_dang_theo_quy_trinh ?? [])
+        : null
+      : q.data.chua_xu_ly_theo === "quy_trinh"
+        ? (q.data.chua_xu_ly_theo_quy_trinh ?? [])
+        : null;
+  const ngoai = tang === "luu_tru" ? (q.data.chua_xu_ly_ngoai_quy_trinh ?? 0) : 0;
   const doi = o.trim() !== "" && Number(o) !== n;
   const luu = async () => {
     const v = Math.round(Number(o));
@@ -60,7 +76,7 @@ export function GioiHanKho({ tang }: { tang: "luu_tru" | "xu_ly" }) {
     setBan(true);
     try {
       await put("/api/tang/gioi-han-kho", { [nd.khoa]: v });
-      toast(v ? `Đã đặt giới hạn ${v} ${nd.ten} cho ${tang === "xu_ly" && q.data?.cho_dang_theo === "quy_trinh" ? "mỗi quy trình" : "cả Kho"}` : "Đã tắt giới hạn", "ok");
+      toast(v ? `Đã đặt giới hạn ${v} ${nd.ten} cho ${theoQt ? "mỗi quy trình" : "cả Kho"}` : "Đã tắt giới hạn", "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "err");
     }
@@ -79,11 +95,16 @@ export function GioiHanKho({ tang }: { tang: "luu_tru" | "xu_ly" }) {
               {theoQt
                 .filter((x) => x.so > 0 || n > 0)
                 .map((x) => (
-                  <Badge key={x.id} tone={n > 0 && x.so >= n ? "warn" : "idle"} title={n > 0 && x.so >= n ? "Đã đủ: lần chạy tự động của quy trình này tạm không xử lý video mới" : undefined}>
+                  <Badge key={x.id} tone={n > 0 && x.so >= n ? "warn" : "idle"} title={n > 0 && x.so >= n ? nd.du : undefined}>
                     {x.ten}: {so(x.so)}
                     {n > 0 ? `/${n}` : ""}
                   </Badge>
                 ))}
+              {ngoai > 0 && (
+                <Badge tone="idle" title="Video gốc chưa xử lý mà không quy trình nào lấy làm nguồn: không bị tự xử lý, không chặn việc lấy video của quy trình nào">
+                  {so(ngoai)} video không thuộc quy trình nào
+                </Badge>
+              )}
             </>
           ) : n > 0 ? (
             <Badge tone={dang >= n ? "warn" : "ok"}>
