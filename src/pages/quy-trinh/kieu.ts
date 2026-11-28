@@ -65,6 +65,9 @@ export interface Options {
   rewrite_meta: boolean;
   hashtags: boolean;
   new_cover: boolean;
+  /** cắt thêm một bản Shorts dọc 9:16 từ thành phẩm dài, đăng riêng lên YouTube (server từ 28/11/2026) */
+  shorts?: boolean;
+  shorts_giay?: number;
   cover_ai: boolean;
   cover_style: "nhan_vat" | null;
 }
@@ -195,6 +198,8 @@ export function tuyChonMoi(loai: "dub" | "original"): Options {
     rewrite_meta: false,
     hashtags: true,
     new_cover: false,
+    shorts: false,
+    shorts_giay: 50,
     cover_ai: false,
     cover_style: null,
   };

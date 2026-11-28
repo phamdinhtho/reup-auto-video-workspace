@@ -141,6 +141,7 @@ function TheVideo({
         </div>
         <div className="mt-auto flex flex-wrap items-center gap-1 pt-1">
           {tab === "source" && (f ? <Badge tone={f.tone}>{f.nhan}</Badge> : m.split_into?.length ? <Badge tone="idle">Đã chia {m.split_into.length} phần</Badge> : <Badge tone="accent">Chờ xử lý</Badge>)}
+          {m.shorts && <Badge tone="accent">Shorts</Badge>}
           {p && <Badge tone={p.tone}>{p.nhan}</Badge>}
           {m.part_of && <Badge tone="idle">Phần {m.part_of.so_phan}/{m.part_of.tong}</Badge>}
           {m.nhieu_phan && (

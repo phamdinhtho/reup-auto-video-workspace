@@ -174,3 +174,8 @@ Backend (repo autoreup, `suc_khoe_bai`) đọc cột "Thông báo" và "Chế đ
 Kế hoạch tăng độ phủ YouTube (người dùng: "làm 1 → 2 → 3 → 4 5 6"). Thẻ Lượt xem: `HieuSuatYoutubeKhoi` dưới dòng YouTube Studio, từ `han_che.tom_tat.hieu_suat` (Analytics 28 ngày: kết luận, tỉ lệ lượt xem theo nguồn Shorts / Tìm kiếm / Đề xuất, bảng từng kênh, chẩn đoán từng bài AutoReup theo phễu, 5 bài đầu rồi "Xem cả N bài"). Trang Đăng & nơi đăng: nơi đăng YouTube có công tắc "Trẻ em" (`tt.suaNoiDang`, hỏi xác nhận, `PUT /api/dang/dich/{mã}`), và mọi nơi đăng có dòng `AnhBiaGanNhat` (kết quả ảnh bìa của lần đăng gần nhất; YouTube "không cho đặt" thì gợi ý xác minh số điện thoại, video ≤ 3 phút là Shorts nên không báo).
 - **Why:** số lượt xem không đủ để biết sửa gì; cần biết YouTube có hiển thị không, có ai bấm không. Kênh trẻ em từng bị khai "không dành cho trẻ em".
 - **How to apply:** CTR, tỉ lệ nguồn server trả ở dạng phần trăm (2.9 = 2,9%), không dùng `phanTram()` (hàm đó nhân 100). Kiểu ở `HieuSuatYoutube`, `NoiDang.tre_em`, `NoiDang.anh_bia`.
+
+## Bản Shorts trong form quy trình và Kho (28/11/2026)
+
+Mục 6 của kế hoạch tăng độ phủ YouTube. Form quy trình (khối Thành phẩm): công tắc "Cắt thêm bản Shorts để đăng YouTube" (`shorts`) và ô độ dài 15–60 giây (`shorts_giay`, mặc định 50), cả hai là trường tuỳ chọn ở `TuyChonQt` vì quy trình cũ chưa có. Kho: thẻ thành phẩm có huy hiệu "Shorts" khi `MucKho.shorts` (server: `kho.la_shorts`).
+- **How to apply:** bản Shorts là thành phẩm PHỤ của cùng video gốc (cùng `source_id`), đăng riêng lên YouTube sau video dài; đừng gộp nó với thành phẩm chính khi đếm "thành phẩm chờ đăng" mà không xem cờ `shorts`.

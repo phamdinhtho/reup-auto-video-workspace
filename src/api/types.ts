@@ -396,6 +396,8 @@ export interface MucKho {
   flow: { status: string; error: string | null; at: string; by: string; attempts: number; title_vi?: string; cat?: boolean } | null;
   publish: DauDang | null;
   product: string | null;
+  /** bản Shorts cắt từ thành phẩm dài, đăng riêng lên YouTube (server từ 28/11/2026) */
+  shorts?: boolean;
   source_id?: string | null;
   completed: boolean;
   completed_at: string | null;

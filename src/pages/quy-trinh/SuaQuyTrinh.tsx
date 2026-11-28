@@ -499,7 +499,7 @@ export function FormTuyChon({
           )}
         </Muc>
   
-        <Muc ten="Thành phẩm" tom={[o.save_product ? "lưu vào Kho" : "không lưu", o.rewrite_meta && goc ? "viết lại tên" : "", o.hashtags ? "hashtag" : "không hashtag", o.new_cover ? (o.cover_style === "nhan_vat" ? "ảnh bìa ghép nhân vật" : "ảnh bìa mới") : "", o.thumb_vi ? "ảnh bìa Việt" : ""].filter(Boolean).join(" · ")}>
+        <Muc ten="Thành phẩm" tom={[o.save_product ? "lưu vào Kho" : "không lưu", o.rewrite_meta && goc ? "viết lại tên" : "", o.hashtags ? "hashtag" : "không hashtag", o.new_cover ? (o.cover_style === "nhan_vat" ? "ảnh bìa ghép nhân vật" : "ảnh bìa mới") : "", o.thumb_vi ? "ảnh bìa Việt" : "", o.shorts ? `bản Shorts ${o.shorts_giay ?? 50} giây` : ""].filter(Boolean).join(" · ")}>
           <CongTac nhan="Lưu thành phẩm vào Kho" goiY="Cần để tầng Studio đăng được" on={o.save_product} set={(v) => set("save_product", v)} />
           {goc && o.save_product && <CongTac nhan="Viết lại tên và mô tả bằng AI" on={o.rewrite_meta} set={(v) => set("rewrite_meta", v)} />}
           {o.save_product && (!goc || o.rewrite_meta) && <CongTac nhan="Gợi ý hashtag bằng AI và gắn vào bài đăng" on={o.hashtags} set={(v) => set("hashtags", v)} />}
@@ -517,6 +517,19 @@ export function FormTuyChon({
             </Field>
           )}
           {o.save_product && !o.new_cover && <CongTac nhan="Ảnh bìa tiếng Việt (thay chữ Trung trên ảnh bìa gốc)" on={o.thumb_vi} set={(v) => set("thumb_vi", v)} />}
+          {o.save_product && (
+            <CongTac
+              nhan="Cắt thêm bản Shorts để đăng YouTube"
+              goiY="Đoạn ồn nhất của thành phẩm dài, khung dọc 9:16. Chỉ đăng lên nơi đăng YouTube, sau khi video dài đã lên, và gắn «Video có liên quan» về video dài khi kênh cho phép"
+              on={!!o.shorts}
+              set={(v) => set("shorts", v)}
+            />
+          )}
+          {o.save_product && o.shorts && (
+            <Field label="Độ dài bản Shorts (giây, 15–60)">
+              <So v={o.shorts_giay ?? 50} min={15} max={60} set={(n) => set("shorts_giay", Math.max(15, Math.min(60, Math.round(n) || 50)))} />
+            </Field>
+          )}
           <p className="col-span-2 text-[11.5px] text-subtle">Quy trình chỉ xử lý video; việc đăng là của tầng Studio (Dây chuyền khép kín → Khép kín, hoặc Việc lịch → Studio).</p>
         </Muc>
   
