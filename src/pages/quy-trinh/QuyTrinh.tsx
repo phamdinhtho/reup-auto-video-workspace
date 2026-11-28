@@ -1,12 +1,12 @@
 // Cấu hình quy trình (tầng Xử lý): danh sách quy trình theo lịch (GET /api/workflows), bật lịch, chạy ngay / huỷ, lần chạy hiện tại
-// với từng bước của từng video, video sẽ chạy lần tới, lịch sử chạy; tạo quy trình theo loại, sửa (SuaQuyTrinh), xoá.
+// với từng bước của từng video, hàng chờ xử lý (HangChoQt: ảnh bìa, xếp thứ tự video chạy), lịch sử chạy; tạo quy trình theo loại, sửa (SuaQuyTrinh), xoá.
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Pause, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
 import { del, enc, post, put } from "@/lib/api";
 import { useTang } from "@/api/queries";
-import { dongHo, gio, ngayGio, rutGon, thoiLuong } from "@/lib/format";
+import { gio, ngayGio, rutGon, thoiLuong } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Badge, Button, Card, Dot, Empty, ErrorBox, Field, PageHeader, Seg, SkeletonRows, Switch, Tag } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
@@ -14,6 +14,7 @@ import { useConfirm, useToast } from "@/components/ui/feedback";
 import { toneBuoc, NHAN_BUOC } from "@/components/ui/tone";
 import { moTaLichQt, tuyChonMoi, useQuyTrinh, type LanChayQt, type QuyTrinh as Qt } from "./kieu";
 import { SuaQuyTrinh } from "./SuaQuyTrinh";
+import { HangChoQt } from "./HangChoQt";
 
 export function KhoiChay({ r }: { r: LanChayQt }) {
   const [mo, setMo] = useState<string | null>(null);
@@ -213,22 +214,7 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
                 <KhoiChay r={w.run} />
               </div>
             )}
-            <div>
-              <div className="nhan-nho mb-1.5">Video sẽ chạy lần tới ({w.next.length})</div>
-              {w.next.length ? (
-                <ul className="divide-y divide-line rounded-lg border border-line">
-                  {w.next.map((v) => (
-                    <li key={v.id} className="flex items-center gap-2 px-3 py-1.5 text-[12.5px]">
-                      <span className="min-w-0 flex-1 truncate">{v.title}</span>
-                      {v.retry && <Badge tone="warn">thử lại {v.attempts}/{w.max_attempts}</Badge>}
-                      <span className="so text-[11.5px] text-subtle">{dongHo(v.duration)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-[12px] text-subtle">Không có video chờ trong nguồn đã chọn.</p>
-              )}
-            </div>
+            <HangChoQt w={w} />
             <div className="flex flex-wrap gap-1.5">
               {w.source_info.map((s) => (
                 <Tag key={s.key}>
@@ -331,7 +317,7 @@ function HopTao({ open, onClose, onTao }: { open: boolean; onClose: () => void; 
 export function QuyTrinh() {
   const q = useQuyTrinh();
   const [sp, setSp] = useSearchParams();
-  const [mo, setMo] = useState<string | null>(null);
+  const [mo, setMo] = useState<string | null>(() => sp.get("mo"));     // ?mo=<mã>: mở sẵn hàng của một quy trình (hàng chờ, lịch sử)
   const [tao, setTao] = useState(false);
   const ds = q.data?.workflows ?? [];
   // ?sua=<mã> hoặc ?ten=<tên quy trình> (Kho chỉ biết tên quy trình đã làm ra video: flow.by / product)

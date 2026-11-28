@@ -133,6 +133,13 @@ export interface VideoKe {
   error: string | null;
   attempts: number;
   retry: boolean;
+  /** `next`: video đã dựng xong, lần tới chỉ làm nốt (lưu thành phẩm / cắt bản phụ) */
+  finishing?: boolean;
+  /** có ảnh bìa: GET /api/library/{id}/thumb (`anh_vi`: thêm ?lang=vi) — server từ 28/11/2026 */
+  anh?: boolean;
+  anh_vi?: boolean;
+  /** nằm trong thứ tự người dùng tự xếp (PUT /api/workflows/{id}/thu-tu) */
+  da_xep?: boolean;
 }
 export interface QuyTrinh {
   id: string;
@@ -148,7 +155,10 @@ export interface QuyTrinh {
   stats: { total: number; pending: number; fresh: number; retry: number; done: number; active: number; finishing: number; failed: number; running?: number; paused?: number };
   source_info: { key: string; total: number; pending: number }[];
   next: VideoKe[];
+  /** video chờ xử lý theo ĐÚNG thứ tự sẽ chạy (tối đa 50) */
   pick: VideoKe[];
+  /** đang dùng thứ tự người dùng tự xếp thay cho mặc định (làm lại trước, rồi cũ nhất trước) */
+  thu_tu_rieng?: boolean;
   run: LanChayQt | null;
   history: LanChayQt[];
   cho: { id: string; queued_at: number; so_lan?: number } | null;

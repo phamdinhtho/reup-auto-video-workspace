@@ -203,6 +203,13 @@ export function useThaoTac() {
     [chay, confirm],
   );
 
+  /** Thứ tự xử lý video chờ của một quy trình (đứng đầu chạy trước); `ids` rỗng = về thứ tự mặc định. Server chỉ giữ mã đang chờ của quy trình. */
+  const xepThuTuVideo = useCallback(
+    (wfId: string, ids: string[]) =>
+      chay(() => put(`/api/workflows/${enc(wfId)}/thu-tu`, { ids }), ids.length ? "Đã lưu thứ tự xử lý video" : "Đã về thứ tự mặc định", ["quy-trinh", "chu-y", "dieu-phoi"]),
+    [chay],
+  );
+
   /** Huỷ một lượt lưu vào Kho đang chạy (phần đã tải dở bị bỏ, không có gì vào Kho). */
   const huyLuuKho = useCallback(
     (id: string) => chay(() => del(`/api/library/jobs/${enc(id)}`), "Đã gửi lệnh huỷ lưu vào Kho", ["luu-gan-day", "hoat-dong"]),
@@ -272,5 +279,5 @@ export function useThaoTac() {
     return chay(() => post("/api/binh-luan-fb/tu-cach/da-sua"), "Đã bỏ chặn đăng tài khoản cá nhân", ["binh-luan-fb", "dang"]);
   }, [chay, confirm]);
 
-  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, lamMoi, chay };
+  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, xepThuTuVideo, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, lamMoi, chay };
 }
