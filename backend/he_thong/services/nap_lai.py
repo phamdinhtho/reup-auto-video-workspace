@@ -75,8 +75,9 @@ def _kiem_bai() -> list:
 
 
 def _luot_xem() -> list:
-    from backend.tu_dong_hoa.services import luot_xem
-    return ["Đang đo lượt xem trên các nền tảng"] if luot_xem._chay.get("dang_chay") else []
+    from backend.tu_dong_hoa.services import luot_xem, suc_khoe_bai
+    return (["Đang đo lượt xem trên các nền tảng"] if luot_xem._chay.get("dang_chay") else []) + \
+        (["Đang đọc hạn chế của bài đăng trên YouTube Studio"] if suc_khoe_bai._chay.get("dang_chay") else [])
 
 
 _NGUON = (("quy_trinh", _quy_trinh), ("lay_kenh", _lay_kenh), ("luu_kho", _luu_kho), ("tac_vu", _tac_vu), ("dang_bai", _dang_bai),

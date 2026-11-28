@@ -39,6 +39,7 @@ LAN_DAU = 150                 # giây sau khi server khởi động
 YT_TOI_DA = 200               # số video YouTube đo mỗi lần (mới vào sổ trước)
 YT_NGHI = 0.5                 # giây nghỉ giữa hai video YouTube
 TOP_MOI_QUY_TRINH = 3
+DOC_HAN_CHE = os.environ.get("LUOT_XEM_HAN_CHE", "1") != "0"   # cùng lượt đo: đọc hạn chế bài YouTube trên Studio (`suc_khoe_bai`, chuyển kênh)
 YT_MA = re.compile(r"^[A-Za-z0-9_-]{11}$")
 KHOA_TIKTOK = ("play_count", "playCount", "view_count", "viewCount", "video_view_count", "vv_count", "vv")
 COT_XEM = re.compile(r"lượt xem|lượt phát|\bviews?\b|\bplays?\b", re.I)
@@ -368,6 +369,12 @@ def do(bay_gio: float | None = None) -> dict:
                             moi["bai"][ma]["nen_tang"][nt].pop("loi", None)
         moi["lan_cuoi"] = kq
         _ghi(moi)
+    if DOC_HAN_CHE and any("youtube" in (x.get("nen_tang") or {}) for x in st["bai"].values()):
+        try:                                                     # cùng lượt: hạn chế / chế độ hiển thị của bài YouTube trên Studio (suc_khoe_bai)
+            from backend.tu_dong_hoa.services import suc_khoe_bai
+            suc_khoe_bai.kiem([x.get("title") or "" for x in st["bai"].values() if "youtube" in (x.get("nen_tang") or {})])
+        except Exception:
+            log.exception("Lượt xem: không đọc được hạn chế của bài YouTube")
     return kq
 
 
@@ -393,8 +400,13 @@ def trang_thai(bay_gio: float | None = None) -> dict:
         st = _doc()
         chay = dict(_chay)
     bai = st.get("bai") or {}
+    try:
+        from backend.tu_dong_hoa.services import suc_khoe_bai
+        han_che = suc_khoe_bai.da_luu()
+    except Exception:
+        han_che = None
     return {"quy_trinh": tong_hop(st, bay_gio), "so_bai": len(bai), "so_luc": st.get("so_luc"), "lan_cuoi": st.get("lan_cuoi"),
-            "loi_ds": loi_ds(st), "ke_tiep": ke_tiep(st, bay_gio), "gio": GIO_MAC_DINH, "giu_ngay": GIU_NGAY, **chay}
+            "loi_ds": loi_ds(st), "ke_tiep": ke_tiep(st, bay_gio), "gio": GIO_MAC_DINH, "giu_ngay": GIU_NGAY, "han_che": han_che, **chay}
 
 
 def loi_ds(st: dict, toi_da: int = 20) -> list:

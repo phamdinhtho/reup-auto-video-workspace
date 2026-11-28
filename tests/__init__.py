@@ -26,6 +26,7 @@ os.environ.setdefault("KHO_O_DIA_XU_LY_GB", "0")
 os.environ.setdefault("THONG_BAO_WINDOWS", "0")
 os.environ.setdefault("BAN_TIN_SANG", "0")     # không bật luồng bản tin buổi sáng khi test chạy lifespan
 os.environ.setdefault("LUOT_XEM", "0")         # không bật luồng sổ bài đã đăng / đo lượt xem (mở TikTok Studio, Business Suite) khi test chạy lifespan
+os.environ.setdefault("LUOT_XEM_HAN_CHE", "0") # `luot_xem.do` không đọc hạn chế trên YouTube Studio (mở trình duyệt, chuyển kênh); test riêng tự bật
 
 # Cũng không bao giờ đọc/ghi thư mục dữ liệu thật `data/` khi chạy test: cấu hình AI web chat (data/webchat.json, chatgptweb.json...) đang bật trên máy
 # làm test dịch/viết nội dung thật sự mở trình duyệt và gọi DeepSeek/ChatGPT (chậm hàng trăm giây, kết quả đổi theo máy). Test nào cần cấu hình

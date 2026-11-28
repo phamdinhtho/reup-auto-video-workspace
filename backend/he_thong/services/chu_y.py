@@ -336,6 +336,23 @@ def _doi_video(ds: list) -> list:
     return ket_qua
 
 
+HAN_CHE_CON_HIEU_LUC = 3 * 86400       # chỉ báo theo lần đọc hạn chế YouTube trong 3 ngày gần nhất
+
+
+def _han_che_youtube(x: dict | None, hien_tai: float) -> list:
+    """Bài YouTube DO AUTOREUP đăng mà YouTube Studio báo hạn chế (bản quyền, bị chặn...) hoặc không công khai (`suc_khoe_bai.da_luu`, 28/11/2026)."""
+    if not x or not x.get("luc") or hien_tai - float(x["luc"]) > HAN_CHE_CON_HIEU_LUC:
+        return []
+    ket_qua = []
+    for h in ((x.get("tom_tat") or {}).get("han_che") or [])[:MUC_HIEN_RIENG]:
+        ket_qua.append(_muc_chu_y("yt-han-che:" + h.get("kenh", "") + ":" + h.get("tieu_de", "")[:60], CANH_BAO,
+                                  f"YouTube ({h.get('kenh')}): «{(h.get('tieu_de') or '')[:70]}» {h.get('van_de')}",
+                                  f"Đọc ở YouTube Studio > Nội dung lúc {_gio(float(x['luc']), hien_tai)}. Bài bị hạn chế hay không công khai thì gần như không có "
+                                  "lượt xem: mở Studio xem chi tiết (khiếu nại bản quyền thì gỡ đoạn vi phạm hoặc đăng lại video khác).",
+                                  "https://studio.youtube.com", "Mở YouTube Studio"))
+    return ket_qua
+
+
 def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
     """Claude (Claude Code) sắp hết hoặc đang nghỉ vì hạn mức gói (`claude_code.canh_bao_han_muc`)."""
     if not x:
@@ -351,7 +368,7 @@ def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
 
 def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None,
               viec_loi: list | None = None, cac_tp: list | None = None, chua_dang_du: list | None = None, phien_ai: list | None = None,
-              lich_trung: list | None = None, han_muc_claude: dict | None = None, doi_video: list | None = None) -> list:
+              lich_trung: list | None = None, han_muc_claude: dict | None = None, doi_video: list | None = None, han_che_yt: dict | None = None) -> list:
     """Danh sách việc cần chú ý, lỗi lên trước, tối đa MUC_TOI_DA. `viec_loi`: việc lịch lỗi (`lich_tang.viec_loi_gan_day`); `cac_tp`: thành phẩm chưa đăng đã
     kiểm cổng Studio (`_thu_thap_thanh_pham`); `chua_dang_du`: thành phẩm Hoàn thành chưa thấy đủ bài trên nền tảng (`_thu_thap_chua_dang_du`);
     `phien_ai`: AI web không qua lần kiểm đăng nhập (`kiem_phien_ai.dang_mat_phien`); `lich_trung`: quy trình bị hai lịch cùng chạy
@@ -360,7 +377,8 @@ def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong
     hien_tai = time.time() if hien_tai is None else hien_tai
     ket_qua = (_xu_ly_muc(cac_muc) + _phien_ai(phien_ai, hien_tai) + _viec_lich_loi(viec_loi) + _cookie(trang_thai_cookie)
                + _luot_quy_trinh(cac_luot, hien_tai) + _han_muc_claude(han_muc_claude, hien_tai) + _lich_trung(lich_trung)
-               + _doi_video(doi_video) + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or []) + _o_dia(dung_luong_con))
+               + _doi_video(doi_video) + _han_che_youtube(han_che_yt, hien_tai) + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or [])
+               + _o_dia(dung_luong_con))
     ket_qua.sort(key=lambda muc: {LOI: 0, CANH_BAO: 1}.get(muc["level"], 2))   # sort ổn định: giữ thứ tự gom trong cùng mức; mục thông tin xuống cuối
     return ket_qua[:MUC_TOI_DA]
 
@@ -425,6 +443,11 @@ def _thu_thap_doi_video(hien_tai: float) -> list:
     return _doi_video_nho["ds"]
 
 
+def _thu_thap_han_che_yt() -> dict | None:
+    from backend.tu_dong_hoa.services import suc_khoe_bai          # nhập muộn: chỉ đọc file kết quả đã lưu, không mở trình duyệt
+    return suc_khoe_bai.da_luu()
+
+
 def _thu_thap_han_muc_claude(hien_tai: float) -> dict | None:
     from backend.ai.services import claude_code
     return claude_code.canh_bao_han_muc(hien_tai)
@@ -448,5 +471,6 @@ def chup_trang_thai() -> dict:
                               phien_ai=_an_toan(lambda: _thu_thap_phien_ai(hien_tai), []),
                               lich_trung=_an_toan(_thu_thap_lich_trung, []),
                               han_muc_claude=_an_toan(lambda: _thu_thap_han_muc_claude(hien_tai), None),
-                              doi_video=_an_toan(lambda: _thu_thap_doi_video(hien_tai), []))
+                              doi_video=_an_toan(lambda: _thu_thap_doi_video(hien_tai), []),
+                              han_che_yt=_an_toan(_thu_thap_han_che_yt, None))
     return {"entries": cac_muc_chu_y, "errors": sum(1 for muc in cac_muc_chu_y if muc["level"] == LOI), "now": time.time()}
