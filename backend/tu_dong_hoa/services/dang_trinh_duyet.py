@@ -1165,6 +1165,82 @@ YT_TRE_EM = "VIDEO_MADE_FOR_KIDS_MFK"
 YT_KHONG_TRE_EM = "VIDEO_MADE_FOR_KIDS_NOT_MFK"
 
 
+# "Ngôn ngữ video" (28/11/2026, mục 5 của kế hoạch tăng độ phủ YouTube): nằm sau "Hiện thêm" (`#toggle-button`) của trang Chi tiết, ô
+# `ytcp-form-language-input#language-input` (chữ "Ngôn ngữ video / Chọn" khi chưa đặt) có `#trigger` mở `ytcp-text-menu` > `tp-yt-paper-listbox#paper-list` >
+# `tp-yt-paper-item[test-id=<mã>]` (Tiếng Việt = `test-id="vi"`, role=option). Đã dò thật trên trang Chi tiết của video đã đăng (Thơ Phạm Review, chỉ đọc, không
+# chọn): video AutoReup đã đăng đều để trống ô này. Đặt đúng ngôn ngữ thì YouTube tạo phụ đề tự động đúng tiếng (tìm kiếm hiểu được nội dung).
+YT_O_NGON_NGU = "ytcp-form-language-input#language-input"
+YT_JS_CHU_NGON_NGU = ("(()=>{const o=document.querySelector('" + YT_O_NGON_NGU + "');"
+                      "return (o&&(o.offsetParent||o.getClientRects().length))?(o.innerText||'').normalize('NFC'):null;})()")
+YT_JS_MO_NGON_NGU = ("(()=>{const t=document.querySelector('" + YT_O_NGON_NGU + " #trigger, " + YT_O_NGON_NGU + " ytcp-text-dropdown-trigger');"
+                     "if(!t)return false;t.scrollIntoView({block:'center'});t.click();return true;})()")
+YT_JS_CHON_NGON_NGU = ("(()=>{const vis=e=>!!(e&&(e.offsetParent||e.getClientRects().length));"
+                       "const m=[...document.querySelectorAll('ytcp-text-menu tp-yt-paper-item[test-id=\"%s\"]')].find(vis);"
+                       "if(!m)return false;m.scrollIntoView({block:'center'});m.click();return true;})()")
+YT_JS_MENU_MO = ("(()=>[...document.querySelectorAll('ytcp-text-menu tp-yt-paper-dialog, ytcp-text-menu tp-yt-paper-listbox')]"
+                 ".some(e=>!!(e.offsetParent||e.getClientRects().length)))()")
+TEN_NGON_NGU = {"vi": "Tiếng Việt"}
+YT_NGON_NGU_CHO = 8            # giây chờ mỗi bước (mục hiện ra, danh sách mở, YouTube ghi nhận)
+LUU_Y_KHONG_DAT_NGON_NGU = "Lưu ý: không đặt được ngôn ngữ video trên YouTube ({ly_do}), bài để YouTube tự nhận ngôn ngữ."
+_SO_THU_TU_SRT = re.compile(r"(?m)^\s*\d+\s*$|^\s*[\d:,.]+\s*-->.*$")
+
+
+def ngon_ngu_video(muc: dict) -> str | None:
+    """Mã ngôn ngữ NÓI của thành phẩm khi biết chắc (hiện chỉ "vi"): có phụ đề lồng tiếng (`srt_rel`) viết bằng tiếng Việt, hoặc không có phụ đề mà video
+    gốc (`product.source_id`) nói tiếng Việt (`kho.src_lang_of`). Không chắc thì None: thà để YouTube tự nhận còn hơn đặt sai (phụ đề tự động sai tiếng)."""
+    from backend.tu_dong_hoa.services.bai_dang import la_tieng_viet
+    srt = lib._srt_path(muc) if muc.get("srt_rel") else None
+    if srt is not None:
+        try:
+            chu = srt.read_text(encoding="utf-8", errors="replace")[:20000]
+        except OSError:
+            return None
+        return "vi" if la_tieng_viet(_SO_THU_TU_SRT.sub(" ", chu)) else None
+    sp = muc.get("product") if isinstance(muc.get("product"), dict) else {}
+    goc = lib.get_item(str(sp.get("source_id") or "")) if sp.get("source_id") else None
+    return "vi" if goc and lib.src_lang_of(goc)[0] == "vi" else None
+
+
+def _yt_dat_ngon_ngu(cs: _CuaSo, ma: str, buoc) -> bool:
+    """Đặt "Ngôn ngữ video" = `ma` ở trang Chi tiết. KHÔNG BAO GIỜ làm hỏng việc đăng: không đặt được thì đóng danh sách, ghi "Lưu ý" và trả False."""
+    ten = TEN_NGON_NGU.get(ma, ma)
+    buoc(f"Đang đặt ngôn ngữ video: {ten}...")
+
+    def doi(bieu_thuc, han_giay=YT_NGON_NGU_CHO):
+        han = time.time() + han_giay
+        while True:
+            kq = cs.js(bieu_thuc)
+            if kq or time.time() >= han:
+                return kq
+            time.sleep(BUOC_NGHI)
+    try:
+        chu = cs.js(YT_JS_CHU_NGON_NGU)
+        if chu is None:                                   # mục còn ẩn sau "Hiện thêm" (bước nhãn AI có thể đã mở nó)
+            cs.bam("#toggle-button", "nút Hiện thêm")
+            chu = doi(YT_JS_CHU_NGON_NGU)
+            if chu is None:
+                raise DangLoi("không thấy ô Ngôn ngữ video")
+        if ten in chu:
+            buoc(f"Ngôn ngữ video đã là {ten}.")
+            return True
+        if not cs.js(YT_JS_MO_NGON_NGU):
+            raise DangLoi("không mở được ô Ngôn ngữ video")
+        if not doi(YT_JS_CHON_NGON_NGU % ma):
+            raise DangLoi(f"không thấy {ten} trong danh sách")
+        if not doi(f"(()=>{{const c={YT_JS_CHU_NGON_NGU};return !!(c&&c.includes({json.dumps(ten)}));}})()"):
+            raise DangLoi("YouTube chưa ghi nhận ngôn ngữ đã chọn")
+        buoc(f"Đã đặt ngôn ngữ video: {ten}.")
+        return True
+    except Exception as e:
+        try:                                              # đóng danh sách nếu CÒN MỞ; Escape lúc không có danh sách có thể đóng cả hộp thoại tải lên
+            if cs.js(YT_JS_MENU_MO):
+                cs.phim("Escape")
+        except Exception:
+            pass
+        buoc(LUU_Y_KHONG_DAT_NGON_NGU.format(ly_do=str(e)[:120]))
+        return False
+
+
 def _yt_chon_doi_tuong(cs: _CuaSo, dich: dict, buoc) -> None:
     """Mục "Đối tượng người xem": theo cài đặt `tre_em` của nơi đăng (`sua_cai_dat_dich`, 28/11/2026; trước đó luôn chọn "Không", kể cả kênh nội dung trẻ em).
     YouTube và luật COPPA bắt buộc khai đúng; khai sai thì YouTube có thể tự đổi và phạt kênh."""
@@ -1610,11 +1686,11 @@ def _yt_chon_tep_cho_chi_tiet(cs, dich: dict, url_tai_len: str, tep: Path, buoc)
 
 
 def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
-                  anh_bia: Path | None = None, danh_sach_phat: dict | None = None) -> str:
+                  anh_bia: Path | None = None, danh_sach_phat: dict | None = None, ngon_ngu: str | None = None) -> str:
     """Như `_dang_youtube_chay`; lỗi (DangLoi) được nối thêm trang và hộp thoại đang hiện lúc đó (`_yt_chan_doan`), trừ lỗi đã tự mang chẩn đoán
     (đăng nhầm kênh, chuyển kênh). `DangChayThu` đi qua nguyên vẹn."""
     try:
-        return _dang_youtube_chay(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai, anh_bia, danh_sach_phat)
+        return _dang_youtube_chay(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai, anh_bia, danh_sach_phat, ngon_ngu)
     except DangLoi as e:
         goc = str(e)
         if "[Chẩn đoán:" in goc or "không đăng nhầm kênh" in goc:
@@ -1670,7 +1746,7 @@ def _yt_dien_chi_tiet(cs: _CuaSo, tieu_de: str, mo_ta: str, buoc) -> None:
 
 
 def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
-                       anh_bia: Path | None = None, danh_sach_phat: dict | None = None) -> str:
+                       anh_bia: Path | None = None, danh_sach_phat: dict | None = None, ngon_ngu: str | None = None) -> str:
     """Upload và đăng một video lên kênh YouTube qua YouTube Studio; trả link video (rỗng nếu không đọc được link).
     `chay_thu`: làm hết các bước tới khi nút Đăng sẵn sàng rồi dừng (DangChayThu), KHÔNG bấm Đăng. YouTube vẫn giữ một bản nháp
     của video vừa tải lên ở kênh (xoá ở YouTube Studio, mục Nội dung). `anh_bia`: ảnh JPEG làm ảnh bìa riêng (`_dat_anh_bia_youtube`)."""
@@ -1688,6 +1764,8 @@ def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: s
     _yt_chon_doi_tuong(cs, dich, buoc)
     if nhan_ai:
         _bat_nhan_ai_youtube(cs, buoc)
+    if ngon_ngu:
+        _yt_dat_ngon_ngu(cs, ngon_ngu, buoc)
     if anh_bia:
         _dat_anh_bia_youtube(cs, anh_bia, buoc)
     if danh_sach_phat:                                   # `{"ten": ..., "ket_qua": None}`: hàm ghi kết quả vào đây; không bao giờ chặn việc đăng
@@ -2473,6 +2551,12 @@ def _chay_viec(job: dict) -> None:
         if job.get("anh_bia") and not bia:
             buoc(LUU_Y_KHONG_CO_ANH_BIA)
 
+        nn = None                                                  # ngôn ngữ nói của thành phẩm (chỉ YouTube, khi biết chắc): "Ngôn ngữ video" ở trang Chi tiết
+        if nt == "youtube":
+            try:
+                nn = ngon_ngu_video(muc)
+            except Exception:
+                nn = None
         ds_phat = None                                             # danh sách phát YouTube theo series (chỉ khi bật `DANH_SACH_PHAT_YOUTUBE` và video thuộc series)
         if nt == "youtube" and (YT_DS_PHAT_BAT or chay_thu):          # chạy thử luôn kiểm bước này (không tạo gì) để người dùng thấy trước khi bật thật
             try:
@@ -2507,7 +2591,7 @@ def _chay_viec(job: dict) -> None:
                 if v.get("dung"):                                  # đã bấm Dừng trong lúc trình duyệt đang mở
                     raise DangLoi("Việc đã bị dừng.")
                 # `anh_bia` và `danh_sach_phat` chỉ truyền khi có: hàm đăng cũ (và hàm giả trong test) không cần biết các tham số này
-                them = {**({"anh_bia": bia} if bia else {}), **({"danh_sach_phat": ds_phat} if ds_phat else {})}
+                them = {**({"anh_bia": bia} if bia else {}), **({"danh_sach_phat": ds_phat} if ds_phat else {}), **({"ngon_ngu": nn} if nn else {})}
                 link = _DANG[nt](cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, bool(job.get("nhan_ai")), **them)
     except DangChayThu as e:
         v.update(trang_thai="done", buoc=f"Chạy thử xong, CHƯA đăng. {e}" + (f" {v['luu_y']}" if v.get("luu_y") else ""))

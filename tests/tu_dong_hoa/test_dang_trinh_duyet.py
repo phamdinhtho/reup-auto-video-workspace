@@ -390,6 +390,64 @@ class DangYoutubeTest(unittest.TestCase):
         self.assertNotIn("[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']", bam)
         self.assertIn("Đã chọn: video dành cho trẻ em (theo cài đặt của nơi đăng).", buoc)
 
+    def test_dat_ngon_ngu_video(self):
+        class NgonNgu(CuaSoGia):
+            """Trang Chi tiết giả: mục Ngôn ngữ video ẩn sau "Hiện thêm"; bấm ô mở danh sách, chọn mục `test-id="vi"` thì ô đổi chữ."""
+            def __init__(self, co_vi=True, **kw):
+                super().__init__(**kw)
+                self.hien, self.mo, self.chu, self.co_vi, self.phim_ds = False, False, "Ngôn ngữ video\nChọn", co_vi, []
+
+            def bam(self, bo_chon, mo_ta):
+                super().bam(bo_chon, mo_ta)
+                if bo_chon == "#toggle-button":
+                    self.hien = True
+
+            def phim(self, ten):
+                self.phim_ds.append(ten)
+
+            def js(self, bieu_thuc, timeout=20):
+                if bieu_thuc == dang.YT_JS_CHU_NGON_NGU:
+                    return self.chu if self.hien else None
+                if bieu_thuc == dang.YT_JS_MO_NGON_NGU:
+                    self.mo = self.hien
+                    return self.hien
+                if bieu_thuc == dang.YT_JS_CHON_NGON_NGU % "vi":
+                    if self.mo and self.co_vi:
+                        self.chu, self.mo = "Ngôn ngữ video\nTiếng Việt", False
+                        return True
+                    return False
+                if bieu_thuc == dang.YT_JS_MENU_MO:
+                    return self.mo
+                if dang.YT_JS_CHU_NGON_NGU in bieu_thuc:            # chờ YouTube ghi nhận
+                    return "Tiếng Việt" in self.chu
+                return super().js(bieu_thuc, timeout)
+        buoc = []
+        cs = NgonNgu(next_truoc_khi_thay=0)
+        with mock.patch.object(dang.time, "sleep"):
+            self.assertTrue(dang._yt_dat_ngon_ngu(cs, "vi", buoc.append))
+        self.assertEqual(buoc[-1], "Đã đặt ngôn ngữ video: Tiếng Việt.")
+        self.assertIn(("bam", "#toggle-button"), [o[:2] for o in cs.nhat_ky])
+        hong = NgonNgu(co_vi=False, next_truoc_khi_thay=0)
+        buoc = []
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_NGON_NGU_CHO", 0):
+            self.assertFalse(dang._yt_dat_ngon_ngu(hong, "vi", buoc.append), "không đặt được thì không ném lỗi: không chặn việc đăng")
+        self.assertTrue(buoc[-1].startswith("Lưu ý: không đặt được ngôn ngữ video trên YouTube (không thấy Tiếng Việt trong danh sách)"))
+        self.assertEqual(hong.phim_ds, ["Escape"], "danh sách còn mở thì đóng bằng Escape")
+
+    def test_ngon_ngu_cua_thanh_pham(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vi, zh = Path(tmp) / "vi.srt", Path(tmp) / "zh.srt"
+            vi.write_text("1\n00:00:01,000 --> 00:00:02,000\nCô bé bước vào trò chơi kinh dị, mọi người đều sợ hãi.\n", encoding="utf-8")
+            zh.write_text("1\n00:00:01,000 --> 00:00:02,000\n小女孩走进了恐怖游戏\n", encoding="utf-8")
+            goc = {"vi1": {"id": "vi1", "platform": "YouTube"}, "zh1": {"id": "zh1", "platform": "Douyin"}}
+            with mock.patch.object(dang.lib, "_srt_path", side_effect=lambda m: {"a.srt": vi, "b.srt": zh}.get(m.get("srt_rel"))), \
+                    mock.patch.object(dang.lib, "get_item", side_effect=lambda i: goc.get(i)):
+                self.assertEqual(dang.ngon_ngu_video({"srt_rel": "a.srt", "product": {"source_id": "zh1"}}), "vi", "phụ đề lồng tiếng tiếng Việt")
+                self.assertIsNone(dang.ngon_ngu_video({"srt_rel": "b.srt", "product": {"source_id": "vi1"}}), "phụ đề không phải tiếng Việt: không đặt")
+                self.assertEqual(dang.ngon_ngu_video({"product": {"source_id": "vi1"}}), "vi", "giữ video gốc nói tiếng Việt")
+                self.assertIsNone(dang.ngon_ngu_video({"product": {"source_id": "zh1"}}), "giữ video gốc tiếng Trung: không đặt")
+                self.assertIsNone(dang.ngon_ngu_video({}), "không rõ nguồn")
+
     def test_ket_qua_anh_bia_tu_cau_bao(self):
         kq = dang.ket_qua_anh_bia
         self.assertEqual(kq(dang.BUOC_DA_DAT_ANH_BIA.format(ten="YouTube")), "da_dat")
