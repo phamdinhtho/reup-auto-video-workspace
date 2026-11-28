@@ -108,5 +108,68 @@ class DanhSachChonTest(unittest.TestCase):
         self.assertTrue(pub["pick"][1]["retry"])
 
 
+class XepThuTuTest(unittest.TestCase):
+    """Thứ tự xử lý video chờ do người dùng xếp (`wf["thu_tu"]`, PUT /api/workflows/{id}/thu-tu), 28/11/2026."""
+    WF = {"id": "wf1", "name": "QT", "sources": ["YouTube"], "options": {"mode": "original"}, "limit": 1, "schedule": {}}
+
+    def _muc_cho(self, *ma):
+        return [dict(id=m) for m in ma]
+
+    def test_video_da_xep_dung_truoc_dung_thu_tu_video_moi_xep_sau_theo_mac_dinh(self):
+        wf = {**self.WF, "thu_tu": ["g", "khong-con", "a"]}
+        with mock.patch.object(quy_trinh, "_la_lam_lai", side_effect=lambda i, pm: i["id"] == "h"):
+            ra = quy_trinh._xep_cho_xu_ly(wf, self._muc_cho("a", "b", "g", "h"), {})
+        self.assertEqual([i["id"] for i in ra], ["g", "a", "h", "b"])      # h (làm lại) vẫn trước b trong phần chưa xếp
+
+    def test_chua_xep_thi_giu_thu_tu_mac_dinh(self):
+        with mock.patch.object(quy_trinh, "_la_lam_lai", side_effect=lambda i, pm: i["id"] == "g"):
+            ra = quy_trinh._xep_cho_xu_ly(self.WF, self._muc_cho("a", "b", "g"), {})
+        self.assertEqual([i["id"] for i in ra], ["g", "a", "b"])
+
+    def _public(self, wf):
+        with mock.patch.object(quy_trinh, "_product_map", return_value={}), \
+             mock.patch.object(quy_trinh, "_public_schedule", return_value={}):
+            return quy_trinh._public(wf, KHO)
+
+    def test_khoi_video_se_chay_theo_thu_tu_da_xep(self):
+        pub = self._public({**self.WF, "thu_tu": ["g", "b"]})
+        self.assertEqual([p["id"] for p in pub["pick"]], ["g", "b", "a"])
+        self.assertEqual([p["id"] for p in pub["next"]], ["g"])             # lần tới chạy đúng video xếp đầu
+        self.assertEqual([p["da_xep"] for p in pub["pick"]], [True, True, False])
+        self.assertTrue(pub["thu_tu_rieng"])
+        self.assertIn("anh", pub["pick"][0])
+        self.assertFalse(self._public(self.WF)["thu_tu_rieng"])
+
+    def test_hang_tu_chay_theo_thu_tu_da_xep(self):
+        wf = {**self.WF, "options": {"mode": "original", "langs": ["vi"]}, "thu_tu": ["g", "a"]}
+        with mock.patch.object(quy_trinh, "_load", return_value=[wf]), \
+             mock.patch.object(quy_trinh, "_snapshot", return_value=KHO), \
+             mock.patch.object(quy_trinh, "_product_map", return_value={}), \
+             mock.patch.object(quy_trinh, "_ke_hoach_lam_not", return_value=None), \
+             mock.patch.object(quy_trinh, "_ung_vien_dat_lai", return_value=[]), \
+             mock.patch.object(quy_trinh, "_public_schedule", return_value={}):
+            hang = quy_trinh.hang_tu_chay()
+        self.assertEqual({m: hang[m]["vi_tri"] for m in ("g", "a", "b")}, {"g": 0, "a": 1, "b": 2})
+
+    def test_luu_thu_tu_chi_giu_video_dang_cho_cua_quy_trinh(self):
+        luu = []
+        with mock.patch.object(quy_trinh.lib, "require_library"), \
+             mock.patch.object(quy_trinh, "_load", side_effect=lambda: [dict(self.WF)]), \
+             mock.patch.object(quy_trinh, "_save", side_effect=lambda wfs: luu.append(wfs[0])), \
+             mock.patch.object(quy_trinh, "_snapshot", return_value=KHO), \
+             mock.patch.object(quy_trinh, "get_overview", return_value={}):
+            quy_trinh.dat_thu_tu("wf1", ["g", "c", "f", "khong-co", "a", "g"])   # c đã xong, f khác nguồn, mã lạ, mã trùng
+            quy_trinh.dat_thu_tu("wf1", [])
+        self.assertEqual(luu[0]["thu_tu"], ["g", "a"])
+        self.assertNotIn("thu_tu", luu[1])                                  # rỗng = về thứ tự mặc định
+
+    def test_mo_hinh_chi_nhan_ma_video_hop_le(self):
+        from pydantic import ValidationError
+        from backend.tu_dong_hoa.models.quy_trinh import XepThuTuVideo
+        self.assertEqual(XepThuTuVideo(ids=["0123456789ab"]).ids, ["0123456789ab"])
+        with self.assertRaises(ValidationError):
+            XepThuTuVideo(ids=["../x"])
+
+
 if __name__ == "__main__":
     unittest.main()

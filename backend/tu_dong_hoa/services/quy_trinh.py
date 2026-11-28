@@ -59,6 +59,7 @@ BUOC_PHU = ("shorts", "fbngan")            # công đoạn tạo THÀNH PHẨM P
 BU_PHU_MOI_LAN = 3                          # số video chỉ còn thiếu thành phẩm phụ được cắt bù mỗi lần chạy, NGOÀI giới hạn `limit` (cắt vài phút, không dựng lại)   # công đoạn cuối, độc lập với phần còn lại: bù ngay tại chỗ được, không phải làm lại video
 NEXT_PREVIEW = 50
 PICK_MAX = 50                         # số video chờ xử lý tối đa liệt kê để người dùng chọn chạy riêng (khớp ChayQuyTrinh.item_ids)
+THU_TU_TOI_DA = 300                   # số mã video tối đa trong thứ tự xử lý do người dùng xếp (`wf["thu_tu"]`, khớp XepThuTuVideo.ids)
 HISTORY_MAX = 10
 TICK_SECONDS = 20
 PLATFORM_SRC_LANG = lib.PLATFORM_SRC_LANG          # bảng ngôn ngữ nói theo nền tảng nằm ở kho_video/services/kho.py
@@ -380,6 +381,15 @@ def _uu_tien_lam_lai(todo: list, pm: dict | None = None) -> list:
     lai = [i for i in todo if _la_lam_lai(i, pm)]
     ma_lai = {i["id"] for i in lai}
     return lai + [i for i in todo if i["id"] not in ma_lai]
+
+
+def _xep_cho_xu_ly(wf: dict, todo: list, pm: dict | None = None) -> list:
+    """Thứ tự xử lý video chờ của một quy trình (28/11/2026, người dùng: "video sẽ chạy lần tới ... có thể sắp xếp thứ tự video chạy"): video người dùng đã
+    xếp (`wf["thu_tu"]`, PUT /api/workflows/{id}/thu-tu) đứng trước, đúng thứ tự đã xếp; video chưa được xếp (mới về sau lần xếp) đứng sau theo thứ tự mặc
+    định (`_uu_tien_lam_lai`: làm lại trước, rồi cũ nhất trước). Dùng chung cho `_run`, khối "video sẽ chạy lần tới" (`_public`) và `hang_tu_chay`."""
+    vi_tri = {m: k for k, m in enumerate(wf.get("thu_tu") or [])}
+    da_xep = sorted((i for i in todo if i["id"] in vi_tri), key=lambda i: vi_tri[i["id"]])
+    return da_xep + _uu_tien_lam_lai([i for i in todo if i["id"] not in vi_tri], pm)
 
 
 def _buoc_thieu(item: dict, opts: WorkflowOptions) -> list:
@@ -2707,7 +2717,7 @@ def _run(wf: dict, run: dict) -> None:
             ma_phu = {i["id"] for i in phu}
             khac = [i for i in tat_ca if i["id"] not in ma_phu and not _chi_bu_phu(i, pm_lam_not.get(i["id"]) or [], opts)][:limit]
             finishing = phu + khac
-            todo = [] if run["cancel"] else _uu_tien_lam_lai(_eligible_items(sources, profiles, wf["id"]))[: max(0, limit - len(khac))]
+            todo = [] if run["cancel"] else _xep_cho_xu_ly(wf, _eligible_items(sources, profiles, wf["id"]))[: max(0, limit - len(khac))]
             if run["trigger"] == "auto" and todo:
                 todo = _cat_theo_gioi_han_kho(todo, run, wf["id"])
         run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",
@@ -3223,8 +3233,9 @@ def _public(w: dict, snap: list) -> dict:
     states = [(pub["flow"] or {}).get("status") for _, pub in matched]
     pm = _product_map()
     eligible = [(i, pub) for i, pub in matched if _eligible(pub["flow"])]
-    lai = [t for t in eligible if _la_lam_lai(t[0], pm)]              # cùng thứ tự với `_run`: video làm lại trước video mới
-    eligible = lai + [t for t in eligible if not _la_lam_lai(t[0], pm)]
+    theo_ma = {i["id"]: (i, pub) for i, pub in eligible}               # cùng thứ tự với `_run`: thứ tự người dùng xếp, rồi làm lại, rồi video mới
+    eligible = [theo_ma[i["id"]] for i in _xep_cho_xu_ly(w, [i for i, _ in eligible], pm)]
+    da_xep = set(w.get("thu_tu") or [])
     # Dựng xong (flow done) mà chưa lưu được thành phẩm vào Kho: chưa tính là xong, gộp vào "đang xử lý"; lưu thành phẩm chạy trước video mới
     try:
         opts = WorkflowOptions(**(w.get("options") or {}))
@@ -3263,15 +3274,19 @@ def _public(w: dict, snap: list) -> dict:
         "limit": limit, "schedule": _public_schedule(w), "tam_dung": w.get("tam_dung") or None,
         "created_at": w.get("created_at"), "pending": stats["pending"], "stats": stats, "source_info": source_info,
         "channels": sorted(chans.values(), key=lambda c: (-c["pending"], c["key"]))[:50],
-        # Video có thể CHỌN chạy riêng (nút "Chạy video này"): video chờ xử lý khớp nguồn, tối đa PICK_MAX, không bị giới hạn `limit`
+        # Video chờ xử lý khớp nguồn theo ĐÚNG thứ tự sẽ chạy (thứ tự người dùng xếp trước), tối đa PICK_MAX, không bị giới hạn `limit`: nút "Chạy video này"
+        # và danh sách kéo thả để xếp thứ tự. `anh` / `anh_vi`: có ảnh bìa (GET /api/library/{id}/thumb[?lang=vi]); `da_xep`: nằm trong thứ tự người dùng xếp
         "pick": [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "channel": i.get("channel") or "",
                   "duration": i.get("duration"), "retry": bool(pub["flow"]), "error": (pub["flow"] or {}).get("error"),
-                  "attempts": (pub["flow"] or {}).get("attempts") or 0}
+                  "attempts": (pub["flow"] or {}).get("attempts") or 0, "anh": bool(pub.get("has_thumb")), "anh_vi": bool(pub.get("has_thumb_vi")),
+                  "da_xep": i["id"] in da_xep}
                  for i, pub in eligible[:PICK_MAX]],
+        "thu_tu_rieng": any(i["id"] in da_xep for i, _ in eligible),    # đang có thứ tự người dùng xếp (nút "Về thứ tự mặc định")
         # Video đã dựng xong làm nốt trước, rồi tới video chờ xử lý; chung giới hạn `limit` như `_run`
         "next": [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "channel": i.get("channel") or "",
                   "duration": i.get("duration"), "error": (pub["flow"] or {}).get("error"),
-                  "attempts": (pub["flow"] or {}).get("attempts") or 0, "retry": bool(pub["flow"]) and not fin, "finishing": fin}
+                  "attempts": (pub["flow"] or {}).get("attempts") or 0, "retry": bool(pub["flow"]) and not fin, "finishing": fin,
+                  "anh": bool(pub.get("has_thumb")), "anh_vi": bool(pub.get("has_thumb_vi")), "da_xep": i["id"] in da_xep and not fin}
                  for fin, (i, pub) in [*((True, t) for t in finishing), *((False, t) for t in eligible)][:min(limit, NEXT_PREVIEW)]],
         "crawl": _crawl_public(w), "max_attempts": MAX_ATTEMPTS,
         "run": _public_run(run) if run else None, "history": w.get("history") or [],
@@ -3280,7 +3295,8 @@ def _public(w: dict, snap: list) -> dict:
 
 def hang_tu_chay() -> dict:
     """Video gốc nào sẽ được LẦN TỰ CHẠY của quy trình nào nhặt và đứng thứ mấy trong hàng: {mã video gốc: {wf_id, wf, vi_tri (0 = đầu hàng), limit, lich,
-    kieu_lich, next_run}}. Cùng thứ tự với `_run`: làm nốt (`_ke_hoach_lam_not`) trước, rồi video chờ xử lý với video làm lại đứng đầu (`_uu_tien_lam_lai`).
+    kieu_lich, next_run}}. Cùng thứ tự với `_run`: làm nốt (`_ke_hoach_lam_not`) trước, rồi video chờ xử lý theo `_xep_cho_xu_ly` (thứ tự người dùng xếp,
+    rồi video làm lại, rồi video mới).
     Không tính giới hạn tồn Kho và ổ đĩa (video làm lại không bị giới hạn chặn; ổ đầy có mục cảnh báo riêng). Video khớp nhiều quy trình thì lấy chỗ sớm nhất.
     Chỉ đọc; "Cần chú ý" dùng để nói thành phẩm đang kẹt sẽ TỰ được làm tiếp lúc nào (27/11/2026: 5 thành phẩm kẹt cả ngày chỉ ghi "chưa xong")."""
     with _lock:
@@ -3298,7 +3314,7 @@ def hang_tu_chay() -> dict:
             dat_lai = {i["id"] for i, _ in _ung_vien_dat_lai(matched, pm, sources, profiles, opts, w["id"])}
         except Exception:
             dat_lai = set()
-        hang += _uu_tien_lam_lai([i for i, pub in matched if _eligible(pub["flow"]) or i["id"] in dat_lai], pm)
+        hang += _xep_cho_xu_ly(w, [i for i, pub in matched if _eligible(pub["flow"]) or i["id"] in dat_lai], pm)
         s = _public_schedule(w)
         lich = bool(s.get("enabled")) and s.get("mode") in ("interval", "daily", "after_crawl") and not w.get("tam_dung")
         for k, i in enumerate(hang):
@@ -3422,6 +3438,26 @@ def update(wf_id: str, patch: dict) -> dict:
         _save(wfs)
         if ten_cu and wf.get("name") != ten_cu:
             lib.doi_ten_quy_trinh(ten_cu, wf["name"])               # video và thành phẩm cũ vẫn trỏ đúng quy trình (cần cho trang Kết quả video và cổng Studio)
+    return get_overview()
+
+
+def dat_thu_tu(wf_id: str, ids: list) -> dict:
+    """Lưu thứ tự xử lý video chờ do người dùng xếp (kéo thả ở Cấu hình quy trình): `_xep_cho_xu_ly` dùng nó ở mọi lần chạy. Chỉ giữ mã video ĐANG chờ xử lý
+    của chính quy trình này (máy chủ tự kiểm, không tin danh sách của trình duyệt); rỗng = về thứ tự mặc định. Nằm ở gốc quy trình, KHÔNG trong `options`,
+    nên không đổi chữ ký công đoạn nào."""
+    lib.require_library()
+    with _lock:
+        wf = dict(_find(_load(), wf_id))
+    cho = {i["id"] for i in _eligible_items(wf.get("sources") or [], _crawl_profiles(wf), wf_id)}    # ngoài khoá: `_lock` không vào lại được
+    thu_tu = [m for m in dict.fromkeys(ids) if m in cho][:THU_TU_TOI_DA]
+    with _lock:
+        wfs = _load()
+        w = _find(wfs, wf_id)
+        if thu_tu:
+            w["thu_tu"] = thu_tu
+        else:
+            w.pop("thu_tu", None)
+        _save(wfs)
     return get_overview()
 
 

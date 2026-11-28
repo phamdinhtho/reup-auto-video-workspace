@@ -193,3 +193,12 @@ Người dùng đồng ý mục 1 của kế hoạch ("thành phẩm kẹt sau k
 
 Người dùng (ảnh tab Video gốc còn thẻ "Mất file" của video vừa dọn): "đã dọn rồi sao vẫn còn hiển thị ở video gốc", rồi "cần thêm nút hiển thị video đã dọn". `trang_kho`: tab Video gốc (như Hoàn thành) ẩn mục `archived` trừ khi `cleaned=true`; `counts.source_cleaned` cho nhãn nút; lọc trạng thái luôn bỏ mục đã dọn (khớp `status_counts`). Trước đó số trên tab không đếm chúng nhưng danh sách vẫn liệt kê (cả video gốc "Đã chia N phần" 0 B).
 - **Bẫy khi dọn cụm có bản phụ chưa đăng:** bản dài đã đăng nhưng bản Shorts / bản Facebook rút gọn chưa đăng thì bù công đoạn (`_dat_lai_buoc_thieu`) đặt `flow` video gốc về None, nên `cleanup-completed` KHÔNG nhận cụm (cần flow done + mọi thành phẩm Hoàn thành). Dọn tay bằng `links/xoa-file` + xoá từng thành phẩm thì video gốc chỉ có `archived` ("Xoá file, giữ link"), không có `completed`. Muốn dọn chuẩn: đăng / đánh dấu Hoàn thành các bản phụ trước rồi mới `cleanup-completed`.
+
+## Người dùng tự xếp thứ tự xử lý video (28/11/2026)
+
+Người dùng (ảnh khối "Video sẽ chạy lần tới (1)"): "cần hiển thị ảnh và hiển thị các video khác, chỗ này có thể sắp xếp thứ tự video chạy". `wf["thu_tu"]` (mã video, tối đa `THU_TU_TOI_DA`, ở GỐC quy trình, không trong `options` nên không đổi chữ ký công đoạn) do `PUT /api/workflows/{id}/thu-tu` (`dat_thu_tu`: chỉ giữ mã đang chờ của chính quy trình, rỗng = bỏ) ghi; `_xep_cho_xu_ly` = video đã xếp theo đúng thứ tự, rồi phần còn lại theo `_uu_tien_lam_lai`. `_public` trả `pick` theo thứ tự đó kèm `anh` / `anh_vi` / `da_xep`, và `thu_tu_rieng`.
+- **How to apply:** chỗ nào chọn hay dự báo thứ tự video chờ của một quy trình thì gọi `_xep_cho_xu_ly(wf, ...)` (đang dùng ở `_run`, `_public`, `hang_tu_chay`), đừng gọi thẳng `_uu_tien_lam_lai` nữa. Video làm nốt (`_can_lam_not`) vẫn luôn đi trước, không xếp được.
+
+## Bẫy: quy trình cắt LẠI bản Shorts / bản Facebook của video đã đăng đủ (28/11/2026, CHƯA sửa)
+
+Đã gặp: cụm "Phần 2 - Toàn Dân Đối Đầu..." có Shorts đã đăng (Hoàn thành 21:43) mà lần chạy tay 22:46 của "Quy Trình - Thơ Phạm Review" vẫn cắt thêm một Shorts và một bản Facebook mới (giống từng byte, chỉ khác tên do AI đặt), làm người dùng suýt đăng trùng Shorts. Nghi chỗ `_chi_bu_phu` / `_ke_hoach_lam_not` chỉ xét bản phụ CHƯA Hoàn thành nên coi như còn thiếu. Lần này xử lý tay (xoá hai bản trùng rồi dọn cụm). Sửa thì: bản phụ cùng loại đã Hoàn thành / đã đăng phải tính là đã có.

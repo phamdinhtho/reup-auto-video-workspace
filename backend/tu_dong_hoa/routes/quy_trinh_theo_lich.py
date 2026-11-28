@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from backend.tu_dong_hoa.models.quy_trinh import TaoQuyTrinh, CapNhatQuyTrinh, ChayQuyTrinh
+from backend.tu_dong_hoa.models.quy_trinh import TaoQuyTrinh, CapNhatQuyTrinh, ChayQuyTrinh, XepThuTuVideo
 from backend.tu_dong_hoa.services import nen_mau_quy_trinh, quy_trinh as dich_vu_quy_trinh
 
 
@@ -72,6 +72,12 @@ async def xoa_anh_nen(ma_quy_trinh: str):
 async def chay_quy_trinh(ma_quy_trinh: str, yeu_cau: ChayQuyTrinh | None = None):
     ma_video = yeu_cau.item_ids if yeu_cau else None
     return await run_in_threadpool(dich_vu_quy_trinh.run_now, ma_quy_trinh, "manual", ma_video)
+
+
+@bo_dinh_tuyen.put("/api/workflows/{ma_quy_trinh}/thu-tu")
+async def xep_thu_tu_video(ma_quy_trinh: str, yeu_cau: XepThuTuVideo):
+    """Thứ tự xử lý video chờ (kéo thả ở Cấu hình quy trình); `ids` rỗng = về thứ tự mặc định (làm lại trước, rồi cũ nhất trước)."""
+    return await run_in_threadpool(dich_vu_quy_trinh.dat_thu_tu, ma_quy_trinh, yeu_cau.ids)
 
 
 @bo_dinh_tuyen.post("/api/workflows/{ma_quy_trinh}/pause")

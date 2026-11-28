@@ -1,5 +1,6 @@
 """Mô hình quy trình theo lịch: tuỳ chọn xử lý, lịch chạy, tạo / sửa / chạy quy trình."""
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -123,3 +124,15 @@ class CapNhatQuyTrinh(BaseModel):
 class ChayQuyTrinh(BaseModel):
     """Chạy ngay một quy trình theo lịch. Có `item_ids` thì chỉ xử lý đúng các video Kho đã chọn (bỏ qua giới hạn `limit`); rỗng = tự chọn như thường."""
     item_ids: list[str] = Field(default_factory=list, max_length=50)
+
+
+class XepThuTuVideo(BaseModel):
+    """Thứ tự xử lý video chờ của một quy trình (mã video Kho, đứng đầu chạy trước); rỗng = về thứ tự mặc định. Máy chủ chỉ giữ mã đang chờ của quy trình."""
+    ids: list[str] = Field(default_factory=list, max_length=300)
+
+    @field_validator("ids")
+    @classmethod
+    def _ma_hop_le(cls, v):
+        if any(not re.fullmatch(r"[0-9a-f]{12}", x) for x in v):
+            raise ValueError("Mã video không hợp lệ")
+        return v
