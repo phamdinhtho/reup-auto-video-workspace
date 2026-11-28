@@ -372,7 +372,7 @@ def do(bay_gio: float | None = None) -> dict:
     if DOC_HAN_CHE and any("youtube" in (x.get("nen_tang") or {}) for x in st["bai"].values()):
         try:                                                     # cùng lượt: hạn chế / chế độ hiển thị của bài YouTube trên Studio (suc_khoe_bai)
             from backend.tu_dong_hoa.services import suc_khoe_bai
-            suc_khoe_bai.kiem([x.get("title") or "" for x in st["bai"].values() if "youtube" in (x.get("nen_tang") or {})])
+            suc_khoe_bai.kiem(suc_khoe_bai.bai_youtube_trong_so(st))
         except Exception:
             log.exception("Lượt xem: không đọc được hạn chế của bài YouTube")
     return kq

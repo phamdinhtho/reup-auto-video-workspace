@@ -255,6 +255,33 @@ def them_dich(nen_tang: str, ten: str, url: str, loai: str | None = None) -> dic
     return muc
 
 
+def sua_cai_dat_dich(dich_id: str, cai_dat: dict) -> dict:
+    """Đổi cài đặt riêng của một nơi đăng (`CaiDatNoiDang`; trường None giữ nguyên). Trả nơi đăng sau khi sửa."""
+    with _dich_lock:
+        d = _doc()
+        muc = next((x for x in d["dich"] if x["id"] == dich_id), None)
+        if muc is None:
+            raise HTTPException(404, "Không tìm thấy nơi đăng.")
+        if cai_dat.get("tre_em") is not None:
+            if muc["nen_tang"] != "youtube":
+                raise HTTPException(400, "Chỉ nơi đăng YouTube có tuỳ chọn \"dành cho trẻ em\".")
+            muc["tre_em"] = bool(cai_dat["tre_em"])
+        _ghi(d)
+        return dict(muc)
+
+
+def _ghi_anh_bia_dich(dich_id: str, kq: str, giay=None) -> None:
+    """Kết quả ảnh bìa của lần đăng thành công GẦN NHẤT lên nơi đăng này: `anh_bia` = {kq, luc, giay (thời lượng video)}. Cần chú ý dựa vào đây để báo kênh
+    không cho đặt ảnh bìa riêng (`chu_y._anh_bia_noi_dang`); thời lượng để không báo nhầm video ngắn (YouTube không cho đặt ảnh bìa riêng cho Shorts)."""
+    with _dich_lock:
+        d = _doc()
+        muc = next((x for x in d["dich"] if x["id"] == dich_id), None)
+        if muc is None:
+            return
+        muc["anh_bia"] = {"kq": kq, "luc": time.time(), "giay": float(giay) if isinstance(giay, (int, float)) else None}
+        _ghi(d)
+
+
 def xoa_dich(dich_id: str) -> None:
     with _dich_lock:
         d = _doc()
@@ -1133,6 +1160,19 @@ def _yt_mo_kenh(cs: _CuaSo, dich: dict, url: str, ok_js: str, loi_het_gio: str, 
 
 
 YT_JS_AI_CO ="document.querySelector(\"tp-yt-paper-radio-button[name='VIDEO_HAS_ALTERED_CONTENT_YES']\")"
+# Mục "Đối tượng người xem" của trang Chi tiết: hai nút chọn có `name` cố định (ô "Không" đã chạy thật từ lâu; ô "Có" cùng nhóm `ytkc-made-for-kids-select`)
+YT_TRE_EM = "VIDEO_MADE_FOR_KIDS_MFK"
+YT_KHONG_TRE_EM = "VIDEO_MADE_FOR_KIDS_NOT_MFK"
+
+
+def _yt_chon_doi_tuong(cs: _CuaSo, dich: dict, buoc) -> None:
+    """Mục "Đối tượng người xem": theo cài đặt `tre_em` của nơi đăng (`sua_cai_dat_dich`, 28/11/2026; trước đó luôn chọn "Không", kể cả kênh nội dung trẻ em).
+    YouTube và luật COPPA bắt buộc khai đúng; khai sai thì YouTube có thể tự đổi và phạt kênh."""
+    if dich.get("tre_em"):
+        cs.bam(f"[name='{YT_TRE_EM}']", "lựa chọn \"Có, video này dành cho trẻ em\"")
+        buoc("Đã chọn: video dành cho trẻ em (theo cài đặt của nơi đăng).")
+    else:
+        cs.bam(f"[name='{YT_KHONG_TRE_EM}']", "lựa chọn \"Không, video này không dành cho trẻ em\"")
 
 
 def _bat_nhan_ai_youtube(cs: _CuaSo, buoc) -> None:
@@ -1162,6 +1202,7 @@ LUU_Y_KHONG_DAT_DUOC_ANH_BIA = ("Lưu ý: không đặt được ảnh bìa riê
 LUU_Y_CHUA_THAY_ANH_BIA = "Lưu ý: đã đặt ảnh bìa nhưng chưa thấy YouTube hiện ảnh trong ô (có thể chưa nhận), hãy kiểm tra ảnh bìa của bài trên YouTube Studio."
 LUU_Y_KHONG_CO_ANH_BIA = "Lưu ý: video này chưa có ảnh bìa mới nên bài dùng ảnh bìa mặc định của nền tảng."
 LUU_Y_CHUA_DAT_ANH_BIA = "Lưu ý: ảnh bìa mới chưa tự đặt được lên {ten} (hiện YouTube, TikTok và Facebook Page đặt được) nên bài dùng ảnh bìa mặc định của nền tảng."
+BUOC_DA_DAT_ANH_BIA = "Đã đặt ảnh bìa mới ({ten})."         # nền tảng đã nhận ảnh (thấy ảnh trong ô): `ket_qua_anh_bia` đọc câu này
 # Facebook Page (Meta Business Suite): bước "Tạo" của trình soạn Reels có mục "Hình thu nhỏ" (Chọn hình thu nhỏ gợi ý | Chọn khung | Tải hình ảnh lên); đã dò 29/10/2026:
 # mục này hiện sau khi Facebook nhận video, nút "Tải hình ảnh lên" tạo ô chọn tệp rời như nút "Thêm video" (không có ô input sẵn trong trang)
 # Dò lại 21/11/2026 (ảnh bìa không đặt được ở mọi bài, bộ đăng ghi "Lưu ý" rồi dùng ảnh Facebook tự chọn): thẻ "Tải hình ảnh lên" vẫn là `[role=button]`, bấm thẻ thì
@@ -1195,6 +1236,7 @@ def _dat_anh_bia_youtube(cs: _CuaSo, anh: Path, buoc) -> bool:
     han = time.time() + YT_ANH_BIA_CHO_NHAN
     while time.time() < han:                                   # chờ YouTube hiện ảnh trong ô: đó là dấu hiệu đã nhận (không chỉ chờ cho qua)
         if cs.js(YT_JS_ANH_BIA_DA_NHAN):
+            buoc(BUOC_DA_DAT_ANH_BIA.format(ten="YouTube"))
             return True
         time.sleep(BUOC_NGHI)
     buoc(LUU_Y_CHUA_THAY_ANH_BIA)
@@ -1643,7 +1685,7 @@ def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: s
     _yt_chon_tep_cho_chi_tiet(cs, dich, url_tai_len, tep, buoc)
     buoc("Đang điền tiêu đề và mô tả...")
     _yt_dien_chi_tiet(cs, tieu_de, mo_ta, buoc)
-    cs.bam("[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']", "lựa chọn \"Không, video này không dành cho trẻ em\"")
+    _yt_chon_doi_tuong(cs, dich, buoc)
     if nhan_ai:
         _bat_nhan_ai_youtube(cs, buoc)
     if anh_bia:
@@ -1734,6 +1776,8 @@ def _dat_anh_bia_facebook(cs: _CuaSo, anh: Path, buoc, han_bia: float) -> bool:
                 buoc(LUU_Y_CHUA_THAY_ANH_BIA_FB)
                 break
             time.sleep(1)
+        else:
+            buoc(BUOC_DA_DAT_ANH_BIA.format(ten="Facebook"))
         return True
     if time.time() > han_bia:
         buoc(LUU_Y_KHONG_DAT_DUOC_ANH_BIA_FB)
@@ -1950,6 +1994,24 @@ LUU_Y_CHUA_THAY_ANH_BIA_TT = ("Lưu ý: đã đặt ảnh bìa nhưng chưa th�
                               "hãy kiểm tra ảnh bìa của bài trên TikTok Studio.")
 
 
+def ket_qua_anh_bia(cau: str) -> str | None:
+    """Mã kết quả ảnh bìa từ một câu báo của bộ đăng (28/11/2026, mục 3 của kế hoạch tăng độ phủ YouTube: trước đó kết quả chỉ nằm trong câu "Lưu ý" của việc
+    đăng, bị câu sau đè và mất khi khởi động lại): da_dat | khong_cho (nền tảng không hiện ô chọn ảnh: YouTube = video ngắn/Shorts hoặc kênh chưa xác minh số
+    điện thoại) | chua_thay (đã đặt mà chưa thấy nhận) | khong_co (thành phẩm không có ảnh bìa) | khong_ho_tro (nơi đăng chưa tự đặt được); None = câu khác."""
+    c = str(cau or "")
+    if c.startswith(BUOC_DA_DAT_ANH_BIA.split("{")[0]):
+        return "da_dat"
+    if c.startswith((LUU_Y_KHONG_DAT_DUOC_ANH_BIA, LUU_Y_KHONG_DAT_DUOC_ANH_BIA_FB, LUU_Y_KHONG_DAT_DUOC_ANH_BIA_TT)):
+        return "khong_cho"
+    if c.startswith((LUU_Y_CHUA_THAY_ANH_BIA, LUU_Y_CHUA_THAY_ANH_BIA_FB, LUU_Y_CHUA_THAY_ANH_BIA_TT)):
+        return "chua_thay"
+    if c == LUU_Y_KHONG_CO_ANH_BIA:
+        return "khong_co"
+    if c.startswith(LUU_Y_CHUA_DAT_ANH_BIA.split("{")[0]):
+        return "khong_ho_tro"
+    return None
+
+
 def _bam_nut_anh_bia_tiktok(cs: _CuaSo, chu: tuple, vi_tri: str) -> bool:
     """Bấm nút "Lưu"/"Hủy" của hộp thoại ảnh bìa; False nếu chưa thấy hộp thoại hoặc nút đang khoá. `vi_tri`: chỉ số trong `.header-right` khi không khớp chữ."""
     return bool(cs.js(TT_JS_NUT_HOP_ANH_BIA % (json.dumps(list(chu)), vi_tri)))
@@ -1985,6 +2047,7 @@ def _dat_anh_bia_tiktok(cs: _CuaSo, anh: Path, buoc) -> bool:
     while time.time() < han:                         # chờ hộp thoại đóng VÀ ảnh đổi: đó là dấu hiệu TikTok đã nhận (không chỉ chờ cho qua)
         moi = cs.js(TT_JS_ANH_BIA_SRC) or ""
         if not cs.js(TT_JS_HOP_ANH_BIA_MO) and moi and moi != truoc:
+            buoc(BUOC_DA_DAT_ANH_BIA.format(ten="TikTok"))
             return True
         time.sleep(BUOC_NGHI)
     _dong_hop_anh_bia_tiktok(cs)
@@ -2268,21 +2331,22 @@ def _noi_dung(muc: dict) -> tuple:
 
 
 def _ghi_dau(ma_muc: str, nen_tang_yc: list, dich_id: str, nen_tang: str, link: str | None = None, loi: str | None = None,
-             giu_loi: bool = True, muc_tieu: dict | None = None) -> None:
+             giu_loi: bool = True, muc_tieu: dict | None = None, anh_bia: str | None = None) -> None:
     """Gộp kết quả một nơi đăng vào dấu `publish` của mục: published khi mọi nền tảng đã yêu cầu có link, partial khi mới một phần.
     Các nền tảng đăng ĐỘC LẬP: một nền tảng lỗi không ảnh hưởng nền tảng kia. Lỗi của nền tảng chưa đăng được (ghi kèm tên nền tảng) được
     GIỮ khi nền tảng khác đăng xong sau đó, nên dấu vẫn là `error` (để Kho hiện nút thử lại) cho tới khi mọi nền tảng đã có link.
     `giu_loi=False` (xếp hàng đăng lại) bỏ lỗi cũ. `dang_do` (tiến độ từng nền tảng, xem _ghi_dang_do) được giữ; nền tảng đã có link thì bỏ.
     `muc_tieu` ({nền tảng: mã nơi đăng}) là nơi đăng ĐÃ ĐỊNH của video: truyền thì ghi đè từng nền tảng được nêu, không truyền thì giữ nguyên
-    bản cũ (mọi lần ghi dấu sau đó, kể cả khi lỗi, không được làm mất nó vì nút "Đăng lại" dựa vào đây để về đúng kênh)."""
+    bản cũ (mọi lần ghi dấu sau đó, kể cả khi lỗi, không được làm mất nó vì nút "Đăng lại" dựa vào đây để về đúng kênh).
+    `anh_bia`: mã kết quả ảnh bìa của lần đăng thành công này (`ket_qua_anh_bia`), lưu ở `dang[nền tảng].anh_bia`."""
     with _dau_lock:
         muc = lib.get_item(ma_muc)
         if not muc:
             return
         cu = muc.get("publish") if isinstance(muc.get("publish"), dict) and muc["publish"].get("via") == "browser" else {}
-        dang = {k: {"link": (v or {}).get("link")} for k, v in ((cu or {}).get("dang") or {}).items()}
+        dang = {k: {x: (v or {}).get(x) for x in ("link", "anh_bia") if (v or {}).get(x) or x == "link"} for k, v in ((cu or {}).get("dang") or {}).items()}
         if link is not None:
-            dang[nen_tang] = {"link": link or None}
+            dang[nen_tang] = {"link": link or None, **({"anh_bia": anh_bia} if anh_bia else {})}
         dang_do = {k: dict(v) for k, v in ((cu or {}).get("dang_do") or {}).items() if k not in dang}     # có bài rồi thì hết chuyện "chưa chắc"
         targets = list(dict.fromkeys([*((cu or {}).get("targets") or []), *nen_tang_yc]))
         chua_dang = [t for t in targets if t not in dang]
@@ -2379,7 +2443,7 @@ def _chay_viec(job: dict) -> None:
     giu: dict = {}                                            # cửa sổ trình duyệt của việc này, để đồng hồ canh và nút Dừng đóng được
     _cua_so_viec[v["id"]] = giu
     canh = None
-    link, loi = None, None
+    link, loi, muc = None, None, None
     try:
         muc = lib.get_item(ma_muc)
         if not muc:
@@ -2393,6 +2457,9 @@ def _chay_viec(job: dict) -> None:
         hien_thi = HIEN_THI.get(HIEN_THI_MAC_DINH, "PUBLIC")
         def buoc(s: str) -> None:
             v.update(buoc=s, cap_nhat=time.time())
+            kq_bia = ket_qua_anh_bia(s)
+            if kq_bia:
+                v["anh_bia"] = kq_bia                              # kết quả ảnh bìa: ghi vào dấu đăng và nơi đăng khi xong (`_ghi_dau`, `_ghi_anh_bia_dich`)
             if s.startswith("Lưu ý"):                              # điều người dùng cần biết dù việc đăng thành công (vd. nền tảng không có nhãn AI)
                 v["luu_y"] = s
             elif s.startswith(BUOC_DA_BAM) and not chay_thu and not v.get("da_bam"):
@@ -2475,9 +2542,14 @@ def _chay_viec(job: dict) -> None:
         except Exception:
             pass
     try:
-        _ghi_dau(ma_muc, job["nen_tang_yc"], dich["id"], nt, link=link if not loi else None, loi=loi)
+        _ghi_dau(ma_muc, job["nen_tang_yc"], dich["id"], nt, link=link if not loi else None, loi=loi, anh_bia=v.get("anh_bia"))
     except Exception:
         pass                                                  # dấu chỉ để hiển thị, không được làm chết luồng đăng
+    if not loi and v.get("anh_bia"):
+        try:
+            _ghi_anh_bia_dich(dich["id"], v["anh_bia"], (muc or {}).get("duration"))
+        except Exception:
+            pass
     # Trạng thái cuối đặt SAU khi ghi dấu: việc còn "chạy" tới lúc đó nên thuc_day không nhầm dấu chưa kịp ghi là việc bị mất
     if loi:
         v.update(trang_thai="error", buoc="Lỗi", loi=loi)

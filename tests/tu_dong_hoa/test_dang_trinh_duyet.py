@@ -123,6 +123,50 @@ class NoiDangTest(unittest.TestCase):
         self.assertEqual(cm.exception.status_code, 409)
         self.assertEqual([x["loai"] for x in dang.danh_sach_dich()], ["page", "ca_nhan"])
 
+    def test_cai_dat_tre_em_chi_cho_youtube(self):
+        yt = dang.them_dich("youtube", "Kênh trẻ em", LINK)
+        fb = dang.them_dich("facebook", "", "", "ca_nhan")
+        self.assertTrue(dang.sua_cai_dat_dich(yt["id"], {"tre_em": True})["tre_em"])
+        self.assertTrue(dang.danh_sach_dich()[0]["tre_em"], "lưu bền")
+        self.assertTrue(dang.sua_cai_dat_dich(yt["id"], {"tre_em": None})["tre_em"], "None = giữ nguyên")
+        self.assertFalse(dang.sua_cai_dat_dich(yt["id"], {"tre_em": False})["tre_em"])
+        with self.assertRaises(HTTPException) as cm:
+            dang.sua_cai_dat_dich(fb["id"], {"tre_em": True})
+        self.assertEqual(cm.exception.status_code, 400)
+        with self.assertRaises(HTTPException) as cm:
+            dang.sua_cai_dat_dich("000000000000", {"tre_em": True})
+        self.assertEqual(cm.exception.status_code, 404)
+
+    def test_anh_bia_gan_nhat_cua_noi_dang_va_can_chu_y(self):
+        from backend.he_thong.services import chu_y
+        yt = dang.them_dich("youtube", "Kênh dài", LINK)
+        ngan = dang.them_dich("youtube", "Kênh Shorts", "https://studio.youtube.com/channel/UC" + "z" * 22)
+        dang._ghi_anh_bia_dich(yt["id"], "khong_cho", 1800.0)
+        dang._ghi_anh_bia_dich(ngan["id"], "khong_cho", 45.0)
+        ds = dang.danh_sach_dich()
+        self.assertEqual((ds[0]["anh_bia"]["kq"], ds[0]["anh_bia"]["giay"]), ("khong_cho", 1800.0))
+        bay_gio = ds[0]["anh_bia"]["luc"]
+        muc = chu_y.gom_chu_y([], {}, [], None, hien_tai=bay_gio + 60, noi_dang=ds)
+        self.assertEqual([m["title"] for m in muc], ["Kênh YouTube «Kênh dài» không cho đặt ảnh bìa riêng"], "video ngắn (Shorts) thì YouTube vốn không cho: không báo")
+        self.assertEqual((muc[0]["level"], muc[0]["href"]), (chu_y.CANH_BAO, "https://www.youtube.com/verify"))
+        self.assertEqual(chu_y.gom_chu_y([], {}, [], None, hien_tai=bay_gio + 15 * 86400, noi_dang=ds), [], "lần đăng quá cũ thì không báo")
+        dang._ghi_anh_bia_dich(yt["id"], "da_dat", 1800.0)
+        self.assertEqual(chu_y.gom_chu_y([], {}, [], None, hien_tai=bay_gio + 60, noi_dang=dang.danh_sach_dich()), [], "đã xác minh kênh: hết báo")
+
+    def test_bo_dang_youtube_chon_doi_tuong_theo_noi_dang(self):
+        class Cs:
+            def __init__(self):
+                self.bam_ds = []
+
+            def bam(self, bo_chon, mo_ta):
+                self.bam_ds.append(bo_chon)
+        buoc = []
+        cs = Cs()
+        dang._yt_chon_doi_tuong(cs, {"tre_em": True}, buoc.append)
+        dang._yt_chon_doi_tuong(cs, {}, buoc.append)
+        self.assertEqual(cs.bam_ds, ["[name='VIDEO_MADE_FOR_KIDS_MFK']", "[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']"], "nơi đăng cũ chưa có cài đặt: như trước, \"Không\"")
+        self.assertEqual(buoc, ["Đã chọn: video dành cho trẻ em (theo cài đặt của nơi đăng)."])
+
     def test_ma_noi_dang_trong_quy_trinh_phai_la_hex12(self):
         self.assertEqual(DangTrinhDuyet(dich=["0123456789ab", "0123456789ab"]).dich, ["0123456789ab"])
         with self.assertRaises(ValueError):
@@ -335,6 +379,40 @@ class DangYoutubeTest(unittest.TestCase):
         self.assertEqual(bam[0], "[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']")           # khai báo không dành cho trẻ em trước khi sang bước sau
         self.assertEqual(bam.count("#next-button"), 3)
         self.assertEqual(bam[-2:], ["tp-yt-paper-radio-button[name='PUBLIC']", "#done-button"])   # chọn công khai rồi mới bấm Đăng
+
+    def test_noi_dang_tre_em_thi_chon_co(self):
+        cs = CuaSoGia(next_truoc_khi_thay=0)
+        buoc = []
+        with mock.patch.object(dang.time, "sleep"):
+            dang._dang_youtube(cs, {**self.dich, "tre_em": True}, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append)
+        bam = [o[1] for o in cs.nhat_ky if o[0] == "bam"]
+        self.assertEqual(bam[0], "[name='VIDEO_MADE_FOR_KIDS_MFK']")
+        self.assertNotIn("[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']", bam)
+        self.assertIn("Đã chọn: video dành cho trẻ em (theo cài đặt của nơi đăng).", buoc)
+
+    def test_ket_qua_anh_bia_tu_cau_bao(self):
+        kq = dang.ket_qua_anh_bia
+        self.assertEqual(kq(dang.BUOC_DA_DAT_ANH_BIA.format(ten="YouTube")), "da_dat")
+        self.assertEqual(kq(dang.LUU_Y_KHONG_DAT_DUOC_ANH_BIA), "khong_cho")
+        self.assertEqual(kq(dang.LUU_Y_KHONG_DAT_DUOC_ANH_BIA_FB), "khong_cho")
+        self.assertEqual(kq(f"{dang.LUU_Y_KHONG_DAT_DUOC_ANH_BIA_TT} [Chi tiết: x]"), "khong_cho")
+        self.assertEqual(kq(dang.LUU_Y_CHUA_THAY_ANH_BIA), "chua_thay")
+        self.assertEqual(kq(dang.LUU_Y_CHUA_THAY_ANH_BIA_TT), "chua_thay")
+        self.assertEqual(kq(dang.LUU_Y_KHONG_CO_ANH_BIA), "khong_co")
+        self.assertEqual(kq(dang.LUU_Y_CHUA_DAT_ANH_BIA.format(ten="Facebook cá nhân")), "khong_ho_tro")
+        self.assertIsNone(kq("Đang đặt ảnh bìa mới (YouTube)..."))
+        self.assertIsNone(kq("Lưu ý: không thêm được vào danh sách phát"))
+
+    def test_dat_anh_bia_youtube_bao_da_dat(self):
+        class Bia(CuaSoGia):
+            def js(self, bieu_thuc, timeout=20):
+                if bieu_thuc == dang.YT_JS_ANH_BIA_DA_NHAN or "file-loader" in bieu_thuc:
+                    return True
+                return super().js(bieu_thuc, timeout)
+        buoc = []
+        with mock.patch.object(dang.time, "sleep"):
+            self.assertTrue(dang._dat_anh_bia_youtube(Bia(next_truoc_khi_thay=0), Path("b.jpg"), buoc.append))
+        self.assertEqual(dang.ket_qua_anh_bia(buoc[-1]), "da_dat")
 
     def test_hop_thoai_tai_len_dong_ma_khong_co_link_van_la_da_dang(self):       # video Shorts: YouTube không hiện hộp thoại chia sẻ
         cs = CuaSoGia(next_truoc_khi_thay=0)

@@ -62,6 +62,15 @@ class MucTieuDangTest(unittest.TestCase):
         dang.danh_dau_da_dang("m1", "youtube")                                                                                # người dùng xác nhận tay
         self.assertEqual(self.pub()["muc_tieu"], {"youtube": YT_CAU_VANG["id"], "facebook": FB_PAGE["id"]})
 
+    def test_ket_qua_anh_bia_giu_qua_cac_lan_ghi_dau(self):
+        dang.xep_hang("m1", [YT_CAU_VANG["id"], FB_PAGE["id"]])
+        dang._ghi_dau("m1", ["youtube"], YT_CAU_VANG["id"], "youtube", link="https://youtu.be/A", anh_bia="khong_cho")
+        dang._ghi_dau("m1", ["facebook"], FB_PAGE["id"], "facebook", link="https://www.facebook.com/x/videos/1", anh_bia="da_dat")
+        dang._ghi_dau("m1", ["youtube"], YT_CAU_VANG["id"], "youtube", loi="lỗi lần đăng lại")
+        d = self.pub()["dang"]
+        self.assertEqual((d["youtube"], d["facebook"]), ({"link": "https://youtu.be/A", "anh_bia": "khong_cho"},
+                                                         {"link": "https://www.facebook.com/x/videos/1", "anh_bia": "da_dat"}))
+
     def test_xep_hang_lai_chi_doi_nen_tang_duoc_nhac_toi(self):
         dang.xep_hang("m1", [YT_CAU_VANG["id"], FB_PAGE["id"]])
         self.don_hang_doi()

@@ -42,6 +42,11 @@ class DangNoiDang(BaseModel):
     loai: Literal["page", "ca_nhan"] | None = None   # chỉ Facebook: page (Meta Business Suite) hoặc tài khoản cá nhân
 
 
+class CaiDatNoiDang(BaseModel):
+    """Cài đặt riêng của một nơi đăng đã lưu; chỉ trường gửi lên (khác None) mới đổi."""
+    tre_em: bool | None = None                       # chỉ YouTube: video của kênh này "dành cho trẻ em" (YouTube và luật COPPA bắt buộc khai đúng)
+
+
 class YeuCauDang(BaseModel):
     dich: list[str] = Field(min_length=1, max_length=4)
     force: bool = False                                 # đăng lại dù đã có dấu đã đăng

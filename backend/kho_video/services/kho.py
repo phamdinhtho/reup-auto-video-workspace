@@ -1468,6 +1468,9 @@ def _public_marks(item: dict) -> list:
             if isinstance(r, dict) and r.get("manual") and r.get("status") == "success" and r.get("label")]
 
 
+MA_ANH_BIA_DANG = ("da_dat", "khong_cho", "chua_thay", "khong_co", "khong_ho_tro")
+
+
 def set_publish(item_id: str, data: dict | None) -> bool:
     """Ghi (hoặc xoá, data None) dấu gửi sang Studio của một mục. Dấu nằm ở chỉ mục nên còn nguyên khi tác vụ hết hạn."""
     if not LIBRARY_ENABLED:
@@ -1485,7 +1488,10 @@ def set_publish(item_id: str, data: dict | None) -> bool:
                 "targets": [str(t)[:12] for t in (data.get("targets") or [])][:4],
                 "sent_at": data.get("sent_at") or time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
                 "studio_status": (data.get("studio_status") or "")[:20] or None,
-                "dang": {str(k)[:12]: {"link": (v or {}).get("link")} for k, v in (data.get("dang") or {}).items()},
+                # `anh_bia`: kết quả ảnh bìa của lần đăng đó (dang_trinh_duyet.ket_qua_anh_bia), chỉ nhận đúng các mã đã định
+                "dang": {str(k)[:12]: {"link": (v or {}).get("link"),
+                                       **({"anh_bia": (v or {})["anh_bia"]} if (v or {}).get("anh_bia") in MA_ANH_BIA_DANG else {})}
+                         for k, v in (data.get("dang") or {}).items()},
                 "error": (data.get("error") or "")[:700] or None,        # đủ chỗ cho đoạn "[Chẩn đoán: ...]" của bộ đăng (xem dang_trinh_duyet.LOI_TOI_DA)
                 # Số lần tự gửi lại đã lỗi và mốc (giây epoch) được thử tiếp; không truyền thì về 0 (gửi thành công là hết nợ)
                 "attempts": max(0, min(int(data.get("attempts") or 0), 99)),

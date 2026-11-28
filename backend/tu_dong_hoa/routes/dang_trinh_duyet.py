@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from backend.tu_dong_hoa.models.dang_bai import DangNoiDang, YeuCauDaDang, YeuCauDang
+from backend.tu_dong_hoa.models.dang_bai import CaiDatNoiDang, DangNoiDang, YeuCauDaDang, YeuCauDang
 from backend.tang.services import san_sang
 from backend.tu_dong_hoa.services import dang_trinh_duyet as dich_vu_dang
 from backend.tu_dong_hoa.services import kiem_bai_dang
@@ -34,6 +34,12 @@ async def chay_kiem_bai_dang():
 async def them_noi_dang(yeu_cau: DangNoiDang):
     muc = await run_in_threadpool(dich_vu_dang.them_dich, yeu_cau.nen_tang, yeu_cau.ten, yeu_cau.url, yeu_cau.loai)
     return {"dich": muc}
+
+
+@bo_dinh_tuyen.put("/api/dang/dich/{dich_id}")
+async def sua_noi_dang(dich_id: str, yeu_cau: CaiDatNoiDang):
+    """Cài đặt riêng của nơi đăng (YouTube: video dành cho trẻ em)."""
+    return {"dich": await run_in_threadpool(dich_vu_dang.sua_cai_dat_dich, dich_id, yeu_cau.model_dump())}
 
 
 @bo_dinh_tuyen.delete("/api/dang/dich/{dich_id}")

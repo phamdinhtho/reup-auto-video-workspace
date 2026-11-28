@@ -353,6 +353,35 @@ def _han_che_youtube(x: dict | None, hien_tai: float) -> list:
     return ket_qua
 
 
+ANH_BIA_CON_HIEU_LUC = 14 * 86400     # chỉ báo theo lần đăng trong 14 ngày gần nhất
+SHORTS_GIAY = 180                      # video ngắn hơn: YouTube coi là Shorts, không cho đặt ảnh bìa riêng (không phải lỗi của kênh)
+TEN_NEN_TANG = {"youtube": "YouTube", "facebook": "Facebook", "tiktok": "TikTok"}
+
+
+def _anh_bia_noi_dang(ds: list | None, hien_tai: float) -> list:
+    """Nơi đăng mà lần đăng thành công GẦN NHẤT không đặt được ảnh bìa riêng vì nền tảng không hiện ô chọn ảnh (`dang_trinh_duyet._ghi_anh_bia_dich`,
+    28/11/2026, mục 3 của kế hoạch tăng độ phủ YouTube). Bài khi đó dùng ảnh nền tảng tự chọn: CTR thường thấp hơn hẳn."""
+    ket_qua = []
+    for d in ds or []:
+        ab = d.get("anh_bia") if isinstance(d.get("anh_bia"), dict) else {}
+        if ab.get("kq") != "khong_cho" or not ab.get("luc") or hien_tai - float(ab["luc"]) > ANH_BIA_CON_HIEU_LUC:
+            continue
+        nt, ten = d.get("nen_tang") or "", d.get("ten") or ""
+        if nt == "youtube" and ab.get("giay") and float(ab["giay"]) <= SHORTS_GIAY:
+            continue
+        luc = _gio(float(ab["luc"]), hien_tai)
+        if nt == "youtube":
+            ket_qua.append(_muc_chu_y(f"anh-bia:{d.get('id')}", CANH_BAO, f"Kênh YouTube «{ten}» không cho đặt ảnh bìa riêng",
+                                      f"Lần đăng {luc}: YouTube không hiện ô chọn ảnh bìa nên bài dùng ảnh YouTube tự chọn. Thường do kênh chưa xác minh số điện "
+                                      "thoại: mở youtube.com/verify bằng tài khoản quản lý kênh (mỗi số điện thoại xác minh được tối đa 2 kênh mỗi năm), xong thì "
+                                      "các lần đăng sau tự đặt ảnh bìa.", "https://www.youtube.com/verify", "Xác minh kênh"))
+        else:
+            ket_qua.append(_muc_chu_y(f"anh-bia:{d.get('id')}", CANH_BAO, f"{TEN_NEN_TANG.get(nt, nt)} «{ten}»: bộ đăng không đặt được ảnh bìa riêng",
+                                      f"Lần đăng {luc}: không thấy chỗ đặt ảnh bìa trên trang đăng, bài dùng ảnh nền tảng tự chọn. Giao diện đăng có thể đã đổi.",
+                                      "noi-dang.html", "Mở Đăng & nơi đăng"))
+    return ket_qua
+
+
 def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
     """Claude (Claude Code) sắp hết hoặc đang nghỉ vì hạn mức gói (`claude_code.canh_bao_han_muc`)."""
     if not x:
@@ -368,7 +397,8 @@ def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
 
 def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None,
               viec_loi: list | None = None, cac_tp: list | None = None, chua_dang_du: list | None = None, phien_ai: list | None = None,
-              lich_trung: list | None = None, han_muc_claude: dict | None = None, doi_video: list | None = None, han_che_yt: dict | None = None) -> list:
+              lich_trung: list | None = None, han_muc_claude: dict | None = None, doi_video: list | None = None, han_che_yt: dict | None = None,
+              noi_dang: list | None = None) -> list:
     """Danh sách việc cần chú ý, lỗi lên trước, tối đa MUC_TOI_DA. `viec_loi`: việc lịch lỗi (`lich_tang.viec_loi_gan_day`); `cac_tp`: thành phẩm chưa đăng đã
     kiểm cổng Studio (`_thu_thap_thanh_pham`); `chua_dang_du`: thành phẩm Hoàn thành chưa thấy đủ bài trên nền tảng (`_thu_thap_chua_dang_du`);
     `phien_ai`: AI web không qua lần kiểm đăng nhập (`kiem_phien_ai.dang_mat_phien`); `lich_trung`: quy trình bị hai lịch cùng chạy
@@ -377,7 +407,7 @@ def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong
     hien_tai = time.time() if hien_tai is None else hien_tai
     ket_qua = (_xu_ly_muc(cac_muc) + _phien_ai(phien_ai, hien_tai) + _viec_lich_loi(viec_loi) + _cookie(trang_thai_cookie)
                + _luot_quy_trinh(cac_luot, hien_tai) + _han_muc_claude(han_muc_claude, hien_tai) + _lich_trung(lich_trung)
-               + _doi_video(doi_video) + _han_che_youtube(han_che_yt, hien_tai) + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or [])
+               + _doi_video(doi_video) + _han_che_youtube(han_che_yt, hien_tai) + _anh_bia_noi_dang(noi_dang, hien_tai) + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or [])
                + _o_dia(dung_luong_con))
     ket_qua.sort(key=lambda muc: {LOI: 0, CANH_BAO: 1}.get(muc["level"], 2))   # sort ổn định: giữ thứ tự gom trong cùng mức; mục thông tin xuống cuối
     return ket_qua[:MUC_TOI_DA]
@@ -448,6 +478,11 @@ def _thu_thap_han_che_yt() -> dict | None:
     return suc_khoe_bai.da_luu()
 
 
+def _thu_thap_noi_dang() -> list:
+    from backend.tu_dong_hoa.services import dang_trinh_duyet      # nhập muộn: chỉ đọc danh sách nơi đăng đã lưu
+    return dang_trinh_duyet.danh_sach_dich()
+
+
 def _thu_thap_han_muc_claude(hien_tai: float) -> dict | None:
     from backend.ai.services import claude_code
     return claude_code.canh_bao_han_muc(hien_tai)
@@ -472,5 +507,6 @@ def chup_trang_thai() -> dict:
                               lich_trung=_an_toan(_thu_thap_lich_trung, []),
                               han_muc_claude=_an_toan(lambda: _thu_thap_han_muc_claude(hien_tai), None),
                               doi_video=_an_toan(lambda: _thu_thap_doi_video(hien_tai), []),
-                              han_che_yt=_an_toan(_thu_thap_han_che_yt, None))
+                              han_che_yt=_an_toan(_thu_thap_han_che_yt, None),
+                              noi_dang=_an_toan(_thu_thap_noi_dang, []))
     return {"entries": cac_muc_chu_y, "errors": sum(1 for muc in cac_muc_chu_y if muc["level"] == LOI), "now": time.time()}
