@@ -2640,7 +2640,8 @@ def _chay_viec(job: dict) -> None:
             if kq_bia:
                 v["anh_bia"] = kq_bia                              # kết quả ảnh bìa: ghi vào dấu đăng và nơi đăng khi xong (`_ghi_dau`, `_ghi_anh_bia_dich`)
             if s.startswith("Lưu ý"):                              # điều người dùng cần biết dù việc đăng thành công (vd. nền tảng không có nhãn AI)
-                v["luu_y"] = s
+                # GIỮ mọi câu (28/11/2026: câu về "Video có liên quan" của Shorts bị câu về danh sách phát đè mất, người dùng không biết bước đó ra sao)
+                v["luu_y"] = s if not v.get("luu_y") else (v["luu_y"] if s in v["luu_y"] else f"{v['luu_y']} {s}")
             elif s.startswith(BUOC_DA_BAM) and not chay_thu and not v.get("da_bam"):
                 v["da_bam"] = True                                 # điểm không quay lại: từ đây bài có thể đã lên dù việc báo lỗi, ghi bền để biết cả sau khi khởi động lại
                 try:
