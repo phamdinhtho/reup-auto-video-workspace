@@ -1,12 +1,15 @@
-// Một dòng việc lịch: công tắc, tên, lịch, kết quả lần cuối, thao tác. Dùng ở Dây chuyền và Việc lịch.
-import { Link } from "react-router";
-import { ListX, Pencil, Play, Trash2 } from "lucide-react";
+// Một dòng việc lịch: công tắc, tên, lịch, kết quả lần cuối, thao tác. Dùng ở Dây chuyền, Việc lịch và Đăng & nơi đăng.
+// Việc đăng thành phẩm có thêm nút "Hàng chờ" mở hàng chờ đăng của riêng việc đó (`HangChoDang`; `?hang=<mã việc>` mở sẵn).
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { ListOrdered, ListX, Pencil, Play, Trash2 } from "lucide-react";
 import { laLichQuyTrinh, type ViecBatKy, type ViecLich } from "@/api/types";
 import { useThaoTac } from "@/api/thao-tac";
 import { NHAN_LOAI, NHAN_TANG, keTiep, ketQuaViec, LOAI_CONG_KHAI, moTaLich } from "@/api/viec";
 import { cn } from "@/lib/cn";
 import { gio } from "@/lib/format";
 import { Badge, Button, Dot, IconButton, Switch, Tag, Xoay } from "@/components/ui/core";
+import { HangChoDang } from "@/features/HangChoDang";
 
 export function KetQuaO({ v }: { v: ViecBatKy }) {
   const kq = laLichQuyTrinh(v)
@@ -35,6 +38,8 @@ export function KetQuaO({ v }: { v: ViecBatKy }) {
 
 export function DongViec({ v, onSua, hienTang, gon }: { v: ViecBatKy; onSua?: (v: ViecLich) => void; hienTang?: boolean; gon?: boolean }) {
   const tt = useThaoTac();
+  const [thamSo] = useSearchParams();
+  const [moHang, setMoHang] = useState(() => thamSo.get("hang") === v.id);
   if (laLichQuyTrinh(v)) {
     return (
       <div className={cn("grid grid-cols-[44px_minmax(0,1.4fr)_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5", !v.bat && "opacity-75")}>
@@ -60,15 +65,19 @@ export function DongViec({ v, onSua, hienTang, gon }: { v: ViecBatKy; onSua?: (v
     );
   }
   const congKhai = LOAI_CONG_KHAI.has(v.loai);
-  return (
+  const coHang = v.loai === "dang_thanh_pham";
+  // Tên tự đặt kiểu "Đăng thành phẩm: Cậu Vàng Review" lặp lại nhãn loại việc đã có ở dòng phụ, mà cột tên hẹp thì cắt mất đúng phần phân biệt: bỏ tiền tố trùng
+  const nhanLoai = NHAN_LOAI[v.loai];
+  const tenHien = !gon && nhanLoai && v.ten.startsWith(`${nhanLoai}:`) && v.ten.length > nhanLoai.length + 1 ? v.ten.slice(nhanLoai.length + 1).trim() : v.ten;
+  const dong = (
     <div className={cn("grid grid-cols-[44px_minmax(0,1.4fr)_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5", !v.bat && "opacity-80")}>
       <div className="flex justify-center">
         <Switch checked={v.bat} onChange={(b) => tt.batTatViec(v, b)} label={v.bat ? `Tắt «${v.ten}»` : `Bật «${v.ten}»`} danger={congKhai} />
       </div>
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className="truncate text-[13px] font-medium text-fg" title={v.ten}>
-            {v.ten}
+          <span className="line-clamp-2 text-[13px] leading-[17px] font-medium break-words text-fg" title={v.ten}>
+            {tenHien}
           </span>
           {congKhai && (
             <Badge tone="err" className="h-[18px] px-1.5 text-[10.5px]">
@@ -85,6 +94,18 @@ export function DongViec({ v, onSua, hienTang, gon }: { v: ViecBatKy; onSua?: (v
       </div>
       <KetQuaO v={v} />
       <div className="flex items-center gap-0.5">
+        {coHang && (
+          <Button
+            size="xs"
+            variant={moHang ? "secondary" : "ghost"}
+            icon={<ListOrdered className="size-3.5" />}
+            aria-expanded={moHang}
+            title={moHang ? "Đóng hàng chờ đăng" : "Thành phẩm việc này sẽ đăng, theo thứ tự; kéo thả để đổi thứ tự"}
+            onClick={() => setMoHang((x) => !x)}
+          >
+            Hàng chờ
+          </Button>
+        )}
         <Button size="xs" icon={<Play className="size-3.5" />} onClick={() => tt.chayViecNgay(v)}>
           Chạy
         </Button>
@@ -104,6 +125,17 @@ export function DongViec({ v, onSua, hienTang, gon }: { v: ViecBatKy; onSua?: (v
           </IconButton>
         )}
       </div>
+    </div>
+  );
+  if (!coHang) return dong;
+  return (
+    <div>
+      {dong}
+      {moHang && (
+        <div className="px-3.5 pt-0.5 pb-3">
+          <HangChoDang viecId={v.id} />
+        </div>
+      )}
     </div>
   );
 }

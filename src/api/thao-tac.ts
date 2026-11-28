@@ -210,6 +210,13 @@ export function useThaoTac() {
     [chay],
   );
 
+  /** Thứ tự đăng xếp tay của một việc đăng thành phẩm (`ids` rỗng = về mặc định: thành phẩm cũ nhất trước). Chỉ đổi thứ tự, không đăng gì. */
+  const xepThuTuDang = useCallback(
+    (viecId: string, ids: string[]) =>
+      chay(() => put(`/api/tang/studio/viec/${enc(viecId)}/thu-tu`, { ids }), ids.length ? "Đã lưu thứ tự đăng" : "Đã về thứ tự mặc định", ["hang-cho-dang"]),
+    [chay],
+  );
+
   /** Huỷ một lượt lưu vào Kho đang chạy (phần đã tải dở bị bỏ, không có gì vào Kho). */
   const huyLuuKho = useCallback(
     (id: string) => chay(() => del(`/api/library/jobs/${enc(id)}`), "Đã gửi lệnh huỷ lưu vào Kho", ["luu-gan-day", "hoat-dong"]),
@@ -279,5 +286,5 @@ export function useThaoTac() {
     return chay(() => post("/api/binh-luan-fb/tu-cach/da-sua"), "Đã bỏ chặn đăng tài khoản cá nhân", ["binh-luan-fb", "dang"]);
   }, [chay, confirm]);
 
-  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, xepThuTuVideo, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, lamMoi, chay };
+  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, lamMoi, chay };
 }
