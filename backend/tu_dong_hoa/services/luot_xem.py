@@ -278,7 +278,7 @@ def _do_facebook(st: dict, bay_gio: float, kq: dict) -> None:
             kq["chan_doan"]["facebook"] = {"cot": cot[:20], "o_dau": (hang[1]["o"] if len(hang) > 1 else [])[:20]}
         else:
             kq.setdefault("cot_dung", {})["facebook"] = cot[i]       # biết số Facebook là lượt xem hay lượt tiếp cận (giao diện ghi kèm)
-            kq["chan_doan"].setdefault("facebook_bang", {"cot": cot[:20], "o_dau": (hang[1]["o"] if len(hang) > 1 else [])[:20]})
+            kq.setdefault("mau_bang", {})["facebook"] = {"cot": cot[:20], "o_dau": (hang[1]["o"] if len(hang) > 1 else [])[:20]}   # để kiểm đọc đúng cột
         for x in cac:
             n = x["nen_tang"]["facebook"]
             khoa = kiem_bai_dang.khoa_tieu_de(x.get("title"))
