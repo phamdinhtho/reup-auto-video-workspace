@@ -171,7 +171,8 @@ NHOM_HIEN_THI = (                         # (mã nhóm, các công đoạn thu�
 # Bước ĐỘC LẬP (16/11/2026, người dùng: "thiết kế giao diện thành 2 đoạn, đoạn không phụ thuộc và đoạn phụ thuộc các bước với nhau", chọn hai cột cạnh nhau):
 # chạy bên cạnh chuỗi chính, không bước nào của chuỗi cần chúng, làm lại không kéo theo bước khác của chuỗi. Không thuộc nhóm nào: mỗi bước một thẻ ở đoạn
 # "Các bước độc lập" (`doan: "doc_lap"`, kèm `can` = bước nó cần). Ảnh bìa mới được tạo sớm ngay khi có tên đã dịch (`quy_trinh._anh_bia_moi_som`).
-DOC_LAP = ("meta", "newcover", "cover")       # viết lại tên và mô tả: độc lập từ 16/11/2026 ("bước đó cũng là độc lập")
+DOC_LAP = ("meta", "newcover", "cover", "shorts", "fbngan")   # viết lại tên và mô tả: độc lập từ 16/11/2026; cắt thành phẩm phụ (Shorts, bản Facebook) từ 28/11/2026
+HIEN_DU_BO_QUA = ("shorts", "fbngan")          # không xét ở cổng Studio (`BO_QUA`) nhưng VẪN hiện ở trang Kết quả video (người dùng 28/11/2026: "không hiểu là đã cắt short or reels chưa")
 
 
 def _nhan_nhom(nhom: str, khoa: set, nhan_goc: str) -> str:
@@ -341,10 +342,12 @@ def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None, nho: dict | No
         for b in ap_dung:
             if b["state"] != chuan.DONE:
                 ly_do.append(f"Bước «{b['label']}»: {_chu_trang_thai(b)}" + (f" ({b['error']})" if b.get("error") else ""))
-    nhom = gop_hien_thi(ap_dung, nguon if chi_tiet else None)
+    nhom = gop_hien_thi(ap_dung, None)                            # để ĐẾM (theo cổng Studio); không cần dòng "Thông tin video" (đọc đĩa)
+    hien = [b for b in buoc if b["state"] != chuan.OFF and (b["key"] not in BO_QUA or b["key"] in HIEN_DU_BO_QUA)]
     return {"buoc": buoc, "quy_trinh": ten, "ly_do": ly_do, "tong": len(ap_dung), "xong": sum(1 for b in ap_dung if b["state"] == chuan.DONE),
             "tong_giay": _tong_giay(ap_dung),
-            "nhom": nhom, "nhom_tong": len(nhom), "nhom_xong": sum(1 for g in nhom if g["state"] == chuan.DONE),
+            # trang chi tiết hiện cả bước cắt thành phẩm phụ; số đếm vẫn theo cổng Studio
+            "nhom": gop_hien_thi(hien, nguon) if chi_tiet else nhom, "nhom_tong": len(nhom), "nhom_xong": sum(1 for g in nhom if g["state"] == chuan.DONE),
             "nhom_loi": sum(1 for g in nhom if g["state"] == chuan.FAILED) + (1 if flow == "error" else 0),
             "nhom_thieu": sum(1 for g in nhom if g["state"] in (chuan.STALE, chuan.PENDING, chuan.RUNNING)),
             "loi": sum(1 for b in ap_dung if b["state"] == chuan.FAILED) + (1 if flow == "error" else 0),
@@ -361,6 +364,7 @@ def _thanh_pham(p: dict, ly_do_nguon: list) -> dict:
     if p.get("excluded") or p.get("archived"):
         ly_do.insert(0, "Thành phẩm đã bị loại bỏ hoặc dọn dẹp")
     return {"id": p["id"], "tieu_de": p.get("title") or "", "mat_file": mat_file, "da_hoan_thanh": bool(p.get("completed")),
+            "phu": kho.kieu_phu(p), "thoi_luong": p.get("duration"),                   # thành phẩm phụ (shorts | fb_ngan) và độ dài, để phân biệt các bản trùng tên
             "duyet_tay": duyet, "san_sang": not ly_do, "ly_do": ly_do, "tao_luc": p.get("added_at") or ""}
 
 
