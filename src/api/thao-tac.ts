@@ -259,5 +259,18 @@ export function useThaoTac() {
     [chay, confirm],
   );
 
-  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, lamMoi, chay };
+  /** Bình luận link YouTube trên Facebook (28/11/2026). */
+  const binhLuanFbChay = useCallback(() => chay(() => post("/api/binh-luan-fb/chay"), "Đang quét bài Facebook cần bình luận", ["binh-luan-fb"]), [chay]);
+  const binhLuanFbDatLai = useCallback(
+    (ma: string, daLen: boolean) => chay(() => post(`/api/binh-luan-fb/${enc(ma)}/dat-lai`, { da_len: daLen }), daLen ? "Đã ghi: bài đã có bình luận" : "Sẽ thử bình luận lại ở lượt tới", ["binh-luan-fb"]),
+    [chay],
+  );
+  const tuCachFbChuyenVe = useCallback(() => chay(() => post("/api/binh-luan-fb/tu-cach/chuyen-ve", {}), "Đang chuyển phiên Facebook về tài khoản cá nhân", ["binh-luan-fb"]), [chay]);
+  const tuCachFbDaSua = useCallback(async () => {
+    const ok = await confirm({ title: "Phiên Facebook đã ở tài khoản cá nhân?", body: "Chỉ bấm khi bạn đã tự mở Facebook trong trình duyệt của AutoReup và thấy đang ở tài khoản cá nhân. Sau đó bộ đăng tài khoản cá nhân được đăng lại.", confirm: "Đã chuyển về" });
+    if (!ok) return;
+    return chay(() => post("/api/binh-luan-fb/tu-cach/da-sua"), "Đã bỏ chặn đăng tài khoản cá nhân", ["binh-luan-fb", "dang"]);
+  }, [chay, confirm]);
+
+  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, lamMoi, chay };
 }

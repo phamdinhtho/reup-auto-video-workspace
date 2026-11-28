@@ -68,6 +68,12 @@ export interface Options {
   /** cắt thêm một bản Shorts dọc 9:16 từ thành phẩm dài, đăng riêng lên YouTube (server từ 28/11/2026) */
   shorts?: boolean;
   shorts_giay?: number;
+  /** Facebook chỉ đăng N phút đầu (cắt ở chỗ lặng), video dài chỉ lên YouTube, bài Facebook được bình luận link YouTube dưới tên Page */
+  fb_ngan?: boolean;
+  fb_ngan_phut?: number;
+  /** mẫu bình luận, mỗi mẫu phải có {link} */
+  fb_binh_luan?: string[];
+  fb_binh_luan_cho?: number;
   cover_ai: boolean;
   cover_style: "nhan_vat" | null;
 }
@@ -200,6 +206,10 @@ export function tuyChonMoi(loai: "dub" | "original"): Options {
     new_cover: false,
     shorts: false,
     shorts_giay: 50,
+    fb_ngan: false,
+    fb_ngan_phut: 15,
+    fb_binh_luan: ["Xem full ở YouTube nè các đồng đạo: {link}"],
+    fb_binh_luan_cho: 15,
     cover_ai: false,
     cover_style: null,
   };

@@ -2,9 +2,9 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { CircleStop, ExternalLink, LogIn, Plus, RefreshCw, Send, ShieldAlert, Trash2, UploadCloud } from "lucide-react";
+import { CircleStop, ExternalLink, LogIn, MessageSquare, Plus, RefreshCw, Send, ShieldAlert, Trash2, UploadCloud } from "lucide-react";
 import { del, enc, post } from "@/lib/api";
-import { useDang, useTang } from "@/api/queries";
+import { useBinhLuanFb, useDang, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { NoiDang, ViecDang, ViecLich } from "@/api/types";
 import { cn } from "@/lib/cn";
@@ -51,6 +51,100 @@ function AnhBiaGanNhat({ n }: { n: NoiDang }) {
     <div className={cn("truncate text-[11.5px]", tone)} title={`Lần đăng gần nhất ${ngayGio(ab.luc)}`}>
       {chu} · {tuongDoi(ab.luc)}
     </div>
+  );
+}
+
+const TT_BL: Record<string, { nhan: string; tone: Tone }> = {
+  cho: { nhan: "Chờ", tone: "idle" },
+  da_bam: { nhan: "Cần xác nhận", tone: "warn" },
+  xong: { nhan: "Đã bình luận", tone: "ok" },
+  loi: { nhan: "Không được", tone: "err" },
+  bo_qua: { nhan: "Bỏ qua", tone: "idle" },
+};
+
+/** Bình luận link YouTube vào bài Facebook (Page) của bản rút gọn (28/11/2026): luồng nền 5 phút một lần, chỉ bài của quy trình bật "Facebook chỉ đăng bản rút gọn". */
+function BinhLuanFbThe() {
+  const q = useBinhLuanFb();
+  const tt = useThaoTac();
+  const d = q.data;
+  if (q.isError) return null;
+  return (
+    <Card>
+      <CardHeader
+        icon={<MessageSquare className="size-4" />}
+        title="Bình luận link YouTube trên Facebook"
+        sub={d ? (d.bat ? `Bản rút gọn đã lên Facebook được bình luận dưới tên Page, ${Math.round(d.nhip / 60)} phút quét một lần` : "Luồng nền đang tắt (BINH_LUAN_FB=0)") : undefined}
+        actions={
+          d ? (
+            <Button size="xs" variant="subtle" loading={d.dang_chay} onClick={() => tt.binhLuanFbChay()} title="Quét ngay các bài đã tới hạn">
+              {d.dang_chay ? "Đang chạy..." : "Chạy ngay"}
+            </Button>
+          ) : null
+        }
+      />
+      {d?.lech_tu_cach && (
+        <div className="space-y-1.5 border-b border-line bg-err/10 px-4 py-2.5 text-[12px]">
+          <div className="font-medium text-err">
+            Phiên Facebook có thể vẫn ở tư cách «{d.lech_tu_cach.dang}»: đang chặn đăng lên tài khoản cá nhân «{d.lech_tu_cach.can}».
+          </div>
+          <div className="flex gap-2">
+            <Button size="xs" variant="primary" onClick={() => tt.tuCachFbChuyenVe()}>
+              Tự chuyển về
+            </Button>
+            <Button size="xs" variant="subtle" onClick={() => tt.tuCachFbDaSua()}>
+              Tôi đã chuyển về
+            </Button>
+          </div>
+        </div>
+      )}
+      {q.isPending ? (
+        <SkeletonRows n={2} />
+      ) : !d?.bai.length ? (
+        <Empty title="Chưa có bài nào">Bật "Facebook chỉ đăng bản rút gọn, bình luận link YouTube" trong quy trình; bài sẽ hiện ở đây khi bản rút gọn đã lên Facebook.</Empty>
+      ) : (
+        <ul className="divide-y divide-line">
+          {d.bai.slice(0, 12).map((b) => {
+            const s = TT_BL[b.trang_thai] ?? { nhan: b.trang_thai, tone: "idle" as Tone };
+            return (
+              <li key={b.ma} className="grid grid-cols-[110px_minmax(0,1fr)_auto] items-start gap-3 px-4 py-2.5">
+                <Badge tone={s.tone} dot>
+                  {s.nhan}
+                </Badge>
+                <div className="min-w-0">
+                  <div className="truncate text-[13px] font-medium" title={b.tieu_de}>
+                    {b.tieu_de || b.ma}
+                  </div>
+                  <p className={cn("truncate text-[11.5px]", b.loi && b.trang_thai !== "xong" ? "text-warn" : "text-subtle")} title={b.loi ?? b.noi_dung}>
+                    {b.trang_thai === "xong" ? (b.da_co ? "Đã có bình luận từ trước" : b.noi_dung) : (b.loi ?? "Chờ tới hạn")}
+                    {b.lan_thu ? ` · ${b.lan_thu} lần thử` : ""}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="so text-[11.5px] text-subtle" title={ngayGio(b.xong_luc ?? b.lan_cuoi ?? b.thay_luc)}>
+                    {tuongDoi(b.xong_luc ?? b.lan_cuoi ?? b.thay_luc)}
+                  </span>
+                  {b.trang_thai === "da_bam" && (
+                    <>
+                      <Button size="xs" variant="subtle" onClick={() => tt.binhLuanFbDatLai(b.ma, true)} title="Đã xem trên Facebook: bình luận đã có">
+                        Đã có
+                      </Button>
+                      <Button size="xs" variant="subtle" onClick={() => tt.binhLuanFbDatLai(b.ma, false)} title="Chưa có bình luận: thử lại ở lượt tới">
+                        Chưa có
+                      </Button>
+                    </>
+                  )}
+                  {b.trang_thai === "loi" && (
+                    <Button size="xs" variant="subtle" onClick={() => tt.binhLuanFbDatLai(b.ma, false)}>
+                      Thử lại
+                    </Button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
   );
 }
 
@@ -250,6 +344,7 @@ export function Dang() {
               </ul>
             )}
           </Card>
+          <BinhLuanFbThe />
         </div>
         <Card>
           <CardHeader title="Nơi đăng đã lưu" sub={d?.trinh_duyet ? "Đăng qua trình duyệt thật (hồ sơ riêng)" : "Chưa có trình duyệt Edge / Chrome"} />

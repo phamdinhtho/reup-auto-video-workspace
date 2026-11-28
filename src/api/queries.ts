@@ -3,29 +3,7 @@
 // và ô người dùng đang gõ (state cục bộ) không bị mất như kiểu "xoá rồi dựng lại cả khung" của giao diện cũ.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { enc, get } from "@/lib/api";
-import type {
-  BanTin,
-  ChuYPhanHoi,
-  Csdl,
-  DangPhanHoi,
-  DieuPhoi,
-  HoatDong,
-  KenhDaLuu,
-  KetQuaChiTiet,
-  KetQuaDong,
-  KiemBaiDang,
-  LanChay,
-  LuotXem,
-  QuanTri,
-  SuKienLoi,
-  TabKho,
-  TacVuLuuKho,
-  Tang,
-  TangTongQuan,
-  ThongBaoWindows,
-  TrangKho,
-  TrinhDuyet,
-} from "./types";
+import type { BanTin, BinhLuanFb, ChuYPhanHoi, Csdl, DangPhanHoi, DieuPhoi, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, QuanTri, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrinhDuyet } from "./types";
 
 export const khoa = {
   quanTri: (n: number) => ["quan-tri", n] as const,
@@ -49,6 +27,7 @@ export const khoa = {
   thongBao: ["thong-bao"] as const,
   banTin: ["ban-tin"] as const,
   luotXem: ["luot-xem"] as const,
+  binhLuanFb: ["binh-luan-fb"] as const,
 };
 
 /** Tác vụ lưu vào Kho gần đây (tải tay, dán link, quét kênh, các phần của video nhiều phần): hỏi dày khi còn tác vụ đang chạy. */
@@ -169,6 +148,15 @@ export const useBanTin = () =>
   useQuery({ queryKey: khoa.banTin, queryFn: ({ signal }) => get<BanTin>("/api/ban-tin", signal), refetchInterval: 5 * 60_000, retry: false });
 
 /** Lượt xem sau khi đăng theo quy trình; đang đo thì hỏi dày để thấy kết quả ngay khi xong. */
+/** Bình luận link YouTube vào bài Facebook của bản rút gọn (28/11/2026): luồng nền 5 phút một lần. */
+export const useBinhLuanFb = () =>
+  useQuery({
+    queryKey: khoa.binhLuanFb,
+    queryFn: ({ signal }) => get<BinhLuanFb>("/api/binh-luan-fb", signal),
+    refetchInterval: (q) => (q.state.data?.dang_chay ? 5_000 : 60_000),
+    retry: false,
+  });
+
 export const useLuotXem = () =>
   useQuery({
     queryKey: khoa.luotXem,

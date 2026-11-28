@@ -398,6 +398,8 @@ export interface MucKho {
   product: string | null;
   /** bản Shorts cắt từ thành phẩm dài, đăng riêng lên YouTube (server từ 28/11/2026) */
   shorts?: boolean;
+  /** loại thành phẩm phụ: shorts (YouTube) | fb_ngan (N phút đầu cho Facebook) */
+  phu?: "shorts" | "fb_ngan" | null;
   source_id?: string | null;
   completed: boolean;
   completed_at: string | null;
@@ -633,6 +635,31 @@ export interface HieuSuatYoutube {
   shorts: number | null;
   tim_kiem?: number | null;
   de_xuat?: number | null;
+}
+/** GET /api/binh-luan-fb: bình luận link YouTube vào bài Facebook (Page) của bản rút gọn (server từ 28/11/2026) */
+export interface BinhLuanFb {
+  bai: {
+    ma: string;
+    tieu_de?: string;
+    /** cho: chờ tới hạn / thử lại; da_bam: đã bấm Đăng mà chưa thấy bình luận (người dùng xác nhận); xong; loi: quá 4 giờ; bo_qua: không phải Page */
+    trang_thai: "cho" | "da_bam" | "xong" | "loi" | "bo_qua" | string;
+    thay_luc?: number;
+    lan_thu?: number;
+    lan_cuoi?: number | null;
+    loi?: string | null;
+    noi_dung?: string;
+    link_yt?: string;
+    ma_bai?: string | null;
+    xong_luc?: number;
+    da_co?: boolean;
+  }[];
+  /** phiên Facebook có thể kẹt ở tư cách Page (chặn đăng lên tài khoản cá nhân) */
+  lech_tu_cach: { luc: number; can: string; dang: string; url?: string } | null;
+  ten_ca_nhan: string | null;
+  bat: boolean;
+  nhip: number;
+  dang_chay: boolean;
+  bat_dau: number | null;
 }
 /** GET /api/ban-tin */
 export interface BanTin {

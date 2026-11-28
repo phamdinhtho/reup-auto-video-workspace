@@ -179,3 +179,7 @@ Kế hoạch tăng độ phủ YouTube (người dùng: "làm 1 → 2 → 3 → 
 
 Mục 6 của kế hoạch tăng độ phủ YouTube. Form quy trình (khối Thành phẩm): công tắc "Cắt thêm bản Shorts để đăng YouTube" (`shorts`) và ô độ dài 15–60 giây (`shorts_giay`, mặc định 50), cả hai là trường tuỳ chọn ở `TuyChonQt` vì quy trình cũ chưa có. Kho: thẻ thành phẩm có huy hiệu "Shorts" khi `MucKho.shorts` (server: `kho.la_shorts`).
 - **How to apply:** bản Shorts là thành phẩm PHỤ của cùng video gốc (cùng `source_id`), đăng riêng lên YouTube sau video dài; đừng gộp nó với thành phẩm chính khi đếm "thành phẩm chờ đăng" mà không xem cờ `shorts`.
+
+## Facebook chỉ đăng bản rút gọn + bình luận link YouTube (28/11/2026)
+
+Form quy trình (khối Thành phẩm): "Facebook chỉ đăng bản rút gọn, bình luận link YouTube" (`fb_ngan`), số phút (`fb_ngan_phut`), số phút chờ trước khi bình luận (`fb_binh_luan_cho`), mẫu bình luận mỗi dòng một mẫu (`fb_binh_luan`, phải có `{link}`; tách dòng bằng `XUONG_DONG` vì chuỗi "\n" từng bị công cụ ghi thành xuống dòng thật làm hỏng JSX). Kho: huy hiệu "Bản Facebook" khi `MucKho.phu === "fb_ngan"`. Trang Đăng & nơi đăng: thẻ `BinhLuanFbThe` (`useBinhLuanFb`, `GET /api/binh-luan-fb`): trạng thái từng bài, "Đã có" / "Chưa có" cho bài đã bấm Đăng mà chưa thấy bình luận, khối đỏ "Tự chuyển về" / "Tôi đã chuyển về" khi phiên Facebook kẹt ở tư cách Page.
