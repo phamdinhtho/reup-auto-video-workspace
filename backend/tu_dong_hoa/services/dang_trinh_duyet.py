@@ -2554,6 +2554,16 @@ def _ghi_dang_do(ma_muc: str, nen_tang: str, **cap_nhat) -> None:
         lib.set_publish(ma_muc, {**cu, "dang_do": do})
 
 
+def _ghi_dang_do_khong_khoa(ma_muc: str, nen_tang: str, **cap_nhat) -> None:
+    """Như `_ghi_dang_do` nhưng cho người gọi ĐANG giữ `_dau_lock` (thuc_day)."""
+    cu = (lib.get_item(ma_muc) or {}).get("publish")
+    if not isinstance(cu, dict) or cu.get("via") != "browser":
+        return
+    do = {k: dict(v) for k, v in (cu.get("dang_do") or {}).items()}
+    do[nen_tang] = {**do.get(nen_tang, {}), **cap_nhat}
+    lib.set_publish(ma_muc, {**cu, "dang_do": do})
+
+
 def loi_an_toan(pub: dict | None) -> bool:
     """Dấu đăng bằng trình duyệt đang lỗi nhưng CHẮC CHẮN chưa có bài ở mọi nơi còn thiếu (bộ đăng chưa bấm nút Đăng cuối) và còn lượt thử:
     đăng lại tự động không thể đăng trùng. Nơi chưa có ghi nhận tiến độ (dấu cũ) hoặc đã bấm Đăng thì KHÔNG an toàn: bộ đăng có lúc báo lỗi
@@ -2949,6 +2959,9 @@ def dung_viec(viec_id: str) -> dict:
     return dict(v)
 
 
+LOI_MAT_TRUOC_BAM = "Việc đăng bị mất giữa chừng (AutoReup khởi động lại hoặc việc bị dừng) trước khi bấm Đăng, nên chưa có bài."
+
+
 def thuc_day() -> list:
     """Quét thành phẩm đăng bằng trình duyệt còn dấu "đang đăng" (sent/partial) mà KHÔNG còn việc nào chạy: việc đã mất khi AutoReup khởi động
     lại (hàng đợi chỉ nằm trong bộ nhớ). Mỗi nền tảng còn thiếu được ghi lỗi rõ ràng thay vì treo mãi ở "đang đăng":
@@ -2969,8 +2982,12 @@ def thuc_day() -> list:
                 if ((cu.get("dang_do") or {}).get(nt) or {}).get("da_bam"):
                     loi = f"AutoReup bị dừng sau khi đã bấm Đăng nên chưa chắc bài đã lên: kiểm tra trên {ten}, lên rồi thì bấm Đã lên rồi, chưa thì bấm Đăng lại."
                 else:
-                    loi = "Việc đăng bị mất giữa chừng (AutoReup khởi động lại hoặc việc bị dừng) trước khi bấm Đăng, nên chưa có bài."
+                    loi = LOI_MAT_TRUOC_BAM
                 _ghi_dau(muc["id"], targets, cu.get("page") or "", nt, loi=loi)
+                if loi == LOI_MAT_TRUOC_BAM and (cu.get("dang_do") or {}) and nt not in (cu.get("dang_do") or {}):
+                    # dấu CÓ theo dõi tiến độ (nền tảng khác đã được ghi) mà nền tảng này chưa có ghi nhận: việc của nó chưa từng bắt đầu (bộ đăng ghi ngay khi bắt
+                    # đầu), chắc chắn chưa có bài: ghi "chưa bấm Đăng" để `loi_an_toan` cho tự đăng lại (28/11/2026). Dấu cũ KHÔNG có tiến độ nào thì vẫn không.
+                    _ghi_dang_do_khong_khoa(muc["id"], nt, da_bam=False)
                 loi_cuoi = f"{ten}: {loi}"
             if loi_cuoi:
                 xong.append(muc["id"])
@@ -2979,6 +2996,18 @@ def thuc_day() -> list:
                         khi_mo_coi(muc["id"], loi_cuoi)
                     except Exception:
                         pass
+    # Dấu lỗi CŨ của đúng loại này (trước 28/11/2026 chưa ghi tiến độ cho nền tảng chưa kịp bắt đầu nên quy trình không tự đăng lại): bù tiến độ một lần
+    with _dau_lock:
+        for muc in lib.list_items():
+            cu = muc.get("publish")
+            if not (isinstance(cu, dict) and cu.get("via") == "browser" and cu.get("status") == "error" and not muc.get("completed")
+                    and LOI_MAT_TRUOC_BAM in str(cu.get("error") or "")):
+                continue
+            if not (cu.get("dang_do") or {}):                    # dấu cũ không theo dõi tiến độ: không biết đã bấm Đăng chưa, giữ nguyên (không tự đăng lại)
+                continue
+            for nt in [t for t in cu.get("targets") or [] if t not in (cu.get("dang") or {}) and t not in (cu.get("dang_do") or {}) and t in NEN_TANG]:
+                if f"{NEN_TANG[nt]['ten']}: {LOI_MAT_TRUOC_BAM}" in str(cu.get("error") or ""):
+                    _ghi_dang_do_khong_khoa(muc["id"], nt, da_bam=False)
     return xong
 
 

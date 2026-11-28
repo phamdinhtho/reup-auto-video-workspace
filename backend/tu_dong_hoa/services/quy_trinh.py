@@ -55,7 +55,8 @@ MAX_WORKFLOWS = 20
 MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo lịch thử lại tới số lần này rồi để người dùng xem
 BU_BUOC_TOI_DA = 2                    # số lần quy trình TỰ bù MỘT công đoạn còn thiếu của thành phẩm đã có; hết lượt thì để người xử lý (mục "Cần chú ý")
 BUOC_CUOI_BU_TAI_CHO = ("cover", "newcover", "shorts", "fbngan")
-BUOC_PHU = ("shorts", "fbngan")            # công đoạn tạo THÀNH PHẨM PHỤ: cắt được cả khi thành phẩm chính đã đăng (không thay thành phẩm chính)   # công đoạn cuối, độc lập với phần còn lại: bù ngay tại chỗ được, không phải làm lại video
+BUOC_PHU = ("shorts", "fbngan")            # công đoạn tạo THÀNH PHẨM PHỤ: cắt được cả khi thành phẩm chính đã đăng (không thay thành phẩm chính)
+BU_PHU_MOI_LAN = 3                          # số video chỉ còn thiếu thành phẩm phụ được cắt bù mỗi lần chạy, NGOÀI giới hạn `limit` (cắt vài phút, không dựng lại)   # công đoạn cuối, độc lập với phần còn lại: bù ngay tại chỗ được, không phải làm lại video
 NEXT_PREVIEW = 50
 PICK_MAX = 50                         # số video chờ xử lý tối đa liệt kê để người dùng chọn chạy riêng (khớp ChayQuyTrinh.item_ids)
 HISTORY_MAX = 10
@@ -348,6 +349,22 @@ def _da_len_facebook(products: list) -> bool:
     """Một thành phẩm chính của video đã có bài Facebook (dấu `publish.dang.facebook`): khi đó KHÔNG cắt bản rút gọn cho Facebook (sẽ đăng trùng), kể cả khi
     quy trình mới bật `fb_ngan` sau này."""
     return any("facebook" in (((p.get("publish") or {}).get("dang") or {}) if isinstance(p.get("publish"), dict) else {}) for p in products if not lib.kieu_phu(p))
+
+
+def _chi_bu_phu(item: dict, products: list, opts: WorkflowOptions) -> bool:
+    """Việc làm nốt của video này CHỈ là cắt bù thành phẩm phụ (Shorts, bản Facebook): nhẹ, không dựng lại, nên không tính vào giới hạn của lần chạy."""
+    try:
+        if _ke_hoach_lam_not(item, products, opts) != "bu_bia":
+            return False
+        thieu = _buoc_thieu(item, opts)
+    except Exception:
+        return False
+    return bool(thieu) and (not _thanh_pham_chua_dang(products) or all(k in BUOC_PHU for k in thieu))
+
+
+def _da_dang_dau_do(products: list) -> int:
+    """0 = chưa thành phẩm chính nào có bài ở đâu (sắp được đăng: cắt thành phẩm phụ trước), 1 = đã có bài."""
+    return 1 if any((((p.get("publish") or {}).get("dang") or {}) if isinstance(p.get("publish"), dict) else {}) for p in products if not lib.kieu_phu(p)) else 0
 
 
 def _la_lam_lai(item: dict, pm: dict) -> bool:
@@ -2638,8 +2655,14 @@ def _run(wf: dict, run: dict) -> None:
                         run["note"] = f"Đã đặt lại {len(da_dat)} video có thành phẩm chưa đăng mà thiếu công đoạn, sẽ làm lại từ công đoạn thiếu."
                 except Exception as e:                           # chỉ là bù thêm: lỗi không được chặn việc xử lý video bình thường
                     run["note"] = f"Không kiểm được công đoạn thiếu của thành phẩm: {_error_text(e)[:100]}"
-            finishing = [] if run["cancel"] else _can_lam_not(sources, profiles, opts, wf["id"])[:limit]
-            todo = [] if run["cancel"] else _uu_tien_lam_lai(_eligible_items(sources, profiles, wf["id"]))[: max(0, limit - len(finishing))]
+            tat_ca = [] if run["cancel"] else _can_lam_not(sources, profiles, opts, wf["id"])
+            pm_lam_not = _product_map()
+            phu = sorted((i for i in tat_ca if _chi_bu_phu(i, pm_lam_not.get(i["id"]) or [], opts)),
+                         key=lambda i: _da_dang_dau_do(pm_lam_not.get(i["id"]) or []))[:BU_PHU_MOI_LAN]   # video chưa đăng ở đâu trước (sắp đến lượt đăng)
+            ma_phu = {i["id"] for i in phu}
+            khac = [i for i in tat_ca if i["id"] not in ma_phu and not _chi_bu_phu(i, pm_lam_not.get(i["id"]) or [], opts)][:limit]
+            finishing = phu + khac
+            todo = [] if run["cancel"] else _uu_tien_lam_lai(_eligible_items(sources, profiles, wf["id"]))[: max(0, limit - len(khac))]
             if run["trigger"] == "auto" and todo:
                 todo = _cat_theo_gioi_han_kho(todo, run, wf["id"])
         run["items"] = [{"id": i["id"], "title": i.get("title") or "", "platform": i.get("platform") or "", "status": "queued",

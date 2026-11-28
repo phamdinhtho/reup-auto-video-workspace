@@ -2596,3 +2596,31 @@ class StudioBoQuaMucTrinhDuyetTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThucDayChuaBatDauTest(unittest.TestCase):
+    """Việc đăng mất khi khởi động lại mà một nền tảng CHƯA KỊP BẮT ĐẦU (28/11/2026, lỗi thật: Phần 2 - Toàn Dân Đối Đầu, YouTube có tiến độ, Facebook chưa):
+    chắc chắn chưa có bài nên phải được tự đăng lại; trước đó `loi_an_toan` từ chối vì Facebook không có ghi nhận tiến độ."""
+    def setUp(self):
+        self.items = {}
+        for p in (mock.patch.object(dang.lib, "list_items", side_effect=lambda: list(self.items.values())),
+                  mock.patch.object(dang.lib, "get_item", side_effect=lambda i: self.items.get(i)),
+                  mock.patch.object(dang.lib, "set_publish", side_effect=lambda i, d: self.items[i].__setitem__("publish", d)),
+                  mock.patch.object(dang, "dang_cho_muc", return_value=False)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_nen_tang_chua_bat_dau_thi_cho_tu_dang_lai(self):
+        self.items["m1"] = {"id": "m1", "publish": {"status": "sent", "via": "browser", "targets": ["youtube", "facebook"], "dang": {}, "page": "p",
+                                                    "dang_do": {"youtube": {"dich": "p", "da_bam": False, "thu": 1}}}}
+        dang.thuc_day()
+        pub = self.items["m1"]["publish"]
+        self.assertEqual(pub["dang_do"]["facebook"]["da_bam"], False)
+        self.assertTrue(dang.loi_an_toan(pub))
+
+    def test_dau_loi_cu_cung_loai_duoc_bu_tien_do(self):
+        self.items["m1"] = {"id": "m1", "publish": {"status": "error", "via": "browser", "targets": ["youtube", "facebook"], "dang": {}, "page": "p",
+                                                    "error": f"Facebook: {dang.LOI_MAT_TRUOC_BAM}", "dang_do": {"youtube": {"dich": "p", "da_bam": False, "thu": 1}}}}
+        self.assertFalse(dang.loi_an_toan(self.items["m1"]["publish"]))
+        dang.thuc_day()
+        self.assertTrue(dang.loi_an_toan(self.items["m1"]["publish"]))

@@ -257,3 +257,19 @@ class BuPhuKhiDaDangTest(unittest.TestCase):
             self.assertFalse(tang_studio.cho_ban_facebook(tp("dai", duration=600.0)))
         with mock.patch.object(dang, "danh_sach_dich", return_value=dich), mock.patch.object(quy_trinh, "lookup", return_value={"options": {}}):
             self.assertFalse(tang_studio.cho_ban_facebook(dai))
+
+
+class BuPhuNgoaiGioiHanTest(unittest.TestCase):
+    def test_chi_bu_phu_va_thu_tu(self):
+        opts = WorkflowOptions(langs=["vi"], fb_ngan=True, shorts=True)
+        da_dang = tp("a", publish={"dang": {"youtube": {"link": "x"}}})
+        chua_dang = tp("b")
+        loi_chua_len = tp("c", publish={"status": "error", "dang": {}})
+        with mock.patch.object(lib, "public_item", side_effect=lambda p: {"missing": False}):
+            with mock.patch.object(quy_trinh, "_buoc_thieu", return_value=["shorts", "fbngan"]):
+                self.assertTrue(quy_trinh._chi_bu_phu({"id": "g"}, [da_dang], opts))
+                self.assertTrue(quy_trinh._chi_bu_phu({"id": "g"}, [chua_dang], opts))
+            with mock.patch.object(quy_trinh, "_buoc_thieu", return_value=["newcover", "fbngan"]):
+                self.assertFalse(quy_trinh._chi_bu_phu({"id": "g"}, [chua_dang], opts), "còn ảnh bìa: là làm nốt thường, tính giới hạn")
+        self.assertEqual((quy_trinh._da_dang_dau_do([da_dang]), quy_trinh._da_dang_dau_do([loi_chua_len])), (1, 0),
+                         "video chưa lên nơi nào (kể cả dấu lỗi) được cắt trước")
