@@ -235,5 +235,11 @@ export function useThaoTac() {
   /** Tạo bản tin ngay (từ bản tin trước tới giờ); bản tin sáng hôm sau tính từ lúc này. */
   const taoBanTinNgay = useCallback(() => chay(() => post("/api/ban-tin/tao"), "Đã tạo bản tin", ["ban-tin"]), [chay]);
 
-  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, lamMoi, chay };
+  /** Đo lượt xem ngay (luồng nền ở server, chỉ ĐỌC trên YouTube / TikTok Studio / Business Suite). */
+  const capNhatLuotXem = useCallback(
+    () => chay(() => post("/api/luot-xem/cap-nhat"), "Đang đo lượt xem: YouTube, TikTok Studio, Business Suite (chỉ đọc)", ["luot-xem"]),
+    [chay],
+  );
+
+  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, lamMoi, chay };
 }

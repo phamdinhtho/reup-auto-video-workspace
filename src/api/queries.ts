@@ -15,6 +15,7 @@ import type {
   KetQuaDong,
   KiemBaiDang,
   LanChay,
+  LuotXem,
   QuanTri,
   SuKienLoi,
   TabKho,
@@ -47,6 +48,7 @@ export const khoa = {
   luuGanDay: ["luu-gan-day"] as const,
   thongBao: ["thong-bao"] as const,
   banTin: ["ban-tin"] as const,
+  luotXem: ["luot-xem"] as const,
 };
 
 /** Tác vụ lưu vào Kho gần đây (tải tay, dán link, quét kênh, các phần của video nhiều phần): hỏi dày khi còn tác vụ đang chạy. */
@@ -165,6 +167,15 @@ export const useThongBao = () =>
 /** Bản tin buổi sáng gần nhất và cài đặt (giờ tạo, bật / tắt). */
 export const useBanTin = () =>
   useQuery({ queryKey: khoa.banTin, queryFn: ({ signal }) => get<BanTin>("/api/ban-tin", signal), refetchInterval: 5 * 60_000, retry: false });
+
+/** Lượt xem sau khi đăng theo quy trình; đang đo thì hỏi dày để thấy kết quả ngay khi xong. */
+export const useLuotXem = () =>
+  useQuery({
+    queryKey: khoa.luotXem,
+    queryFn: ({ signal }) => get<LuotXem>("/api/luot-xem", signal),
+    refetchInterval: (q) => (q.state.data?.dang_chay ? 5_000 : 5 * 60_000),
+    retry: false,
+  });
 
 export const useNhatKyLoi = () =>
   useQuery({

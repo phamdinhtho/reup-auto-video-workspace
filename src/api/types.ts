@@ -538,6 +538,41 @@ export interface BanTinNoiDung {
   can_chu_y: { loi: number; canh_bao: number; tieu_de: string[] };
   tom_tat: string;
   thong_bao?: { ok: boolean; loi: string };
+  /** lượt xem (server từ 28/11/2026): chỉ có khi sáng đó đã đo lượt xem */
+  luot_xem?: { luc: number; xem: number; tang_24h: number; so_bai: number; quy_trinh: { ten: string; xem: number; tang_24h: number; so_bai: number }[] } | null;
+}
+/** Lượt xem của MỘT quy trình (GET /api/luot-xem, 28/11/2026) */
+export interface LuotXemQuyTrinh {
+  ten: string;
+  so_bai: number;
+  xem: number;
+  tang_24h: number;
+  tb: number;
+  nen_tang: Record<string, number>;
+  top: { id: string; title: string; nen_tang: string; xem: number }[];
+}
+/** GET /api/luot-xem: sổ bài đã đăng + lượt xem đo mỗi ngày (chỉ đọc trên nền tảng) */
+export interface LuotXem {
+  quy_trinh: LuotXemQuyTrinh[];
+  so_bai: number;
+  so_luc: number | null;
+  lan_cuoi: {
+    luc: number;
+    do: number;
+    loi: number;
+    giay: number;
+    nen_tang_loi: Record<string, string>;
+    chan_doan: Record<string, unknown>;
+    /** tên cột Facebook đã đọc ("Lượt xem", hoặc "Số người tiếp cận" khi không có cột lượt xem) */
+    cot_dung?: Record<string, string>;
+  } | null;
+  /** bài / nền tảng lần đo gần nhất không đo được (bài chưa có số liệu, không thấy bài...) */
+  loi_ds?: { id: string; title: string; quy_trinh: string; nen_tang: string; loi: string }[];
+  ke_tiep: number;
+  gio: string;
+  giu_ngay: number;
+  dang_chay: boolean;
+  bat_dau: number | null;
 }
 /** GET /api/ban-tin */
 export interface BanTin {

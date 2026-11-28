@@ -62,7 +62,8 @@ const coKhauChay = (q: QuyTrinhLon) => q.khau.some((k) => khauDangChay(k, q));
 function OKhau({ k, chay }: { k: Khau; chay: boolean }) {
   const tone = chay ? "run" : toneKhau(k.trang_thai);
   return (
-    <div className={cn("min-w-0 border-l-2 pl-3", TONE_BORDER_L[tone], chay && "-my-1.5 rounded-r-md bg-run/8 py-1.5 pr-2")}>
+    // Nền surface-2 (không tô màu run): huy hiệu "đang chạy" đã có nền run riêng, chồng thêm nền run làm chữ dưới ngưỡng tương phản (đo 28/11/2026: 4,25:1)
+    <div className={cn("min-w-0 border-l-2 pl-3", TONE_BORDER_L[tone], chay && "-my-1.5 rounded-r-md bg-surface-2 py-1.5 pr-2")}>
       <div className="mb-1 flex items-center gap-1.5">
         <Badge tone={tone} dot spin={chay} className={cn(chay && "font-semibold")}>
           {chay ? NHAN_CHAY[k.ma] : NHAN_KHAU[k.trang_thai]}

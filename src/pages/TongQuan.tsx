@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Eye,
   Film,
   Gauge,
   HardDrive,
@@ -20,7 +21,7 @@ import {
   TriangleAlert,
   Workflow,
 } from "lucide-react";
-import { useBanTin, useChuY, useDang, useDieuPhoi, useHoatDong, useQuanTri, useTang } from "@/api/queries";
+import { useBanTin, useChuY, useDang, useDieuPhoi, useHoatDong, useLuotXem, useQuanTri, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import { NHAN_TANG } from "@/api/viec";
 import type { ChuY, CongDoan } from "@/api/types";
@@ -416,6 +417,105 @@ function HieuQuaCongDoan({ soNgay }: { soNgay: number }) {
   );
 }
 
+const TEN_NT: Record<string, string> = { youtube: "YouTube", tiktok: "TikTok", facebook: "Facebook" };
+
+/** Lượt xem sau khi đăng theo quy trình (28/11/2026): sổ bài đã đăng 30 ngày, đo mỗi sáng (chỉ đọc trên nền tảng). */
+function LuotXemQuyTrinh() {
+  const lx = useLuotXem();
+  const tt = useThaoTac();
+  const d = lx.data;
+  const loiNt = Object.entries(d?.lan_cuoi?.nen_tang_loi ?? {});
+  const loiBai = d?.loi_ds ?? [];
+  const cotFb = d?.lan_cuoi?.cot_dung?.facebook;
+  return (
+    <Card>
+      <CardHeader
+        icon={<Eye className="size-4" />}
+        title="Lượt xem theo quy trình"
+        sub={
+          d
+            ? `${so(d.so_bai)} bài đăng trong ${d.giu_ngay} ngày, đo mỗi ngày ${d.gio} (chỉ đọc)` +
+              (d.lan_cuoi ? ` · lần đo ${gio(d.lan_cuoi.luc)}` : ` · lần đo đầu ${gio(d.ke_tiep)}`)
+            : undefined
+        }
+        actions={
+          d ? (
+            <Button size="xs" variant="subtle" loading={d.dang_chay} onClick={() => tt.capNhatLuotXem()} title="Đo ngay: mở YouTube, TikTok Studio, Business Suite để ĐỌC số lượt xem, không bấm gì">
+              {d.dang_chay ? "Đang đo..." : "Cập nhật"}
+            </Button>
+          ) : null
+        }
+      />
+      {lx.isPending ? (
+        <SkeletonRows n={3} />
+      ) : lx.isError ? (
+        <p className="px-4 py-3 text-[12px] text-muted">Server chưa có tính năng này (cần khởi động lại AutoReup bản mới).</p>
+      ) : !d?.so_bai ? (
+        <Empty title="Chưa có bài nào trong sổ">Sổ ghi các thành phẩm đã đăng từ 28/11/2026; bài đã dọn trước đó không còn dữ liệu để theo dõi.</Empty>
+      ) : !d.quy_trinh.length ? (
+        <Empty title="Chưa đo lượt xem">Lần đo tới {gio(d.ke_tiep)}, hoặc bấm Cập nhật.</Empty>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="border-b border-line text-left">
+                {["Quy trình", "Bài", "Lượt xem", "+24 giờ", "TB / bài", "Theo nền tảng", "Bài nhiều lượt xem nhất"].map((h, i) => (
+                  <th key={h} className={cn("nhan-nho px-3 py-2 font-semibold whitespace-nowrap first:pl-4 last:pr-4", i > 0 && i < 5 && "text-right")}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {d.quy_trinh.map((g) => (
+                <tr key={g.ten} className="hover:bg-surface-2/60">
+                  <td className="max-w-[220px] truncate px-4 py-2.5 text-fg" title={g.ten}>
+                    {g.ten}
+                  </td>
+                  <td className="so px-3 py-2.5 text-right text-muted">{so(g.so_bai)}</td>
+                  <td className="so px-3 py-2.5 text-right font-semibold">{so(g.xem)}</td>
+                  <td className={cn("so px-3 py-2.5 text-right", g.tang_24h ? "text-ok" : "text-subtle")}>{g.tang_24h ? `+${so(g.tang_24h)}` : "0"}</td>
+                  <td className="so px-3 py-2.5 text-right text-muted">{so(g.tb)}</td>
+                  <td className="px-3 py-2.5 whitespace-nowrap text-muted">
+                    {Object.entries(g.nen_tang)
+                      .map(([nt, n]) => `${TEN_NT[nt] ?? nt} ${so(n)}`)
+                      .join(" · ")}
+                  </td>
+                  <td className="max-w-[260px] truncate px-3 py-2.5 pr-4" title={g.top[0]?.title}>
+                    {g.top[0] ? (
+                      <>
+                        <span className="so text-muted">{so(g.top[0].xem)}</span> {g.top[0].title}
+                      </>
+                    ) : (
+                      "–"
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {(loiNt.length > 0 || loiBai.length > 0 || (cotFb && cotFb !== "Lượt xem")) && (
+        <div className="space-y-0.5 border-t border-line px-4 py-2 text-[11.5px]">
+          {loiNt.map(([nt, loi]) => (
+            <div key={nt} className="truncate text-warn" title={loi}>
+              Không đo được {TEN_NT[nt] ?? nt}: {loi}
+            </div>
+          ))}
+          {loiBai.length > 0 && (
+            <div className="truncate text-muted" title={loiBai.map((x) => `${x.nen_tang} · ${x.title}: ${x.loi}`).join("\n")}>
+              {loiBai.length} bài chưa có số: {loiBai[0].nen_tang} · {rutGon(loiBai[0].title, 40)} ({loiBai[0].loi})
+              {loiBai.length > 1 ? ` và ${loiBai.length - 1} bài khác` : ""}
+            </div>
+          )}
+          {cotFb && cotFb !== "Lượt xem" && <div className="text-muted">Facebook không có cột lượt xem: số Facebook là «{cotFb}».</div>}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 /** Bản tin buổi sáng (28/11/2026): những gì dây chuyền làm được từ bản tin trước; cài giờ / bật tắt ở trang AI & hệ thống. */
 function BanTinSang() {
   const bt = useBanTin();
@@ -459,6 +559,15 @@ function BanTinSang() {
             {o("Sẵn sàng đăng", g.tong_cho_dang)}
             {o("Cần chú ý", g.can_chu_y.loi + g.can_chu_y.canh_bao, g.can_chu_y.loi ? "text-err" : g.can_chu_y.canh_bao ? "text-warn" : undefined)}
           </div>
+          {g.luot_xem && (
+            <div className="text-[12px]">
+              <span className="text-muted">Lượt xem 24 giờ qua:</span> <span className="so font-semibold text-ok">+{so(g.luot_xem.tang_24h)}</span>
+              <span className="text-muted">
+                {" "}
+                · tổng {so(g.luot_xem.xem)} trên {so(g.luot_xem.so_bai)} bài
+              </span>
+            </div>
+          )}
           {g.xu_ly.length > 0 && (
             <ul className="space-y-1">
               {g.xu_ly.map((x) => (
@@ -530,6 +639,7 @@ export function TongQuan() {
           <div className="min-w-0 space-y-5">
             <CanChuY />
             <DayChuyenGon />
+            <LuotXemQuyTrinh />
           </div>
           <div className="min-w-0 space-y-5">
             <BanTinSang />

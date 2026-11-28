@@ -153,3 +153,8 @@ Backend (repo autoreup, `ban_tin`) tạo bản tin mỗi sáng (mặc định 07
 ## Giới hạn "video chưa xử lý" theo từng quy trình (28/11/2026)
 
 Backend (repo autoreup, `gioi_han_kho.dem_cho_kenh`) đổi giới hạn tồn của tầng Lưu trữ từ "cả Kho" sang "theo quy trình của kênh" (lỗi thật: 13 video của quy trình khác chặn quy trình Trẻ em đã hết video). Ở đây: `GioiHanKho` (tầng Lưu trữ) đọc `chua_xu_ly_theo` = "quy_trinh" thì hiện mỗi quy trình một huy hiệu `số/giới hạn` (giống tầng Xử lý) cộng huy hiệu "N video không thuộc quy trình nào" (`chua_xu_ly_ngoai_quy_trinh`); server cũ thì như trước. Cảnh báo "quy trình sắp hết / đã hết video" (`het-video:*`) đi qua `CanChuY` có sẵn.
+
+## Thẻ "Lượt xem theo quy trình" ở Tổng quan (28/11/2026)
+
+Backend (repo autoreup, `luot_xem`): sổ bài đã đăng + đo lượt xem mỗi ngày 07:00, chỉ đọc. Ở đây: `LuotXemQuyTrinh` (cột trái Tổng quan, dưới Dây chuyền): bảng quy trình × (bài, lượt xem, +24 giờ, TB / bài, theo nền tảng, bài nhiều lượt xem nhất), nút "Cập nhật" (`capNhatLuotXem`; `useLuotXem` hỏi 5 giây/lần khi `dang_chay`), dòng bài chưa có số (`loi_ds`) và ghi chú khi số Facebook là cột khác "Lượt xem" (`cot_dung`). Thẻ Bản tin sáng có dòng "Lượt xem 24 giờ qua" khi `gan_nhat.luot_xem`.
+- **Bẫy tương phản ở Dây chuyền:** ô khâu ĐANG CHẠY từng tô `bg-run/8`, huy hiệu run bên trong có nền run riêng nên chữ còn 4,25:1 (chỉ lộ ra khi bộ kiểm chạy đúng lúc có khâu đang chạy). Nay nền `surface-2`. Đừng chồng nền tô màu dưới huy hiệu `TONE_SOFT`.
