@@ -1,9 +1,11 @@
 """Giới hạn tồn trong CẢ Kho để đỡ tốn ổ cứng (26/11/2026, người dùng: "nếu trong kho chưa xử lý đã có 2 video rồi thì không cần lấy thêm
 nữa, vì hiện tại ổ cứng đang ít dung lượng", rồi "tương tự cho các quy trình khác như tầng xử lý").
 
-- `chua_xu_ly`: tầng Lưu trữ KHÔNG lấy video mới khi cả Kho (mọi kênh cộng lại) đã có từ N video gốc chưa xử lý, và mỗi lần lấy chỉ lấy
-  cho đủ N. Khác ngưỡng `nguong` / `bo_qua_khi_du` của từng việc "Lấy video một kênh" (chỉ đếm video của MỘT kênh: 5 kênh ngưỡng 2 vẫn có
-  thể dồn 10 video chưa xử lý). Cả hai cùng áp dụng.
+- `chua_xu_ly`: tầng Lưu trữ KHÔNG lấy video mới cho một kênh khi (các) quy trình lấy kênh đó làm nguồn đã có từ N video gốc chưa xử lý, và mỗi
+  lần lấy chỉ lấy cho đủ N. Từ 28/11/2026 đếm THEO TỪNG QUY TRÌNH (`dem_cho_kenh`; trước đó cả Kho cộng lại: Kho có 13 video chưa xử lý của
+  "Thơ Phạm Review" và "Tán gái" làm việc lấy video của "Trẻ em" lưu 0 video mãi trong khi quy trình đó hết video, Điều phối lại báo nhầm
+  "Kênh không có video mới"). Kênh không thuộc quy trình nào thì đếm video chưa xử lý của chính kênh. Khác ngưỡng `nguong` / `bo_qua_khi_du` của
+  từng việc "Lấy video một kênh" (chỉ đếm video của MỘT kênh). Cả hai cùng áp dụng.
 - `cho_dang`: lần chạy TỰ ĐỘNG của một quy trình (việc lịch tầng Xử lý và lịch riêng của quy trình) KHÔNG xử lý video mới khi CHÍNH quy trình đó
   đã có từ N thành phẩm chờ đăng (đủ điều kiện vào hàng chờ Studio), và mỗi lần chỉ xử lý cho đủ N. Từ 27/11/2026 đếm THEO TỪNG QUY TRÌNH (trước đó
   cả Kho cộng lại: một quy trình xử lý nhanh hơn tốc độ đăng của nó, như "Thơ Phạm Review" 8 video/ngày so với ~5 bài/ngày, chặn luôn mọi quy trình
@@ -54,10 +56,43 @@ def ghi(patch: dict) -> dict:
 
 
 def dem_chua_xu_ly() -> int:
-    """Số video gốc chưa xử lý của CẢ Kho, cùng điều kiện với ngưỡng từng kênh (`tang_luu_tru.la_chua_xu_ly`)."""
+    """Số video gốc chưa xử lý của CẢ Kho (chỉ để hiển thị), cùng điều kiện với ngưỡng từng kênh (`tang_luu_tru.la_chua_xu_ly`)."""
     from backend.kho_video.services import kho
     from backend.tang.services import tang_luu_tru
     return sum(1 for m in kho.list_items() if tang_luu_tru.la_chua_xu_ly(m))
+
+
+def chua_xu_ly_theo_quy_trinh(items: list | None = None, wfs: list | None = None) -> tuple[list, int]:
+    """([{id, ten, so}] số video gốc chưa xử lý của TỪNG quy trình (nhiều trước), số video chưa xử lý không thuộc quy trình nào).
+    Video thuộc quy trình theo đúng cách quy trình chọn video (`quy_trinh._matches`: nguồn, kênh đã lưu, video gán tay), nên một video có thể
+    được đếm cho nhiều quy trình cùng nguồn."""
+    from backend.kho_video.services import kho
+    from backend.tang.services import tang_luu_tru
+    from backend.tu_dong_hoa.services import quy_trinh
+    items = kho.list_items() if items is None else items
+    wfs = quy_trinh._load() if wfs is None else wfs
+    cxl = [m for m in items if tang_luu_tru.la_chua_xu_ly(m)]
+    khop = {w.get("id"): [m for m in cxl if quy_trinh._matches(m, w.get("sources") or [], quy_trinh._crawl_profiles(w), w.get("id"))] for w in wfs}
+    da = {m["id"] for ds in khop.values() for m in ds}
+    ra = [{"id": w.get("id"), "ten": w.get("name") or "", "so": len(khop[w.get("id")])} for w in wfs]
+    return sorted(ra, key=lambda x: -x["so"]), sum(1 for m in cxl if m["id"] not in da)
+
+
+def dem_cho_kenh(kenh: dict) -> tuple[int, list]:
+    """(số video chưa xử lý dùng để xét giới hạn khi lấy video cho `kenh`, [{ten, so}] các quy trình lấy kênh này làm nguồn).
+    Kênh nuôi nhiều quy trình thì lấy số của quy trình ÍT video chờ nhất (video mới của kênh vào được quy trình đó); quy trình nhận kênh theo đúng cách
+    ghép của khâu Lấy video ở Điều phối (`dieu_phoi.kenh_nguon`). Kênh không thuộc quy trình nào thì đếm video chưa xử lý của chính kênh."""
+    from backend.kho_video.services import kho
+    from backend.kho_video.services.kenh import _load_profiles
+    from backend.tang.services import dieu_phoi, tang_luu_tru
+    from backend.tu_dong_hoa.services import quy_trinh
+    items, profiles = kho.list_items(), _load_profiles()
+    cua = [w for w in quy_trinh._load()
+           if any((k.get("profile") or {}).get("id") == kenh.get("id") for k in dieu_phoi.kenh_nguon(w, profiles, items))]
+    if not cua:
+        return tang_luu_tru.dem_chua_xu_ly(kenh), []
+    theo, _ = chua_xu_ly_theo_quy_trinh(items, cua)
+    return min(x["so"] for x in theo), [{"ten": x["ten"], "so": x["so"]} for x in theo]
 
 
 def dem_cho_dang(workflow_id: str | None = None) -> int:
@@ -80,10 +115,10 @@ def cho_dang_theo_quy_trinh() -> list:
     return sorted(ra, key=lambda x: -x["so"])
 
 
-def con_duoc_lay() -> int | None:
-    """Còn được lấy thêm bao nhiêu video (None = không giới hạn)."""
+def con_duoc_lay(kenh: dict) -> int | None:
+    """Còn được lấy thêm bao nhiêu video cho `kenh` (None = không giới hạn)."""
     n = doc()["chua_xu_ly"]
-    return None if n <= 0 else max(0, n - dem_chua_xu_ly())
+    return None if n <= 0 else max(0, n - dem_cho_kenh(kenh)[0])
 
 
 def con_duoc_xu_ly(workflow_id: str | None = None) -> int | None:
@@ -93,24 +128,33 @@ def con_duoc_xu_ly(workflow_id: str | None = None) -> int | None:
     return None if n <= 0 else max(0, n - dem_cho_dang(workflow_id))
 
 
-def chan_lay_video() -> dict | None:
-    """Kết quả "không lấy" cho việc lấy video khi ổ chứa Kho gần đầy (`kho.O_DIA_LAY_TOI_THIEU`) hoặc cả Kho đã đủ video chưa xử lý, None nếu còn được lấy."""
+def chan_lay_video(kenh: dict | None = None) -> dict | None:
+    """Kết quả "không lấy" cho việc lấy video khi ổ chứa Kho gần đầy (`kho.O_DIA_LAY_TOI_THIEU`) hoặc (có `kenh`) các quy trình của kênh đã đủ video
+    chưa xử lý; None nếu còn được lấy. Không truyền kênh thì chỉ xét ổ đĩa (lấy nhiều kênh một lượt tự xét từng kênh, xem `tang_luu_tru._quet_kenh`)."""
     from backend.kho_video.services import kho
     het = kho.thieu_cho(kho.O_DIA_LAY_TOI_THIEU)
     if het:
         return {"trang_thai": "o_dia_day", "ghi_chu": f"{het}: không lấy video mới. Giải phóng chỗ bằng cách đăng rồi dọn video Hoàn thành, hoặc loại bỏ video không dùng."}
     n = doc()["chua_xu_ly"]
-    if n <= 0:
+    if n <= 0 or kenh is None:
         return None
-    con = dem_chua_xu_ly()
+    con, cua = dem_cho_kenh(kenh)
     if con < n:
         return None
-    return {"trang_thai": "du_video_kho", "con": con, "gioi_han": n,
-            "ghi_chu": f"Cả Kho còn {con} video chưa xử lý (từ {n} trở lên thì không lấy thêm, để đỡ tốn ổ cứng)."}
+    if not cua:
+        ai = f"Kênh {kenh.get('name_vi') or kenh.get('name') or ''} còn"
+    elif len(cua) == 1:
+        ai = f"Quy trình «{cua[0]['ten']}» còn"
+    else:
+        ai = "Các quy trình " + ", ".join(f"«{x['ten']}» ({x['so']})" for x in cua) + " đều còn từ"
+    return {"trang_thai": "du_video_kho", "con": con, "gioi_han": n, "quy_trinh": [x["ten"] for x in cua],
+            "ghi_chu": f"{ai} {con} video chưa xử lý (từ {n} trở lên thì không lấy thêm, để đỡ tốn ổ cứng)."}
 
 
 def trang_thai() -> dict:
     cfg = doc()
     theo_qt = cho_dang_theo_quy_trinh()
+    cxl_qt, ngoai = chua_xu_ly_theo_quy_trinh()
     return {**cfg, "dang_chua_xu_ly": dem_chua_xu_ly(), "dang_cho_dang": sum(x["so"] for x in theo_qt), "cho_dang_theo_quy_trinh": theo_qt,
-            "cho_dang_theo": "quy_trinh", "toi_da": TOI_DA}
+            "cho_dang_theo": "quy_trinh", "chua_xu_ly_theo": "quy_trinh", "chua_xu_ly_theo_quy_trinh": cxl_qt, "chua_xu_ly_ngoai_quy_trinh": ngoai,
+            "toi_da": TOI_DA}

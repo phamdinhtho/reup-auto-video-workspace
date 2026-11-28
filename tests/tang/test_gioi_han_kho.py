@@ -1,6 +1,6 @@
-"""Giới hạn tồn CẢ Kho (26/11/2026, người dùng: "nếu trong kho chưa xử lý đã có 2 video rồi thì không cần lấy thêm nữa, vì hiện tại ổ cứng đang ít
-dung lượng", rồi "tương tự cho ... tầng xử lý"): cấu hình (mặc định tắt), đếm cả Kho, tầng Lưu trữ không lấy / chỉ lấy cho vừa, lần chạy tự động
-của quy trình chỉ xử lý video mới cho vừa số thành phẩm chờ đăng. Kho, danh sách kênh và việc tải đều giả."""
+"""Giới hạn tồn Kho (26/11/2026, người dùng: "nếu trong kho chưa xử lý đã có 2 video rồi thì không cần lấy thêm nữa, vì hiện tại ổ cứng đang ít
+dung lượng", rồi "tương tự cho ... tầng xử lý"): cấu hình (mặc định tắt), tầng Lưu trữ không lấy / chỉ lấy cho vừa (đếm THEO QUY TRÌNH của kênh từ
+28/11/2026), lần chạy tự động của quy trình chỉ xử lý video mới cho vừa số thành phẩm chờ đăng. Kho, danh sách kênh và việc tải đều giả."""
 
 import json
 from pathlib import Path
@@ -31,9 +31,10 @@ class _CauHinhTam(unittest.TestCase):
 class CauHinhTest(_CauHinhTam):
     def test_mac_dinh_tat(self):
         self.assertEqual(gioi_han_kho.doc(), {"chua_xu_ly": 0, "cho_dang": 0})
-        self.assertIsNone(gioi_han_kho.con_duoc_lay())
+        self.assertIsNone(gioi_han_kho.con_duoc_lay({"id": "p1"}))
         self.assertIsNone(gioi_han_kho.con_duoc_xu_ly())
         self.assertIsNone(gioi_han_kho.chan_lay_video())
+        self.assertIsNone(gioi_han_kho.chan_lay_video({"id": "p1"}))
 
     def test_ghi_va_kiem(self):
         self.assertEqual(gioi_han_kho.ghi({"chua_xu_ly": 2}), {"chua_xu_ly": 2, "cho_dang": 0})
@@ -69,7 +70,8 @@ class LuuTruTest(_CauHinhTam):
         with mock.patch.object(cho_xong, "NHIP", 0), mock.patch("backend.kho_video.services.kenh._load_profiles", return_value=[self.KENH]), \
                 mock.patch.object(crawl, "start_crawl", return_value={"id": "c1", "status": "listing"}) as goi, \
                 mock.patch.object(crawl, "crawl_state", side_effect=list(trang_thai)), mock.patch.object(quy_trinh, "notify_crawl_done"), \
-                mock.patch.object(tang_luu_tru, "dem_chua_xu_ly", return_value=kenh), mock.patch.object(gioi_han_kho, "dem_chua_xu_ly", return_value=ca_kho):
+                mock.patch.object(tang_luu_tru, "dem_chua_xu_ly", return_value=kenh), \
+                mock.patch.object(gioi_han_kho, "dem_cho_kenh", return_value=(ca_kho, [{"ten": "QT A", "so": ca_kho}])):
             kq = tang_luu_tru._crawl_mot_kenh({"profile_id": "p1", "limit": 10, **tham})
         return kq, goi
 
@@ -78,6 +80,7 @@ class LuuTruTest(_CauHinhTam):
         kq, goi = self.chay({"nguong": 2}, ca_kho=2)
         self.assertEqual(goi.call_count, 0)
         self.assertEqual((kq["trang_thai"], kq["con"], kq["gioi_han"]), ("du_video_kho", 2, 2))
+        self.assertIn("Quy trình «QT A» còn 2 video chưa xử lý", kq["ghi_chu"])
 
     def test_ca_kho_con_thieu_thi_chi_lay_cho_vua(self):
         self.dat(chua_xu_ly=2)
@@ -92,9 +95,73 @@ class LuuTruTest(_CauHinhTam):
 
     def test_lay_video_cu_bi_gioi_han_ca_kho(self):
         self.dat(chua_xu_ly=3)
-        with mock.patch.object(tang_luu_tru, "dem_chua_xu_ly", return_value=0), mock.patch.object(gioi_han_kho, "dem_chua_xu_ly", return_value=3):
+        with mock.patch.object(tang_luu_tru, "dem_chua_xu_ly", return_value=0), mock.patch.object(gioi_han_kho, "dem_cho_kenh", return_value=(3, [])):
             ra = tang_luu_tru._lay_them_video_cu(self.KENH, {"nguong": 2, "limit": 10})
-        self.assertEqual((ra["can"], ra.get("gioi_han_kho")), (0, True), "kênh thiếu 2 nhưng cả Kho đã đủ: không lấy video cũ")
+        self.assertEqual((ra["can"], ra.get("gioi_han_kho")), (0, True), "kênh thiếu 2 nhưng quy trình của kênh đã đủ: không lấy video cũ")
+
+
+class TheoQuyTrinhLayVideoTest(_CauHinhTam):
+    """28/11/2026, gặp trên máy thật: giới hạn 5 video chưa xử lý đếm CẢ Kho (13 video của quy trình A và B) làm việc lấy video của quy trình C lưu 0
+    video mãi trong khi C hết video. Nay đếm theo quy trình lấy kênh làm nguồn; video không thuộc quy trình nào không chặn ai."""
+
+    KA = {"id": "pa", "platform": "Bilibili", "name": "Kênh A"}
+    KC = {"id": "pc", "platform": "Bilibili", "name": "Kênh C"}
+    KL = {"id": "pl", "platform": "Bilibili", "name": "Kênh lẻ"}            # không thuộc quy trình nào
+    WFS = [{"id": "wa", "name": "QT A", "sources": ["Bilibili/Kênh A"]}, {"id": "wc", "name": "QT C", "sources": ["Bilibili/Kênh C"]},
+           {"id": "wac", "name": "QT A+C", "sources": ["Bilibili/Kênh A", "Bilibili/Kênh C"]}]
+
+    def setUp(self):
+        super().setUp()
+        self.kho = ([{"id": f"a{i}", "platform": "Bilibili", "channel": "Kênh A"} for i in range(6)]
+                    + [{"id": f"l{i}", "platform": "Bilibili", "channel": "Kênh lẻ"} for i in range(4)]
+                    + [{"id": "c-xong", "platform": "Bilibili", "channel": "Kênh C", "xong": True}])
+        for p in (mock.patch.object(kho, "list_items", lambda *a, **k: list(self.kho)),
+                  mock.patch("backend.kho_video.services.kenh._load_profiles", return_value=[self.KA, self.KC, self.KL]),
+                  mock.patch.object(quy_trinh, "_load", lambda: [dict(w) for w in self.WFS]),
+                  mock.patch.object(tang_luu_tru, "la_chua_xu_ly", side_effect=lambda m: not m.get("xong")),
+                  mock.patch.object(kho, "thieu_cho", return_value=None)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_dem_theo_tung_quy_trinh_va_video_ngoai(self):
+        theo, ngoai = gioi_han_kho.chua_xu_ly_theo_quy_trinh()
+        self.assertEqual({x["ten"]: x["so"] for x in theo}, {"QT A": 6, "QT C": 0, "QT A+C": 6})
+        self.assertEqual(ngoai, 4, "4 video của kênh lẻ không thuộc quy trình nào")
+
+    def test_quy_trinh_het_video_van_lay_duoc_du_quy_trinh_khac_day(self):
+        self.dat(chua_xu_ly=5)
+        self.assertEqual(gioi_han_kho.dem_cho_kenh(self.KC), (0, [{"ten": "QT A+C", "so": 6}, {"ten": "QT C", "so": 0}]))
+        self.assertIsNone(gioi_han_kho.chan_lay_video(self.KC), "QT C hết video: kênh C được lấy dù QT A+C đã đủ")
+        self.assertEqual(gioi_han_kho.con_duoc_lay(self.KC), 5)
+        chan = gioi_han_kho.chan_lay_video(self.KA)
+        self.assertEqual((chan["trang_thai"], chan["con"]), ("du_video_kho", 6))
+        self.assertIn("«QT A» (6), «QT A+C» (6)", chan["ghi_chu"])
+
+    def test_kenh_khong_thuoc_quy_trinh_thi_dem_chinh_kenh(self):
+        self.dat(chua_xu_ly=5)
+        with mock.patch.object(tang_luu_tru, "dem_chua_xu_ly", return_value=4) as dem:
+            self.assertEqual(gioi_han_kho.dem_cho_kenh(self.KL), (4, []))
+            self.assertEqual(gioi_han_kho.con_duoc_lay(self.KL), 1)
+        self.assertEqual(dem.call_args.args[0]["id"], "pl")
+
+    def test_trang_thai_co_so_theo_quy_trinh(self):
+        self.dat(chua_xu_ly=5)
+        with mock.patch.object(gioi_han_kho, "cho_dang_theo_quy_trinh", return_value=[]):
+            tt = gioi_han_kho.trang_thai()
+        self.assertEqual((tt["dang_chua_xu_ly"], tt["chua_xu_ly_theo"], tt["chua_xu_ly_ngoai_quy_trinh"]), (10, "quy_trinh", 4))
+        self.assertEqual(tt["chua_xu_ly_theo_quy_trinh"][0], {"id": "wa", "ten": "QT A", "so": 6})
+
+    def test_quet_kenh_chi_dung_khi_moi_kenh_deu_du(self):
+        from backend.tu_dong_hoa.services import lich
+        self.dat(chua_xu_ly=5)
+        with mock.patch.object(lich, "kenh_dang_bat", return_value=[self.KA]):
+            kq = tang_luu_tru._quet_kenh({})
+        self.assertEqual(kq["trang_thai"], "du_video_kho")
+        self.assertIn("Mọi kênh bật ở tab Lịch", kq["ghi_chu"])
+        with mock.patch.object(lich, "kenh_dang_bat", return_value=[self.KA, self.KC]), \
+                mock.patch.object(lich, "run_now", side_effect=RuntimeError("đã chạy lấy video")):
+            with self.assertRaisesRegex(RuntimeError, "đã chạy lấy video"):
+                tang_luu_tru._quet_kenh({})
 
 
 class XuLyTest(_CauHinhTam):

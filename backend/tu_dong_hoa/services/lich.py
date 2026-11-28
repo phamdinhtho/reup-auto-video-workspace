@@ -69,6 +69,13 @@ def _channel_cfg(state: dict, profile: dict) -> dict:
     return {"enabled": profile.get("platform") not in ("YouTube", "Bilibili"), "limit": DEFAULT_LIMIT}
 
 
+def kenh_dang_bat() -> list:
+    """Các kênh đã lưu được bật ở tab Lịch (đúng danh sách `run_now` sẽ lấy video)."""
+    with _lock:
+        state = _load_state()
+        return [p for p in _load_profiles() if _supported(p) and _channel_cfg(state, p)["enabled"]]
+
+
 def _next_run(auto: dict, now: float) -> float:
     if auto.get("mode") == "daily":
         h, m = (int(x) for x in str(auto.get("at") or "08:00").split(":"))

@@ -92,7 +92,7 @@ def _khau_lay(w: dict, kenh: list, viec_luu_tru: list) -> dict:
     quet = [v for v in viec_luu_tru if v["loai"] == "quet_kenh"]
     tu_dong = bool(kenh) or any(v["bat"] for v in quet)       # mọi kênh nguồn đều có việc lấy video đang bật
     con = (w.get("stats") or {}).get("pending") or 0
-    luu_gan, da_chay = 0, False
+    luu_gan, da_chay, bi_chan = 0, False, []
     if not kenh and not quet:
         cho.append("Quy trình chưa có kênh nguồn nào trong Kênh đã lưu: không có gì để tự lấy video")
         hd.append({"kieu": "lien_ket", "nhan": "Mở Kênh đã lưu", "href": "saved.html"})
@@ -125,13 +125,20 @@ def _khau_lay(w: dict, kenh: list, viec_luu_tru: list) -> dict:
             da_chay = True
             kq = _ket_qua(lc)
             luu_gan += (kq.get("luu") or 0) + ((kq.get("bo_sung") or {}).get("luu") or 0)
+            if kq.get("trang_thai") in ("du_video_kho", "o_dia_day"):     # lần lấy bị giới hạn tồn / ổ gần đầy chặn, không phải kênh hết video
+                bi_chan.append((kq["trang_thai"], kq.get("ghi_chu") or ""))
             if (kq.get("bo_sung") or {}).get("loi"):
                 loi.append(f"«{v['ten']}» lấy thêm video cũ lỗi: {kq['bo_sung']['loi'][:200]}")
     viec += [v for v in quet if v not in viec]
     if not loi and da_chay and not luu_gan and not con:
         chua_bat = [v for v in viec if v["loai"] == "crawl_mot_kenh" and v["bat"] and not (v.get("tham_so") or {}).get("tu_bo_sung")]
         het = [v for v in viec if (_ket_qua(v.get("lan_cuoi")).get("bo_sung") or {}).get("het")]
-        if chua_bat:
+        if bi_chan and bi_chan[0][0] == "o_dia_day":
+            cho.append(f"Lần lấy gần nhất không lấy video vì ổ chứa Kho gần đầy: {bi_chan[0][1]}")
+        elif bi_chan:
+            cho.append(f"Lần lấy gần nhất không lấy video vì giới hạn tồn Kho: {bi_chan[0][1]} "
+                       "Lần lấy sau sẽ tự lấy khi số video chờ xuống dưới giới hạn")
+        elif chua_bat:
             cho.append("Kênh không có video mới: lần lấy gần nhất lưu 0 video và Kho đã hết video chờ xử lý. "
                        "Bật «Tự lấy thêm video cũ» để lấy tiếp các video cũ hơn của kênh")
             hd.append({"kieu": "sua_viec", "tang": "luu_tru", "id": chua_bat[0]["id"], "nhan": "Bật tự lấy thêm video cũ"})
@@ -368,6 +375,26 @@ def danh_gia_quy_trinh(w: dict, active, profiles: list, items: list, viec: dict)
         "khau": khau,
         "nhip": nhip(w, viec["xu_ly"], viec["studio"]),
     }
+
+
+def doi_video(q: dict) -> dict | None:
+    """Quy trình lớn (kết quả `danh_gia_quy_trinh`) SẮP HẾT hoặc ĐÃ HẾT video để xử lý mà khâu Lấy video không tự bù được (28/11/2026: "Trẻ em" hết
+    video mà không đâu nhắc, chỉ Dây chuyền ghi ở khâu Lấy video). Chỉ xét quy trình có lịch xử lý tự chạy; "sắp hết" = còn ít hơn một ngày xử lý
+    theo nhịp lịch (`nhip.xu_ly`, tối thiểu 1 video). Khâu Lấy video đang Tốt thì không báo (lần lấy kế tiếp sẽ bù). None nếu không cần báo."""
+    lay, xl = q["khau"][0], q["khau"][1]
+    if not xl.get("tu_dong") or lay["trang_thai"] == "tot":
+        return None
+    con = int(lay["so"].get("con_cho") or 0)
+    moi_ngay = float((q.get("nhip") or {}).get("xu_ly") or 0)
+    if con >= max(1.0, moi_ngay):
+        return None
+    return {"id": q["id"], "ten": q["ten"], "con": con, "moi_ngay": moi_ngay, "ly_do": (lay["ly_do"] or [""])[0],
+            "hanh_dong": next(iter(lay.get("hanh_dong") or []), None)}
+
+
+def cac_quy_trinh_doi_video() -> list:
+    """Mọi quy trình sắp hết / đã hết video để xử lý (`doi_video`), cho Cần chú ý và bản tin sáng."""
+    return [x for q in bang()["quy_trinh"] if (x := doi_video(q))]
 
 
 def bang() -> dict:

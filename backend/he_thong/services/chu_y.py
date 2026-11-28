@@ -319,6 +319,23 @@ def _lich_trung(ds: list) -> list:
             for x in ds or []]
 
 
+def _doi_video(ds: list) -> list:
+    """Quy trình sắp hết / đã hết video để xử lý mà khâu Lấy video không tự bù được (`dieu_phoi.cac_quy_trinh_doi_video`): nêu đúng lý do ở khâu Lấy video
+    (kênh chưa lưu, đã quét hết kênh, giới hạn tồn, ổ đầy...) và dẫn tới chỗ sửa."""
+    ket_qua = []
+    for x in ds or []:
+        if x["con"] <= 0:
+            tieu_de = f"Quy trình «{x['ten']}» đã hết video để xử lý"
+        else:
+            tieu_de = f"Quy trình «{x['ten']}» sắp hết video: còn {x['con']} video, chưa tới một ngày xử lý (~{x['moi_ngay']:g} video/ngày)"
+        ly_do = str(x.get("ly_do") or "").rstrip(" .")
+        chi_tiet = (f"Khâu Lấy video: {ly_do}. " if ly_do else "") + "Lịch xử lý vẫn bật nhưng sẽ không có gì để làm cho tới khi có video mới vào Kho."
+        hd = x.get("hanh_dong") or {}
+        lien_ket, nhan = (hd["href"], hd.get("nhan") or "Mở") if hd.get("kieu") == "lien_ket" and hd.get("href") else ("tang.html", "Mở Dây chuyền")
+        ket_qua.append(_muc_chu_y("het-video:" + x["id"], CANH_BAO, tieu_de, chi_tiet, lien_ket, nhan))
+    return ket_qua
+
+
 def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
     """Claude (Claude Code) sắp hết hoặc đang nghỉ vì hạn mức gói (`claude_code.canh_bao_han_muc`)."""
     if not x:
@@ -334,15 +351,16 @@ def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
 
 def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None,
               viec_loi: list | None = None, cac_tp: list | None = None, chua_dang_du: list | None = None, phien_ai: list | None = None,
-              lich_trung: list | None = None, han_muc_claude: dict | None = None) -> list:
+              lich_trung: list | None = None, han_muc_claude: dict | None = None, doi_video: list | None = None) -> list:
     """Danh sách việc cần chú ý, lỗi lên trước, tối đa MUC_TOI_DA. `viec_loi`: việc lịch lỗi (`lich_tang.viec_loi_gan_day`); `cac_tp`: thành phẩm chưa đăng đã
     kiểm cổng Studio (`_thu_thap_thanh_pham`); `chua_dang_du`: thành phẩm Hoàn thành chưa thấy đủ bài trên nền tảng (`_thu_thap_chua_dang_du`);
     `phien_ai`: AI web không qua lần kiểm đăng nhập (`kiem_phien_ai.dang_mat_phien`); `lich_trung`: quy trình bị hai lịch cùng chạy
-    (`dieu_phoi.cac_lich_trung`); `han_muc_claude`: `claude_code.canh_bao_han_muc`. Các tham số cuối tuỳ chọn để phần cũ gọi như trước."""
+    (`dieu_phoi.cac_lich_trung`); `han_muc_claude`: `claude_code.canh_bao_han_muc`; `doi_video`: quy trình sắp hết / đã hết video
+    (`dieu_phoi.cac_quy_trinh_doi_video`). Các tham số cuối tuỳ chọn để phần cũ gọi như trước."""
     hien_tai = time.time() if hien_tai is None else hien_tai
     ket_qua = (_xu_ly_muc(cac_muc) + _phien_ai(phien_ai, hien_tai) + _viec_lich_loi(viec_loi) + _cookie(trang_thai_cookie)
                + _luot_quy_trinh(cac_luot, hien_tai) + _han_muc_claude(han_muc_claude, hien_tai) + _lich_trung(lich_trung)
-               + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or []) + _o_dia(dung_luong_con))
+               + _doi_video(doi_video) + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or []) + _o_dia(dung_luong_con))
     ket_qua.sort(key=lambda muc: {LOI: 0, CANH_BAO: 1}.get(muc["level"], 2))   # sort ổn định: giữ thứ tự gom trong cùng mức; mục thông tin xuống cuối
     return ket_qua[:MUC_TOI_DA]
 
@@ -396,6 +414,17 @@ def _thu_thap_lich_trung() -> list:
     return dieu_phoi.cac_lich_trung()
 
 
+_doi_video_nho: dict = {"luc": 0.0, "ds": []}
+DOI_VIDEO_NHO_GIAY = 60              # bảng Điều phối ~0,3 giây lúc rảnh, vài giây lúc máy bận; Tổng quan và thông báo Windows hỏi Cần chú ý thường xuyên
+
+
+def _thu_thap_doi_video(hien_tai: float) -> list:
+    if hien_tai - _doi_video_nho["luc"] >= DOI_VIDEO_NHO_GIAY:
+        from backend.tang.services import dieu_phoi              # nhập muộn: dieu_phoi nhập lại quy trình, Kho
+        _doi_video_nho.update(ds=dieu_phoi.cac_quy_trinh_doi_video(), luc=hien_tai)
+    return _doi_video_nho["ds"]
+
+
 def _thu_thap_han_muc_claude(hien_tai: float) -> dict | None:
     from backend.ai.services import claude_code
     return claude_code.canh_bao_han_muc(hien_tai)
@@ -418,5 +447,6 @@ def chup_trang_thai() -> dict:
                               chua_dang_du=_an_toan(_thu_thap_chua_dang_du, []),
                               phien_ai=_an_toan(lambda: _thu_thap_phien_ai(hien_tai), []),
                               lich_trung=_an_toan(_thu_thap_lich_trung, []),
-                              han_muc_claude=_an_toan(lambda: _thu_thap_han_muc_claude(hien_tai), None))
+                              han_muc_claude=_an_toan(lambda: _thu_thap_han_muc_claude(hien_tai), None),
+                              doi_video=_an_toan(lambda: _thu_thap_doi_video(hien_tai), []))
     return {"entries": cac_muc_chu_y, "errors": sum(1 for muc in cac_muc_chu_y if muc["level"] == LOI), "now": time.time()}

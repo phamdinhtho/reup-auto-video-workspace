@@ -1,5 +1,7 @@
-"""Cần chú ý (28/11/2026): quy trình bị hai lịch cùng chạy (`dieu_phoi.lich_trung`) và Claude sắp hết / đang nghỉ vì hạn mức gói (`claude_code.canh_bao_han_muc`)."""
+"""Cần chú ý (28/11/2026): quy trình bị hai lịch cùng chạy (`dieu_phoi.lich_trung`), Claude sắp hết / đang nghỉ vì hạn mức gói (`claude_code.canh_bao_han_muc`)
+và quy trình sắp hết / đã hết video để xử lý (`dieu_phoi.doi_video`)."""
 
+import json
 import tempfile
 import time
 import unittest
@@ -103,6 +105,45 @@ class HanMucClaudeTest(unittest.TestCase):
         nghi = chu_y.gom_chu_y([], {"platforms": []}, [], 50 * 1024 ** 3, self.now, han_muc_claude={"kieu": "nghi", "ly_do": "x", "den": self.now + 600})
         self.assertEqual(nghi[0]["key"], "claude-han-muc:nghi")
         self.assertTrue(nghi[0]["title"].startswith("Claude đang nghỉ tới "))
+
+
+class DoiVideoTest(unittest.TestCase):
+    """Quy trình sắp hết / đã hết video (28/11/2026, "Trẻ em" hết video mà chỉ Dây chuyền ghi ở khâu Lấy video)."""
+
+    KENH = {"id": "pa", "platform": "Bilibili", "name": "Kênh A"}
+
+    def q(self, con, lay_luu=0, lich_bat=True, tu_bo_sung=True, het=False, sources=("Bilibili/Kênh A",)):
+        w = {"id": "w1", "name": "Trẻ em", "sources": list(sources), "crawl": {"profiles": []}, "limit": 1,
+             "schedule": {"enabled": lich_bat, "mode": "daily", "at": "03:00", "next_run": 2_000_000_000},
+             "stats": {"pending": con, "failed": 0}, "history": [], "run": None}
+        kq = {"luu": lay_luu, **({"bo_sung": {"het": True, "luu": 0}} if het else {})}
+        lay = {"id": "c1", "ten": "Lấy video: Trẻ em", "loai": "crawl_mot_kenh", "bat": True, "che_do": "khoang", "moi_gio": 6, "luc": "08:00",
+               "tham_so": {"profile_id": "pa", "tu_bo_sung": tu_bo_sung}, "lan_toi": 2_000_000_100,
+               "lan_cuoi": {"trang_thai": "xong", "bat_dau": 1_900_000_000, "ket_qua": json.dumps(kq), "loi": ""}}
+        with mock.patch.object(dieu_phoi, "_phan_loai_thanh_pham", return_value={"loi_dang": [], "dang_dang": [], "cho_dang": [], "chua_du": []}):
+            return dieu_phoi.danh_gia_quy_trinh(w, None, [self.KENH], [], {"luu_tru": [lay], "xu_ly": [], "studio": []})
+
+    def test_het_video_va_kenh_da_quet_het(self):
+        x = dieu_phoi.doi_video(self.q(0, het=True))
+        self.assertEqual((x["id"], x["con"]), ("w1", 0))
+        self.assertIn("đã quét hết kênh", x["ly_do"])
+        muc = chu_y.gom_chu_y([], {}, [], None, doi_video=[x])
+        self.assertEqual([(m["key"], m["level"]) for m in muc], [("het-video:w1", chu_y.CANH_BAO)])
+        self.assertEqual(muc[0]["title"], "Quy trình «Trẻ em» đã hết video để xử lý")
+        self.assertIn("Khâu Lấy video: Kênh không còn video mới hay cũ", muc[0]["detail"])
+        self.assertEqual((muc[0]["href"], muc[0]["action"]), ("schedule.html?wf=Tr%E1%BA%BB%20em", "Mở trang Quy trình"))
+
+    def test_kenh_chua_luu_va_sap_het(self):
+        x = dieu_phoi.doi_video(self.q(0, sources=("Bilibili/Chưa lưu",)))
+        self.assertIn("chưa có trong Kênh đã lưu", x["ly_do"])
+        self.assertEqual(chu_y._doi_video([x])[0]["action"], "Mở Kênh đã lưu")
+        sap = {**x, "con": 1, "moi_ngay": 3.0}
+        self.assertIn("sắp hết video: còn 1 video, chưa tới một ngày xử lý (~3 video/ngày)", chu_y._doi_video([sap])[0]["title"])
+
+    def test_khong_bao_khi_con_du_hoac_lay_video_van_tot_hoac_khong_tu_chay(self):
+        self.assertIsNone(dieu_phoi.doi_video(self.q(3)), "còn 3 video, nhịp 1 video/ngày: đủ hơn một ngày")
+        self.assertIsNone(dieu_phoi.doi_video(self.q(0, lay_luu=2)), "lần lấy gần nhất có lưu video: khâu Lấy video vẫn Tốt")
+        self.assertIsNone(dieu_phoi.doi_video(self.q(0, het=True, lich_bat=False)), "lịch xử lý tắt: không ai trông chờ quy trình này")
 
 
 if __name__ == "__main__":

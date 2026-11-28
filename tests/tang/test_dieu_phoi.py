@@ -91,6 +91,17 @@ class KhauLayVideoTest(Nen):
         self.assertIn("Kênh không có video mới", k["ly_do"][0])
         self.assertEqual(self.khau(luu_tru=can)["trang_thai"], "tot")       # vẫn còn 3 video chờ: chưa phải lo
 
+    def test_bi_gioi_han_ton_hay_o_day_chan_thi_noi_dung_ly_do(self):
+        """Đã gặp 28/11/2026: việc lấy video bị giới hạn tồn chặn (lưu 0) mà Điều phối ghi "Kênh không có video mới", làm người xem tưởng kênh cạn."""
+        for tt, chu in (("du_video_kho", "giới hạn tồn Kho"), ("o_dia_day", "ổ chứa Kho gần đầy")):
+            can = [viec("c1", "crawl_mot_kenh", {"profile_id": "pa", "tu_bo_sung": True},
+                        lan=lan(ket_qua={"trang_thai": tt, "ghi_chu": "Quy trình «QT 2» còn 5 video chưa xử lý."}))]
+            k = self.khau(w=qt(stats={"pending": 0, "failed": 0}), luu_tru=can)
+            self.assertEqual(k["trang_thai"], "cho")
+            self.assertIn(chu, k["ly_do"][0])
+            self.assertIn("QT 2", k["ly_do"][0])
+            self.assertNotIn("Kênh không có video mới", " ".join(k["ly_do"]))
+
     def test_du_viec_va_con_video_thi_tot(self):
         k = self.khau()
         self.assertEqual((k["trang_thai"], k["tu_dong"], k["ly_do"]), ("tot", True, []))
