@@ -1627,16 +1627,21 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             # Ghi công người thuyết minh (14/11/2026): SAU khi dịch xong, chèn câu "Phim được thuyết minh bởi <tên>" thành MỘT dòng riêng vào khoảng trống không ai nói
             # (không ở đầu video) để giọng đọc luôn câu đó. Chỉ dùng cho bước đọc giọng và phụ đề: bản dịch lưu vào Kho (`texts`) KHÔNG có dòng này, vì nó gắn với đúng
             # danh sách lời gốc (`tr_key`). Các danh sách song song (chữ, mốc, giọng, nhãn cảm xúc) đều thêm đúng một phần tử ở cùng vị trí.
-            cues_g, texts_g, giong_g, nhan_g, cho_cc = cues, texts, giong_dong, nhan_dong, None
+            cues_g, texts_g, giong_g, nhan_g, chi_so_cc = cues, texts, giong_dong, nhan_dong, set()
             if lang == "vi" and req.sub_credit:
-                cho_cc = dot_phu_de.tim_cho_ghi_cong(cues, texts, total, req.sub_credit, _speakable)
-                if cho_cc:
-                    k, bd, dai = cho_cc
+                # mỗi 15 phút một lần (28/11/2026, `tim_cac_cho_ghi_cong`); chèn từ CUỐI lên để vị trí (tính theo `cues` gốc) của các chỗ trước không lệch
+                cac_cho = dot_phu_de.tim_cac_cho_ghi_cong(cues, texts, total, req.sub_credit, _speakable)
+                if cac_cho:
                     dong_cc = dot_phu_de.dong_ghi_cong(req.sub_credit)
-                    cues_g = [*cues[:k], [bd, dai, dong_cc], *cues[k:]]
-                    texts_g = [*texts[:k], dong_cc, *texts[k:]]
-                    giong_g = [*giong_dong[:k], voice, *giong_dong[k:]]
-                    nhan_g = [*nhan_dong[:k], cam_xuc.MAC_DINH, *nhan_dong[k:]] if nhan_dong else nhan_dong
+                    cues_g, texts_g, giong_g = list(cues), list(texts), list(giong_dong)
+                    nhan_g = list(nhan_dong) if nhan_dong else nhan_dong
+                    for k, bd, dai in reversed(cac_cho):
+                        cues_g.insert(k, [bd, dai, dong_cc])
+                        texts_g.insert(k, dong_cc)
+                        giong_g.insert(k, voice)
+                        if nhan_g:
+                            nhan_g.insert(k, cam_xuc.MAC_DINH)
+                    chi_so_cc = {k + j for j, (k, _bd, _dai) in enumerate(cac_cho)}   # chỉ số các dòng ghi công trong danh sách đã chèn
                 else:
                     with lock:
                         warnings.append(f"{label}: không có khoảng trống đủ dài (sau đoạn đầu video) để chèn câu «{dot_phu_de.dong_ghi_cong(req.sub_credit)}», nên không ghi công.")
@@ -1649,7 +1654,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
 
             def texts_de_luu() -> list:
                 """Bản dịch để lưu vào Kho: bỏ dòng ghi công (nếu có) nhưng giữ các dòng đã rút gọn."""
-                return [t for i, t in enumerate(texts_g) if not (cho_cc and i == cho_cc[0])]
+                return [t for i, t in enumerate(texts_g) if i not in chi_so_cc]
             ph["p"] = "voice"
             voice_name = _voice_label(voice) + (" và giọng theo từng người nói" if len(set(giong_dong)) > 1 else "")
             need_m4a = bool(req.mux_video or req.render)            # mp4 chứa luồng AAC nên cần thêm bản m4a để ghép

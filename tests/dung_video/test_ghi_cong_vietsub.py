@@ -79,6 +79,28 @@ class TimChoGhiCongTest(unittest.TestCase):
         self.assertIsNone(self.tim([[1.0, 1.0]], tong=0.0))
 
 
+class MoiMuoiLamPhutTest(unittest.TestCase):
+    """Mỗi 15 phút đọc một lần (28/11/2026, người dùng: "cần 15 phút chọn đoạn trống đọc 1 lần")."""
+    def test_cach_nhau_it_nhat_15_phut(self):
+        cues = [[float(t), 2.0] for t in range(30, 2400, 120)]          # 40 phút, mỗi 2 phút một câu ngắn: khoảng trống ở khắp nơi
+        cac = dot_phu_de.tim_cac_cho_ghi_cong(cues, ["x"] * len(cues), 2400.0, TEN, noi_duoc)
+        self.assertEqual(len(cac), 3, cac)                               # ~1 phút, ~16 phút, ~31 phút
+        self.assertGreaterEqual(cac[0][1], 60.0, "không ở đầu video")
+        for (k0, b0, _), (k1, b1, _) in zip(cac, cac[1:]):
+            self.assertGreaterEqual(b1 - b0, dot_phu_de.GHI_CONG_MOI_GIAY)
+            self.assertLess(b1 - b0, dot_phu_de.GHI_CONG_MOI_GIAY + 130, "đọc ở khoảng trống ĐẦU TIÊN sau mốc 15 phút")
+            self.assertGreater(k1, k0)
+        self.assertEqual(cac[0], dot_phu_de.tim_cho_ghi_cong(cues, ["x"] * len(cues), 2400.0, TEN, noi_duoc), "lần đầu giữ đúng như trước")
+
+    def test_video_ngan_hon_15_phut_doc_mot_lan(self):
+        cues = [[float(t), 2.0] for t in range(30, 600, 60)]
+        self.assertEqual(len(dot_phu_de.tim_cac_cho_ghi_cong(cues, ["x"] * len(cues), 600.0, TEN, noi_duoc)), 1)
+
+    def test_khong_co_cho_thi_rong(self):
+        cues = [[float(t), 2.5] for t in range(0, 40, 3)]
+        self.assertEqual(dot_phu_de.tim_cac_cho_ghi_cong(cues, ["x"] * len(cues), 40.0, TEN, noi_duoc), [])
+
+
 class TuyChonTest(unittest.TestCase):
     def test_name_is_cleaned_and_limited(self):
         self.assertEqual(WorkflowOptions(langs=["vi"], sub_credit=f"  Thơ   Phạm \n Review ").sub_credit, "Thơ Phạm Review")
@@ -142,6 +164,18 @@ class GhiCongTrongTacVuTest(DubEnvCase):
         self.assertIsNotNone(luu, "bản dịch vẫn lưu theo đúng danh sách lời gốc")
         self.assertNotIn(DONG, luu)
         self.assertEqual(len(luu), 2)
+
+    def test_video_dai_doc_moi_15_phut_va_ban_dich_luu_khong_co_dong_nao(self):
+        cues = [[3.0, 1.5, "你好"], [1000.0, 1.0, "再见"], [1950.0, 1.0, "好的"]]
+        job = self._chay(cues, duration=2100, sub_credit=TEN)
+        vi = self._srt(job, "vi")
+        self.assertEqual(vi.count(DONG), 3, vi)                                       # ~1 phút, ~16 phút, ~31 phút
+        self.assertEqual(vi.count("-->"), 6)
+        khoa = long_tieng._translation_key([c[2] for c in cues], "vi", DubJob(video=EditSource(kind="library", ref="a1"), cues=cues, langs=["vi"]).genre,
+                                           DubJob(video=EditSource(kind="library", ref="a1"), cues=cues, langs=["vi"]).style_note)
+        luu = kho.get_translation("a1", "vi", khoa, len(cues))
+        self.assertIsNotNone(luu)
+        self.assertNotIn(DONG, luu)
 
     def test_dense_dialogue_skips_the_credit_with_a_warning(self):
         cues = [[float(t), 2.5, "你好"] for t in range(0, 40, 3)]

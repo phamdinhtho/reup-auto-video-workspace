@@ -191,6 +191,7 @@ GHI_CONG_CHU_MOI_GIAY = 12.0     # ước tốc độ đọc tiếng Việt, đ�
 GHI_CONG_LE_GIAY = 0.7           # chừa trước và sau câu ghi công
 GHI_CONG_BO_DAU_GIAY = 60.0      # không chèn trong khoảng đầu video này (hoặc 10% độ dài nếu video ngắn hơn 10 phút)
 GHI_CONG_BO_DAU_TI_LE = 0.1
+GHI_CONG_MOI_GIAY = 15 * 60      # đọc lại câu ghi công cách lần trước ít nhất chừng này (28/11/2026, người dùng: "mỗi 15 phút đọc 1 lần")
 DOC_TRAN_TOI_DA = 1.6            # giọng đọc được tràn sang khoảng lặng phía sau tới 1,6 lần độ dài dòng (như `long_tieng._compose_track`)
 
 
@@ -200,7 +201,23 @@ def dong_ghi_cong(ten: str) -> str:
     return f"Phim được thuyết minh bởi {ten}" if ten else ""
 
 
-def tim_cho_ghi_cong(cues: list, texts: list, tong: float, ten: str, noi_duoc=None) -> tuple | None:
+def tim_cac_cho_ghi_cong(cues: list, texts: list, tong: float, ten: str, noi_duoc=None, moi: float = GHI_CONG_MOI_GIAY) -> list:
+    """Các chỗ đọc câu ghi công: chỗ đầu như `tim_cho_ghi_cong` (khoảng trống đầu tiên sau đoạn đầu video), rồi mỗi chỗ sau là khoảng trống đầu tiên CÁCH chỗ
+    trước ít nhất `moi` giây (28/11/2026, người dùng: "cần 15 phút chọn đoạn trống đọc 1 lần"). Trả [(vị trí chèn trong `cues` GỐC, bắt đầu, độ dài)] theo
+    thời gian; rỗng nếu không có chỗ nào. Cùng điều kiện khoảng trống với `tim_cho_ghi_cong`."""
+    ra: list = []
+    tu = None
+    while True:
+        cho = tim_cho_ghi_cong(cues, texts, tong, ten, noi_duoc, tu=tu)
+        if not cho:
+            return ra
+        ra.append(cho)
+        tu = cho[1] + max(moi, 1.0)
+        if tu >= tong:
+            return ra
+
+
+def tim_cho_ghi_cong(cues: list, texts: list, tong: float, ten: str, noi_duoc=None, tu: float | None = None) -> tuple | None:
     """Tìm khoảng TRỐNG (không ai nói) để chèn câu ghi công thuyết minh, KHÔNG chèn ở đầu video (14/11/2026, người dùng yêu cầu: chèn vào đoạn rảnh không có sub,
     lúc dịch xong để giọng đọc luôn câu đó). `cues` = [[bắt đầu, độ dài, ...]] đã sắp theo thời gian, `texts` = chữ đã dịch cùng thứ tự (dòng không đọc được như
     "(âm nhạc)" không tính là bận: `noi_duoc(chữ)` quyết định, không truyền thì mọi dòng có chữ đều bận), `tong` = độ dài video.
@@ -213,7 +230,7 @@ def tim_cho_ghi_cong(cues: list, texts: list, tong: float, ten: str, noi_duoc=No
     chua = can + 2 * GHI_CONG_LE_GIAY
     ban = sorted((float(c[0]), float(c[0]) + max(float(c[1]), 0.3) * DOC_TRAN_TOI_DA)
                  for c, t in zip(cues, texts) if noi_duoc is None or noi_duoc(t))
-    con_tro = min(GHI_CONG_BO_DAU_GIAY, tong * GHI_CONG_BO_DAU_TI_LE)
+    con_tro = min(GHI_CONG_BO_DAU_GIAY, tong * GHI_CONG_BO_DAU_TI_LE) if tu is None else float(tu)   # `tu`: tìm từ mốc này (lần đọc sau của `tim_cac_cho_ghi_cong`)
     cho = None
     for b0, b1 in ban:
         if b1 <= con_tro:
