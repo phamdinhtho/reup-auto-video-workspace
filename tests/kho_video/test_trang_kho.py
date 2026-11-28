@@ -60,6 +60,7 @@ class DuLieuMau:
              "ext": "mp4", "rel": self._file("AutoReup/p3.mp4"), "added_at": "2026-11-02T03:00:00", "size": 70},   # chia/nối: thành phẩm theo nền tảng
             self._goc("s9", platform="", channel="Kênh Lạ", added="2026-11-01T07:00:00"),             # nền tảng rỗng -> "Khác"
             self._goc("s10", channel="Ăn Vặt", co_file=False, added="2026-11-01T08:00:00"),           # mất file (không phải đã dọn)
+            self._goc("s11", co_file=False, archived={"reason": "Xoá file, giữ link"}, added="2026-11-01T09:00:00"),   # đã dọn, chưa Hoàn thành
         ]
 
     def ids(self, **k):
@@ -80,9 +81,21 @@ class QuyTacChung(DuLieuMau):
         self.assertEqual(sorted(self.ids(tab="completed", cleaned=True)), ["p1", "s1", "s6"])
         self.assertEqual(self.ids(tab="excluded"), ["s5"])
         d = trang_kho.trang(tab="source")
-        self.assertEqual(d["counts"], {"source": 9, "product": 2, "excluded": 1, "cleaned": 1, "completed": 2})
-        self.assertEqual(trang_kho.trang(tab="source", cleaned=True)["counts"]["completed"], 3)
+        self.assertEqual(d["counts"], {"source": 9, "source_cleaned": 1, "product": 2, "excluded": 1, "cleaned": 1, "completed": 2})
+        self.assertEqual({k: v for k, v in trang_kho.trang(tab="source", cleaned=True)["counts"].items() if k in ("source", "completed")},
+                         {"source": 10, "completed": 3})
         self.assertEqual(d["status_counts"], {"": 9, "todo": 5, "active": 1, "done": 2, "error": 1})   # todo = none + error (s8 đã chia không tính)
+
+    def test_video_goc_da_don_an_tru_khi_bat_hien(self):
+        # Video gốc đã xoá file giữ link mà chưa Hoàn thành (dọn tay, dấu quy trình bị đặt lại) từng vẫn hiện ở Video gốc kèm nhãn "Mất file"
+        self.assertNotIn("s11", self.ids(tab="source", limit=500))
+        self.assertIn("s10", self.ids(tab="source", limit=500))                    # mất file thật (không dọn) vẫn hiện
+        d = trang_kho.trang(tab="source", cleaned=True, limit=500)
+        self.assertIn("s11", [i["id"] for i in d["items"]])
+        self.assertEqual((d["total"], d["tab_total"]), (10, 10))
+        self.assertTrue(next(i for i in d["items"] if i["id"] == "s11")["archived"])
+        # lọc trạng thái luôn bỏ mục đã dọn: "Chờ xử lý" không có video không còn file để xử lý
+        self.assertEqual(sorted(self.ids(tab="source", status="todo", cleaned=True)), ["s10", "s2", "s3", "s8b", "s9"])
 
     def test_loc_trang_thai_chi_ap_cho_video_goc(self):
         self.assertEqual(sorted(self.ids(tab="source", status="active")), ["s4"])
@@ -199,7 +212,8 @@ class TrangKhoTrenSqliteTest(QuyTacChung, unittest.TestCase):
 
     def test_duong_sql_va_duong_python_giong_het(self):
         tham = [dict(tab=t) for t in trang_kho.TABS] + [
-            dict(tab="completed", cleaned=True), dict(tab="source", status="todo"), dict(tab="source", q="video"), dict(tab="source", q="KÊNH"),
+            dict(tab="completed", cleaned=True), dict(tab="source", cleaned=True), dict(tab="source", cleaned=True, status="todo"),
+            dict(tab="source", status="todo"), dict(tab="source", q="video"), dict(tab="source", q="KÊNH"),
             dict(tab="source", platform="YouTube"), dict(tab="source", platform="YouTube", channel="Kênh Ẩm Thực", sort="duration"),
             dict(tab="source", sort="status"), dict(tab="source", sort="title"), dict(tab="source", offset=3, limit=4), dict(tab="product", sort="size"),
         ]

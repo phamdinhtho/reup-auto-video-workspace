@@ -4,10 +4,12 @@
 Quy tắc chia tab giữ đúng như giao diện Kho trước khi phân trang (giao diện cũ public/, đã gỡ 26/11/2026; autoreup-web dùng cùng quy tắc):
 - thành phẩm: có `product` hoặc nền tảng AutoReup / ClipNest;
 - hoàn thành: dấu `completed`, hoặc video gốc đã xử lý xong (flow done) có thành phẩm và MỌI thành phẩm đều Hoàn thành;
-- tab Video gốc = không phải thành phẩm, chưa hoàn thành, chưa loại bỏ; Thành phẩm tương tự; Hoàn thành ẩn mục đã dọn (`archived`) trừ khi `cleaned`;
-  Loại bỏ = có dấu `excluded`. Lọc trạng thái (`status`) chỉ áp cho tab Video gốc.
+- tab Video gốc = không phải thành phẩm, chưa hoàn thành, chưa loại bỏ; Thành phẩm tương tự; Video gốc và Hoàn thành ẩn mục đã dọn (`archived`:
+  xoá file giữ link, dọn Hoàn thành, video gốc đã chia) trừ khi `cleaned` (nút "Hiện video đã dọn", 28/11/2026: trước đó tab Video gốc vẫn liệt kê
+  video đã xoá file kèm nhãn "Mất file" dù số trên tab không đếm chúng); Loại bỏ = có dấu `excluded`. Lọc trạng thái (`status`) chỉ áp cho tab
+  Video gốc và luôn bỏ mục đã dọn (khớp `status_counts`).
 - Nhóm theo nền tảng rồi kênh (tên rỗng thành "Khác" / "Không rõ kênh"), so tên bỏ dấu và hoa thường; trong kênh theo `sort` rồi mới nhất trước.
-Số trên tab không tính mục đã dọn file (`archived`), như trước đây không tính mục mất file.
+Số trên tab không tính mục đã dọn file (`archived`) trừ khi `cleaned`; `counts.cleaned` / `counts.source_cleaned` là số mục đã dọn của tab Hoàn thành / Video gốc.
 
 Chỉ mục Kho không nằm trong SQLite (SQLITE_CHINH=0, test dùng thư mục Kho tạm) thì lọc cùng quy tắc bằng Python trên bản chụp của kho.py
 (`_trang_python`); test so hai đường trên cùng dữ liệu. Kiểm file trên đĩa (`public_item`: mất file, ảnh bìa Việt...) chỉ làm cho các mục của
@@ -21,6 +23,7 @@ from backend.database.dong_bo_firebase import NUT_CHI_MUC
 from backend.kho_video.services import kho
 
 TABS = ("source", "product", "completed", "excluded")
+TAB_AN_DA_DON = ("source", "completed")            # tab ẩn mục đã dọn (`archived`) trừ khi `cleaned`
 STATUS_FILTERS = {"todo": ("none", "error"), "active": ("running", "paused"), "done": ("done",), "error": ("error",)}
 SORTS = ("", "added", "title", "duration", "size", "status")
 PRODUCT_PLATFORMS = ("AutoReup", "ClipNest")    # giao diện (autoreup-web) nhận cả hai tên
@@ -87,6 +90,7 @@ _SAP_SQL = {
 _DEM_SQL = """
 SELECT
   COALESCE(SUM(NOT la_tp AND NOT xong AND NOT loai AND NOT don), 0) AS source,
+  COALESCE(SUM(NOT la_tp AND NOT xong AND NOT loai AND don), 0) AS source_cleaned,
   COALESCE(SUM(la_tp AND NOT xong AND NOT loai AND NOT don), 0) AS product,
   COALESCE(SUM(xong AND NOT loai AND NOT don), 0) AS completed,
   COALESCE(SUM(xong AND NOT loai AND don), 0) AS cleaned,
@@ -98,7 +102,7 @@ SELECT
 
 def _dung_sql(tab, q, platform, channel, status, cleaned) -> tuple:
     """(điều kiện của tab, tham số), (điều kiện đã lọc, tham số)."""
-    tab_dk = _DK_TAB[tab] + (" AND NOT don" if tab == "completed" and not cleaned else "")
+    tab_dk = _DK_TAB[tab] + (" AND NOT don" if tab in TAB_AN_DA_DON and not cleaned else "")
     dk, ts = [tab_dk], []
     if platform:
         dk.append("nt = ?")
@@ -107,6 +111,7 @@ def _dung_sql(tab, q, platform, channel, status, cleaned) -> tuple:
         dk.append("kn = ?")
         ts.append(channel)
     if tab == "source" and status in STATUS_FILTERS:
+        dk.append("NOT don")                              # video đã dọn không còn gì để xử lý: không nằm trong "Chờ xử lý", khớp status_counts
         dk.append(f"tt IN ({', '.join('?' * len(STATUS_FILTERS[status]))})")
         ts.extend(STATUS_FILTERS[status])
     if q:
@@ -173,13 +178,14 @@ def _hop_tab(m: dict, tab: str, cleaned: bool) -> bool:
         return m["la_tp"] and not m["xong"] and not m["loai"]
     if tab == "completed":
         return m["xong"] and not m["loai"] and (cleaned or not m["don"])
-    return not m["la_tp"] and not m["xong"] and not m["loai"]
+    return not m["la_tp"] and not m["xong"] and not m["loai"] and (cleaned or not m["don"])
 
 
 def _trang_python(tab, q, platform, channel, status, sort, cleaned, offset, limit) -> dict:
     dong = _dong_python(kho.list_items())
     goc = [m for m in dong if not m["la_tp"] and not m["xong"] and not m["loai"] and not m["don"]]
-    dem = {"source": len(goc), "product": sum(1 for m in dong if m["la_tp"] and not m["xong"] and not m["loai"] and not m["don"]),
+    dem = {"source": len(goc), "source_cleaned": sum(1 for m in dong if not m["la_tp"] and not m["xong"] and not m["loai"] and m["don"]),
+           "product": sum(1 for m in dong if m["la_tp"] and not m["xong"] and not m["loai"] and not m["don"]),
            "completed": sum(1 for m in dong if m["xong"] and not m["loai"] and not m["don"]),
            "cleaned": sum(1 for m in dong if m["xong"] and not m["loai"] and m["don"]), "excluded": sum(1 for m in dong if m["loai"])}
     for k, tts in STATUS_FILTERS.items():
@@ -188,7 +194,7 @@ def _trang_python(tab, q, platform, channel, status, sort, cleaned, offset, limi
     tu = q.lower()
     loc = [m for m in trong_tab
            if (not platform or m["nt"] == platform) and (not channel or m["kn"] == channel)
-           and (tab != "source" or status not in STATUS_FILTERS or m["tt"] in STATUS_FILTERS[status])
+           and (tab != "source" or status not in STATUS_FILTERS or (m["tt"] in STATUS_FILTERS[status] and not m["don"]))
            and (not tu or tu in f"{m['td']} {m['kr']}".lower())]
     nhom: dict = {}
     for m in loc:
@@ -245,7 +251,9 @@ def _ket_qua(dem, cleaned, tab_tong, loc_tong, nhom, nen_tang, kenh, trang, offs
         "items": items, "offset": offset, "limit": limit, "total": loc_tong[0], "bytes": loc_tong[1],
         "has_more": offset + len(trang) < loc_tong[0],
         "tab_total": tab_tong[0], "tab_bytes": tab_tong[1],
-        "counts": {"source": dem["source"], "product": dem["product"], "excluded": dem["excluded"], "cleaned": dem["cleaned"],
+        # `cleaned` / `source_cleaned`: số video đã dọn của tab Hoàn thành / Video gốc (nhãn nút "Hiện video đã dọn"); bật `cleaned` thì số trên tab tính cả chúng
+        "counts": {"source": dem["source"] + (dem["source_cleaned"] if cleaned else 0), "source_cleaned": dem["source_cleaned"],
+                   "product": dem["product"], "excluded": dem["excluded"], "cleaned": dem["cleaned"],
                    "completed": dem["completed"] + (dem["cleaned"] if cleaned else 0)},
         "status_counts": {"": dem["source"], **{k: dem[f"st_{k}"] for k in STATUS_FILTERS}},
         "platforms": _xep_ten(nen_tang), "channels": _xep_ten(kenh), "groups": nhom, "source": nguon,
