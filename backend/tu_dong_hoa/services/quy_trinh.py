@@ -440,8 +440,12 @@ def lam_lai_tu_buoc(item_id: str, key: str) -> dict:
     if key in BUOC_CUOI_BU_TAI_CHO:
         products = _product_map().get(item_id) or []
         chua_dang = _thanh_pham_chua_dang(products)
-        if key in BUOC_PHU and _thanh_pham_goc_cho_phu(products) and (item.get("flow") or {}).get("status") == "done":
-            # thành phẩm phụ (Shorts, bản Facebook) cắt lại được kể cả khi thành phẩm chính đã đăng: bản phụ CHƯA đăng cũ bị thay ở lần chạy tới
+        if key in BUOC_PHU:
+            # thành phẩm phụ (Shorts, bản Facebook) cắt lại được kể cả khi thành phẩm chính đã đăng: bản phụ CHƯA đăng cũ bị thay ở lần chạy tới.
+            # KHÔNG BAO GIỜ rơi xuống nhánh chung (đặt video gốc về "chưa xử lý" = lồng tiếng lại cả video, có thể đăng trùng): lỗi thật 28/11/2026, bấm làm lại
+            # Shorts của video đã dọn khỏi Kho thì dấu quy trình của nó bị xoá.
+            if not (_thanh_pham_goc_cho_phu(products) and (item.get("flow") or {}).get("status") == "done"):
+                raise HTTPException(409, "Không còn video dài (thành phẩm chính còn file) để cắt lại: video có thể đã được dọn khỏi Kho. Không đặt lại cả video.")
             dropped = quy_trinh_chuan.invalidate(item_id, key)
             lib.bu_buoc_xoa(item_id, [key])
             return {"dropped": dropped, "tai_cho": True}

@@ -315,3 +315,17 @@ class LamLaiBuocPhuTest(unittest.TestCase):
         self.assertEqual(kq, {"dropped": ["shorts"], "tai_cho": True})
         inv.assert_called_once_with("g1", "shorts")
         flow.assert_not_called()                                      # không đặt video về "chưa xử lý": chỉ cắt lại tại chỗ
+
+
+class LamLaiBuocPhuKhongConVideoDaiTest(unittest.TestCase):
+    def test_khong_con_video_dai_thi_409_va_khong_dat_lai_video(self):
+        """Lỗi thật 28/11/2026: bấm làm lại Shorts của video đã dọn khỏi Kho thì rơi xuống nhánh chung, dấu quy trình của video gốc bị xoá."""
+        from fastapi import HTTPException
+        with mock.patch.object(lib, "get_item", return_value={"id": "g1", "flow": None, "archived": True}), \
+                mock.patch.object(quy_trinh, "_product_map", return_value={}), mock.patch.object(quy_trinh, "_nang_chu_ky_cua_muc"), \
+                mock.patch.object(quy_trinh.quy_trinh_chuan, "invalidate") as inv, mock.patch.object(lib, "set_flow") as flow:
+            with self.assertRaises(HTTPException) as cm:
+                quy_trinh.lam_lai_tu_buoc("g1", "fbngan")
+        self.assertEqual(cm.exception.status_code, 409)
+        inv.assert_not_called()
+        flow.assert_not_called()
