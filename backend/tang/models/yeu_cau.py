@@ -39,6 +39,11 @@ class DangThanhPhamTay(BaseModel):
     chay_thu: bool = False                    # chạy tới nút đăng cuối rồi dừng: không đăng, không đánh dấu Hoàn thành
 
 
+class ThuTuDang(BaseModel):
+    """Thứ tự đăng xếp tay của một việc đăng: mã thành phẩm theo thứ tự muốn đăng (rỗng = về thứ tự mặc định, cũ nhất trước)."""
+    ids: list[str] = Field(default_factory=list, max_length=300)
+
+
 class DuyetStudioTay(BaseModel):
     """Duyệt thủ công một thành phẩm vào hàng chờ Studio (bỏ qua lý do về bước xử lý, ghi dấu và ghi chú)."""
     bat: bool

@@ -7,9 +7,13 @@ Việc lịch của tầng này:
   đăng trước lỗi (có thể video đã lên) hoặc đang có việc đăng thì bỏ qua, để người dùng xem ở Kho.
 - `quet_noi_dung`: một lượt quét của tab Nội dung (lập kế hoạch, viết bài, tạo ảnh, đăng bài đã duyệt theo cài đặt từng Page)."""
 
+import threading
+
 from fastapi import HTTPException
 
+from backend.database.luu_tru import doc_json, ghi_json
 from backend.he_thong.services import lich_tang
+from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.tang.services import san_sang
 
 TANG = "studio"
@@ -146,14 +150,111 @@ def dang_tay(ma_muc_ds: list, dich_ids: list, nhan_ai: bool = False, chay_thu: b
     return ra
 
 
+# ---------------------------------------------------------------- hàng chờ đăng của từng việc (28/11/2026)
+# Người dùng (ảnh hàng chờ của quy trình và danh sách việc đăng): "giống như quy trình thì studio cũng cần có hàng chờ cho từng lịch". Thứ tự xếp tay lưu RIÊNG
+# theo mã việc ở `FILE_THU_TU` (không trong tham số: `_kiem_tra_dang` bỏ khoá lạ khi sửa việc), việc đăng đọc nó qua `_viec_id` mà `lich_tang` truyền lúc chạy.
+FILE_THU_TU = THU_MUC_DU_LIEU / "thu_tu_dang.json"
+THU_TU_TOI_DA = 300
+HIEN_TOI_DA = 60                    # số thành phẩm trả về cho giao diện (phần sau giữ thứ tự mặc định)
+_khoa_thu_tu = threading.Lock()
+TEN_NT = {"youtube": "YouTube", "facebook": "Facebook", "tiktok": "TikTok"}
+
+
+def _doc_thu_tu() -> dict:
+    d = doc_json(FILE_THU_TU, "thứ tự đăng xếp tay") or {}
+    return d if isinstance(d, dict) else {}
+
+
+def thu_tu_cua(viec_id: str | None) -> list:
+    if not viec_id:
+        return []
+    with _khoa_thu_tu:
+        ds = _doc_thu_tu().get(viec_id)
+    return [str(x) for x in ds] if isinstance(ds, list) else []
+
+
+def ung_vien_dang(tham_so: dict) -> list:
+    """Thành phẩm mà việc đăng `tham_so` có thể đăng (đúng quy trình, còn file, chưa Hoàn thành, không lỗi chưa chắc, không đang xếp hàng), cũ nhất trước."""
+    from backend.kho_video.services import kho
+    quy_trinh = tham_so.get("quy_trinh") or ""
+    return sorted((m for m in kho.list_items() if m.get("product") and (not quy_trinh or (m["product"].get("workflow") or "") == quy_trinh)
+                   and not kho.public_item(m)["missing"] and _can_dang(m)),
+                  key=lambda m: m.get("added_at") or "")
+
+
+def xep_theo_thu_tu(ds: list, thu_tu: list) -> list:
+    """Thành phẩm đã xếp tay đứng trước đúng thứ tự đã xếp; còn lại giữ thứ tự mặc định (cũ nhất trước). Hàm thuần."""
+    vi_tri = {m: k for k, m in enumerate(thu_tu or [])}
+    return sorted((m for m in ds if m["id"] in vi_tri), key=lambda m: vi_tri[m["id"]]) + [m for m in ds if m["id"] not in vi_tri]
+
+
+def hang_cho(viec_id: str) -> dict:
+    """Hàng chờ đăng của MỘT việc `dang_thanh_pham`: {viec_id, limit, tong, thu_tu_rieng, ds: [{id, title, phu, duration, anh, anh_vi, dich, trang_thai, ly_do, lan_toi}]}
+    theo đúng thứ tự việc sẽ đăng. trang_thai: san_sang | chua_du (cổng Studio, kèm lý do) | cho_video_dai (bản phụ chờ video dài lên YouTube) | khong_noi (việc này
+    không có nơi đăng hợp với thành phẩm). `lan_toi` = sẽ được xếp đăng ở lần chạy tới (thành phẩm sẵn sàng, trong giới hạn `limit`)."""
+    from backend.kho_video.services import kho
+    from backend.tu_dong_hoa.services import dang_trinh_duyet
+    viec = lich_tang.lay(TANG, viec_id)
+    if viec.get("loai") != "dang_thanh_pham":
+        raise HTTPException(400, "Chỉ việc đăng thành phẩm mới có hàng chờ đăng.")
+    ts = viec.get("tham_so") or {}
+    thu_tu = thu_tu_cua(viec_id)
+    ds = xep_theo_thu_tu(ung_vien_dang(ts), thu_tu)
+    dich = {d.get("id"): d for d in dang_trinh_duyet.danh_sach_dich()}
+    ra, so_lan_toi = [], 0
+    for m in ds[:HIEN_TOI_DA]:
+        pub = kho.public_item(m)
+        noi = loc_noi_dang(m, ts.get("dich_ids") or [])
+        ok, ly_do = san_sang.kiem_tra(m["id"])
+        phu = kho.kieu_phu(m)
+        if not noi:
+            trang, ly_do = "khong_noi", ["Việc này không có nơi đăng hợp với thành phẩm này (ví dụ bản Facebook mà việc chỉ đăng YouTube)"]
+        elif not ok:
+            trang = "chua_du"
+        elif phu and not dang_trinh_duyet.video_dai_cua_shorts(m)["da_dang"]:
+            trang, ly_do = "cho_video_dai", ["Chờ video dài lên YouTube trước"]
+        else:
+            trang, ly_do = "san_sang", []
+        lan_toi = trang == "san_sang" and so_lan_toi < int(ts.get("limit") or GIOI_HAN_MAC_DINH)
+        so_lan_toi += 1 if lan_toi else 0
+        ra.append({"id": m["id"], "title": m.get("title") or "", "phu": phu, "duration": m.get("duration"), "anh": bool(pub.get("has_thumb")),
+                   "anh_vi": bool(pub.get("has_thumb_vi")),
+                   "dich": [f"{TEN_NT.get(dich[d]['nen_tang'], dich[d]['nen_tang'])} · {dich[d].get('ten') or ''}" for d in noi if d in dich],
+                   "trang_thai": trang, "ly_do": (ly_do or [])[:2], "lan_toi": lan_toi})
+    return {"viec_id": viec_id, "limit": int(ts.get("limit") or GIOI_HAN_MAC_DINH), "tong": len(ds), "ds": ra,
+            "thu_tu_rieng": any(m["id"] in set(thu_tu) for m in ds)}
+
+
+def dat_thu_tu(viec_id: str, ids: list) -> dict:
+    """Lưu thứ tự đăng xếp tay của một việc đăng (chỉ giữ mã thành phẩm ĐANG chờ của chính việc đó; rỗng = về mặc định). Trả hàng chờ mới."""
+    viec = lich_tang.lay(TANG, viec_id)
+    if viec.get("loai") != "dang_thanh_pham":
+        raise HTTPException(400, "Chỉ việc đăng thành phẩm mới xếp được thứ tự.")
+    cho = {m["id"] for m in ung_vien_dang(viec.get("tham_so") or {})}
+    thu_tu = [str(m) for m in dict.fromkeys(ids or []) if str(m) in cho][:THU_TU_TOI_DA]
+    with _khoa_thu_tu:
+        d = _doc_thu_tu()
+        if thu_tu:
+            d[viec_id] = thu_tu
+        else:
+            d.pop(viec_id, None)
+        ghi_json(FILE_THU_TU, d, "thứ tự đăng xếp tay")
+    return hang_cho(viec_id)
+
+
+def bo_thu_tu(viec_id: str) -> None:
+    """Xoá thứ tự xếp tay của một việc (việc đã bị xoá)."""
+    with _khoa_thu_tu:
+        d = _doc_thu_tu()
+        if d.pop(viec_id, None) is not None:
+            ghi_json(FILE_THU_TU, d, "thứ tự đăng xếp tay")
+
+
 def _dang_thanh_pham(tham_so: dict) -> dict:
     from backend.kho_video.services import kho
     kho.require_library()
     ra = {"xep": 0, "bo_qua": 0, "chua_du": 0, "loi": []}
-    quy_trinh = tham_so.get("quy_trinh") or ""
-    ung_vien = sorted((m for m in kho.list_items() if m.get("product") and (not quy_trinh or (m["product"].get("workflow") or "") == quy_trinh)
-                       and not kho.public_item(m)["missing"] and _can_dang(m)),
-                      key=lambda m: m.get("added_at") or "")
+    ung_vien = xep_theo_thu_tu(ung_vien_dang(tham_so), thu_tu_cua(tham_so.get("_viec_id")))   # thứ tự xếp tay của việc này trước (28/11/2026)
     for muc in ung_vien:
         if ra["xep"] >= tham_so["limit"]:
             break

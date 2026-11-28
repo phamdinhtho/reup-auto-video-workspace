@@ -5,7 +5,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from fastapi import HTTPException
 
-from backend.tang.models.yeu_cau import DangThanhPhamTay, DuyetStudioTay, ViecTangSua, ViecTangTao
+from backend.tang.models.yeu_cau import DangThanhPhamTay, DuyetStudioTay, ThuTuDang, ViecTangSua, ViecTangTao
 from backend.he_thong.services import lich_tang
 from backend.tang import MO_TA, thong_ke
 from backend.tang.services import dieu_phoi, san_sang, tang_studio
@@ -62,7 +62,10 @@ async def sua_viec(tang: str, viec_id: str, yeu_cau: ViecTangSua):
 
 @bo_dinh_tuyen.delete("/api/tang/{tang}/viec/{viec_id}")
 async def xoa_viec(tang: str, viec_id: str):
-    return await run_in_threadpool(lich_tang.xoa, tang, viec_id)
+    kq = await run_in_threadpool(lich_tang.xoa, tang, viec_id)
+    if tang == tang_studio.TANG:
+        await run_in_threadpool(tang_studio.bo_thu_tu, viec_id)      # thứ tự đăng xếp tay của việc vừa xoá
+    return kq
 
 
 @bo_dinh_tuyen.post("/api/tang/{tang}/viec/{viec_id}/chay")
@@ -80,6 +83,18 @@ async def bo_viec_khoi_hang_cho(tang: str, viec_id: str):
 @bo_dinh_tuyen.get("/api/tang/{tang}/lich-su")
 async def lich_su_chay(tang: str, viec_id: str | None = None, gioi_han: int = 30):
     return await run_in_threadpool(lich_tang.lich_su, tang, viec_id, gioi_han)
+
+
+@bo_dinh_tuyen.get("/api/tang/studio/viec/{viec_id}/hang-cho")
+async def hang_cho_dang(viec_id: str):
+    """Hàng chờ đăng của một việc `dang_thanh_pham`: thành phẩm theo đúng thứ tự việc sẽ đăng, trạng thái từng cái, cái nào lần tới sẽ đăng."""
+    return await run_in_threadpool(tang_studio.hang_cho, viec_id)
+
+
+@bo_dinh_tuyen.put("/api/tang/studio/viec/{viec_id}/thu-tu")
+async def xep_thu_tu_dang(viec_id: str, yeu_cau: ThuTuDang):
+    """Lưu thứ tự đăng xếp tay của một việc đăng (rỗng = về thứ tự mặc định). Trả hàng chờ mới."""
+    return await run_in_threadpool(tang_studio.dat_thu_tu, viec_id, yeu_cau.ids)
 
 
 @bo_dinh_tuyen.post("/api/tang/studio/dang")

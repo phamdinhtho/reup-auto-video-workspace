@@ -82,13 +82,13 @@ class CaLichTang(unittest.TestCase):
         self.assertEqual(lich_tang.quet_den_han("luu_tru", time.time()), 0)          # chưa tới giờ
         bay_gio = time.time() + 7 * 3600
         self.assertEqual(lich_tang.quet_den_han("luu_tru", bay_gio), 1)             # chỉ a: b ở tầng khác, c đang tắt
-        self.assertEqual(self.goi["luu_tru"], [{"t": "a"}])
+        self.assertEqual(self.goi["luu_tru"], [{"t": "a", "_viec_id": a["id"]}])   # hàm xử lý nhận cả mã việc (thứ tự đăng xếp tay)
         self.assertEqual(self.goi["studio"], [])
         moi = lich_tang.lay("luu_tru", a["id"])
         self.assertAlmostEqual(moi["lan_toi"], time.time() + 6 * 3600, delta=10)     # đã tính lần kế tiếp từ lúc chạy xong
         self.assertEqual(lich_tang.lich_su("luu_tru", a["id"])[0]["trang_thai"], "xong")
         self.assertEqual(lich_tang.quet_den_han("studio", bay_gio), 1)
-        self.assertEqual(self.goi["studio"], [{"t": "b"}])
+        self.assertEqual(self.goi["studio"], [{"t": "b", "_viec_id": b["id"]}])
         self.assertEqual(lich_tang.lich_su("luu_tru", c["id"]), [])
 
     def test_viec_loi_duoc_ghi_va_khong_chan_viec_sau(self):

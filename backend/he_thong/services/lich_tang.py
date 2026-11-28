@@ -300,7 +300,8 @@ def _chay_viec(viec: dict, kieu: str) -> None:
         s.add(LanChay(id=ma_lan, viec_id=viec["id"], tang=tang, kieu=kieu, bat_dau=bat_dau))
     trang_thai, ket_qua, loi = "xong", "", ""
     try:
-        kq = _dang_ky[(tang, viec["loai"])]["ham"](dict(viec["tham_so"]))
+        # `_viec_id`: hàm xử lý biết mình đang chạy cho việc nào (28/11/2026: việc đăng đọc thứ tự xếp tay của riêng nó, `tang_studio.dat_thu_tu`)
+        kq = _dang_ky[(tang, viec["loai"])]["ham"]({**dict(viec["tham_so"]), "_viec_id": viec["id"]})
         ket_qua = kq if isinstance(kq, str) else json.dumps(kq, ensure_ascii=False, default=str) if kq is not None else ""
     except HTTPException as e:
         trang_thai, loi = "loi", str(e.detail)
