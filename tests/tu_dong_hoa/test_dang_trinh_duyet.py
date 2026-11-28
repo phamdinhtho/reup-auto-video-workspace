@@ -2117,15 +2117,25 @@ class HangDoiTest(unittest.TestCase):
         with mock.patch.object(dang.lib, "public_item", side_effect=lambda i: {"publish": i["publish"]}):
             dang.danh_dau_da_dang("m1", "youtube", "https://youtube.com/shorts/Bq4U57RPF90")
         self.assertEqual(self.dau["status"], "published")
-        self.assertEqual(self.dau["dang"], {"facebook": {"link": None}, "youtube": {"link": "https://youtube.com/shorts/Bq4U57RPF90"}})
+        self.assertEqual(self.dau["dang"], {"facebook": {"link": None}, "youtube": {"link": "https://youtu.be/Bq4U57RPF90"}}, "link YouTube đưa về youtu.be/<mã>")
         self.assertIsNone(self.dau["error"])
         self.assertEqual(self.dau["via"], "browser")
         self.assertTrue(dang._hang.empty())                            # không xếp hàng, không mở trình duyệt
 
     def test_danh_dau_da_dang_chan_link_la(self):
-        for nt, url in (("youtube", "https://evil.example/x"), ("youtube", "http://youtube.com/x"), ("facebook", "https://youtube.com/x")):
+        for nt, url in (("youtube", "https://evil.example/x"), ("youtube", "http://youtube.com/x"), ("facebook", "https://youtube.com/x"),
+                        ("youtube", "https://www.youtube.com/@ThoPhamReview"), ("tiktok", "https://www.facebook.com/x"), ("tiktok", "https://u@www.tiktok.com/@a")):
             with self.subTest(nt=nt, url=url), self.assertRaises(HTTPException):
                 dang.danh_dau_da_dang("m1", nt, url)
+
+    def test_chuan_hoa_link_bai(self):
+        """28/11/2026: link TikTok từng bị so với host của Facebook nên luôn bị từ chối; link YouTube đưa về youtu.be/<mã> để kiểm bài và đo lượt xem."""
+        self.assertEqual(dang.chuan_hoa_link_bai("youtube", " https://www.youtube.com/watch?v=Bq4U57RPF90&t=3 "), "https://youtu.be/Bq4U57RPF90")
+        self.assertEqual(dang.chuan_hoa_link_bai("tiktok", "https://www.tiktok.com/@ai.short.film88/video/7712438907912064263"),
+                         "https://www.tiktok.com/@ai.short.film88/video/7712438907912064263")
+        self.assertEqual(dang.chuan_hoa_link_bai("tiktok", "https://vt.tiktok.com/ZSabc123/"), "https://vt.tiktok.com/ZSabc123/")
+        self.assertEqual(dang.chuan_hoa_link_bai("facebook", "https://www.facebook.com/reel/123"), "https://www.facebook.com/reel/123")
+        self.assertEqual(dang.chuan_hoa_link_bai("youtube", ""), "")
 
     def test_da_dang_roi_thi_khong_dang_trung_tru_khi_force(self):
         self.item["publish"] = {"status": "published", "via": "browser", "targets": ["youtube"], "dang": {"youtube": {"link": "https://youtu.be/cu"}}}

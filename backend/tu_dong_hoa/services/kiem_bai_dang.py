@@ -320,6 +320,46 @@ def _oembed_youtube(ma: str) -> int | None:
         return None
 
 
+YT_TAB_KENH = ("videos", "shorts")     # tab của trang kênh công khai để tìm bài chưa có link
+YT_TIM_TOI_DA = 60                     # số video mới nhất xem ở mỗi tab
+
+
+def tim_trong_kenh(cac_video: list, tieu_de: str) -> str | None:
+    """Mã video có tiêu đề khớp `tieu_de` (cùng khoá như kiểm bài đăng: chữ của bài bắt đầu bằng tiêu đề) trong [(mã, tiêu đề)] của trang kênh. Hàm thuần."""
+    khoa = khoa_tieu_de(tieu_de)
+    if not khoa:
+        return None
+    return next((ma for ma, ten in cac_video if YT_MA.match(ma or "") and khoa in chuan(ten)), None)
+
+
+def _video_kenh_youtube(kenh_uc: str) -> list:
+    """[(mã video, tiêu đề)] các video mới nhất ở tab Video và Shorts của trang kênh CÔNG KHAI (yt-dlp danh sách phẳng, không tải gì, không đăng nhập
+    vào gì). Địa chỉ dựng từ mã kênh `UC...` đã kiểm dạng. Tab lỗi thì bỏ qua tab đó."""
+    import yt_dlp
+    from backend.tai_ve.services.nen_tang import tuy_chon_ytdlp
+    ra = []
+    for tab in YT_TAB_KENH:
+        opts = {"quiet": True, "skip_download": True, "extract_flat": True, "playlistend": YT_TIM_TOI_DA, "cachedir": False, **tuy_chon_ytdlp("YouTube")}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(f"https://www.youtube.com/channel/{kenh_uc}/{tab}", download=False)
+        except Exception:
+            continue
+        ra += [(str(e.get("id") or ""), e.get("title") or "") for e in (info or {}).get("entries") or [] if e]
+    return ra
+
+
+def _tim_link_youtube(dich: dict | None, tieu_de: str, nho: dict) -> str | None:
+    """Mã video của bài đã đăng mà AutoReup không có link (đánh dấu tay "Đã lên rồi", Shorts không hiện hộp thoại chia sẻ), tìm theo TIÊU ĐỀ trên trang
+    kênh công khai của nơi đăng (28/11/2026). `nho`: {mã kênh: danh sách} để mỗi kênh chỉ đọc một lần mỗi lượt kiểm."""
+    m = dang.YT_KENH.match(urlparse((dich or {}).get("url") or "").path)
+    if not m:
+        return None
+    if m.group(1) not in nho:
+        nho[m.group(1)] = _video_kenh_youtube(m.group(1))
+    return tim_trong_kenh(nho[m.group(1)], tieu_de)
+
+
 def _asset_page(dich: dict) -> str | None:
     """asset_id của Page từ link Business Suite đã lưu (chỉ số)."""
     ma = (parse_qs(urlparse(dich.get("url") or "").query).get("asset_id") or [""])[0]
@@ -358,17 +398,28 @@ def kiem(cac_tp: list) -> dict:
         kq[ma_tp]["nen_tang"][nt] = {"kq": ket, "chi_tiet": chi_tiet, "dich": dich, "link": link,
                                     "ten_noi": (dich_ds.get(dich) or {}).get("ten")}
 
-    # YouTube: theo link của từng bài
+    # YouTube: theo link của từng bài; đã đăng mà không có link thì tìm bài theo tiêu đề trên trang kênh rồi ghi link lại
+    yt_kenh: dict = {}
     for ma_tp, can in ke_hoach.items():
         if "youtube" not in can:
             continue
         pub = tp_theo_ma[ma_tp].get("publish") or {}
         link = ((pub.get("dang") or {}).get("youtube") or {}).get("link")
         ma = ma_youtube(link)
+        if not ma and "youtube" in (pub.get("dang") or {}):
+            try:
+                ma = _tim_link_youtube(dich_ds.get(can["youtube"]), tp_theo_ma[ma_tp].get("title"), yt_kenh)
+            except Exception:
+                ma = None
+            if ma:
+                try:                                             # ghi link tìm được để lần kiểm sau và việc đo lượt xem dùng thẳng
+                    dang.danh_dau_da_dang(ma_tp, "youtube", f"https://youtu.be/{ma}")
+                except Exception:
+                    pass
         if not ma:
             ghi(ma_tp, "youtube", KHONG_KIEM if "youtube" in (pub.get("dang") or {}) else KHONG_THAY,
-                "AutoReup không có link YouTube của bài để kiểm" if "youtube" in (pub.get("dang") or {}) else "AutoReup chưa ghi nhận đã đăng lên YouTube",
-                can["youtube"])
+                "AutoReup không có link YouTube của bài và không tìm thấy bài cùng tiêu đề trên trang kênh" if "youtube" in (pub.get("dang") or {})
+                else "AutoReup chưa ghi nhận đã đăng lên YouTube", can["youtube"])
             continue
         ket, chi_tiet = ket_luan_youtube(_oembed_youtube(ma))
         ghi(ma_tp, "youtube", ket, chi_tiet, can["youtube"], f"https://youtu.be/{ma}")

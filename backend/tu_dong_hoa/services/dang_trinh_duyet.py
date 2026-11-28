@@ -2576,6 +2576,31 @@ def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, ch
         return viec
 
 
+TT_HOSTS_BAI = (*TT_HOSTS, "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com")       # link bài TikTok người dùng dán (cả link rút gọn của ứng dụng)
+
+
+def chuan_hoa_link_bai(nen_tang: str, link: str) -> str:
+    """Link bài đã đăng người dùng dán ("Đã lên rồi"): rỗng thì rỗng; https, đúng host của nền tảng, không userinfo; YouTube phải là link MỘT video và được
+    đưa về `https://youtu.be/<mã>` (để kiểm bài đăng và đo lượt xem dùng được). Sai thì 400. Hàm thuần (28/11/2026: trước đó TikTok bị so với host của
+    Facebook nên link TikTok luôn bị từ chối)."""
+    link = (link or "").strip()
+    if not link:
+        return ""
+    if nen_tang == "youtube":
+        ma = ma_video_youtube(link)
+        if not ma:
+            raise HTTPException(400, "Link YouTube phải là link của MỘT video (youtu.be/..., youtube.com/watch?v=..., /shorts/...).")
+        return f"https://youtu.be/{ma}"
+    try:
+        u = urlparse(link)
+    except ValueError:
+        u = None
+    hosts = TT_HOSTS_BAI if nen_tang == "tiktok" else FB_HOSTS
+    if not u or u.scheme != "https" or (u.hostname or "").lower() not in hosts or u.username or u.password:
+        raise HTTPException(400, f"Link không phải của {NEN_TANG[nen_tang]['ten']}.")
+    return link[:300]
+
+
 def danh_dau_da_dang(ma_muc: str, nen_tang: str, link: str = "") -> dict:
     """Đánh dấu thủ công thành phẩm ĐÃ đăng lên một nền tảng (sửa dấu khi bộ đăng báo lỗi nhưng video thực ra đã lên, để lần sau không đăng
     trùng). `link` tuỳ chọn, chỉ nhận link đúng host của nền tảng. Không mở trình duyệt, không đăng gì."""
@@ -2584,13 +2609,7 @@ def danh_dau_da_dang(ma_muc: str, nen_tang: str, link: str = "") -> dict:
         raise HTTPException(400, "Nền tảng không được hỗ trợ.")
     if not lib.get_item(ma_muc):
         raise HTTPException(404, "Không tìm thấy video trong Kho.")
-    link = (link or "").strip()
-    if link:
-        u = urlparse(link)
-        hosts = ("youtube.com", "www.youtube.com", "youtu.be", "studio.youtube.com") if nen_tang == "youtube" else FB_HOSTS
-        if u.scheme != "https" or (u.hostname or "").lower() not in hosts or u.username or u.password:
-            raise HTTPException(400, f"Link không phải của {NEN_TANG[nen_tang]['ten']}.")
-        link = link[:300]
+    link = chuan_hoa_link_bai(nen_tang, link)
     cu = (lib.get_item(ma_muc) or {}).get("publish")
     yc = list(dict.fromkeys([*((cu or {}).get("targets") or []), nen_tang])) if isinstance(cu, dict) and cu.get("via") == "browser" else [nen_tang]
     _ghi_dau(ma_muc, yc, (cu or {}).get("page") or "", nen_tang, link=link)

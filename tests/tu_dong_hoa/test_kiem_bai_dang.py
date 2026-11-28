@@ -90,7 +90,8 @@ class KiemTest(unittest.TestCase):
     def setUp(self):
         self.p = [mock.patch.object(kbd.dang, "danh_sach_dich", return_value=list(DICH.values())),
                   mock.patch.object(kbd, "_viec_dang_bat", return_value=[]),
-                  mock.patch.object(kbd, "_luu")]
+                  mock.patch.object(kbd, "_luu"),
+                  mock.patch.object(kbd, "_video_kenh_youtube", return_value=[])]      # không bao giờ gọi yt-dlp thật
         for x in self.p:
             x.start()
 
@@ -137,6 +138,26 @@ class KiemTest(unittest.TestCase):
             kq = kbd.kiem([muc])["p1"]
         yt.assert_not_called()
         self.assertEqual(kq["nen_tang"]["youtube"]["kq"], kbd.KHONG_KIEM)
+
+    def test_youtube_khong_co_link_thi_tim_theo_tieu_de_tren_trang_kenh(self):
+        """28/11/2026: bài đánh dấu tay "Đã lên rồi" (hoặc Shorts không có hộp thoại chia sẻ) không có link: tìm bài theo tiêu đề ở trang kênh, ghi link lại."""
+        ds = [tp("p1", TIEU_DE, {"youtube": "yt1"}, {"youtube": {"link": None}}), tp("p2", "Tiêu đề không có trên kênh", {"youtube": "yt1"}, {"youtube": {"link": None}})]
+        kenh = [("AAAAAAAAAAA", "Video khác hẳn"), ("Ds7pUa_75ac", TIEU_DE + " | Thơ Phạm Review")]
+        with mock.patch.object(kbd, "_video_kenh_youtube", return_value=kenh) as doc_kenh, \
+                mock.patch.object(kbd.dang, "danh_dau_da_dang") as ghi_link, mock.patch.object(kbd, "_oembed_youtube", return_value=200) as yt:
+            kq = kbd.kiem(ds)
+        doc_kenh.assert_called_once_with("UCxxxxxxxxxxxxxxxxxxxxxx")          # mỗi kênh đọc một lần cho cả lượt kiểm
+        ghi_link.assert_called_once_with("p1", "youtube", "https://youtu.be/Ds7pUa_75ac")
+        yt.assert_called_once_with("Ds7pUa_75ac")
+        self.assertEqual((kq["p1"]["nen_tang"]["youtube"]["kq"], kq["p2"]["nen_tang"]["youtube"]["kq"]), (kbd.CO, kbd.KHONG_KIEM))
+        self.assertIn("không tìm thấy bài cùng tiêu đề", kq["p2"]["nen_tang"]["youtube"]["chi_tiet"])
+
+    def test_tim_trong_kenh(self):
+        kenh = [("bad", TIEU_DE), ("AAAAAAAAAAA", "Phần 3 - " + TIEU_DE), ("Ds7pUa_75ac", TIEU_DE)]
+        self.assertEqual(kbd.tim_trong_kenh(kenh, TIEU_DE), "AAAAAAAAAAA", "khoá nằm TRONG tiêu đề trên kênh (YouTube thêm chữ đầu/cuối vẫn khớp)")
+        self.assertEqual(kbd.tim_trong_kenh([("Ds7pUa_75ac", TIEU_DE)], TIEU_DE), "Ds7pUa_75ac")
+        self.assertIsNone(kbd.tim_trong_kenh(kenh, ""), "tiêu đề rỗng không bao giờ khớp")
+        self.assertIsNone(kbd.tim_trong_kenh([("bad", TIEU_DE)], TIEU_DE), "mã video sai dạng bị bỏ")
 
     def test_khong_biet_dang_o_dau_thi_khong_du(self):
         kq = kbd.kiem([tp()])["p1"]
