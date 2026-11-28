@@ -52,7 +52,7 @@ _da_bat_luong = False
 # ---------------------------------------------------------------- hàm thuần
 def so_tu_chu(chu) -> int | None:
     """Số lượt từ chữ hiển thị: "1.234", "1,2 N" / "1,2K" (nghìn), "3,4 Tr" / "3.4M" (triệu), "--" -> None."""
-    s = str(chu or "").strip().replace(" ", " ")
+    s = str(chu or "").replace("​", "").replace(" ", " ").strip()      # Business Suite chèn khoảng trắng vô hình (U+200B) sau chữ
     m = re.match(r"^([\d.,]+)\s*(k|n|nghìn|tr|triệu|m|b|tỷ)?\b", s, re.I)
     if not m:
         return None
@@ -105,12 +105,21 @@ def cot_luot_xem(cot: list) -> int | None:
     return None
 
 
-def so_trong_hang(o: list, cot: list, i: int) -> int | None:
-    """Số ở cột `i` của một hàng; hàng có ít ô hơn số cột (ô chọn / ảnh không có tiêu đề) thì canh theo bên phải."""
+def o_trong_hang(o: list, cot: list, i: int) -> str | None:
+    """Chữ ở ô cột `i` của một hàng; hàng có ít ô hơn số cột (ô chọn / ảnh không có tiêu đề) thì canh theo bên phải."""
     if i is None or not o:
         return None
     j = i if len(o) == len(cot) else i - (len(cot) - len(o))
-    return so_tu_chu(o[j]) if 0 <= j < len(o) else None
+    return str(o[j]) if 0 <= j < len(o) else None
+
+
+def so_trong_hang(o: list, cot: list, i: int) -> int | None:
+    return so_tu_chu(o_trong_hang(o, cot, i))
+
+
+def chua_co_so(chu) -> bool:
+    """Ô chỉ có gạch ngang ("‑‑", "--", "—"): nền tảng chưa có số liệu cho bài (đã gặp ở bài Facebook mới đăng vài giờ)."""
+    return bool(re.fullmatch(r"[\-‐-―−\s]+", str(chu or ""))) and bool(str(chu or "").strip())
 
 
 def ma_youtube(link) -> str | None:
@@ -277,15 +286,17 @@ def _do_facebook(st: dict, bay_gio: float, kq: dict) -> None:
         if i is None:
             kq["chan_doan"]["facebook"] = {"cot": cot[:20], "o_dau": (hang[1]["o"] if len(hang) > 1 else [])[:20]}
         else:
-            kq.setdefault("cot_dung", {})["facebook"] = cot[i]       # biết số Facebook là lượt xem hay lượt tiếp cận (giao diện ghi kèm)
+            kq.setdefault("cot_dung", {})["facebook"] = cot[i].replace("​", "").strip()   # biết số Facebook là lượt xem hay lượt tiếp cận
             kq.setdefault("mau_bang", {})["facebook"] = {"cot": cot[:20], "o_dau": (hang[1]["o"] if len(hang) > 1 else [])[:20]}   # để kiểm đọc đúng cột
         for x in cac:
             n = x["nen_tang"]["facebook"]
             khoa = kiem_bai_dang.khoa_tieu_de(x.get("title"))
             h = next((h for h in hang if khoa and khoa in kiem_bai_dang.chuan(h.get("chu"))), None)
-            so = so_trong_hang(h.get("o") or [], cot, i) if h else None
+            chu = o_trong_hang(h.get("o") or [], cot, i) if h else None
+            so = so_tu_chu(chu)
             if so is None:
-                n["loi"] = "không thấy bài trong mục «Đã đăng»" if not h else "không đọc được cột lượt xem của Facebook"
+                n["loi"] = ("không thấy bài trong mục «Đã đăng»" if not h else "Facebook chưa có số liệu cho bài này (bài mới đăng)" if chua_co_so(chu)
+                            else "ô lượt xem của Facebook trống (bảng chưa vẽ cột này)" if not (chu or "").strip() else f"không đọc được số «{chu[:20]}» ở cột lượt xem")
                 kq["loi"] += 1
             else:
                 them_diem(n, bay_gio, so)

@@ -40,6 +40,16 @@ class DocSoTest(unittest.TestCase):
         self.assertEqual(lx.so_trong_hang(["Phim A", "28/11", "50", "1,2 N", "7"], cot, 3), 1200)
         self.assertEqual(lx.so_trong_hang(["28/11", "50", "321", "7"], cot, 3), 321, "thiếu ô đầu (ảnh) thì canh theo bên phải")
 
+    def test_o_that_cua_business_suite(self):
+        """Đo 28/11/2026: tên cột có U+200B ở cuối ("Lượt xem \\u200b"), bài mới đăng thì ô là "‑‑" (gạch nối không ngắt U+2011)."""
+        self.assertEqual(lx.cot_luot_xem(["", "Tiêu đề", "Ngày đăng", "Trạng thái", "Số người tiếp cận ​", "Lượt xem ​",
+                                          "Lượt xem trong tối thiểu 3 giây ​"]), 5)
+        self.assertEqual(lx.so_tu_chu("6.428​"), 6428)
+        self.assertTrue(lx.chua_co_so("‑‑"))
+        self.assertTrue(lx.chua_co_so("--"))
+        self.assertFalse(lx.chua_co_so(""))
+        self.assertFalse(lx.chua_co_so("12"))
+
 
 class SoBaiTest(unittest.TestCase):
     def test_ghi_so_giu_bai_sau_khi_bi_don_va_bo_bai_qua_han(self):
@@ -123,6 +133,13 @@ class DoTest(unittest.TestCase):
         ds = lx.trang_thai(T0)["loi_ds"]
         self.assertEqual(sorted((x["id"], x["nen_tang"], x["loi"]) for x in ds),
                          [("p1", "TikTok", "không thấy bài trên TikTok Studio"), ("p2", "TikTok", "không thấy bài trên TikTok Studio")])
+
+    def test_facebook_chua_co_so_lieu_hay_o_trong(self):
+        for o, loi in (("‑‑", "Facebook chưa có số liệu cho bài này (bài mới đăng)"), ("", "ô lượt xem của Facebook trống (bảng chưa vẽ cột này)")):
+            with self.subTest(o=o):
+                self.bang["hang"][1]["o"] = ["Phim hay số một", "28/11", o]
+                lx.do(T0)
+                self.assertEqual(lx._doc()["bai"]["p1"]["nen_tang"]["facebook"]["loi"], loi)
 
     def test_den_han_moi_ngay(self):
         st = {"lan_cuoi": {"luc": T0}}

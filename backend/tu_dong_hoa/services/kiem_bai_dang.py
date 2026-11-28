@@ -172,6 +172,15 @@ _JS_BANG = """(() => {
 })()"""
 _JS_CUON = ("document.querySelectorAll('*').forEach(e => { if (e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY)) "
             "e.scrollTop = e.scrollHeight; }); window.scrollTo(0, document.body.scrollHeight); 1")
+# Bảng Business Suite chỉ vẽ ô của các cột đang nằm trong khung nhìn (đã đo 28/11/2026: từ cột "Lượt xem" trở sang phải ô rỗng): cuộn NGANG tới cột lượt xem
+# trước khi đọc số (đầu tiên theo thứ tự DOM, nên không lấy nhầm "Lượt xem trong tối thiểu 3 giây").
+_JS_CUON_COT_XEM = """(() => {
+  const h = [...document.querySelectorAll('[role="columnheader"]')]
+    .find(c => /^\\s*(lượt xem|lượt phát|views?|plays?)(\\s|$)/i.test((c.innerText || '').replace(/\\u200b/g, '')));
+  if (!h) return 0;
+  h.scrollIntoView({ block: 'nearest', inline: 'center' });
+  return 1;
+})()"""
 # Ghi BẢN SAO phản hồi danh sách bài mà chính trang TikTok Studio tự tải (fetch hoặc XHR); không gửi yêu cầu nào mới
 _JS_TT_GHI = """(() => { if (window.__arKiem) return; window.__arKiem = []; const LOC = '%s';
   const giu = (u, t) => { try { if (String(u).includes(LOC)) window.__arKiem.push(t); } catch (e) {} };
@@ -225,6 +234,13 @@ def _doc_bang(url: str, cac_khoa: set, co_cot: bool = False):
                 time.sleep(1.0)
             if not tt.get("ready"):
                 raise _KhongKiem(f"không thấy bảng bài đăng (giao diện Facebook đã đổi hoặc mạng chậm; trang {tt.get('url') or url})")
+            if co_cot:                                       # cuộn ngang tới cột lượt xem cho các ô số được vẽ, rồi đọc lại
+                try:
+                    if cs.js(_JS_CUON_COT_XEM):
+                        time.sleep(2.0)
+                        tt = json.loads(cs.js(_JS_BANG) or "{}") or tt
+                except Exception:
+                    pass
             dong = list(tt.get("rows") or [])
             hang = {h["chu"]: h for h in tt.get("hang") or [] if isinstance(h, dict) and h.get("chu")}
             cot = list(tt.get("cot") or [])
