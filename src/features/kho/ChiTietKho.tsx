@@ -119,6 +119,9 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
   const [dang, setDang] = useState<YeuCauDang | null>(null);
   const [anhBia, setAnhBia] = useState<MucKho | null>(null);
   const [ganQt, setGanQt] = useState<MucKho | null>(null);
+  // "Đã lên rồi" (nơi đăng lỗi mà bài thật ra đã lên) và "Thêm link" (đã đăng mà chưa có link): dán link bài, không bắt buộc (28/11/2026)
+  const [hopDaLen, setHopDaLen] = useState<{ s: DangNoi; themLink: boolean } | null>(null);
+  const [linkDaLen, setLinkDaLen] = useState("");
   const [ban, setBan] = useState("");
   const vChinh = useRef<HTMLVideoElement>(null);
   const vGoc = useRef<HTMLVideoElement>(null);
@@ -237,9 +240,19 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
   const hoanThanh = (on: boolean) =>
     chay("hoan-thanh", () => post(`/api/library/${enc(m.id)}/${on ? "complete" : "uncomplete"}`), on ? "Đã chuyển sang Hoàn thành" : "Đã chuyển lại khỏi Hoàn thành");
   const guiStudio = () => chay("studio", () => post(`/api/library/${enc(m.id)}/studio`, {}), "Đã gửi sang Studio, chờ duyệt ở đó");
-  const daLen = async (s: DangNoi) => {
-    if (!(await confirm({ title: "Đã lên rồi?", body: `Ghi nhận video này ĐÃ đăng lên ${s.ten}? AutoReup sẽ không đăng lên ${s.ten} nữa. Chỉ bấm khi bạn đã thấy video trên ${s.ten}.`, confirm: "Đã lên rồi" }))) return;
-    await chay(`da-len-${s.nt}`, () => post(`/api/library/${enc(m.id)}/dang/da-dang`, { nen_tang: s.nt }), `Đã ghi nhận video đã lên ${s.ten}`);
+  const daLen = (s: DangNoi, themLink = false) => {
+    setLinkDaLen("");
+    setHopDaLen({ s, themLink });
+  };
+  const luuDaLen = async () => {
+    if (!hopDaLen) return;
+    const { s, themLink } = hopDaLen;
+    setHopDaLen(null);
+    await chay(
+      `da-len-${s.nt}`,
+      () => post(`/api/library/${enc(m.id)}/dang/da-dang`, { nen_tang: s.nt, link: linkDaLen.trim() }),
+      themLink ? `Đã lưu link bài ${s.ten}` : `Đã ghi nhận video đã lên ${s.ten}`,
+    );
   };
   const dungViec = async (s: DangNoi) => {
     const dangChay = s.viecTT !== "queued";
@@ -496,6 +509,11 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
                             </Button>
                           </>
                         )}
+                        {s.state === "done" && !s.link && (s.nt === "youtube" || s.nt === "tiktok") && (
+                          <Button size="xs" variant="ghost" loading={ban === `da-len-${s.nt}`} onClick={() => daLen(s, true)} title="Chưa có link bài: dán link để AutoReup kiểm được bài trước khi dọn và đo lượt xem">
+                            Thêm link
+                          </Button>
+                        )}
                         {s.state === "done" && (
                           <Button size="xs" variant="ghost" onClick={() => setDang({ m, chiNenTang: s.nt, dangLai: true })} title={`Đăng THÊM một bài nữa lên ${s.ten}. Bài đã đăng KHÔNG bị xoá.`}>
                             Đăng lại
@@ -559,6 +577,53 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
         </div>
       </Dialog>
       <HopDangKho yc={dang} onClose={() => setDang(null)} />
+      <Dialog
+        open={!!hopDaLen}
+        onClose={() => setHopDaLen(null)}
+        size="sm"
+        title={hopDaLen?.themLink ? `Thêm link bài ${hopDaLen.s.ten}` : `Đã lên ${hopDaLen?.s.ten ?? ""} rồi?`}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setHopDaLen(null)}>
+              Huỷ
+            </Button>
+            <Button variant="primary" disabled={!!hopDaLen?.themLink && !linkDaLen.trim()} onClick={luuDaLen}>
+              {hopDaLen?.themLink ? "Lưu link" : "Đã lên rồi"}
+            </Button>
+          </>
+        }
+      >
+        {hopDaLen && (
+          <div className="space-y-3 text-[13px] leading-5 text-muted">
+            {!hopDaLen.themLink && (
+              <p>
+                Ghi nhận video này ĐÃ đăng lên {hopDaLen.s.ten}? AutoReup sẽ không đăng lên {hopDaLen.s.ten} nữa. Chỉ bấm khi bạn đã thấy video{" "}
+                <b className="text-fg">công khai</b> trên {hopDaLen.s.ten} (bản nháp hay riêng tư thì chưa phải đã lên).
+              </p>
+            )}
+            <label className="block space-y-1.5">
+              <span className="block text-[12px]">
+                Link bài {hopDaLen.s.ten}
+                {hopDaLen.themLink ? "" : " (không bắt buộc)"}
+              </span>
+              <input
+                autoFocus
+                className="o-nhap"
+                value={linkDaLen}
+                onChange={(e) => setLinkDaLen(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && (!hopDaLen.themLink || linkDaLen.trim()) && luuDaLen()}
+                placeholder={
+                  hopDaLen.s.nt === "youtube" ? "https://youtu.be/..." : hopDaLen.s.nt === "tiktok" ? "https://www.tiktok.com/@.../video/..." : "https://www.facebook.com/reel/..."
+                }
+              />
+            </label>
+            <p className="text-[12px]">
+              Có link thì AutoReup kiểm được bài trước khi dọn video và đo được lượt xem.
+              {hopDaLen.s.nt === "youtube" ? " Không dán thì lần kiểm bài đăng sẽ tự tìm bài theo tiêu đề trên trang kênh." : ""}
+            </p>
+          </div>
+        )}
+      </Dialog>
       <AnhBiaViet m={anhBia} onClose={() => setAnhBia(null)} />
       <ChonQuyTrinh m={ganQt} onClose={() => setGanQt(null)} />
     </>

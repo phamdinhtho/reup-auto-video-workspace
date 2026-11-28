@@ -158,3 +158,8 @@ Backend (repo autoreup, `gioi_han_kho.dem_cho_kenh`) đổi giới hạn tồn c
 
 Backend (repo autoreup, `luot_xem`): sổ bài đã đăng + đo lượt xem mỗi ngày 07:00, chỉ đọc. Ở đây: `LuotXemQuyTrinh` (cột trái Tổng quan, dưới Dây chuyền): bảng quy trình × (bài, lượt xem, +24 giờ, TB / bài, theo nền tảng, bài nhiều lượt xem nhất), nút "Cập nhật" (`capNhatLuotXem`; `useLuotXem` hỏi 5 giây/lần khi `dang_chay`), dòng bài chưa có số (`loi_ds`) và ghi chú khi số Facebook là cột khác "Lượt xem" (`cot_dung`). Thẻ Bản tin sáng có dòng "Lượt xem 24 giờ qua" khi `gan_nhat.luot_xem`.
 - **Bẫy tương phản ở Dây chuyền:** ô khâu ĐANG CHẠY từng tô `bg-run/8`, huy hiệu run bên trong có nền run riêng nên chữ còn 4,25:1 (chỉ lộ ra khi bộ kiểm chạy đúng lúc có khâu đang chạy). Nay nền `surface-2`. Đừng chồng nền tô màu dưới huy hiệu `TONE_SOFT`.
+
+## Hộp "Đã lên rồi" có ô link, nút "Thêm link" (28/11/2026)
+
+Backend (repo autoreup) chuẩn hoá link bài (`chuan_hoa_link_bai`) và tự tìm link YouTube theo tiêu đề khi kiểm bài đăng. Ở đây (`features/kho/ChiTietKho.tsx`): "Đã lên rồi" mở hộp riêng (không dùng `useConfirm` vì hộp chung không trả chữ đã gõ) có ô link không bắt buộc, nhắc "bản nháp / riêng tư thì chưa phải đã lên"; nơi đã đăng YouTube / TikTok mà `link` rỗng có nút "Thêm link" (bắt buộc nhập). `npm run kiem-giao-dien` thêm ca `kho-them-link` (thành phẩm Hoàn thành chưa có link, bấm "Thêm link" chỉ để MỞ hộp, đo hộp con bằng `dialog[open] ~ dialog[open]`; không có dữ liệu như vậy thì bỏ qua ca này).
+- **Bẫy:** chạy `TRANG=/kho npm run kiem-giao-dien` trong Git Bash phải kèm `MSYS_NO_PATHCONV=1`, không thì script nhận đường dẫn Windows và lặng lẽ không kiểm trang nào.

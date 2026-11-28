@@ -176,6 +176,12 @@ async function cacHopThoai() {
   const kho = await doc("/api/library");
   const video = (kho?.items || []).find((m) => !m.product && !m.missing && !m.archived && !m.excluded);
   if (video) ds.push({ ma: "kho-chi-tiet", ten: "Kho: chi tiết video", duong: `/kho?mo=${encodeURIComponent(video.id)}`, goc: "dialog[open]" });
+  // Hộp "Thêm link" (28/11/2026): thành phẩm đã đăng YouTube / TikTok mà chưa có link; bấm chỉ MỞ hộp, đo hộp con (dialog mở thứ hai)
+  const ht = await doc("/api/library?tab=completed&limit=300");
+  const chuaLink = (ht?.items || []).find((m) => m.product && Object.entries(m.publish?.dang || {}).some(([nt, d]) => (nt === "youtube" || nt === "tiktok") && !d?.link));
+  if (chuaLink)
+    ds.push({ ma: "kho-them-link", ten: "Kho: thêm link bài đã đăng", duong: `/kho?mo=${encodeURIComponent(chuaLink.id)}`, goc: "dialog[open] ~ dialog[open]",
+      js: `(() => { const b = [...document.querySelectorAll("dialog[open] button")].find((x) => x.textContent.trim() === "Thêm link"); b && b.click(); return !!b; })()` });
   const qt = (await doc("/api/workflows"))?.workflows?.[0];
   if (qt) ds.push({ ma: "quy-trinh-sua", ten: "Quy trình: sửa", duong: `/quy-trinh?sua=${encodeURIComponent(qt.id)}`, goc: "dialog[open]" });
   ds.push({ ma: "lich-tao-viec", ten: "Việc lịch: tạo việc", duong: "/lich", goc: "dialog[open]",
