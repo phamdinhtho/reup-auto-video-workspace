@@ -314,7 +314,7 @@ class HangTuChayTest(unittest.TestCase):
         thieu = {"cu": ["edit", "qc", "product"], "het_luot": ["edit", "qc"], "chi_bia": ["newcover"], "da_dang": ["edit"]}
         with mock.patch.object(quy_trinh, "_load", return_value=[wf]), mock.patch.object(quy_trinh, "_snapshot", return_value=snap), \
                 mock.patch.object(quy_trinh, "_product_map", return_value=pm), mock.patch.object(quy_trinh, "_matches", return_value=True), \
-                mock.patch.object(quy_trinh, "_buoc_thieu", side_effect=lambda item, opts: thieu.get(item["id"], [])):
+                mock.patch.object(quy_trinh, "_buoc_thieu", side_effect=lambda item, opts, *_: thieu.get(item["id"], [])):
             hang = quy_trinh.hang_tu_chay()
         self.assertEqual({k: v["vi_tri"] for k, v in hang.items()}, {"chi_bia": 0, "cu": 1, "moi": 2},
                          "bù ảnh bìa tại chỗ trước, rồi video làm lại, rồi video mới; hết lượt bù và thành phẩm đã đăng thì không tự làm")

@@ -56,6 +56,7 @@ MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo l�
 BU_BUOC_TOI_DA = 2                    # số lần quy trình TỰ bù MỘT công đoạn còn thiếu của thành phẩm đã có; hết lượt thì để người xử lý (mục "Cần chú ý")
 BUOC_CUOI_BU_TAI_CHO = ("cover", "newcover", "shorts", "fbngan")
 BUOC_PHU = ("shorts", "fbngan")            # công đoạn tạo THÀNH PHẨM PHỤ: cắt được cả khi thành phẩm chính đã đăng (không thay thành phẩm chính)
+KIEU_CUA_BUOC_PHU = {"shorts": "shorts", "fbngan": "fb_ngan"}   # công đoạn phụ -> loại thành phẩm phụ nó tạo ra (`kho.kieu_phu`)
 BU_PHU_MOI_LAN = 3                          # số video chỉ còn thiếu thành phẩm phụ được cắt bù mỗi lần chạy, NGOÀI giới hạn `limit` (cắt vài phút, không dựng lại)   # công đoạn cuối, độc lập với phần còn lại: bù ngay tại chỗ được, không phải làm lại video
 NEXT_PREVIEW = 50
 PICK_MAX = 50                         # số video chờ xử lý tối đa liệt kê để người dùng chọn chạy riêng (khớp ChayQuyTrinh.item_ids)
@@ -357,7 +358,7 @@ def _chi_bu_phu(item: dict, products: list, opts: WorkflowOptions) -> bool:
     try:
         if _ke_hoach_lam_not(item, products, opts) != "bu_bia":
             return False
-        thieu = _buoc_thieu(item, opts)
+        thieu = _buoc_thieu(item, opts, products)
     except Exception:
         return False
     return bool(thieu) and (not _thanh_pham_chua_dang(products) or all(k in BUOC_PHU for k in thieu))
@@ -392,11 +393,22 @@ def _xep_cho_xu_ly(wf: dict, todo: list, pm: dict | None = None) -> list:
     return da_xep + _uu_tien_lam_lai([i for i in todo if i["id"] not in vi_tri], pm)
 
 
-def _buoc_thieu(item: dict, opts: WorkflowOptions) -> list:
+def _phu_da_ra_ngoai(products: list, kieu: str) -> bool:
+    """Video đã có thành phẩm phụ loại `kieu` (Shorts, bản Facebook) ra khỏi tay quy trình: đã đăng (có dấu `publish`), đã Hoàn thành hoặc đã dọn.
+    Cắt thêm một bản nữa chỉ thành bài TRÙNG (tầng Studio có thể tự đăng nó)."""
+    return any(lib.kieu_phu(p) == kieu and (p.get("publish") or p.get("completed") or p.get("archived")) for p in products)
+
+
+def _buoc_thieu(item: dict, opts: WorkflowOptions, products: list | None = None) -> list:
     """Khoá các công đoạn ÁP DỤNG của quy trình mà video gốc chưa đạt (chưa làm, cần làm lại hoặc lỗi), theo thứ tự công đoạn. Bỏ `publish` (đăng là việc
-    của tầng Studio). Cùng cách tính với cổng vào hàng chờ Studio (`tang/services/san_sang.py`), nên rỗng = cổng không còn chặn vì thiếu công đoạn."""
+    của tầng Studio). Cùng cách tính với cổng vào hàng chờ Studio (`tang/services/san_sang.py`), nên rỗng = cổng không còn chặn vì thiếu công đoạn.
+    `products` (thành phẩm của video): công đoạn phụ chỉ "cần làm lại" (STALE, thường vì đổi tuỳ chọn dựng làm cả chuỗi phía sau STALE) mà bản phụ cùng loại
+    đã ra ngoài (`_phu_da_ra_ngoai`) thì KHÔNG tính là thiếu (28/11/2026, lỗi thật: Shorts và bản Facebook của video đã đăng bị cắt lại, giống từng byte,
+    suýt đăng trùng). Bấm "Làm lại" bước phụ thì công đoạn về PENDING nên vẫn cắt mới như trước."""
     mo_ta = quy_trinh_chuan.describe(item, signature_options(item, opts))
-    return [b["key"] for b in mo_ta if b["key"] != "publish" and b["state"] in (quy_trinh_chuan.PENDING, quy_trinh_chuan.STALE, quy_trinh_chuan.FAILED)]
+    return [b["key"] for b in mo_ta if b["key"] != "publish" and b["state"] in (quy_trinh_chuan.PENDING, quy_trinh_chuan.STALE, quy_trinh_chuan.FAILED)
+            and not (products is not None and b["state"] == quy_trinh_chuan.STALE and b["key"] in KIEU_CUA_BUOC_PHU
+                     and _phu_da_ra_ngoai(products, KIEU_CUA_BUOC_PHU[b["key"]]))]
 
 
 def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions) -> str | None:
@@ -412,7 +424,7 @@ def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions) -> str 
         if not chua_dang and not ((getattr(opts, "shorts", False) or getattr(opts, "fb_ngan", False)) and _thanh_pham_goc_cho_phu(products)):
             return None                                          # đã đăng hết và không có thành phẩm phụ để cắt: khỏi tính công đoạn (tốn đọc dữ liệu)
         try:
-            thieu = _buoc_thieu(item, opts)
+            thieu = _buoc_thieu(item, opts, products)
         except Exception:                                        # không tính được công đoạn của một video lạ thì bỏ qua video đó, không làm hỏng cả lần chạy
             return None
         if not chua_dang:                                        # thành phẩm chính đã đăng: chỉ còn cắt được thành phẩm phụ (không thay thành phẩm chính)
@@ -507,7 +519,7 @@ def _ung_vien_dat_lai(snap: list, pm: dict, sources: list, profiles: list, opts:
         if not _thanh_pham_chua_dang(pm.get(item["id"]) or []):
             continue
         try:
-            thieu = _buoc_thieu(item, opts)
+            thieu = _buoc_thieu(item, opts, pm.get(item["id"]) or [])
         except Exception:
             continue
         if not thieu:
@@ -2578,12 +2590,15 @@ def _make_fb_ngan(product_id: str, source_id: str, title: str, opts: WorkflowOpt
         _mark(source_id, opts, "failed", ("fbngan",), error=loi, steps_by={"fbngan": [_buoc("Cắt bản rút gọn cho Facebook", "error", loi, time.time() - t0)]})
 
 
-def _bu_bia(item: dict, chua_dang: list, opts: WorkflowOptions, st: dict, chi_phu: bool = False) -> None:
+def _bu_bia(item: dict, chua_dang: list, opts: WorkflowOptions, st: dict, chi_phu: bool = False, products: list | None = None) -> None:
     """Bù công đoạn ảnh bìa còn thiếu cho thành phẩm chưa đăng mới nhất của video gốc `item` (không dựng lại video). Mỗi lần thử tính vào bộ đếm
-    `bu_buoc` TRƯỚC khi chạy, nên lỗi cũng hết lượt sau `BU_BUOC_TOI_DA` lần thay vì lặp mãi."""
+    `bu_buoc` TRƯỚC khi chạy, nên lỗi cũng hết lượt sau `BU_BUOC_TOI_DA` lần thay vì lặp mãi. `products`: mọi thành phẩm của video (để không cắt lại
+    bản phụ đã đăng, xem `_buoc_thieu`); không truyền thì tự đọc từ Kho."""
     thanh_pham = chua_dang[-1]
     st.update(status="running", stage="Đang bù ảnh bìa còn thiếu...", product_id=thanh_pham["id"])
-    thieu = [k for k in _buoc_thieu(item, opts) if k in (BUOC_PHU if chi_phu else BUOC_CUOI_BU_TAI_CHO)]   # `chi_phu`: thành phẩm chính đã đăng, không làm lại ảnh bìa của nó
+    if products is None:
+        products = [p for p in lib.list_items() if (p.get("product") or {}).get("source_id") == item["id"]]
+    thieu = [k for k in _buoc_thieu(item, opts, products) if k in (BUOC_PHU if chi_phu else BUOC_CUOI_BU_TAI_CHO)]   # `chi_phu`: thành phẩm chính đã đăng, không làm lại ảnh bìa của nó
     try:
         for khoa in thieu:
             lib.bu_buoc_tang(item["id"], khoa)
@@ -2632,7 +2647,7 @@ def _lam_not(item: dict, opts: WorkflowOptions, name: str, st: dict) -> None:
     plan = _ke_hoach_lam_not(fresh, products, opts) if fresh else None
     if plan == "bu_bia":
         chua_dang = _thanh_pham_chua_dang(products)
-        _bu_bia(fresh, chua_dang or _thanh_pham_goc_cho_phu(products), opts, st, chi_phu=not chua_dang)
+        _bu_bia(fresh, chua_dang or _thanh_pham_goc_cho_phu(products), opts, st, chi_phu=not chua_dang, products=products)
         return
     if plan != "luu":                                            # trong lúc chờ đã có người lưu thành phẩm
         st.update(status="skipped", stage="Không còn gì để làm nốt")

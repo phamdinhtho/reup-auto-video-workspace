@@ -259,6 +259,52 @@ class BuPhuKhiDaDangTest(unittest.TestCase):
             self.assertFalse(tang_studio.cho_ban_facebook(dai))
 
 
+class KhongCatLaiPhuDaDangTest(unittest.TestCase):
+    """Lỗi thật 28/11/2026: đổi tuỳ chọn dựng làm "Dựng video" STALE, cả chuỗi phía sau (Lưu thành phẩm → Shorts / bản Facebook) STALE theo, và lần làm nốt cắt
+    LẠI Shorts + bản Facebook của video đã đăng đủ (giống từng byte, suýt đăng trùng). Bản phụ cùng loại đã đăng / Hoàn thành / dọn thì STALE không còn là thiếu."""
+    S, P = quy_trinh.quy_trinh_chuan.STALE, quy_trinh.quy_trinh_chuan.PENDING
+    OPTS = WorkflowOptions(langs=["vi"], shorts=True, fb_ngan=True)
+
+    def thieu(self, trang_thai, products=None):
+        mo_ta = [{"key": k, "state": s} for k, s in trang_thai.items()]
+        with mock.patch.object(quy_trinh.quy_trinh_chuan, "describe", return_value=mo_ta), \
+                mock.patch.object(quy_trinh, "signature_options", return_value={}):
+            return quy_trinh._buoc_thieu({"id": "g1"}, self.OPTS, products)
+
+    def phu(self, ma, kieu, **kw):
+        return tp(ma, product={"workflow": "QT", "source_id": "g1", "kind": kieu, "cha": "dai"}, **kw)
+
+    def test_phu_da_dang_chi_stale_thi_khong_tinh_la_thieu(self):
+        ds = [tp("dai", publish={"dang": {"youtube": {"link": "x"}}}, completed=True),
+              self.phu("s", "shorts", publish={"dang": {"youtube": {"link": "y"}}}), self.phu("f", "fb_ngan", completed=True)]
+        trang_thai = {"render": self.S, "product": self.S, "shorts": self.S, "fbngan": self.S}
+        self.assertEqual(self.thieu(trang_thai, ds), ["render", "product"])
+        self.assertEqual(self.thieu(trang_thai), ["render", "product", "shorts", "fbngan"], "không truyền thành phẩm: như cũ")
+
+    def test_bam_lam_lai_buoc_phu_van_cat_moi(self):
+        ds = [self.phu("s", "shorts", publish={"dang": {"youtube": {"link": "y"}}})]
+        self.assertEqual(self.thieu({"shorts": self.P}, ds), ["shorts"], "PENDING = người dùng bấm Làm lại: vẫn cắt")
+
+    def test_ban_phu_chua_dang_hoac_chua_co_thi_van_cat(self):
+        self.assertEqual(self.thieu({"shorts": self.S}, [self.phu("s", "shorts")]), ["shorts"], "bản chưa đăng: cắt lại để thay")
+        self.assertEqual(self.thieu({"fbngan": self.S}, [self.phu("s", "shorts", completed=True)]), ["fbngan"], "đã đăng Shorts không chặn bản Facebook")
+
+    def test_lam_not_khong_cat_lai_cum_da_dang_du(self):
+        ds = [tp("dai", publish={"dang": {"youtube": {"link": "x"}}}, completed=True),
+              self.phu("s", "shorts", completed=True), self.phu("f", "fb_ngan", completed=True)]
+        mo_ta = [{"key": k, "state": self.S} for k in ("render", "edit", "product", "shorts", "fbngan")]
+        with mock.patch.object(quy_trinh.quy_trinh_chuan, "describe", return_value=mo_ta), \
+                mock.patch.object(quy_trinh, "signature_options", return_value={}), \
+                mock.patch.object(lib, "public_item", side_effect=lambda p: {"missing": False}):
+            self.assertIsNone(quy_trinh._ke_hoach_lam_not({"id": "g1"}, ds, self.OPTS))
+            self.assertEqual(quy_trinh._ke_hoach_lam_not({"id": "g1"}, ds[:1], self.OPTS), "bu_bia", "chưa có bản phụ nào: vẫn cắt bù")
+            with mock.patch.object(quy_trinh, "_make_shorts") as cat_s, mock.patch.object(quy_trinh, "_make_fb_ngan") as cat_f, \
+                    mock.patch.object(lib, "bu_buoc_tang"), mock.patch.object(lib, "bu_buoc_xoa"):
+                quy_trinh._bu_bia({"id": "g1"}, ds[:1], self.OPTS, {}, chi_phu=True, products=ds)
+            cat_s.assert_not_called()
+            cat_f.assert_not_called()
+
+
 class BuPhuNgoaiGioiHanTest(unittest.TestCase):
     def test_chi_bu_phu_va_thu_tu(self):
         opts = WorkflowOptions(langs=["vi"], fb_ngan=True, shorts=True)
