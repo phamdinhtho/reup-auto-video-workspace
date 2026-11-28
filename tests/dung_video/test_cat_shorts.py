@@ -39,8 +39,44 @@ class HamThuanTest(unittest.TestCase):
         self.assertNotIn("boxblur", doc)
 
 
+class BanFacebookTest(unittest.TestCase):
+    def test_diem_lang_gan_moc(self):
+        do_on = [-20.0] * 60                                         # 60 giây quanh mốc, bắt đầu ở giây 870 (mốc 900 = 15 phút)
+        do_on[40:42] = [-60.0, -60.0]                                # lặng ở giây 910–912
+        self.assertEqual(cs.diem_lang(do_on, 870, 900), 911.0)
+        do_on[20:22] = [-60.0, -60.0]                                # cùng độ lặng ở giây 890–892 (cách mốc 9 giây, chỗ kia 11 giây): chọn chỗ gần mốc hơn
+        self.assertEqual(cs.diem_lang(do_on, 870, 900), 891.0)
+        do_on[28:30] = [-60.0, -60.0]                                # lặng ngay cạnh mốc: được ưu tiên
+        self.assertEqual(cs.diem_lang(do_on, 870, 900), 899.0)
+        self.assertIsNone(cs.diem_lang([-20.0], 870, 900))
+
+    def test_lenh_cat_dau_chep_luong(self):
+        lenh = " ".join(cs.lenh_cat_dau(Path("a.mp4"), Path("b.mp4"), 911.0))
+        self.assertIn("-c copy", lenh)
+        self.assertIn("-t 911.000", lenh)
+        self.assertNotIn("-ss", lenh, "luôn từ đầu video")
+
+    def test_thanh_pham_ngan_thi_khong_cat(self):
+        with self.assertRaises(ValueError):
+            cs.cat_dau(Path("a.mp4"), Path("b.mp4"), 15, 15 * 60 + 30)
+
+
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "cần ffmpeg")
 class CatThatTest(unittest.TestCase):
+    def test_cat_dau_ket_thuc_o_cho_lang(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "dai.mp4", Path(tmp) / "fb.mp4"
+            subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=25:duration=180",
+                            "-f", "lavfi", "-i", "sine=frequency=440:duration=180", "-filter_complex",
+                            "[1:a]volume='if(between(t,70,72),0,1)':eval=frame[a]", "-map", "0:v", "-map", "[a]",
+                            "-c:v", "libx264", "-preset", "ultrafast", "-g", "25", "-c:a", "aac", str(src)], check=True)
+            kq = cs.cat_dau(src, dst, 1, 180.0)
+            self.assertEqual(kq["cach"], "cho_lang")
+            self.assertTrue(70 <= kq["den"] <= 72, kq)
+            dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(dst)],
+                                       capture_output=True, text=True, check=True).stdout)
+            self.assertAlmostEqual(dur, kq["den"], delta=1.5)
+
     def test_cat_video_ngang_thanh_doc_9_16_dung_doan_on(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, dst = Path(tmp) / "dai.mp4", Path(tmp) / "shorts.mp4"

@@ -160,3 +160,69 @@ class GanVideoLienQuanTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BanFacebookTest(unittest.TestCase):
+    """Bản rút gọn cho Facebook (28/11/2026, người dùng chọn cho Thơ Phạm Review): video dài chỉ lên YouTube, Facebook nhận N phút đầu."""
+    DICH = [{"id": "y" * 12, "nen_tang": "youtube"}, {"id": "f" * 12, "nen_tang": "facebook"}, {"id": "t" * 12, "nen_tang": "tiktok"}]
+    TAT_CA = ["y" * 12, "f" * 12, "t" * 12]
+
+    def loc(self, muc, fb_ngan=True):
+        qt = {"options": {"fb_ngan": fb_ngan, "fb_ngan_phut": 15, "save_product": True}}
+        with mock.patch.object(dang, "danh_sach_dich", return_value=self.DICH), mock.patch.object(quy_trinh, "lookup", return_value=qt):
+            return tang_studio.loc_noi_dang(muc, self.TAT_CA)
+
+    def test_loc_noi_dang(self):
+        self.assertEqual(self.loc(tp("dai", duration=3600.0)), ["y" * 12, "t" * 12], "video dài của quy trình bật fb_ngan: bỏ Facebook")
+        self.assertEqual(self.loc(tp("dai", duration=900.0)), self.TAT_CA, "video không dài hơn mốc đủ nhiều: không có bản rút gọn, đăng nguyên video")
+        self.assertEqual(self.loc(tp("dai", duration=3600.0), fb_ngan=False), self.TAT_CA)
+        fb = tp("fb", duration=905.0, product={"workflow": "QT", "source_id": "g1", "kind": "fb_ngan", "cha": "dai"})
+        self.assertEqual(self.loc(fb), ["f" * 12], "bản rút gọn chỉ lên Facebook")
+        sh = tp("s", product={"workflow": "QT", "source_id": "g1", "kind": "shorts", "cha": "dai"})
+        self.assertEqual(self.loc(sh), ["y" * 12])
+
+    def test_khong_con_noi_nao_thi_khong_danh_dau_hoan_thanh(self):
+        fb = tp("fb", product={"workflow": "QT", "source_id": "g1", "kind": "fb_ngan", "cha": "dai"})
+        with mock.patch.object(lib, "get_item", return_value=fb), mock.patch.object(tang_studio.san_sang, "yeu_cau"), \
+                mock.patch.object(dang, "danh_sach_dich", return_value=self.DICH), mock.patch.object(dang, "xep_hang") as xep, \
+                mock.patch.object(lib, "toggle_completed") as ht:
+            self.assertEqual(tang_studio.dang_mot_thanh_pham("fb", ["y" * 12]), [])
+        xep.assert_not_called()
+        ht.assert_not_called()
+
+    def test_ban_rut_gon_cho_video_dai_len_youtube(self):
+        fb = tp("fb", product={"workflow": "QT", "source_id": "g1", "kind": "fb_ngan", "cha": "dai"})
+        for da_dang, so_viec in ((False, 0), (True, 1)):
+            with mock.patch.object(lib, "get_item", return_value=fb), mock.patch.object(tang_studio.san_sang, "yeu_cau"), \
+                    mock.patch.object(dang, "danh_sach_dich", return_value=self.DICH), mock.patch.object(dang, "co_anh_bia", return_value=True), \
+                    mock.patch.object(dang, "video_dai_cua_shorts", return_value={"da_dang": da_dang, "link": None}), \
+                    mock.patch.object(dang, "xep_hang", return_value=[{"id": "v"}]) as xep:
+                self.assertEqual(len(tang_studio.dang_mot_thanh_pham("fb", self.TAT_CA)), so_viec)
+            if so_viec:
+                self.assertEqual(xep.call_args[0][1], ["f" * 12])
+
+    def test_make_fb_ngan(self):
+        opts = WorkflowOptions(langs=["vi"], fb_ngan=True, fb_ngan_phut=15)
+        st, mark = {}, []
+
+        def cat_dau(src, dst, phut, tl):
+            Path(dst).write_bytes(b"x" * 2000)
+            return {"den": 911.0, "moc": 900.0, "cach": "cho_lang"}
+        dai = tp("dai", duration=3600.0, description="Mô tả", hashtags=["phim"], thumb_vi_rel="AutoReup/dai.vi.jpg")
+        with mock.patch.object(lib, "get_item", return_value=dai), mock.patch.object(lib, "source_path", return_value=("D:/kho/dai.mp4", "mp4")), \
+                mock.patch.object(quy_trinh.cat_shorts, "cat_dau", side_effect=cat_dau), mock.patch.object(lib, "phu_chua_dang", return_value=[{"id": "fb_cu"}]), \
+                mock.patch.object(lib, "delete_item") as xoa, mock.patch.object(lib, "add_product", return_value={"id": "fb_moi"}) as them, \
+                mock.patch.object(lib, "danh_dau_phu") as dau, mock.patch.object(lib, "_thumb_vi_path", return_value=Path("D:/kho/dai.vi.jpg")), \
+                mock.patch.object(quy_trinh, "_chep_anh_vao_thanh_pham") as chep, \
+                mock.patch.object(quy_trinh, "_mark", side_effect=lambda *a, **k: mark.append((a, k))):
+            quy_trinh._make_fb_ngan("dai", "g1", "Phần 1 - Tên", opts, st)
+        xoa.assert_called_once_with("fb_cu")
+        self.assertEqual((them.call_args[0][4], them.call_args[1]["thay_ban_cu"]), (911.0, False))
+        dau.assert_called_once_with("fb_moi", "fb_ngan", "dai", den_giay=911.0)
+        chep.assert_called_once_with(Path("D:/kho/dai.vi.jpg"), "fb_moi")
+        self.assertEqual(mark[0][1]["steps_by"]["fbngan"][0]["detail"], "0:00–15:11 (chỗ lặng gần mốc, mốc 15:00), chép luồng không mã hoá lại")
+        with mock.patch.object(lib, "get_item", return_value=tp("dai", duration=920.0)), mock.patch.object(quy_trinh.cat_shorts, "cat_dau") as c, \
+                mock.patch.object(quy_trinh, "_mark") as m:
+            quy_trinh._make_fb_ngan("dai", "g1", "T", opts, {})
+        c.assert_not_called()
+        self.assertEqual(m.call_args[0][2], "success", "quá ngắn: bỏ qua, Facebook đăng nguyên video")

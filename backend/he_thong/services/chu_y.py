@@ -382,6 +382,33 @@ def _anh_bia_noi_dang(ds: list | None, hien_tai: float) -> list:
     return ket_qua
 
 
+def _binh_luan_fb(x: dict | None, hien_tai: float) -> list:
+    """Việc bình luận link YouTube vào bài Facebook của bản rút gọn (`binh_luan_fb.trang_thai`, 28/11/2026): phiên Facebook kẹt ở tư cách Page (chặn đăng tài khoản
+    cá nhân), bài đã bấm Đăng bình luận mà chưa thấy bình luận (người dùng xác nhận), bài quá hạn mà chưa bình luận được."""
+    if not x:
+        return []
+    ket_qua = []
+    lech = x.get("lech_tu_cach")
+    if lech:
+        ket_qua.append(_muc_chu_y("binh-luan-fb:tu-cach", LOI, f"Phiên Facebook có thể vẫn ở tư cách Page «{lech.get('dang')}»: đang chặn đăng lên tài khoản cá nhân",
+                                  f"Lần bình luận link YouTube lúc {_gio(float(lech.get('luc') or hien_tai), hien_tai)} không chuyển về «{lech.get('can')}» được. Mở Facebook "
+                                  "trong trình duyệt của AutoReup, chuyển về tài khoản cá nhân, rồi bấm «Đã chuyển về» ở trang Đăng & nơi đăng.",
+                                  "noi-dang.html", "Mở Đăng & nơi đăng"))
+    for b in (x.get("bai") or [])[:MUC_HIEN_RIENG]:
+        tt = b.get("trang_thai")
+        if tt not in ("da_bam", "loi"):
+            continue
+        ten = (b.get("tieu_de") or "")[:70]
+        if tt == "da_bam":
+            ket_qua.append(_muc_chu_y(f"binh-luan-fb:{b.get('ma')}", CANH_BAO, f"Facebook: «{ten}» đã bấm Đăng bình luận nhưng chưa thấy bình luận",
+                                      "Xem bài trên Facebook: có bình luận link YouTube rồi thì bấm «Đã có», chưa có thì «Chưa có» để thử lại. AutoReup không tự "
+                                      "bình luận lại để tránh trùng." + (f" Lỗi: {b.get('loi')}" if b.get("loi") else ""), "noi-dang.html", "Mở Đăng & nơi đăng"))
+        else:
+            ket_qua.append(_muc_chu_y(f"binh-luan-fb:{b.get('ma')}", CANH_BAO, f"Facebook: chưa bình luận được link YouTube vào «{ten}»",
+                                      f"Đã thử {b.get('lan_thu') or 0} lần trong 4 giờ. Lần cuối: {b.get('loi') or 'không rõ'}", "noi-dang.html", "Mở Đăng & nơi đăng"))
+    return ket_qua
+
+
 def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
     """Claude (Claude Code) sắp hết hoặc đang nghỉ vì hạn mức gói (`claude_code.canh_bao_han_muc`)."""
     if not x:
@@ -398,7 +425,7 @@ def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
 def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None,
               viec_loi: list | None = None, cac_tp: list | None = None, chua_dang_du: list | None = None, phien_ai: list | None = None,
               lich_trung: list | None = None, han_muc_claude: dict | None = None, doi_video: list | None = None, han_che_yt: dict | None = None,
-              noi_dang: list | None = None) -> list:
+              noi_dang: list | None = None, binh_luan_fb: dict | None = None) -> list:
     """Danh sách việc cần chú ý, lỗi lên trước, tối đa MUC_TOI_DA. `viec_loi`: việc lịch lỗi (`lich_tang.viec_loi_gan_day`); `cac_tp`: thành phẩm chưa đăng đã
     kiểm cổng Studio (`_thu_thap_thanh_pham`); `chua_dang_du`: thành phẩm Hoàn thành chưa thấy đủ bài trên nền tảng (`_thu_thap_chua_dang_du`);
     `phien_ai`: AI web không qua lần kiểm đăng nhập (`kiem_phien_ai.dang_mat_phien`); `lich_trung`: quy trình bị hai lịch cùng chạy
@@ -407,7 +434,7 @@ def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong
     hien_tai = time.time() if hien_tai is None else hien_tai
     ket_qua = (_xu_ly_muc(cac_muc) + _phien_ai(phien_ai, hien_tai) + _viec_lich_loi(viec_loi) + _cookie(trang_thai_cookie)
                + _luot_quy_trinh(cac_luot, hien_tai) + _han_muc_claude(han_muc_claude, hien_tai) + _lich_trung(lich_trung)
-               + _doi_video(doi_video) + _han_che_youtube(han_che_yt, hien_tai) + _anh_bia_noi_dang(noi_dang, hien_tai) + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or [])
+               + _doi_video(doi_video) + _han_che_youtube(han_che_yt, hien_tai) + _anh_bia_noi_dang(noi_dang, hien_tai) + _binh_luan_fb(binh_luan_fb, hien_tai) + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or [])
                + _o_dia(dung_luong_con))
     ket_qua.sort(key=lambda muc: {LOI: 0, CANH_BAO: 1}.get(muc["level"], 2))   # sort ổn định: giữ thứ tự gom trong cùng mức; mục thông tin xuống cuối
     return ket_qua[:MUC_TOI_DA]
@@ -478,6 +505,11 @@ def _thu_thap_han_che_yt() -> dict | None:
     return suc_khoe_bai.da_luu()
 
 
+def _thu_thap_binh_luan_fb() -> dict | None:
+    from backend.tu_dong_hoa.services import binh_luan_fb             # nhập muộn: chỉ đọc file trạng thái, không mở trình duyệt
+    return binh_luan_fb.trang_thai()
+
+
 def _thu_thap_noi_dang() -> list:
     from backend.tu_dong_hoa.services import dang_trinh_duyet      # nhập muộn: chỉ đọc danh sách nơi đăng đã lưu
     return dang_trinh_duyet.danh_sach_dich()
@@ -508,5 +540,6 @@ def chup_trang_thai() -> dict:
                               han_muc_claude=_an_toan(lambda: _thu_thap_han_muc_claude(hien_tai), None),
                               doi_video=_an_toan(lambda: _thu_thap_doi_video(hien_tai), []),
                               han_che_yt=_an_toan(_thu_thap_han_che_yt, None),
-                              noi_dang=_an_toan(_thu_thap_noi_dang, []))
+                              noi_dang=_an_toan(_thu_thap_noi_dang, []),
+                              binh_luan_fb=_an_toan(_thu_thap_binh_luan_fb, None))
     return {"entries": cac_muc_chu_y, "errors": sum(1 for muc in cac_muc_chu_y if muc["level"] == LOI), "now": time.time()}

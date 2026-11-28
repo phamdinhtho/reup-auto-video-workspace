@@ -217,6 +217,14 @@ def _shorts(item: dict) -> dict:
     return _empty("Chưa có bản Shorts (thành phẩm ngắn hơn 3 phút thì không cắt).")
 
 
+def _fbngan(item: dict) -> dict:
+    """Bản rút gọn cho Facebook (N phút đầu của thành phẩm dài, `quy_trinh._make_fb_ngan`, 28/11/2026)."""
+    for p in _san_pham_cua(item):
+        if lib.la_fb_ngan(p):
+            return {"kind": "video", "title": "Bản rút gọn cho Facebook", "url": f"/api/library/{p['id']}/file"}
+    return _empty("Chưa có bản rút gọn cho Facebook.")
+
+
 def _download(item: dict) -> dict:
     return {"kind": "video", "title": "Video đã tải về Kho", "url": f"/api/library/{item['id']}/file"}
 
@@ -232,7 +240,7 @@ def _video_dung(item: dict) -> dict:
 VIEWERS = {
     "download": _download, "transcript": _transcript, "gender": _gender, "translate": _translate, "voice": _voice,
     "render": _video_dung, "edit": lambda i: _video(i, "edit", "video-edited", "Bản chỉnh sửa"),
-    "qc": _qc, "cover": _cover, "publish": _publish, "meta": _meta, "product": _product, "newcover": _newcover, "shorts": _shorts,
+    "qc": _qc, "cover": _cover, "publish": _publish, "meta": _meta, "product": _product, "newcover": _newcover, "shorts": _shorts, "fbngan": _fbngan,
 }
 
 

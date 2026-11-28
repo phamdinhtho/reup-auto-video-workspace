@@ -80,9 +80,14 @@ def _luot_xem() -> list:
         (["Đang đọc hạn chế của bài đăng trên YouTube Studio"] if suc_khoe_bai._chay.get("dang_chay") else [])
 
 
+def _binh_luan_fb() -> list:
+    from backend.tu_dong_hoa.services import binh_luan_fb
+    return ["Đang bình luận link YouTube trên Facebook"] if binh_luan_fb._chay.get("dang_chay") else []
+
+
 _NGUON = (("quy_trinh", _quy_trinh), ("lay_kenh", _lay_kenh), ("luu_kho", _luu_kho), ("tac_vu", _tac_vu), ("dang_bai", _dang_bai),
           ("viec_lich", _viec_lich), ("lich_kenh", _lich_kenh), ("bai_dang", _bai_dang), ("noi_dung", _noi_dung), ("kiem_bai", _kiem_bai),
-          ("luot_xem", _luot_xem))
+          ("luot_xem", _luot_xem), ("binh_luan_fb", _binh_luan_fb))
 
 
 def viec_dang_chay() -> dict:

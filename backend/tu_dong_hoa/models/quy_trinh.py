@@ -10,6 +10,9 @@ from backend.giong_noi.models.long_tieng import TenVietsub
 from backend.tu_dong_hoa.models.dang_bai import DangTrinhDuyet
 
 
+MAU_BINH_LUAN_FB = "Xem full ở YouTube nè các đồng đạo: {link}"   # mẫu bình luận mặc định (người dùng đưa ví dụ, 28/11/2026)
+
+
 class WorkflowOptions(BaseModel):
     """Tuỳ chọn xử lý của một quy trình theo lịch: ảnh chụp các lựa chọn ở form Quy trình 1 lúc lưu
     (không gồm nhạc nền vì file tải lên hết hạn sau 6 giờ, và không gồm bước duyệt phụ đề vì cần người ngồi duyệt)."""
@@ -53,7 +56,25 @@ class WorkflowOptions(BaseModel):
     cover_ai: bool = False                  # KHÔNG CÒN DÙNG (04/11/2026: mọi thumbnail mới đều do AI tạo, không tự xử lý): giữ để đọc cấu hình cũ, bị bỏ qua
     shorts: bool = False                    # cắt thêm MỘT bản Shorts dọc 9:16 (đoạn ồn nhất, `shorts_giay` giây) từ thành phẩm dài để đăng riêng lên YouTube, gắn "Video liên quan" về bản dài (cần save_product; 28/11/2026, dung_video/services/cat_shorts.py)
     shorts_giay: int = Field(50, ge=15, le=60)
+    # Facebook chỉ đăng BẢN RÚT GỌN (28/11/2026, người dùng chọn cho Thơ Phạm Review): `fb_ngan_phut` phút đầu, cắt ở chỗ lặng gần mốc; video dài khi đó chỉ lên
+    # YouTube; bài Facebook (Page) được bình luận link YouTube dưới tên Page (`fb_binh_luan`, xoay vòng các mẫu) sau `fb_binh_luan_cho` phút (cần save_product)
+    fb_ngan: bool = False
+    fb_ngan_phut: int = Field(15, ge=1, le=120)
+    fb_binh_luan: list[str] = Field(default_factory=lambda: [MAU_BINH_LUAN_FB], max_length=5)
+    fb_binh_luan_cho: int = Field(15, ge=5, le=180)
     cover_style: Literal["nhan_vat"] | None = None   # kiểu ảnh bìa mới: None = AI làm mới ảnh bìa gốc (như cũ); "nhan_vat" = tự cắt 2 đến 3 nhân vật khác nhau từ video, ghép lại rồi nhờ AI hài hoà và vẽ chữ (giữ nguyên mặt và trang phục)
+
+    @field_validator("fb_binh_luan")
+    @classmethod
+    def _mau_binh_luan(cls, v):
+        """Mỗi mẫu bình luận phải có `{link}` (chỗ đặt link YouTube), tối đa 300 ký tự; bỏ dòng trống. Không còn mẫu nào thì dùng mẫu mặc định."""
+        ds = [" ".join(str(x).split()) for x in v or [] if str(x).strip()]
+        for x in ds:
+            if "{link}" not in x:
+                raise ValueError("Mỗi mẫu bình luận phải có {link} (chỗ đặt link YouTube)")
+            if len(x) > 300:
+                raise ValueError("Mỗi mẫu bình luận tối đa 300 ký tự")
+        return ds or [MAU_BINH_LUAN_FB]
 
     @field_validator("voices_by")
     @classmethod

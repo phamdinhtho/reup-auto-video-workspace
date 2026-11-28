@@ -70,6 +70,63 @@ def lenh_cat(src: Path, dst: Path, tu: float, giay: int, rong: int | None, cao: 
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(dst)]
 
 
+# ---------------------------------------------------------------- bản rút gọn cho Facebook (28/11/2026)
+# Người dùng: "trên facebook cắt ra đoạn đầu 15 phút thôi ... trong comment để Xem full ở youtube", chọn cắt ở CHỖ LẶNG gần mốc (không đứt giữa câu). Đo độ ồn
+# từng giây trong `LANG_QUANH` giây quanh mốc, lấy 2 giây liền nhau lặng nhất (gần mốc hơn được ưu tiên nhẹ), cắt [0, điểm đó) bằng CHÉP LUỒNG (không mã hoá
+# lại: nhanh, giữ nguyên chất lượng; điểm cuối rơi vào gói gần nhất).
+LANG_QUANH = 30                # giây tìm chỗ lặng trước / sau mốc
+LANG_UU_TIEN_GAN = 0.05        # dB cộng thêm cho mỗi giây cách xa mốc (cùng độ lặng thì chọn chỗ gần mốc)
+DU_DAI_TOI_THIEU = 60          # thành phẩm phải dài hơn mốc ít nhất chừng này giây mới cắt (ngắn hơn thì đăng nguyên video)
+
+
+def _lenh_do_doan(src: Path, tu: float, giay: float) -> list:
+    return [FFMPEG, "-hide_banner", "-nostdin", "-ss", f"{tu:.3f}", "-t", f"{giay:.3f}", "-i", str(src), "-vn", "-map", "0:a:0?",
+            "-af", "aresample=8000,asetnsamples=n=8000,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
+            "-f", "null", "-"]
+
+
+def diem_lang(do_on: list, tu: float, moc: float) -> float | None:
+    """Mốc cắt (giây tuyệt đối) ở giữa 2 giây liền nhau lặng nhất của `do_on` (độ ồn từng giây, bắt đầu từ giây `tu`), ưu tiên gần `moc`. None nếu không đủ số liệu.
+    Hàm thuần."""
+    if len(do_on) < 2:
+        return None
+    tot, tot_i = None, None
+    for i in range(len(do_on) - 1):
+        diem = tu + i + 1
+        gia = (do_on[i] + do_on[i + 1]) / 2 + abs(diem - moc) * LANG_UU_TIEN_GAN
+        if tot is None or gia < tot:
+            tot, tot_i = gia, i
+    return float(tu + tot_i + 1)
+
+
+def lenh_cat_dau(src: Path, dst: Path, den: float) -> list:
+    """Lệnh ffmpeg lấy [0, den) của `src` bằng chép luồng (hình đầu tiên + tiếng đầu tiên)."""
+    return [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(src), "-t", f"{den:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
+            "-c", "copy", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", str(dst)]
+
+
+def cat_dau(src: Path, dst: Path, phut: int, thoi_luong: float) -> dict:
+    """Cắt `phut` phút đầu của `src`, kết thúc ở chỗ lặng gần mốc nhất. Trả {den, moc, cach} (cach: "cho_lang" | "dung_moc"). Thành phẩm không dài hơn mốc
+    `DU_DAI_TOI_THIEU` giây thì ValueError (người gọi bỏ qua bước này). Lỗi ffmpeg thì RuntimeError."""
+    if not FFMPEG:
+        raise RuntimeError("Chưa cài ffmpeg nên không cắt được bản rút gọn.")
+    moc = float(phut) * 60
+    if thoi_luong < moc + DU_DAI_TOI_THIEU:
+        raise ValueError(f"Thành phẩm chỉ dài {int(thoi_luong // 60)} phút, không dài hơn {phut} phút đủ để cắt.")
+    tu = max(1.0, moc - LANG_QUANH)
+    try:
+        r = subprocess.run(_lenh_do_doan(src, tu, 2 * LANG_QUANH), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=CAT_TOI_DA)
+        den = diem_lang(doc_do_on(r.stdout), tu, moc)
+    except (OSError, subprocess.TimeoutExpired):
+        den = None
+    cach = "cho_lang" if den is not None else "dung_moc"
+    den = den if den is not None else moc
+    r = subprocess.run(lenh_cat_dau(src, dst, den), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=CAT_TOI_DA)
+    if r.returncode != 0 or not dst.is_file() or dst.stat().st_size < 1000:
+        raise RuntimeError("ffmpeg không cắt được bản rút gọn: " + ((r.stderr or "").strip().splitlines() or ["không rõ lỗi"])[-1][:200])
+    return {"den": den, "moc": moc, "cach": cach}
+
+
 def cat(src: Path, dst: Path, giay: int, thoi_luong: float, rong: int | None = None, cao: int | None = None) -> dict:
     """Cắt bản Shorts. Trả {tu, giay, cach} (cach: "am_luong" | "mac_dinh"). Lỗi ffmpeg thì RuntimeError kèm dòng lỗi."""
     if not FFMPEG:

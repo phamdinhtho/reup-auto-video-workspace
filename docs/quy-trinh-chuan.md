@@ -51,6 +51,7 @@ công đoạn đã có bản ghi thì làm y như vậy. Trang Kết quả video
 | `newcover` | Ảnh bìa mới bằng AI (bước độc lập, xem trên) | `new_cover`, `cover_style` | `<tiêu đề>.voice/anh-bia-moi.jpg` của video gốc, chép sang thành phẩm |
 | `cover` | Ảnh bìa tiếng Việt | `thumb_vi` | ảnh cạnh ảnh bìa gốc |
 | `shorts` | Cắt bản Shorts (28/11/2026): một đoạn dọc 9:16 (đoạn ồn nhất) từ thành phẩm dài, lưu thành THÀNH PHẨM PHỤ (`product.kind = "shorts"`, `product.cha`); bước cuối độc lập nên bật sau vẫn bù tại chỗ; cổng Studio không xét bước này (`san_sang.BO_QUA`) | `shorts`, `shorts_giay` | mục thành phẩm Shorts (`dung_video/services/cat_shorts.py`) |
+| `fbngan` | Cắt bản rút gọn cho Facebook (28/11/2026): `fb_ngan_phut` phút đầu, kết thúc ở chỗ lặng gần mốc, chép luồng; thành phẩm phụ `product.kind = "fb_ngan"` (video dài khi đó chỉ lên YouTube, bài Facebook được bình luận link YouTube, `binh_luan_fb`); cùng quy tắc với `shorts` | `fb_ngan`, `fb_ngan_phut` | mục thành phẩm phụ (`cat_shorts.cat_dau`) |
 | `publish` | Gửi sang Studio | `dang` (khoá `studio` còn trong danh sách để giữ chữ ký cũ; tuỳ chọn `studio` đã gỡ khỏi quy trình 04/11/2026) | dấu `publish` của mục thành phẩm |
 
 Công đoạn **không áp dụng** với cấu hình hiện tại (ví dụ không bật chỉnh sửa tự động, hay chế độ giữ video gốc) có

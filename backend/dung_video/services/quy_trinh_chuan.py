@@ -100,6 +100,8 @@ STAGES = (
     # đã có thành phẩm thì quy trình cắt bù tại chỗ (`quy_trinh.BUOC_CUOI_BU_TAI_CHO`), không dựng lại video. Cổng Studio KHÔNG xét bước này (`san_sang.BO_QUA`):
     # cắt lỗi không được chặn video dài đi đăng.
     Stage("shorts", "Cắt bản Shorts", ("product",), ("shorts", "shorts_giay"), lambda o: bool(o.get("shorts")) and _saves(o), optional=True),
+    # Bản rút gọn cho Facebook (28/11/2026): N phút đầu của thành phẩm, cắt ở chỗ lặng; cũng là thành phẩm phụ, cùng quy tắc với `shorts`.
+    Stage("fbngan", "Cắt bản rút gọn cho Facebook", ("product",), ("fb_ngan", "fb_ngan_phut"), lambda o: bool(o.get("fb_ngan")) and _saves(o), optional=True),
     # "studio" còn trong danh sách khoá dù quy trình không còn tuỳ chọn đó: bỏ khoá thì chữ ký đổi và mọi dấu "publish" đã ghi thành STALE
     Stage("publish", "Gửi sang Studio", ("qc", "edit", "cover"), ("studio", "dang"),
           lambda o: bool(o.get("dang")) and _saves(o), optional=True),

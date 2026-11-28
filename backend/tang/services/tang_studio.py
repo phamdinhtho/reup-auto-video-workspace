@@ -47,6 +47,31 @@ def _can_dang(muc: dict) -> bool:
     return not dang_trinh_duyet.dang_cho_muc(muc["id"])
 
 
+NEN_TANG_PHU = {"shorts": "youtube", "fb_ngan": "facebook"}     # nền tảng DUY NHẤT của từng loại thành phẩm phụ (`kho.KIEU_PHU`)
+
+
+def loc_noi_dang(muc: dict, dich_ids: list) -> list:
+    """Nơi đăng thật sự của thành phẩm `muc` trong `dich_ids` (28/11/2026): thành phẩm phụ chỉ lên nền tảng của nó (`NEN_TANG_PHU`); thành phẩm CHÍNH của quy trình
+    bật `fb_ngan` thì bỏ Facebook (Facebook nhận bản rút gọn), trừ khi video không dài hơn mốc cắt đủ nhiều (bản rút gọn không được cắt, đăng nguyên video)."""
+    from backend.dung_video.services import cat_shorts
+    from backend.kho_video.services import kho
+    from backend.tu_dong_hoa.services import dang_trinh_duyet, quy_trinh
+    nt = {x.get("id"): x.get("nen_tang") for x in dang_trinh_duyet.danh_sach_dich()}
+    phu = kho.kieu_phu(muc)
+    if phu:
+        return [d for d in dich_ids if nt.get(d) == NEN_TANG_PHU[phu]]
+    if not muc.get("product"):
+        return list(dich_ids)
+    try:
+        qt = quy_trinh.lookup(name=(muc.get("product") or {}).get("workflow") or "")
+    except Exception:
+        qt = None
+    o = (qt or {}).get("options") or {}
+    if o.get("fb_ngan") and o.get("save_product", True) and float(muc.get("duration") or 0) >= int(o.get("fb_ngan_phut") or 15) * 60 + cat_shorts.DU_DAI_TOI_THIEU:
+        return [d for d in dich_ids if nt.get(d) != "facebook"]
+    return list(dich_ids)
+
+
 def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False, chay_thu: bool = False) -> list:
     """Xếp hàng đăng MỘT thành phẩm lên các nơi đã chọn và tự chuyển nó (cùng video gốc) sang Hoàn thành khi đăng ĐỦ mọi nơi (một nơi lỗi thì giữ
     nguyên để đăng lại). Nơi đã có link thì bỏ qua nên không đăng trùng; mọi nơi đã có bài từ trước thì hoàn thành luôn. Đặt ảnh bìa riêng của
@@ -57,9 +82,11 @@ def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False, chay
         san_sang.yeu_cau(ma_muc)                                 # cổng: chỉ thành phẩm của video đã xử lý ĐỦ các bước mới vào hàng chờ (chạy thử không đăng nên không chặn)
     muc = kho.get_item(ma_muc) or {}
     nguon = (muc.get("product") or {}).get("source_id")
-    if kho.la_shorts(muc):                                       # bản Shorts (28/11/2026): chỉ lên YouTube, và chỉ SAU khi video dài đã lên YouTube (để gắn "Video có liên quan")
-        nt = {x.get("id"): x.get("nen_tang") for x in dang_trinh_duyet.danh_sach_dich()}
-        dich_ids = [d for d in dich_ids if nt.get(d) == "youtube"]
+    dich_ids = loc_noi_dang(muc, dich_ids)
+    if not dich_ids:                                             # không còn nơi nào hợp với thành phẩm này: KHÔNG coi là đã đăng đủ (không đánh dấu Hoàn thành)
+        return []
+    phu = kho.kieu_phu(muc)
+    if phu:                                                      # thành phẩm phụ chỉ đăng SAU khi video dài đã lên YouTube (Shorts: gắn "Video có liên quan"; bản Facebook: bình luận link)
         if not dich_ids or (not chay_thu and not dang_trinh_duyet.video_dai_cua_shorts(muc)["da_dang"]):
             return []
     dem = {"can": None, "ok": 0, "hong": False}

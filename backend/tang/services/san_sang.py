@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from backend.dung_video.services import quy_trinh_chuan as chuan
 from backend.kho_video.services import kho
 
-BO_QUA = ("publish", "shorts")              # đăng không phải điều kiện để vào hàng chờ đăng; cắt Shorts lỗi không được chặn video dài (bản Shorts chỉ có khi đã cắt xong)
+BO_QUA = ("publish", "shorts", "fbngan")              # đăng không phải điều kiện để vào hàng chờ đăng; cắt Shorts lỗi không được chặn video dài (bản Shorts chỉ có khi đã cắt xong)
 TEXT_TRANG_THAI = {chuan.DONE: "xong", chuan.STALE: "cần làm lại (tuỳ chọn hoặc bước trước đã đổi)", chuan.PENDING: "chưa làm", chuan.RUNNING: "đang chạy",
                    chuan.FAILED: "lỗi", chuan.OFF: "không dùng"}
 TEXT_FLOW = {None: "chưa xử lý", "running": "đang xử lý", "paused": "đang tạm dừng", "error": "lỗi", "done": "xong"}

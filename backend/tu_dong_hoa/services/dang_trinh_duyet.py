@@ -1958,6 +1958,9 @@ def _dang_facebook(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, 
     (tiếng Việt hoặc Anh): bấm Tiếp tới khi hết, rồi bấm nút cuối (Chia sẻ/Đăng) khi nó sẵn sàng. Trả "" (Facebook không cho đọc link
     Reels ngay lúc đăng). `chay_thu`: dừng ở nút cuối, KHÔNG bấm (DangChayThu)."""
     loai = dich.get("loai") or "page"
+    if loai != "page":                   # bình luận link YouTube (binh_luan_fb) chuyển tư cách sang Page rồi chuyển về: chuyển về hỏng thì KHÔNG đăng lên tài khoản cá nhân
+        from backend.tu_dong_hoa.services import binh_luan_fb
+        binh_luan_fb.kiem_tu_cach_ca_nhan()
     if loai == "page":
         m = re.search(r"asset_id=(\d{5,25})$", dich["url"])
         if not m:

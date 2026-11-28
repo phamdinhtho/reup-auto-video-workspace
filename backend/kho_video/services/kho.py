@@ -1688,32 +1688,58 @@ def thanh_pham_cu(items: list, workflow: str, source_id: str | None) -> list:
         return []
     ten = workflow[:80]
     return [i for i in items if isinstance(i.get("product"), dict) and i["product"].get("workflow") == ten and i["product"].get("source_id") == source_id
-            and not (i.get("completed") or i.get("archived") or i.get("excluded")) and not la_shorts(i)]   # bản Shorts tự thay ở `quy_trinh._make_shorts`
+            and not (i.get("completed") or i.get("archived") or i.get("excluded")) and not kieu_phu(i)]   # thành phẩm phụ tự thay ở `quy_trinh._make_shorts` / `_make_fb_ngan`
+
+
+# THÀNH PHẨM PHỤ (28/11/2026): cắt ra từ thành phẩm chính (`product.cha`), cùng video gốc và quy trình, đăng riêng một nơi; không thay / không bị thay thành phẩm chính.
+# "shorts" = bản Shorts dọc 9:16 cho YouTube; "fb_ngan" = N phút đầu cho Facebook (video dài khi đó chỉ lên YouTube, bài Facebook được bình luận link YouTube).
+KIEU_PHU = ("shorts", "fb_ngan")
+
+
+def kieu_phu(item: dict | None) -> str | None:
+    """Loại thành phẩm phụ của mục (`KIEU_PHU`), None nếu là thành phẩm chính hay không phải thành phẩm."""
+    sp = (item or {}).get("product")
+    k = sp.get("kind") if isinstance(sp, dict) else None
+    return k if k in KIEU_PHU else None
 
 
 def la_shorts(item: dict | None) -> bool:
-    """Thành phẩm là bản Shorts cắt từ thành phẩm dài (`danh_dau_shorts`, 28/11/2026): đăng riêng lên YouTube, không thay / không bị thay thành phẩm chính."""
-    return isinstance((item or {}).get("product"), dict) and item["product"].get("kind") == "shorts"
+    """Thành phẩm là bản Shorts cắt từ thành phẩm dài (`danh_dau_shorts`, 28/11/2026): đăng riêng lên YouTube."""
+    return kieu_phu(item) == "shorts"
 
 
-def danh_dau_shorts(item_id: str, cha_id: str, tu_giay: float) -> bool:
-    """Đánh dấu thành phẩm `item_id` là bản Shorts của thành phẩm dài `cha_id`, cắt từ giây `tu_giay`."""
-    if not LIBRARY_ENABLED:
+def la_fb_ngan(item: dict | None) -> bool:
+    """Thành phẩm là bản rút gọn cho Facebook (N phút đầu của thành phẩm dài, 28/11/2026): chỉ đăng Facebook, sau khi video dài đã lên YouTube."""
+    return kieu_phu(item) == "fb_ngan"
+
+
+def danh_dau_phu(item_id: str, kieu: str, cha_id: str, **thong_tin) -> bool:
+    """Đánh dấu thành phẩm `item_id` là thành phẩm phụ loại `kieu` của thành phẩm chính `cha_id` (kèm `thong_tin` như `tu_giay`, `den_giay`)."""
+    if not LIBRARY_ENABLED or kieu not in KIEU_PHU:
         return False
     with _index_lock:
         items = _load_index()
         item = next((i for i in items if i.get("id") == item_id), None)
         if not item or not isinstance(item.get("product"), dict):
             return False
-        item["product"].update(kind="shorts", cha=str(cha_id)[:40], tu_giay=round(float(tu_giay), 1))
+        item["product"].update(kind=kieu, cha=str(cha_id)[:40], **{k: round(float(v), 1) for k, v in thong_tin.items()})
         _save_index(items)
         return True
 
 
-def shorts_chua_dang(source_id: str) -> list:
-    """Các bản Shorts CHƯA đăng (không có dấu `publish`, chưa Hoàn thành / dọn / loại bỏ) của video gốc `source_id`: cắt lại thì xoá các bản này."""
-    return [i for i in _load_index() if la_shorts(i) and i["product"].get("source_id") == source_id
+def danh_dau_shorts(item_id: str, cha_id: str, tu_giay: float) -> bool:
+    """Đánh dấu thành phẩm `item_id` là bản Shorts của thành phẩm dài `cha_id`, cắt từ giây `tu_giay`."""
+    return danh_dau_phu(item_id, "shorts", cha_id, tu_giay=tu_giay)
+
+
+def phu_chua_dang(source_id: str, kieu: str) -> list:
+    """Thành phẩm phụ loại `kieu` CHƯA đăng (không có dấu `publish`, chưa Hoàn thành / dọn / loại bỏ) của video gốc `source_id`: cắt lại thì xoá các bản này."""
+    return [i for i in _load_index() if kieu_phu(i) == kieu and i["product"].get("source_id") == source_id
             and not (i.get("publish") or i.get("completed") or i.get("archived") or i.get("excluded"))]
+
+
+def shorts_chua_dang(source_id: str) -> list:
+    return phu_chua_dang(source_id, "shorts")
 
 
 def add_product(src: Path, title: str, workflow: str, source_id: str, duration: float | None = None, job_id: str | None = None,
@@ -1970,6 +1996,7 @@ def public_item(item: dict) -> dict:
         "track_regions": len(item.get("track_regions") or []),   # số vùng che theo vật thể đã lưu cho video (nội dung lấy bằng GET /api/library/{id}/track-regions)
         "product": (item.get("product") or {}).get("workflow") or None,   # thành phẩm của một quy trình theo lịch (tên quy trình)
         "shorts": la_shorts(item),                                         # bản Shorts cắt từ thành phẩm dài (đăng riêng lên YouTube)
+        "phu": kieu_phu(item),                                             # loại thành phẩm phụ: shorts | fb_ngan | None
         "source_id": (item.get("product") or {}).get("source_id") or None,   # mã video gốc của thành phẩm (để xem so sánh)
         "part_of": item.get("part_of") or None,     # là một PHẦN của video dài đã chia: {source_id, so_phan, tong, tu, den}
         # một phần của video Bilibili NHIỀU PHẦN (分P) trên chính nền tảng: {bvid, p, tong}; tong = 1 là đã hỏi mà không phải nhiều phần

@@ -54,7 +54,7 @@ WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or THU_MUC_DU_LIEU / "wor
 MAX_WORKFLOWS = 20
 MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo lịch thử lại tới số lần này rồi để người dùng xem
 BU_BUOC_TOI_DA = 2                    # số lần quy trình TỰ bù MỘT công đoạn còn thiếu của thành phẩm đã có; hết lượt thì để người xử lý (mục "Cần chú ý")
-BUOC_CUOI_BU_TAI_CHO = ("cover", "newcover", "shorts")   # công đoạn cuối, độc lập với phần còn lại: bù ngay tại chỗ được, không phải làm lại video
+BUOC_CUOI_BU_TAI_CHO = ("cover", "newcover", "shorts", "fbngan")   # công đoạn cuối, độc lập với phần còn lại: bù ngay tại chỗ được, không phải làm lại video
 NEXT_PREVIEW = 50
 PICK_MAX = 50                         # số video chờ xử lý tối đa liệt kê để người dùng chọn chạy riêng (khớp ChayQuyTrinh.item_ids)
 HISTORY_MAX = 10
@@ -332,8 +332,8 @@ def _job_con_video(item: dict) -> dict | None:
 
 def _thanh_pham_chua_dang(products: list) -> list:
     """Thành phẩm CHƯA vào hàng đăng: chưa Hoàn thành, chưa bị dọn/loại bỏ, chưa có dấu đăng (`publish`). Chỉ những cái này được tự bù công đoạn thiếu:
-    thành phẩm đã đăng hay đang đăng thì không được thay. Bản Shorts (`kho.la_shorts`) không tính: nó là thành phẩm PHỤ cắt từ thành phẩm chính."""
-    return [p for p in products if not (p.get("completed") or p.get("archived") or p.get("excluded") or p.get("publish") or lib.la_shorts(p))]
+    thành phẩm đã đăng hay đang đăng thì không được thay. Thành phẩm phụ (`kho.kieu_phu`: Shorts, bản Facebook) không tính."""
+    return [p for p in products if not (p.get("completed") or p.get("archived") or p.get("excluded") or p.get("publish") or lib.kieu_phu(p))]
 
 
 def _la_lam_lai(item: dict, pm: dict) -> bool:
@@ -1906,6 +1906,8 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             _make_thumb_vi(fresh["id"], opts, st, tieu_de=title if st.get("meta") == "done" else None)
             buoc_dang_lam = "shorts"
             _make_shorts(out["id"], fresh["id"], title, opts, st)
+            buoc_dang_lam = "fbngan"
+            _make_fb_ngan(out["id"], fresh["id"], title, opts, st)
         lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
         st["status"] = "done"
     except Exception as e:
@@ -2390,6 +2392,7 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
             else:
                 _make_thumb_vi(item["id"], opts, st, tieu_de=moi)
             _make_shorts(out["id"], item["id"], title, opts, st)
+            _make_fb_ngan(out["id"], item["id"], title, opts, st)
     except Exception as e:
         st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
         if opts:
@@ -2438,6 +2441,47 @@ def _make_shorts(product_id: str, source_id: str, title: str, opts: WorkflowOpti
         _mark(source_id, opts, "failed", ("shorts",), error=loi, steps_by={"shorts": [_buoc("Cắt bản Shorts", "error", loi, time.time() - t0)]})
 
 
+def _make_fb_ngan(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict) -> None:
+    """Công đoạn `fbngan` (28/11/2026): cắt `opts.fb_ngan_phut` phút đầu của thành phẩm dài `product_id` (kết thúc ở chỗ lặng gần mốc, `cat_shorts.cat_dau`) thành
+    THÀNH PHẨM PHỤ loại "fb_ngan" để đăng Facebook (video dài khi đó chỉ lên YouTube, `tang_studio`). Bản chưa đăng cũ của video gốc bị thay. Thành phẩm không
+    dài hơn mốc đủ nhiều thì bỏ qua (video dài vẫn đăng Facebook như cũ). Lỗi chỉ ghi vào công đoạn."""
+    if not opts.fb_ngan:
+        return
+    t0 = time.time()
+    tp = lib.get_item(product_id) or {}
+    tl = float(tp.get("duration") or 0)
+    if tl and tl < opts.fb_ngan_phut * 60 + cat_shorts.DU_DAI_TOI_THIEU:
+        _mark(source_id, opts, "success", ("fbngan",), steps_by={"fbngan": [
+            _buoc("Cắt bản rút gọn cho Facebook", "skip", f"Thành phẩm chỉ dài {_mm_ss(tl)}: Facebook đăng nguyên video", 0)]})
+        return
+    st.update(fb_ngan="running", stage=f"Đang cắt {opts.fb_ngan_phut} phút đầu cho Facebook...")
+    try:
+        if not tl:
+            raise RuntimeError("Không biết thời lượng của thành phẩm")
+        src = Path(lib.source_path(product_id)[0])
+        with tempfile.TemporaryDirectory(prefix="ar-fbngan-") as tmp:
+            dst = Path(tmp) / "fb.mp4"
+            kq = cat_shorts.cat_dau(src, dst, opts.fb_ngan_phut, tl)
+            for cu in lib.phu_chua_dang(source_id, "fb_ngan"):
+                lib.delete_item(cu["id"])
+            out = lib.add_product(dst, title, (tp.get("product") or {}).get("workflow") or "", source_id, float(kq["den"]), None,
+                                  description=tp.get("description") or "", hashtags=tp.get("hashtags"), thay_ban_cu=False)
+        lib.danh_dau_phu(out["id"], "fb_ngan", product_id, den_giay=kq["den"])
+        if lib._thumb_vi_path(tp):                               # ảnh bìa riêng của thành phẩm dài dùng luôn cho bản rút gọn
+            try:
+                _chep_anh_vao_thanh_pham(lib._thumb_vi_path(tp), out["id"])
+            except Exception:
+                pass
+        cach = "chỗ lặng gần mốc" if kq["cach"] == "cho_lang" else "đúng mốc (không đo được tiếng)"
+        mo_ta = f"0:00–{_mm_ss(kq['den'])} ({cach}, mốc {_mm_ss(kq['moc'])}), chép luồng không mã hoá lại"
+        st.update(fb_ngan="done", fb_ngan_id=out["id"], fb_ngan_info=mo_ta)
+        _mark(source_id, opts, "success", ("fbngan",), steps_by={"fbngan": [_buoc("Cắt bản rút gọn cho Facebook", "done", mo_ta, time.time() - t0)]})
+    except Exception as e:
+        loi = _error_text(e)[:200] or "Không cắt được bản rút gọn cho Facebook"
+        st.update(fb_ngan="error", fb_ngan_error=loi)
+        _mark(source_id, opts, "failed", ("fbngan",), error=loi, steps_by={"fbngan": [_buoc("Cắt bản rút gọn cho Facebook", "error", loi, time.time() - t0)]})
+
+
 def _bu_bia(item: dict, chua_dang: list, opts: WorkflowOptions, st: dict) -> None:
     """Bù công đoạn ảnh bìa còn thiếu cho thành phẩm chưa đăng mới nhất của video gốc `item` (không dựng lại video). Mỗi lần thử tính vào bộ đếm
     `bu_buoc` TRƯỚC khi chạy, nên lỗi cũng hết lượt sau `BU_BUOC_TOI_DA` lần thay vì lặp mãi."""
@@ -2455,13 +2499,16 @@ def _bu_bia(item: dict, chua_dang: list, opts: WorkflowOptions, st: dict) -> Non
             _make_thumb_vi(item["id"], opts, st, tieu_de=tieu_de if co_ten_moi else None)
         if "shorts" in thieu:
             _make_shorts(thanh_pham["id"], item["id"], tieu_de, opts, st)
+        if "fbngan" in thieu:
+            _make_fb_ngan(thanh_pham["id"], item["id"], tieu_de, opts, st)
         loi = st.get("cover_error") if st.get("cover") == "error" else (st.get("note") if st.get("thumb_vi") == "error" else
-                                                                         (st.get("shorts_error") if st.get("shorts") == "error" else None))
+                                                                         (st.get("shorts_error") if st.get("shorts") == "error" else
+                                                                          (st.get("fb_ngan_error") if st.get("fb_ngan") == "error" else None)))
         if loi:
             st.update(status="error", error=str(loi)[:300])
             return
         lib.bu_buoc_xoa(item["id"], thieu)
-        st.update(status="done", stage="Đã bù ảnh bìa" if "shorts" not in thieu else "Đã bù công đoạn còn thiếu")
+        st.update(status="done", stage="Đã bù ảnh bìa" if not {"shorts", "fbngan"} & set(thieu) else "Đã bù công đoạn còn thiếu")
     except Exception as e:                                       # một video lỗi không chặn các video còn lại
         st.update(status="error", error=_error_text(e)[:300] or "Không bù được ảnh bìa")
 
