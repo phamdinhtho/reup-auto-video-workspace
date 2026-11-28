@@ -60,10 +60,11 @@ Lồng tiếng và nhận dạng giọng nói (`/api/dub/*`, `/api/stt/*`): cùn
 
 ```bash
 ./run-mac.sh                       # một lệnh: tạo .venv, cài thư viện, chạy http://127.0.0.1:8000
-run-windows.bat                    # tương đương trên Windows (đặt PYTHONUTF8=1, dùng py launcher)
+run-windows.bat                    # tương đương trên Windows (đặt PYTHONUTF8=1, dùng py launcher); chạy qua tools/chay_an_toan.py:
+                                   #   sửa code backend thì CHỈ nạp lại khi máy rảnh (GET /api/he-thong/ban); NAP_LAI=ngay = --reload như cũ
 # hoặc thủ công (từ thư mục gốc):
 source .venv/bin/activate
-uvicorn backend.dev:app --reload   # backend.dev = app + chuyển trang chủ sang giao diện autoreup-web
+python tools/chay_an_toan.py       # hoặc: uvicorn backend.dev:app --reload (nạp lại NGAY, cắt cả việc đang chạy)
 ```
 
 Test nằm ở `tests/` và chia theo domain như `backend/` (`tests/<domain>/test_*.py`: `ai`, `database`, `dung_video`, `giong_noi`, `he_thong`, `kho_video`, `noi_dung`, `phu_de`, `shared`, `tai_ve`, `tang`, `tu_dong_hoa`; `tests/ho_tro/` là đồ dùng chung giữa các test; thư mục nào cũng cần `__init__.py`). Chỉ dùng `unittest` của thư viện chuẩn, chưa phủ hết: `python -m unittest discover -s tests -t .` (chạy một domain: `python -m unittest discover -s tests/ai -t .`; một file: `python -m unittest tests.ai.test_chat_web`). Giao diện kiểm ở `autoreup-web` (bộ kiểm tra trên Chrome thật `tests/browser/` của giao diện cũ đã gỡ 26/11/2026). Phần còn lại kiểm tra nhanh `nhan_dien_nen_tang` và `/api/analyze` bằng `fastapi.testclient`. Việc phân tích video thật cần mạng và có thể bị YouTube chặn.

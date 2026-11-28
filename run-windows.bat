@@ -76,7 +76,13 @@ if not defined NO_OPEN (
 )
 echo Đang chạy tại http://127.0.0.1:%PORT% ^(bấm Ctrl + C để dừng^)
 echo Giao diện: chạy npm run dev trong autoreup-web rồi mở http://127.0.0.1:5173 ^(mở cổng %PORT% cũng tự chuyển sang đó^)
-"%VPY%" -m uvicorn backend.dev:app --host 127.0.0.1 --port %PORT% --reload
+rem Sửa code backend thì server tự nạp lại, nhưng CHỈ KHI MÁY RẢNH (tools\chay_an_toan.py, 28/11/2026): --reload cũ khởi động lại ngay
+rem và cắt cả quy trình / việc đăng đang chạy. Muốn nạp lại ngay như cũ: set "NAP_LAI=ngay" trước khi chạy.
+if /i "%NAP_LAI%"=="ngay" (
+  "%VPY%" -m uvicorn backend.dev:app --host 127.0.0.1 --port %PORT% --reload
+) else (
+  "%VPY%" tools\chay_an_toan.py --host 127.0.0.1 --port %PORT%
+)
 exit /b %errorlevel%
 
 :find_python

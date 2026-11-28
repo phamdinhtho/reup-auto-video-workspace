@@ -12,6 +12,7 @@ from backend.tai_ve.routes.phan_tich import bo_dinh_tuyen as phan_tich_bo_dinh_t
 from backend.he_thong.routes.chu_y import bo_dinh_tuyen as chu_y_bo_dinh_tuyen
 from backend.he_thong.routes.thong_bao import bo_dinh_tuyen as thong_bao_bo_dinh_tuyen
 from backend.he_thong.routes.ban_tin import bo_dinh_tuyen as ban_tin_bo_dinh_tuyen
+from backend.he_thong.routes.nap_lai import bo_dinh_tuyen as nap_lai_bo_dinh_tuyen
 from backend.he_thong.services import ban_tin, thong_bao_windows
 from backend.he_thong.routes.quan_tri import bo_dinh_tuyen as quan_tri_bo_dinh_tuyen
 from backend.he_thong.routes.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuyen
@@ -120,6 +121,7 @@ app.include_router(phan_tich_bo_dinh_tuyen)
 app.include_router(chu_y_bo_dinh_tuyen)
 app.include_router(thong_bao_bo_dinh_tuyen)
 app.include_router(ban_tin_bo_dinh_tuyen)
+app.include_router(nap_lai_bo_dinh_tuyen)
 app.include_router(quan_tri_bo_dinh_tuyen)
 app.include_router(sao_luu_bo_dinh_tuyen)
 app.include_router(dong_bo_firebase_bo_dinh_tuyen)
