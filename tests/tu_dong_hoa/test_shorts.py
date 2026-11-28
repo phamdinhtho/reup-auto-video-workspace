@@ -226,3 +226,34 @@ class BanFacebookTest(unittest.TestCase):
             quy_trinh._make_fb_ngan("dai", "g1", "T", opts, {})
         c.assert_not_called()
         self.assertEqual(m.call_args[0][2], "success", "quá ngắn: bỏ qua, Facebook đăng nguyên video")
+
+
+class BuPhuKhiDaDangTest(unittest.TestCase):
+    """Bật `fb_ngan` khi video dài đã lên YouTube (28/11/2026): vẫn cắt bản Facebook; đã lên Facebook thì KHÔNG (đăng trùng)."""
+    def ke_hoach(self, products, thieu):
+        opts = WorkflowOptions(langs=["vi"], fb_ngan=True)
+        with mock.patch.object(quy_trinh, "_buoc_thieu", return_value=thieu), \
+                mock.patch.object(lib, "public_item", side_effect=lambda p: {"missing": False}):
+            return quy_trinh._ke_hoach_lam_not({"id": "g1"}, products, opts)
+
+    def test_da_len_youtube_chua_len_facebook_thi_cat(self):
+        dai = tp("dai", publish={"dang": {"youtube": {"link": "https://youtu.be/A"}}})
+        self.assertEqual(self.ke_hoach([dai], ["fbngan"]), "bu_bia")
+
+    def test_da_len_facebook_thi_khong_cat(self):
+        dai = tp("dai", publish={"dang": {"youtube": {"link": "x"}, "facebook": {"link": None}}})
+        self.assertIsNone(self.ke_hoach([dai], ["fbngan"]))
+
+    def test_da_dang_thi_khong_lam_lai_anh_bia(self):
+        dai = tp("dai", publish={"dang": {"youtube": {"link": "x"}}})
+        self.assertIsNone(self.ke_hoach([dai], ["newcover"]), "thành phẩm đã đăng: chỉ công đoạn phụ được bù")
+
+    def test_video_goc_cho_ban_facebook_moi_hoan_thanh(self):
+        dai = tp("dai", duration=3600.0)
+        qt = {"options": {"fb_ngan": True, "fb_ngan_phut": 15, "save_product": True}}
+        dich = [{"id": "y" * 12, "nen_tang": "youtube"}, {"id": "f" * 12, "nen_tang": "facebook"}]
+        with mock.patch.object(dang, "danh_sach_dich", return_value=dich), mock.patch.object(quy_trinh, "lookup", return_value=qt):
+            self.assertTrue(tang_studio.cho_ban_facebook(dai))
+            self.assertFalse(tang_studio.cho_ban_facebook(tp("dai", duration=600.0)))
+        with mock.patch.object(dang, "danh_sach_dich", return_value=dich), mock.patch.object(quy_trinh, "lookup", return_value={"options": {}}):
+            self.assertFalse(tang_studio.cho_ban_facebook(dai))

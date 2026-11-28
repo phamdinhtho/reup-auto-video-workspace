@@ -72,6 +72,17 @@ def loc_noi_dang(muc: dict, dich_ids: list) -> list:
     return list(dich_ids)
 
 
+def cho_ban_facebook(muc: dict) -> bool:
+    """Thành phẩm CHÍNH mà Facebook nhận bản rút gọn thay nó (`loc_noi_dang` bỏ Facebook): đăng xong nó thì CHƯA Hoàn thành video gốc, để video gốc còn
+    file cho tới khi bản rút gọn được cắt và đăng (dọn Hoàn thành xoá file video gốc)."""
+    from backend.kho_video.services import kho
+    from backend.tu_dong_hoa.services import dang_trinh_duyet
+    if kho.kieu_phu(muc) or not muc.get("product"):
+        return False
+    fb = [d.get("id") for d in dang_trinh_duyet.danh_sach_dich() if d.get("nen_tang") == "facebook"]
+    return bool(fb) and not any(d in loc_noi_dang(muc, fb) for d in fb)
+
+
 def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False, chay_thu: bool = False) -> list:
     """Xếp hàng đăng MỘT thành phẩm lên các nơi đã chọn và tự chuyển nó (cùng video gốc) sang Hoàn thành khi đăng ĐỦ mọi nơi (một nơi lỗi thì giữ
     nguyên để đăng lại). Nơi đã có link thì bỏ qua nên không đăng trùng; mọi nơi đã có bài từ trước thì hoàn thành luôn. Đặt ảnh bìa riêng của
@@ -90,10 +101,11 @@ def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False, chay
         if not dich_ids or (not chay_thu and not dang_trinh_duyet.video_dai_cua_shorts(muc)["da_dang"]):
             return []
     dem = {"can": None, "ok": 0, "hong": False}
+    giu_nguon = cho_ban_facebook(muc)                            # video dài khi Facebook nhận bản rút gọn: video gốc Hoàn thành khi bản rút gọn đăng xong
 
     def hoan_thanh_neu_du() -> None:
         if dem["can"] is not None and not dem["hong"] and dem["ok"] >= dem["can"]:
-            for ma in (ma_muc, nguon):
+            for ma in ((ma_muc,) if giu_nguon else (ma_muc, nguon)):
                 try:
                     if ma:
                         kho.toggle_completed(ma, True)
