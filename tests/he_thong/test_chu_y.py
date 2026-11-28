@@ -300,6 +300,25 @@ class HangTuChayTest(unittest.TestCase):
         self.assertEqual((hang["lai"]["wf"], hang["lai"]["limit"], hang["lai"]["lich"], hang["lai"]["next_run"]), ("QT", 1, True, 2_000_000_000.0))
         self.assertEqual(loi, {"lai": ("Lỗi ảnh bìa mới hơn", 20)})
 
+    def test_video_se_duoc_dat_lai_lam_lai_cung_vao_hang(self):
+        """28/11/2026: đổi tuỳ chọn Chỉnh sửa của quy trình làm thành phẩm chưa đăng "cần làm lại"; lần tự chạy kế tiếp sẽ đặt lại và làm lại video
+        (`_dat_lai_buoc_thieu`), nhưng `hang_tu_chay` không biết nên Cần chú ý báo nhầm "Không có lần tự chạy nào làm tiếp"."""
+        from backend.tu_dong_hoa.services import quy_trinh
+        wf = {"id": "w1", "name": "QT", "limit": 1, "options": {"langs": ["vi"], "save_product": True}, "sources": [],
+              "schedule": {"enabled": True, "mode": "interval", "every_hours": 5, "next_run": 2_000_000_000.0}, "history": []}
+        xong = {"flow": {"status": "done"}}
+        snap = [({"id": "moi"}, {"flow": None}), ({"id": "cu"}, xong), ({"id": "het_luot", "bu_buoc": {"edit": 2}}, xong), ({"id": "chi_bia"}, xong),
+                ({"id": "da_dang"}, xong)]
+        pm = {k: [{"id": "tp-" + k, "product": {"source_id": k}}] for k in ("cu", "het_luot", "chi_bia")}
+        pm["da_dang"] = [{"id": "tp-dd", "product": {"source_id": "da_dang"}, "publish": {"status": "published"}}]
+        thieu = {"cu": ["edit", "qc", "product"], "het_luot": ["edit", "qc"], "chi_bia": ["newcover"], "da_dang": ["edit"]}
+        with mock.patch.object(quy_trinh, "_load", return_value=[wf]), mock.patch.object(quy_trinh, "_snapshot", return_value=snap), \
+                mock.patch.object(quy_trinh, "_product_map", return_value=pm), mock.patch.object(quy_trinh, "_matches", return_value=True), \
+                mock.patch.object(quy_trinh, "_buoc_thieu", side_effect=lambda item, opts: thieu.get(item["id"], [])):
+            hang = quy_trinh.hang_tu_chay()
+        self.assertEqual({k: v["vi_tri"] for k, v in hang.items()}, {"chi_bia": 0, "cu": 1, "moi": 2},
+                         "bù ảnh bìa tại chỗ trước, rồi video làm lại, rồi video mới; hết lượt bù và thành phẩm đã đăng thì không tự làm")
+
 
 if __name__ == "__main__":
     unittest.main()

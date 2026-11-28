@@ -426,33 +426,45 @@ def _dat_lai_buoc_thieu(sources: list, profiles: list, opts: WorkflowOptions, wf
     da_dat: list = []
     if not opts.save_product:
         return da_dat
-    pm = _product_map()
-    for item, pub in _snapshot():
+    for item, dau in _ung_vien_dat_lai(_snapshot(), _product_map(), sources, profiles, opts, wf_id, xoa_dem_khi_du=True):
         if len(da_dat) >= toi_da:
             break
-        if not (_xong_xu_ly(pub) and _matches(item, sources, profiles, wf_id)):
-            continue
-        chua_dang = _thanh_pham_chua_dang(pm.get(item["id"]) or [])
-        if not chua_dang:
-            continue
-        try:
-            thieu = _buoc_thieu(item, opts)
-        except Exception:
-            continue
-        if not thieu:
-            lib.bu_buoc_xoa(item["id"])                          # đã đủ: lần thiếu sau được bù lại từ đầu
-            continue
-        if all(k in BUOC_CUOI_BU_TAI_CHO for k in thieu):        # chỉ thiếu ảnh bìa: bù tại chỗ ở `_lam_not`
-            continue
-        dau = thieu[0]
-        if int((item.get("bu_buoc") or {}).get(dau) or 0) >= BU_BUOC_TOI_DA:
-            continue
         lib.bu_buoc_tang(item["id"], dau)
         _nang_chu_ky_cua_muc(item, opts)
         quy_trinh_chuan.invalidate(item["id"], dau)
         lib.set_flow(item["id"], None)
         da_dat.append(item["id"])
     return da_dat
+
+
+def _ung_vien_dat_lai(snap: list, pm: dict, sources: list, profiles: list, opts: WorkflowOptions, wf_id: str | None, xoa_dem_khi_du: bool = False) -> list:
+    """[(mục, công đoạn thiếu đầu tiên)] các video mà `_dat_lai_buoc_thieu` sẽ đặt lại để làm lại, cũ nhất trước (thứ tự `_snapshot`). Dùng chung cho
+    bước đặt lại thật và cho `hang_tu_chay` (28/11/2026: thành phẩm "cần làm lại" vì đổi tuỳ chọn quy trình được lần tự chạy kế tiếp làm lại, nhưng
+    `hang_tu_chay` không biết nên "Cần chú ý" báo nhầm "Không có lần tự chạy nào làm tiếp"). `xoa_dem_khi_du`: video đã đủ công đoạn thì xoá bộ đếm bù
+    (chỉ bước đặt lại thật làm; dự báo không ghi gì)."""
+    if not opts.save_product:
+        return []
+    ra = []
+    for item, pub in snap:
+        if not (_xong_xu_ly(pub) and _matches(item, sources, profiles, wf_id)):
+            continue
+        if not _thanh_pham_chua_dang(pm.get(item["id"]) or []):
+            continue
+        try:
+            thieu = _buoc_thieu(item, opts)
+        except Exception:
+            continue
+        if not thieu:
+            if xoa_dem_khi_du:
+                lib.bu_buoc_xoa(item["id"])                      # đã đủ: lần thiếu sau được bù lại từ đầu
+            continue
+        if all(k in BUOC_CUOI_BU_TAI_CHO for k in thieu):        # chỉ thiếu ảnh bìa: bù tại chỗ ở `_lam_not`
+            continue
+        dau = thieu[0]
+        if int((item.get("bu_buoc") or {}).get(dau) or 0) >= BU_BUOC_TOI_DA:
+            continue
+        ra.append((item, dau))
+    return ra
 
 
 def _can_lam_not(sources: list, profiles: list, opts: WorkflowOptions, wf_id: str | None = None) -> list:
@@ -3098,7 +3110,11 @@ def hang_tu_chay() -> dict:
         sources, profiles = w.get("sources") or [], _crawl_profiles(w)
         matched = [(i, pub) for i, pub in snap if _matches(i, sources, profiles, w["id"])]
         hang = [i for i, pub in matched if _xong_xu_ly(pub) and _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts)]
-        hang += _uu_tien_lam_lai([i for i, pub in matched if _eligible(pub["flow"])], pm)
+        try:                                                     # video lần chạy sẽ ĐẶT LẠI để làm lại (`_dat_lai_buoc_thieu`): đứng cùng nhóm làm lại
+            dat_lai = {i["id"] for i, _ in _ung_vien_dat_lai(matched, pm, sources, profiles, opts, w["id"])}
+        except Exception:
+            dat_lai = set()
+        hang += _uu_tien_lam_lai([i for i, pub in matched if _eligible(pub["flow"]) or i["id"] in dat_lai], pm)
         s = _public_schedule(w)
         lich = bool(s.get("enabled")) and s.get("mode") in ("interval", "daily", "after_crawl") and not w.get("tam_dung")
         for k, i in enumerate(hang):
