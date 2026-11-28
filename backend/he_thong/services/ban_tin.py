@@ -25,6 +25,7 @@ GIO_MAC_DINH = "07:30"
 NHIP = 300                    # giây giữa hai lần xem đã tới giờ bản tin chưa
 LAN_DAU = 120                 # giây sau khi server khởi động
 LOI_TOI_DA = 5                # số video lỗi nêu tên trong bản tin
+LUOT_XEM_MOI = 6 * 3600       # chỉ đưa lượt xem vào bản tin khi lần đo (mặc định 07:00) cách giờ bản tin không quá chừng này
 TEN_NEN_TANG = {"youtube": "YouTube", "facebook": "Facebook", "tiktok": "TikTok"}
 
 _lock = threading.Lock()
@@ -62,9 +63,9 @@ def cap_da_dang(items: list) -> list:
     return sorted(ra)
 
 
-def soan(tu: float, den: float, items: list, moc_dang: list | None, cho_dang: list, o_dia: int | None, chu_y: list) -> dict:
+def soan(tu: float, den: float, items: list, moc_dang: list | None, cho_dang: list, o_dia: int | None, chu_y: list, luot_xem: dict | None = None) -> dict:
     """Bản tin của khoảng [tu, den]. `moc_dang` = `cap_da_dang` lúc `tu` (None: chưa có, không đếm bài đăng); `cho_dang` = [{ten, so}] theo quy trình;
-    `chu_y` = các mục Cần chú ý hiện tại."""
+    `chu_y` = các mục Cần chú ý hiện tại; `luot_xem` = `tom_tat_luot_xem` (None: chưa đo trong ngày, không nói)."""
     theo_qt: dict = {}
     loi = []
     tp_moi = 0
@@ -97,14 +98,27 @@ def soan(tu: float, den: float, items: list, moc_dang: list | None, cho_dang: li
     bt = {"tu": tu, "den": den, "xu_ly": sorted(theo_qt.values(), key=lambda g: -(g["xong"] + g["loi"])), "xong": xong, "loi": so_loi,
           "loi_ds": loi[:LOI_TOI_DA], "thanh_pham_moi": tp_moi, "dang": dang, "cho_dang": cho, "tong_cho_dang": sum(x["so"] for x in cho),
           "o_dia": o_dia, "can_chu_y": {"loi": sum(1 for m in can if m["level"] == "error"), "canh_bao": sum(1 for m in can if m["level"] == "warn"),
-                                        "tieu_de": [m.get("title") or "" for m in can[:3]]}}
+                                        "tieu_de": [m.get("title") or "" for m in can[:3]]},
+          "luot_xem": luot_xem}
     bt["tom_tat"] = tom_tat(bt)
     return bt
+
+
+def tom_tat_luot_xem(tt: dict | None, bay_gio: float) -> dict | None:
+    """Phần lượt xem của bản tin từ `luot_xem.trang_thai()`: chỉ khi có lần đo trong `LUOT_XEM_MOI` giây gần nhất (số cũ hơn thì không nói)."""
+    luc = float(((tt or {}).get("lan_cuoi") or {}).get("luc") or 0)
+    ds = (tt or {}).get("quy_trinh") or []
+    if not ds or bay_gio - luc > LUOT_XEM_MOI:
+        return None
+    return {"luc": luc, "xem": sum(g["xem"] for g in ds), "tang_24h": sum(g["tang_24h"] for g in ds), "so_bai": sum(g["so_bai"] for g in ds),
+            "quy_trinh": [{k: g[k] for k in ("ten", "xem", "tang_24h", "so_bai")} for g in ds[:6]]}
 
 
 def tom_tat(bt: dict) -> str:
     phan = [f"Xử lý xong {bt['xong']} video" + (f", {bt['loi']} lỗi" if bt["loi"] else "")]
     phan.append(f"lên {len(bt['dang'])} bài" if bt["dang"] is not None else "chưa đếm được bài đăng (bản tin đầu tiên)")
+    if bt.get("luot_xem"):
+        phan.append(f"+{bt['luot_xem']['tang_24h']:,} lượt xem trong 24 giờ".replace(",", "."))
     phan.append(f"{bt['tong_cho_dang']} thành phẩm sẵn sàng đăng")      # chỉ thành phẩm ĐỦ điều kiện (thanh trên / Trạm 3 đếm cả thành phẩm còn kẹt)
     if bt.get("o_dia") is not None:
         phan.append(f"ổ trống {bt['o_dia'] / 1024 ** 3:.0f} GB")
@@ -192,10 +206,17 @@ def tao(bay_gio: float | None = None, thu_thap=None) -> dict:
     """Tạo bản tin từ lần trước tới giờ (lần đầu: 24 giờ qua), lưu làm bản gần nhất và chụp lại tập bài đã đăng. `thu_thap` thay được để test."""
     bay_gio = time.time() if bay_gio is None else bay_gio
     items, cho, o, cy = (thu_thap or _thu_thap)()
+    lx = None
+    if thu_thap is None:                                             # dữ liệu thật: kèm lượt xem nếu sáng nay đã đo
+        try:
+            from backend.tu_dong_hoa.services import luot_xem
+            lx = tom_tat_luot_xem(luot_xem.trang_thai(bay_gio), bay_gio)
+        except Exception:
+            lx = None
     with _lock:
         st = _doc()
         tu = float(st["moc_luc"]) if st.get("moc_luc") else bay_gio - 86400
-        bt = soan(tu, bay_gio, items, st.get("moc_dang"), cho, o, cy)
+        bt = soan(tu, bay_gio, items, st.get("moc_dang"), cho, o, cy, lx)
         st.update(gan_nhat=bt, moc_dang=cap_da_dang(items), moc_luc=bay_gio)
         _ghi(st)
     return bt

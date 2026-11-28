@@ -159,12 +159,16 @@ def mo_ta_thieu(ket_qua_tp: dict, dich_ds: dict | None = None) -> str:
 
 # ---------------------------------------------------------------- đọc trên nền tảng
 _JS_BANG = """(() => {
-  const hdr = [...document.querySelectorAll('[role="columnheader"]')].map(c => (c.innerText || '').trim()).filter(Boolean);
-  const rows = [...document.querySelectorAll('[role="row"]')].map(r => (r.innerText || '').replace(/\\s+/g, ' ').trim()).filter(Boolean);
+  const gon = e => (e.innerText || '').replace(/\\s+/g, ' ').trim();
+  const cot = [...document.querySelectorAll('[role="columnheader"]')].map(gon);
+  const hdr = cot.filter(Boolean);
+  const hang = [...document.querySelectorAll('[role="row"]')].map(r => ({ chu: gon(r), o: [...r.querySelectorAll('[role="gridcell"],[role="cell"]')].map(gon) }))
+    .filter(h => h.chu);
+  const rows = hang.map(h => h.chu);
   const body = document.body ? (document.body.innerText || '') : '';
   const login = /\\/login/.test(location.pathname) || !!document.querySelector('input[name="pass"]');
   const loi = /Trang này không hiển thị|This content isn't available|Bạn hiện không xem được nội dung này/i.test(body);
-  return JSON.stringify({ ready: hdr.length > 0, rows, login, loi, url: location.host + location.pathname });
+  return JSON.stringify({ ready: hdr.length > 0, rows, cot, hang, login, loi, url: location.host + location.pathname });
 })()"""
 _JS_CUON = ("document.querySelectorAll('*').forEach(e => { if (e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY)) "
             "e.scrollTop = e.scrollHeight; }); window.scrollTo(0, document.body.scrollHeight); 1")
@@ -199,8 +203,9 @@ def _khoa_nen_tang(nt: str):
     return _K()
 
 
-def _doc_bang(url: str, cac_khoa: set) -> list:
-    """Mở trang bảng bài đăng của Facebook (Business Suite hoặc bảng điều khiển cá nhân), cuộn tới khi thấy đủ các khoá hoặc hết bài; trả chữ các hàng."""
+def _doc_bang(url: str, cac_khoa: set, co_cot: bool = False):
+    """Mở trang bảng bài đăng của Facebook (Business Suite hoặc bảng điều khiển cá nhân), cuộn tới khi thấy đủ các khoá hoặc hết bài; trả chữ các hàng.
+    `co_cot` (lượt xem, 28/11/2026): trả {"cot": [tiêu đề cột], "hang": [{"chu", "o": [chữ từng ô]}]} để đọc số theo cột."""
     dang._can_dang_nhap("facebook")
     with _khoa_nen_tang("facebook"):
         with dang._CuaSo("facebook") as cs:
@@ -221,19 +226,27 @@ def _doc_bang(url: str, cac_khoa: set) -> list:
             if not tt.get("ready"):
                 raise _KhongKiem(f"không thấy bảng bài đăng (giao diện Facebook đã đổi hoặc mạng chậm; trang {tt.get('url') or url})")
             dong = list(tt.get("rows") or [])
+            hang = {h["chu"]: h for h in tt.get("hang") or [] if isinstance(h, dict) and h.get("chu")}
+            cot = list(tt.get("cot") or [])
             for _ in range(CUON_TOI_DA):
                 if all(khop_dong(dong, k) for k in cac_khoa):
                     break
                 cs.js(_JS_CUON)
                 time.sleep(2.5)
                 try:
-                    moi = json.loads(cs.js(_JS_BANG) or "{}").get("rows") or []
+                    tt_moi = json.loads(cs.js(_JS_BANG) or "{}")
                 except Exception:
-                    moi = []
+                    tt_moi = {}
+                moi = tt_moi.get("rows") or []
+                for h in tt_moi.get("hang") or []:
+                    if isinstance(h, dict) and h.get("chu"):
+                        hang.setdefault(h["chu"], h)
                 truoc = len(set(dong))
                 dong = list(dict.fromkeys([*dong, *moi]))
                 if len(set(dong)) == truoc:
                     break                                    # cuộn không ra thêm bài nào: đã hết
+            if co_cot:
+                return {"cot": cot, "hang": list(hang.values())}
             return dong
 
 

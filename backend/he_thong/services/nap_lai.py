@@ -74,8 +74,14 @@ def _kiem_bai() -> list:
     return ["Đang kiểm bài đã đăng trên nền tảng"] if kiem_bai_dang._trang_thai.get("dang_chay") else []
 
 
+def _luot_xem() -> list:
+    from backend.tu_dong_hoa.services import luot_xem
+    return ["Đang đo lượt xem trên các nền tảng"] if luot_xem._chay.get("dang_chay") else []
+
+
 _NGUON = (("quy_trinh", _quy_trinh), ("lay_kenh", _lay_kenh), ("luu_kho", _luu_kho), ("tac_vu", _tac_vu), ("dang_bai", _dang_bai),
-          ("viec_lich", _viec_lich), ("lich_kenh", _lich_kenh), ("bai_dang", _bai_dang), ("noi_dung", _noi_dung), ("kiem_bai", _kiem_bai))
+          ("viec_lich", _viec_lich), ("lich_kenh", _lich_kenh), ("bai_dang", _bai_dang), ("noi_dung", _noi_dung), ("kiem_bai", _kiem_bai),
+          ("luot_xem", _luot_xem))
 
 
 def viec_dang_chay() -> dict:
