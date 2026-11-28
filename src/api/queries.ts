@@ -90,6 +90,8 @@ export interface ThamSoKho {
   status?: string;
   sort?: string;
   limit?: number;
+  /** hiện cả mục đã dọn (xoá file, giữ link) ở tab Video gốc / Hoàn thành; số trên các tab tính cả chúng */
+  cleaned?: boolean;
 }
 export const useKho = (p: ThamSoKho) =>
   useQuery({
@@ -103,6 +105,7 @@ export const useKho = (p: ThamSoKho) =>
       if (p.channel) s.set("channel", p.channel);
       if (p.status) s.set("status", p.status);
       if (p.sort) s.set("sort", p.sort);
+      if (p.cleaned) s.set("cleaned", "true");
       s.set("limit", String(p.limit ?? 48));
       return get<TrangKho>(`/api/library?${s}`, signal);
     },

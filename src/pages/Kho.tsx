@@ -2,7 +2,7 @@
 // Bấm một thẻ mở hộp xem video (features/kho/ChiTietKho.tsx: phát, so sánh với video gốc, đăng từng nơi, mọi thao tác của menu "⋯" cũ).
 // Thanh chọn nhiều: loại bỏ / khôi phục / xoá thành phẩm / dọn Hoàn thành, nối (theo thứ tự chọn) và chia đều thành N phần.
 // ?mo=<mã> mở thẳng một video (link "library.html?open=" của server đi qua chuyenLienKet).
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { Archive, ChevronDown, ChevronRight, Film, Link2, ListChecks, ListVideo, Package, Plus, RefreshCw, Scissors, Search, Send, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
@@ -12,8 +12,9 @@ import { useKho, useKiemBaiDang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { KiemThanhPham, KqNenTang, MucKho, TabKho, TrangKho } from "@/api/types";
 import { cn } from "@/lib/cn";
+import { docLuu, ghiLuu } from "@/lib/clipboard";
 import { dongHo, dungLuong, gio, so } from "@/lib/format";
-import { Badge, Button, Card, Empty, ErrorBox, PageHeader, Seg, Skeleton, Xoay } from "@/components/ui/core";
+import { Badge, Button, Card, Empty, ErrorBox, PageHeader, Seg, Skeleton, Switch, Xoay } from "@/components/ui/core";
 import type { Tone } from "@/components/ui/tone";
 import { ChiTietKho } from "@/features/kho/ChiTietKho";
 import { ThemLink } from "@/features/kho/ThemLink";
@@ -130,7 +131,14 @@ function TheVideo({
           </div>
         )}
         {m.duration ? <span className="so absolute right-1.5 bottom-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-medium text-white">{dongHo(m.duration)}</span> : null}
-        {m.missing && !m.split_into?.length && <span className="absolute top-1.5 left-1.5 rounded bg-err px-1.5 py-0.5 text-[10.5px] font-semibold text-white">Mất file</span>}
+        {!m.split_into?.length &&
+          (m.archived ? (
+            <span className="absolute top-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10.5px] font-semibold text-white" title="Đã xoá file để lấy lại dung lượng, vẫn giữ link để quét kênh không tải lại">
+              Đã dọn
+            </span>
+          ) : (
+            m.missing && <span className="absolute top-1.5 left-1.5 rounded bg-err px-1.5 py-0.5 text-[10.5px] font-semibold text-white">Mất file</span>
+          ))}
       </button>
       <div className="flex flex-1 flex-col gap-1.5 p-3">
         <button type="button" onClick={onMo} className="line-clamp-2 text-left text-[12.5px] leading-[18px] font-medium text-fg hover:text-accent-fg" title={m.title}>
@@ -140,7 +148,16 @@ function TheVideo({
           {tab === "product" && m.product ? m.product : `${m.platform} · ${m.channel}`}
         </div>
         <div className="mt-auto flex flex-wrap items-center gap-1 pt-1">
-          {tab === "source" && (f ? <Badge tone={f.tone}>{f.nhan}</Badge> : m.split_into?.length ? <Badge tone="idle">Đã chia {m.split_into.length} phần</Badge> : <Badge tone="accent">Chờ xử lý</Badge>)}
+          {tab === "source" &&
+            (f ? (
+              <Badge tone={f.tone}>{f.nhan}</Badge>
+            ) : m.split_into?.length ? (
+              <Badge tone="idle">Đã chia {m.split_into.length} phần</Badge>
+            ) : m.archived ? (
+              <Badge tone="idle">Đã dọn, giữ link</Badge>
+            ) : (
+              <Badge tone="accent">Chờ xử lý</Badge>
+            ))}
           {m.shorts && <Badge tone="accent">Shorts</Badge>}
           {m.phu === "fb_ngan" && <Badge tone="accent">Bản Facebook</Badge>}
           {p && <Badge tone={p.tone}>{p.nhan}</Badge>}
@@ -297,7 +314,10 @@ export function Kho() {
   const [status, setStatus] = useState("");
   const [sort, setSort] = useState("");
   const [limit, setLimit] = useState(48);
-  const kho = useKho({ tab, q, platform, channel, status: tab === "source" ? status : "", sort, limit });
+  // Video đã dọn (xoá file, giữ link) ẩn ở Video gốc và Hoàn thành, bật công tắc mới hiện; nhớ lựa chọn như bản cũ (quyết định 11/11/2026)
+  const [hienDaDon, setHienDaDon] = useState(() => docLuu("autoreup-web-kho-hien-da-don", false));
+  useEffect(() => ghiLuu("autoreup-web-kho-hien-da-don", hienDaDon), [hienDaDon]);
+  const kho = useKho({ tab, q, platform, channel, status: tab === "source" ? status : "", sort, limit, cleaned: hienDaDon });
   const series = useSeries();
   const [chon, setChon] = useState<Set<string>>(new Set());
   const [soPhan, setSoPhan] = useState(2);
@@ -505,9 +525,9 @@ export function Kho() {
   // Số trên tab Hoàn thành đếm theo VIDEO (mỗi cụm gốc + thành phẩm một thẻ) cho khớp với số thẻ, ở mọi tab: đang xem tab đó thì đếm từ dữ liệu đang
   // hiện, ở tab khác thì đọc nhẹ danh sách Hoàn thành; danh sách chưa tải đủ (còn trang sau) thì giữ số mục của server.
   const htQ = useQuery({
-    queryKey: ["kho-ht-cum"],
+    queryKey: ["kho-ht-cum", hienDaDon],
     enabled: tab !== "completed",
-    queryFn: ({ signal }) => get<TrangKho>("/api/library?tab=completed&limit=300", signal),
+    queryFn: ({ signal }) => get<TrangKho>(`/api/library?tab=completed&limit=300${hienDaDon ? "&cleaned=true" : ""}`, signal),
     refetchInterval: 60_000,
   });
   const soCum =
@@ -593,7 +613,13 @@ export function Kho() {
               <option value="size">Theo dung lượng</option>
               <option value="status">Theo trạng thái</option>
             </select>
-            {d && <span className="ml-auto text-[12px] text-subtle">{soCum != null ? `${so(soCum)} video (${so(d.tab_total)} mục gốc + thành phẩm) · ${dungLuong(d.tab_bytes)}` : `${so(d.tab_total)} mục · ${dungLuong(d.tab_bytes)}`}</span>}
+            {(tab === "source" || tab === "completed") && (
+              <label className="flex items-center gap-2 text-[12px] text-muted" title="Video đã xoá file để lấy lại dung lượng, vẫn giữ link để quét kênh không tải lại">
+                Hiện video đã dọn{dem[tab === "source" ? "source_cleaned" : "cleaned"] != null && ` (${so(dem[tab === "source" ? "source_cleaned" : "cleaned"])})`}
+                <Switch size="sm" checked={hienDaDon} label="Hiện video đã dọn" onChange={setHienDaDon} />
+              </label>
+            )}
+            {d && <span className="ml-auto text-[12px] text-subtle">{tab === "completed" && soCum != null ? `${so(soCum)} video (${so(d.tab_total)} mục gốc + thành phẩm) · ${dungLuong(d.tab_bytes)}` : `${so(d.tab_total)} mục · ${dungLuong(d.tab_bytes)}`}</span>}
           </div>
           {kho.isPending ? (
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">

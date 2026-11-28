@@ -10,7 +10,8 @@
 // AN TOÀN: tự bật `vite preview` với AUTOREUP_READONLY=1 (proxy trả 403 cho mọi yêu cầu ghi) và TỪ CHỐI chạy nếu một POST thử không bị chặn;
 // trong trình duyệt còn chặn thêm mọi /api không phải GET. App thật có thể tự ĐĂNG CÔNG KHAI nên công cụ này không bao giờ được ghi.
 // Biến môi trường: BASE (dùng server có sẵn thay vì tự bật; vẫn phải chỉ đọc), PORT (mặc định 5174), WAIT (ms chờ mỗi trang, mặc định 6000),
-// THEME (light | dark | cả hai), TRANG ("/kho /ket-qua" chỉ kiểm vài trang; khi đó bỏ hộp thoại trừ khi HOP=1), HOP=0 (bỏ hộp thoại), EDGE (đường dẫn trình duyệt).
+// THEME (light | dark | cả hai), TRANG ("/kho /ket-qua" chỉ kiểm vài trang; khi đó bỏ hộp thoại trừ khi HOP=1), HOP=0 (bỏ hộp thoại), EDGE (đường dẫn trình duyệt),
+// LUU (JSON các khoá localStorage đặt trước khi mở trang, để kiểm trạng thái công tắc đang bật, ví dụ '{"autoreup-web-kho-hien-da-don":true}').
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -199,6 +200,9 @@ await gui("Page.navigate", { url: BASE + "/khong-co" });
 await sleep(1500);
 for (const theme of THEMES) {
   await gui("Runtime.evaluate", { expression: `localStorage.setItem("autoreup-web-theme", ${JSON.stringify(theme)})` });
+  for (const [k, v] of Object.entries(JSON.parse(process.env.LUU || "{}"))) {
+    await gui("Runtime.evaluate", { expression: `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(JSON.stringify(v))})` });
+  }
   for (const duong of cacTrang()) {
     loiJs.length = 0;
     await gui("Page.navigate", { url: BASE + duong });
