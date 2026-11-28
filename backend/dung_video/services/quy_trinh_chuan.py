@@ -96,6 +96,10 @@ STAGES = (
           lambda o: bool(o.get("new_cover")) and _saves(o), optional=True, needs_cu=(("product",), ("translate",))),   # cả chế độ dịch/lồng tiếng (11/11/2026) chứ không chỉ giữ video gốc
     Stage("cover", "Ảnh bìa tiếng Việt", ("download",), ("thumb_vi",),
           lambda o: bool(o.get("thumb_vi")) and _saves(o), optional=True),
+    # Bản Shorts (28/11/2026): cắt từ thành phẩm đã lưu, là THÀNH PHẨM PHỤ (`kho.la_shorts`) chứ không thay thành phẩm chính; bước cuối độc lập nên bật SAU khi
+    # đã có thành phẩm thì quy trình cắt bù tại chỗ (`quy_trinh.BUOC_CUOI_BU_TAI_CHO`), không dựng lại video. Cổng Studio KHÔNG xét bước này (`san_sang.BO_QUA`):
+    # cắt lỗi không được chặn video dài đi đăng.
+    Stage("shorts", "Cắt bản Shorts", ("product",), ("shorts", "shorts_giay"), lambda o: bool(o.get("shorts")) and _saves(o), optional=True),
     # "studio" còn trong danh sách khoá dù quy trình không còn tuỳ chọn đó: bỏ khoá thì chữ ký đổi và mọi dấu "publish" đã ghi thành STALE
     Stage("publish", "Gửi sang Studio", ("qc", "edit", "cover"), ("studio", "dang"),
           lambda o: bool(o.get("dang")) and _saves(o), optional=True),

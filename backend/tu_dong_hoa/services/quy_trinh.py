@@ -41,7 +41,7 @@ from backend.tu_dong_hoa.services.lich import _next_run
 from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.phu_de.services.phu_de_youtube import lay_phu_de_youtube
-from backend.dung_video.services import anh_bia_moi, bien_tap, chia_video_dai, doan_ket, tach_nhan_vat
+from backend.dung_video.services import anh_bia_moi, bien_tap, cat_shorts, chia_video_dai, doan_ket, tach_nhan_vat
 from backend.phu_de.services import cau_lap, che_phu_de, doc_chu, do_phu_loi, hieu_dinh, moc_phu_de, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
 from backend.ai.services import chatgpt_web, dich_som, grok_web, meta_web, chat_web, qwen_web
 from backend.ai.services.dich import (
@@ -54,7 +54,7 @@ WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or THU_MUC_DU_LIEU / "wor
 MAX_WORKFLOWS = 20
 MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo lịch thử lại tới số lần này rồi để người dùng xem
 BU_BUOC_TOI_DA = 2                    # số lần quy trình TỰ bù MỘT công đoạn còn thiếu của thành phẩm đã có; hết lượt thì để người xử lý (mục "Cần chú ý")
-BUOC_CUOI_BU_TAI_CHO = ("cover", "newcover")   # công đoạn cuối, độc lập với phần còn lại: bù ngay tại chỗ được, không phải làm lại video
+BUOC_CUOI_BU_TAI_CHO = ("cover", "newcover", "shorts")   # công đoạn cuối, độc lập với phần còn lại: bù ngay tại chỗ được, không phải làm lại video
 NEXT_PREVIEW = 50
 PICK_MAX = 50                         # số video chờ xử lý tối đa liệt kê để người dùng chọn chạy riêng (khớp ChayQuyTrinh.item_ids)
 HISTORY_MAX = 10
@@ -332,8 +332,8 @@ def _job_con_video(item: dict) -> dict | None:
 
 def _thanh_pham_chua_dang(products: list) -> list:
     """Thành phẩm CHƯA vào hàng đăng: chưa Hoàn thành, chưa bị dọn/loại bỏ, chưa có dấu đăng (`publish`). Chỉ những cái này được tự bù công đoạn thiếu:
-    thành phẩm đã đăng hay đang đăng thì không được thay."""
-    return [p for p in products if not (p.get("completed") or p.get("archived") or p.get("excluded") or p.get("publish"))]
+    thành phẩm đã đăng hay đang đăng thì không được thay. Bản Shorts (`kho.la_shorts`) không tính: nó là thành phẩm PHỤ cắt từ thành phẩm chính."""
+    return [p for p in products if not (p.get("completed") or p.get("archived") or p.get("excluded") or p.get("publish") or lib.la_shorts(p))]
 
 
 def _la_lam_lai(item: dict, pm: dict) -> bool:
@@ -1904,6 +1904,8 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             _make_new_cover(out["id"], fresh["id"], title, opts, st)
             buoc_dang_lam = "cover"
             _make_thumb_vi(fresh["id"], opts, st, tieu_de=title if st.get("meta") == "done" else None)
+            buoc_dang_lam = "shorts"
+            _make_shorts(out["id"], fresh["id"], title, opts, st)
         lib.set_flow(fresh["id"], "done", langs=[], by=name, attempts=st.get("attempt"))
         st["status"] = "done"
     except Exception as e:
@@ -2387,10 +2389,53 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
                     _mark(item["id"], opts, "failed", ("newcover",), error=st["cover_error"])
             else:
                 _make_thumb_vi(item["id"], opts, st, tieu_de=moi)
+            _make_shorts(out["id"], item["id"], title, opts, st)
     except Exception as e:
         st["note"] = f"Không lưu được thành phẩm vào Kho: {_error_text(e)[:120]}"
         if opts:
             _mark(item["id"], opts, "failed", ("product",), error=st["note"])
+
+
+def _mm_ss(giay: float) -> str:
+    g = int(giay)
+    return f"{g // 3600}:{g % 3600 // 60:02d}:{g % 60:02d}" if g >= 3600 else f"{g // 60}:{g % 60:02d}"
+
+
+def _make_shorts(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict) -> None:
+    """Công đoạn `shorts` (28/11/2026): cắt MỘT bản Shorts dọc 9:16 (`cat_shorts.cat`: đoạn ồn nhất, `opts.shorts_giay` giây) từ thành phẩm dài `product_id`
+    rồi lưu thành THÀNH PHẨM PHỤ của cùng video gốc (`kho.danh_dau_shorts`: `product.kind = "shorts"`, `product.cha` = thành phẩm dài). Bản Shorts chưa đăng
+    cũ của video gốc bị thay. Thành phẩm ≤ `cat_shorts.DAI_TOI_THIEU` giây thì bỏ qua (đăng thẳng đã là Shorts). Lỗi chỉ ghi vào công đoạn: thành phẩm dài
+    vẫn đi đăng (cổng Studio không xét công đoạn này)."""
+    if not opts.shorts:
+        return
+    t0 = time.time()
+    tp = lib.get_item(product_id) or {}
+    tl = float(tp.get("duration") or 0)
+    if tl and tl <= cat_shorts.DAI_TOI_THIEU:
+        _mark(source_id, opts, "success", ("shorts",), steps_by={"shorts": [
+            _buoc("Cắt bản Shorts", "skip", f"Thành phẩm chỉ dài {int(tl)} giây: đăng thẳng đã là Shorts, không cắt thêm", 0)]})
+        return
+    st.update(shorts="running", stage="Đang cắt bản Shorts từ thành phẩm...")
+    try:
+        if not tl:
+            raise RuntimeError("Không biết thời lượng của thành phẩm")
+        src = Path(lib.source_path(product_id)[0])
+        with tempfile.TemporaryDirectory(prefix="ar-shorts-") as tmp:
+            dst = Path(tmp) / "shorts.mp4"
+            kq = cat_shorts.cat(src, dst, opts.shorts_giay, tl, tp.get("width"), tp.get("height"))
+            for cu in lib.shorts_chua_dang(source_id):
+                lib.delete_item(cu["id"])
+            out = lib.add_product(dst, title, (tp.get("product") or {}).get("workflow") or "", source_id, float(kq["giay"]), None,
+                                  description=tp.get("description") or "", hashtags=tp.get("hashtags"), thay_ban_cu=False)
+        lib.danh_dau_shorts(out["id"], product_id, kq["tu"])
+        cach = "đoạn ồn nhất" if kq["cach"] == "am_luong" else "không đo được tiếng, lấy đoạn ở 30% thời lượng"
+        mo_ta = f"Đoạn {_mm_ss(kq['tu'])}–{_mm_ss(kq['tu'] + kq['giay'])} ({kq['giay']} giây, {cach}), khung dọc 9:16"
+        st.update(shorts="done", shorts_id=out["id"], shorts_info=mo_ta)
+        _mark(source_id, opts, "success", ("shorts",), steps_by={"shorts": [_buoc("Cắt bản Shorts", "done", mo_ta, time.time() - t0)]})
+    except Exception as e:
+        loi = _error_text(e)[:200] or "Không cắt được bản Shorts"
+        st.update(shorts="error", shorts_error=loi)
+        _mark(source_id, opts, "failed", ("shorts",), error=loi, steps_by={"shorts": [_buoc("Cắt bản Shorts", "error", loi, time.time() - t0)]})
 
 
 def _bu_bia(item: dict, chua_dang: list, opts: WorkflowOptions, st: dict) -> None:
@@ -2408,12 +2453,15 @@ def _bu_bia(item: dict, chua_dang: list, opts: WorkflowOptions, st: dict) -> Non
             _make_new_cover(thanh_pham["id"], item["id"], tieu_de, opts, st, co_ten_moi=co_ten_moi)
         if "cover" in thieu:
             _make_thumb_vi(item["id"], opts, st, tieu_de=tieu_de if co_ten_moi else None)
-        loi = st.get("cover_error") if st.get("cover") == "error" else (st.get("note") if st.get("thumb_vi") == "error" else None)
+        if "shorts" in thieu:
+            _make_shorts(thanh_pham["id"], item["id"], tieu_de, opts, st)
+        loi = st.get("cover_error") if st.get("cover") == "error" else (st.get("note") if st.get("thumb_vi") == "error" else
+                                                                         (st.get("shorts_error") if st.get("shorts") == "error" else None))
         if loi:
             st.update(status="error", error=str(loi)[:300])
             return
         lib.bu_buoc_xoa(item["id"], thieu)
-        st.update(status="done", stage="Đã bù ảnh bìa")
+        st.update(status="done", stage="Đã bù ảnh bìa" if "shorts" not in thieu else "Đã bù công đoạn còn thiếu")
     except Exception as e:                                       # một video lỗi không chặn các video còn lại
         st.update(status="error", error=_error_text(e)[:300] or "Không bù được ảnh bìa")
 

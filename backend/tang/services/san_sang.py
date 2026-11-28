@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from backend.dung_video.services import quy_trinh_chuan as chuan
 from backend.kho_video.services import kho
 
-BO_QUA = ("publish",)                       # đăng không phải điều kiện để vào hàng chờ đăng
+BO_QUA = ("publish", "shorts")              # đăng không phải điều kiện để vào hàng chờ đăng; cắt Shorts lỗi không được chặn video dài (bản Shorts chỉ có khi đã cắt xong)
 TEXT_TRANG_THAI = {chuan.DONE: "xong", chuan.STALE: "cần làm lại (tuỳ chọn hoặc bước trước đã đổi)", chuan.PENDING: "chưa làm", chuan.RUNNING: "đang chạy",
                    chuan.FAILED: "lỗi", chuan.OFF: "không dùng"}
 TEXT_FLOW = {None: "chưa xử lý", "running": "đang xử lý", "paused": "đang tạm dừng", "error": "lỗi", "done": "xong"}
@@ -240,7 +240,7 @@ def _lam_lai(tv: list) -> list:
     làm lại theo nó. Ví dụ thẻ "Lưu thành phẩm và ảnh bìa" có ba nút vì ảnh bìa không cần thành phẩm; thẻ "Chỉnh sửa tự động và dựng video" chỉ một nút
     (chỉnh sửa cần video đã dựng). Mỗi mục {key, label, keo_theo}: `keo_theo` = làm lại nó kéo theo công đoạn khác. Tải về không làm lại được."""
     khoa = [x["key"] for x in tv]
-    return [{"key": x["key"], "label": x["label"], "keo_theo": len(chuan.descendants(x["key"])) > 1} for x in tv
+    return [{"key": x["key"], "label": x["label"], "keo_theo": len([d for d in chuan.descendants(x["key"]) if d not in BO_QUA]) > 1} for x in tv
             if x["key"] != "download" and not any(k not in (x["key"], "download") and k in chuan.ancestors(x["key"]) for k in khoa)]   # Tải về không làm lại được: không tính là bước "đứng trước" trong thẻ
 
 

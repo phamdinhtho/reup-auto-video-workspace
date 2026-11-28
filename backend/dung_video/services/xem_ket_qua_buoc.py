@@ -209,6 +209,14 @@ def _newcover(item: dict) -> dict:
     return _empty("Chưa có ảnh bìa mới của thành phẩm.")
 
 
+def _shorts(item: dict) -> dict:
+    """Bản Shorts cắt từ thành phẩm dài (`quy_trinh._make_shorts`, 28/11/2026)."""
+    for p in _san_pham_cua(item):
+        if lib.la_shorts(p):
+            return {"kind": "video", "title": "Bản Shorts (dọc 9:16)", "url": f"/api/library/{p['id']}/file"}
+    return _empty("Chưa có bản Shorts (thành phẩm ngắn hơn 3 phút thì không cắt).")
+
+
 def _download(item: dict) -> dict:
     return {"kind": "video", "title": "Video đã tải về Kho", "url": f"/api/library/{item['id']}/file"}
 
@@ -224,7 +232,7 @@ def _video_dung(item: dict) -> dict:
 VIEWERS = {
     "download": _download, "transcript": _transcript, "gender": _gender, "translate": _translate, "voice": _voice,
     "render": _video_dung, "edit": lambda i: _video(i, "edit", "video-edited", "Bản chỉnh sửa"),
-    "qc": _qc, "cover": _cover, "publish": _publish, "meta": _meta, "product": _product, "newcover": _newcover,
+    "qc": _qc, "cover": _cover, "publish": _publish, "meta": _meta, "product": _product, "newcover": _newcover, "shorts": _shorts,
 }
 
 

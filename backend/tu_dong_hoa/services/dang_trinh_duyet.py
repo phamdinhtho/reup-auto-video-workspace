@@ -1241,6 +1241,91 @@ def _yt_dat_ngon_ngu(cs: _CuaSo, ma: str, buoc) -> bool:
         return False
 
 
+# "Video có liên quan" của Shorts (28/11/2026, mục 6 của kế hoạch tăng độ phủ YouTube): ô `ytcp-shorts-content-links-picker` > `ytcp-text-dropdown-trigger
+# #linked-video-editor-link` (chữ "Video có liên quan / Không có") ở cột bên của trang Chi tiết, CHỈ có khi YouTube coi video là Shorts. Đã dò thật trên trang Chi
+# tiết của một Shorts đã đăng (Sân Khấu Vui Nhộn): bấm ô KHÔNG mở hộp chọn video mà mở `yt-trust-tiers-wizard-dialog` ("Chỉ chủ sở hữu kênh mới lấy được quyền
+# sử dụng... đề nghị chủ sở hữu chính của kênh hoàn tất quy trình xác minh"), nút đóng `#close-button` ("Đã hiểu"): tài khoản quản lý kênh chưa dùng được tính
+# năng này cho tới khi chủ kênh xác minh. Hộp chọn video khi ĐƯỢC dùng CHƯA dò được: `_yt_gan_video_lien_quan` tìm dòng có ảnh của video dài
+# (`ytimg.com/vi/<mã>/`) trong hộp mới mở rồi bấm nút xác nhận, không được thì đóng hộp và vẫn đăng.
+YT_O_LIEN_QUAN = "ytcp-shorts-content-links-picker #linked-video-editor-link"
+_YT_JS_HIEN = "const vis=e=>!!(e&&(e.offsetParent||e.getClientRects().length));"
+YT_JS_CO_O_LIEN_QUAN = "(()=>{" + _YT_JS_HIEN + "return vis(document.querySelector('" + YT_O_LIEN_QUAN + "'));})()"
+YT_JS_BAM_O_LIEN_QUAN = ("(()=>{const t=document.querySelector('" + YT_O_LIEN_QUAN + "');if(!t)return false;t.scrollIntoView({block:'center'});"
+                         "t.click();return true;})()")
+YT_JS_CHAN_LIEN_QUAN = "(()=>{" + _YT_JS_HIEN + "return [...document.querySelectorAll('yt-trust-tiers-wizard-dialog tp-yt-paper-dialog')].some(vis);})()"
+YT_JS_DONG_CHAN_LIEN_QUAN = ("(()=>{" + _YT_JS_HIEN + "const b=[...document.querySelectorAll('yt-trust-tiers-wizard-dialog #close-button')].find(vis);"
+                             "if(!b)return false;b.click();return true;})()")
+# hộp chọn video (chưa dò được): dòng có ảnh của video `%s`, rồi nút xác nhận của chính hộp đó
+YT_JS_CHON_LIEN_QUAN = ("(()=>{" + _YT_JS_HIEN + "const hs=[...document.querySelectorAll('tp-yt-paper-dialog,[role=dialog]')].filter(vis)"
+                        ".filter(h=>!h.closest('ytcp-uploads-dialog')||h.querySelector('img[src*=\"/vi/\"]'));"
+                        "for(const h of hs){const a=[...h.querySelectorAll('img[src*=\"/vi/%s/\"]')].find(vis);if(!a)continue;"
+                        "const d=a.closest('[role=option],[role=row],[role=button],tp-yt-paper-item,ytcp-entity-card,li,button')||a;d.click();"
+                        "const ok=[...h.querySelectorAll('ytcp-button,button')].filter(vis).find(b=>/^(Xong|Lưu|Chọn|Done|Save|Select)$/i.test((b.innerText||'').trim()));"
+                        "if(ok)ok.click();return ok?'ok':'chua_xac_nhan';}return 'khong_thay';})()")
+YT_JS_HUY_HOP_LIEN_QUAN = ("(()=>{" + _YT_JS_HIEN + "const hs=[...document.querySelectorAll('tp-yt-paper-dialog,[role=dialog]')].filter(vis).filter(h=>!h.closest('ytcp-uploads-dialog'));"
+                           "for(const h of hs){const b=[...h.querySelectorAll('ytcp-button,button')].filter(vis).find(b=>/^(Huỷ|Hủy|Đóng|Cancel|Close)$/i.test((b.innerText||'').trim()));"
+                           "if(b){b.click();return true;}}return false;})()")
+YT_JS_DA_GAN_LIEN_QUAN = "(()=>{const t=document.querySelector('" + YT_O_LIEN_QUAN + "');return !!t&&!/Không có|None/i.test((t.innerText||'').normalize('NFC'));})()"
+YT_LIEN_QUAN_CHO = 20          # giây chờ ô "Video có liên quan" hiện ra (YouTube nhận ra Shorts sau khi đọc được video)
+LUU_Y_LIEN_QUAN_KHONG_CHO = ("Lưu ý: YouTube chưa cho kênh này dùng \"Video có liên quan\" (chỉ chủ sở hữu kênh đã xác minh mới dùng được) nên bản Shorts chưa gắn "
+                             "link về video dài. Chủ kênh xác minh ở youtube.com/verify thì các lần đăng sau tự gắn.")
+LUU_Y_LIEN_QUAN_KHONG_GAN = "Lưu ý: chưa gắn được \"Video có liên quan\" cho bản Shorts ({ly_do}), bài vẫn đăng."
+BUOC_DA_GAN_LIEN_QUAN = "Đã gắn \"Video có liên quan\" về video dài."
+
+
+def _yt_gan_video_lien_quan(cs: _CuaSo, ma_video: str, buoc) -> str:
+    """Gắn "Video có liên quan" (video dài `ma_video`) cho bản Shorts đang tải lên. Trả da_gan | khong_cho | loi. KHÔNG BAO GIỜ làm hỏng việc đăng."""
+    buoc("Đang gắn \"Video có liên quan\" về video dài...")
+
+    def doi(bieu_thuc, han_giay):
+        han = time.time() + han_giay
+        while True:
+            kq = cs.js(bieu_thuc)
+            if kq or time.time() >= han:
+                return kq
+            time.sleep(BUOC_NGHI)
+    try:
+        if not doi(YT_JS_CO_O_LIEN_QUAN, YT_LIEN_QUAN_CHO):
+            raise DangLoi("không thấy ô Video có liên quan: YouTube chưa coi video là Shorts")
+        if not cs.js(YT_JS_BAM_O_LIEN_QUAN):
+            raise DangLoi("không bấm được ô Video có liên quan")
+        time.sleep(2.5)
+        if cs.js(YT_JS_CHAN_LIEN_QUAN):
+            cs.js(YT_JS_DONG_CHAN_LIEN_QUAN)
+            buoc(LUU_Y_LIEN_QUAN_KHONG_CHO)
+            return "khong_cho"
+        kq = doi(YT_JS_CHON_LIEN_QUAN % ma_video, 8)
+        if kq != "ok" or not doi(YT_JS_DA_GAN_LIEN_QUAN, 6):
+            raise DangLoi("không chọn được video dài trong hộp chọn" if kq != "ok" else "YouTube chưa ghi nhận video đã chọn")
+        buoc(BUOC_DA_GAN_LIEN_QUAN)
+        return "da_gan"
+    except Exception as e:
+        try:
+            cs.js(YT_JS_HUY_HOP_LIEN_QUAN)                 # hộp chọn còn mở thì đóng bằng nút Huỷ của chính nó (KHÔNG dùng Escape: có thể đóng cả hộp tải lên)
+        except Exception:
+            pass
+        buoc(LUU_Y_LIEN_QUAN_KHONG_GAN.format(ly_do=str(e)[:120]))
+        return "loi"
+
+
+def video_dai_cua_shorts(muc: dict) -> dict:
+    """{da_dang, link} của video dài mà bản Shorts `muc` cắt ra (`product.cha`): đã đăng YouTube chưa (dấu `publish.dang.youtube`), và link bài nếu có. Thành phẩm
+    dài đã bị dọn khỏi Kho thì tra sổ bài của `luot_xem` (giữ 30 ngày)."""
+    cha_id = str(((muc or {}).get("product") or {}).get("cha") or "")
+    cha = lib.get_item(cha_id) if cha_id else None
+    dang = (((cha or {}).get("publish") or {}).get("dang") or {}) if isinstance((cha or {}).get("publish"), dict) else {}
+    if "youtube" in dang:
+        return {"da_dang": True, "link": (dang.get("youtube") or {}).get("link")}
+    try:
+        from backend.tu_dong_hoa.services import luot_xem
+        n = (((luot_xem._doc().get("bai") or {}).get(cha_id) or {}).get("nen_tang") or {}).get("youtube")
+        if isinstance(n, dict):
+            return {"da_dang": True, "link": n.get("link")}
+    except Exception:
+        pass
+    return {"da_dang": False, "link": None}
+
+
 def _yt_chon_doi_tuong(cs: _CuaSo, dich: dict, buoc) -> None:
     """Mục "Đối tượng người xem": theo cài đặt `tre_em` của nơi đăng (`sua_cai_dat_dich`, 28/11/2026; trước đó luôn chọn "Không", kể cả kênh nội dung trẻ em).
     YouTube và luật COPPA bắt buộc khai đúng; khai sai thì YouTube có thể tự đổi và phạt kênh."""
@@ -1686,11 +1771,11 @@ def _yt_chon_tep_cho_chi_tiet(cs, dich: dict, url_tai_len: str, tep: Path, buoc)
 
 
 def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
-                  anh_bia: Path | None = None, danh_sach_phat: dict | None = None, ngon_ngu: str | None = None) -> str:
+                  anh_bia: Path | None = None, danh_sach_phat: dict | None = None, ngon_ngu: str | None = None, video_lien_quan: str | None = None) -> str:
     """Như `_dang_youtube_chay`; lỗi (DangLoi) được nối thêm trang và hộp thoại đang hiện lúc đó (`_yt_chan_doan`), trừ lỗi đã tự mang chẩn đoán
     (đăng nhầm kênh, chuyển kênh). `DangChayThu` đi qua nguyên vẹn."""
     try:
-        return _dang_youtube_chay(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai, anh_bia, danh_sach_phat, ngon_ngu)
+        return _dang_youtube_chay(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai, anh_bia, danh_sach_phat, ngon_ngu, video_lien_quan)
     except DangLoi as e:
         goc = str(e)
         if "[Chẩn đoán:" in goc or "không đăng nhầm kênh" in goc:
@@ -1746,7 +1831,8 @@ def _yt_dien_chi_tiet(cs: _CuaSo, tieu_de: str, mo_ta: str, buoc) -> None:
 
 
 def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
-                       anh_bia: Path | None = None, danh_sach_phat: dict | None = None, ngon_ngu: str | None = None) -> str:
+                       anh_bia: Path | None = None, danh_sach_phat: dict | None = None, ngon_ngu: str | None = None,
+                       video_lien_quan: str | None = None) -> str:
     """Upload và đăng một video lên kênh YouTube qua YouTube Studio; trả link video (rỗng nếu không đọc được link).
     `chay_thu`: làm hết các bước tới khi nút Đăng sẵn sàng rồi dừng (DangChayThu), KHÔNG bấm Đăng. YouTube vẫn giữ một bản nháp
     của video vừa tải lên ở kênh (xoá ở YouTube Studio, mục Nội dung). `anh_bia`: ảnh JPEG làm ảnh bìa riêng (`_dat_anh_bia_youtube`)."""
@@ -1766,6 +1852,8 @@ def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: s
         _bat_nhan_ai_youtube(cs, buoc)
     if ngon_ngu:
         _yt_dat_ngon_ngu(cs, ngon_ngu, buoc)
+    if video_lien_quan:
+        _yt_gan_video_lien_quan(cs, video_lien_quan, buoc)
     if anh_bia:
         _dat_anh_bia_youtube(cs, anh_bia, buoc)
     if danh_sach_phat:                                   # `{"ten": ..., "ket_qua": None}`: hàm ghi kết quả vào đây; không bao giờ chặn việc đăng
@@ -2547,9 +2635,17 @@ def _chay_viec(job: dict) -> None:
                 except Exception:
                     pass
 
-        bia = lib._thumb_vi_path(muc) if job.get("anh_bia") else None   # ảnh bìa riêng của thành phẩm (chỉ khi quy trình bật và ảnh còn file)
-        if job.get("anh_bia") and not bia:
+        la_shorts = lib.la_shorts(muc)                             # bản Shorts cắt từ thành phẩm dài: YouTube không cho ảnh bìa riêng, gắn "Video có liên quan"
+        bia = lib._thumb_vi_path(muc) if job.get("anh_bia") and not la_shorts else None   # ảnh bìa riêng của thành phẩm (chỉ khi quy trình bật và ảnh còn file)
+        if job.get("anh_bia") and not bia and not la_shorts:
             buoc(LUU_Y_KHONG_CO_ANH_BIA)
+        lien_quan = None
+        if la_shorts and nt == "youtube":
+            try:
+                from backend.tu_dong_hoa.services import kiem_bai_dang     # nhập muộn: kiem_bai_dang nhập lại module này
+                lien_quan = kiem_bai_dang.ma_youtube(video_dai_cua_shorts(muc).get("link"))
+            except Exception:
+                lien_quan = None
 
         nn = None                                                  # ngôn ngữ nói của thành phẩm (chỉ YouTube, khi biết chắc): "Ngôn ngữ video" ở trang Chi tiết
         if nt == "youtube":
@@ -2591,7 +2687,8 @@ def _chay_viec(job: dict) -> None:
                 if v.get("dung"):                                  # đã bấm Dừng trong lúc trình duyệt đang mở
                     raise DangLoi("Việc đã bị dừng.")
                 # `anh_bia` và `danh_sach_phat` chỉ truyền khi có: hàm đăng cũ (và hàm giả trong test) không cần biết các tham số này
-                them = {**({"anh_bia": bia} if bia else {}), **({"danh_sach_phat": ds_phat} if ds_phat else {}), **({"ngon_ngu": nn} if nn else {})}
+                them = {**({"anh_bia": bia} if bia else {}), **({"danh_sach_phat": ds_phat} if ds_phat else {}), **({"ngon_ngu": nn} if nn else {}),
+                        **({"video_lien_quan": lien_quan} if lien_quan else {})}
                 link = _DANG[nt](cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, bool(job.get("nhan_ai")), **them)
     except DangChayThu as e:
         v.update(trang_thai="done", buoc=f"Chạy thử xong, CHƯA đăng. {e}" + (f" {v['luu_y']}" if v.get("luu_y") else ""))
@@ -2629,7 +2726,7 @@ def _chay_viec(job: dict) -> None:
         _ghi_dau(ma_muc, job["nen_tang_yc"], dich["id"], nt, link=link if not loi else None, loi=loi, anh_bia=v.get("anh_bia"))
     except Exception:
         pass                                                  # dấu chỉ để hiển thị, không được làm chết luồng đăng
-    if not loi and v.get("anh_bia"):
+    if not loi and v.get("anh_bia") and not lib.la_shorts(muc or {}):
         try:
             _ghi_anh_bia_dich(dich["id"], v["anh_bia"], (muc or {}).get("duration"))
         except Exception:

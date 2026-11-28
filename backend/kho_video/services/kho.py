@@ -1688,7 +1688,32 @@ def thanh_pham_cu(items: list, workflow: str, source_id: str | None) -> list:
         return []
     ten = workflow[:80]
     return [i for i in items if isinstance(i.get("product"), dict) and i["product"].get("workflow") == ten and i["product"].get("source_id") == source_id
-            and not (i.get("completed") or i.get("archived") or i.get("excluded"))]
+            and not (i.get("completed") or i.get("archived") or i.get("excluded")) and not la_shorts(i)]   # bản Shorts tự thay ở `quy_trinh._make_shorts`
+
+
+def la_shorts(item: dict | None) -> bool:
+    """Thành phẩm là bản Shorts cắt từ thành phẩm dài (`danh_dau_shorts`, 28/11/2026): đăng riêng lên YouTube, không thay / không bị thay thành phẩm chính."""
+    return isinstance((item or {}).get("product"), dict) and item["product"].get("kind") == "shorts"
+
+
+def danh_dau_shorts(item_id: str, cha_id: str, tu_giay: float) -> bool:
+    """Đánh dấu thành phẩm `item_id` là bản Shorts của thành phẩm dài `cha_id`, cắt từ giây `tu_giay`."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or not isinstance(item.get("product"), dict):
+            return False
+        item["product"].update(kind="shorts", cha=str(cha_id)[:40], tu_giay=round(float(tu_giay), 1))
+        _save_index(items)
+        return True
+
+
+def shorts_chua_dang(source_id: str) -> list:
+    """Các bản Shorts CHƯA đăng (không có dấu `publish`, chưa Hoàn thành / dọn / loại bỏ) của video gốc `source_id`: cắt lại thì xoá các bản này."""
+    return [i for i in _load_index() if la_shorts(i) and i["product"].get("source_id") == source_id
+            and not (i.get("publish") or i.get("completed") or i.get("archived") or i.get("excluded"))]
 
 
 def add_product(src: Path, title: str, workflow: str, source_id: str, duration: float | None = None, job_id: str | None = None,
@@ -1944,6 +1969,7 @@ def public_item(item: dict) -> dict:
         "workflow_id": item.get("workflow_id") or None,   # đã gán tay vào một quy trình theo lịch (chỉ quy trình đó lấy video này)
         "track_regions": len(item.get("track_regions") or []),   # số vùng che theo vật thể đã lưu cho video (nội dung lấy bằng GET /api/library/{id}/track-regions)
         "product": (item.get("product") or {}).get("workflow") or None,   # thành phẩm của một quy trình theo lịch (tên quy trình)
+        "shorts": la_shorts(item),                                         # bản Shorts cắt từ thành phẩm dài (đăng riêng lên YouTube)
         "source_id": (item.get("product") or {}).get("source_id") or None,   # mã video gốc của thành phẩm (để xem so sánh)
         "part_of": item.get("part_of") or None,     # là một PHẦN của video dài đã chia: {source_id, so_phan, tong, tu, den}
         # một phần của video Bilibili NHIỀU PHẦN (分P) trên chính nền tảng: {bvid, p, tong}; tong = 1 là đã hỏi mà không phải nhiều phần

@@ -1,0 +1,162 @@
+"""Bản Shorts cắt từ thành phẩm dài (28/11/2026, mục 6 của kế hoạch tăng độ phủ YouTube): công đoạn `shorts` của quy trình, đánh dấu ở Kho, đăng riêng lên
+YouTube sau video dài, gắn "Video có liên quan". Không mở trình duyệt, không chạy ffmpeg (phần cắt thật ở tests/dung_video/test_cat_shorts.py)."""
+
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+from backend.kho_video.services import kho as lib
+from backend.tang.services import tang_studio
+from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
+from backend.tu_dong_hoa.services import dang_trinh_duyet as dang
+from backend.tu_dong_hoa.services import quy_trinh
+
+
+def tp(ma, **kw):
+    return {"id": ma, "key": f"local:{ma}", "url": "", "rel": f"AutoReup/{ma}.mp4", "ext": "mp4", "title": ma, "added_at": "2026-11-28T00:00:00",
+            "product": {"workflow": "QT", "source_id": "g1"}, **kw}
+
+
+class KhoShortsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        goc = Path(tmp.name)
+        for p in (mock.patch.object(lib, "LIBRARY_DIR", goc), mock.patch.object(lib, "INDEX_FILE", goc / "index.json"),
+                  mock.patch.object(lib, "_index_cache", None), mock.patch.object(lib, "LIBRARY_ENABLED", True)):
+            p.start()
+            self.addCleanup(p.stop)
+        lib._save_index([tp("dai"), tp("s_cu"), tp("s_da_dang", publish={"status": "published"})])
+
+    def test_danh_dau_va_tim_ban_shorts(self):
+        self.assertTrue(lib.danh_dau_shorts("s_cu", "dai", 120.04))
+        lib.danh_dau_shorts("s_da_dang", "dai", 10)
+        self.assertEqual(lib.get_item("s_cu")["product"], {"workflow": "QT", "source_id": "g1", "kind": "shorts", "cha": "dai", "tu_giay": 120.0})
+        self.assertTrue(lib.la_shorts(lib.get_item("s_cu")))
+        self.assertFalse(lib.la_shorts(lib.get_item("dai")))
+        self.assertEqual([x["id"] for x in lib.shorts_chua_dang("g1")], ["s_cu"], "bản đã đăng thì giữ")
+        self.assertEqual([x["id"] for x in lib.thanh_pham_cu(lib._load_index(), "QT", "g1")], ["dai"],
+                         "dựng lại video dài không xoá bản Shorts và không lấy dấu đăng của nó")
+
+
+class MakeShortsTest(unittest.TestCase):
+    def chay(self, thoi_luong=3600.0, loi=None):
+        opts = WorkflowOptions(langs=["vi"], shorts=True, shorts_giay=50)
+        st, mark = {}, []
+
+        def cat(src, dst, giay, tl, rong, cao):
+            if loi:
+                raise RuntimeError(loi)
+            Path(dst).write_bytes(b"x" * 2000)
+            return {"tu": 120.0, "giay": giay, "cach": "am_luong"}
+        dai = tp("dai", duration=thoi_luong, width=1920, height=1080, description="Mô tả", hashtags=["phim"])
+        with mock.patch.object(lib, "get_item", return_value=dai), mock.patch.object(lib, "source_path", return_value=("D:/kho/dai.mp4", "mp4")), \
+                mock.patch.object(quy_trinh.cat_shorts, "cat", side_effect=cat) as goi_cat, \
+                mock.patch.object(lib, "shorts_chua_dang", return_value=[{"id": "s_cu"}]), mock.patch.object(lib, "delete_item") as xoa, \
+                mock.patch.object(lib, "add_product", return_value={"id": "s_moi"}) as them, mock.patch.object(lib, "danh_dau_shorts") as dau, \
+                mock.patch.object(quy_trinh, "_mark", side_effect=lambda *a, **k: mark.append((a, k))):
+            quy_trinh._make_shorts("dai", "g1", "Tên video", opts, st)
+        return st, mark, goi_cat, xoa, them, dau
+
+    def test_cat_va_luu_thanh_pham_phu(self):
+        st, mark, goi_cat, xoa, them, dau = self.chay()
+        self.assertEqual(goi_cat.call_args[0][2:], (50, 3600.0, 1920, 1080))
+        xoa.assert_called_once_with("s_cu")
+        a, k = them.call_args
+        self.assertEqual((a[1], a[2], a[3], a[4], k["thay_ban_cu"], k["hashtags"]), ("Tên video", "QT", "g1", 50.0, False, ["phim"]),
+                         "thành phẩm PHỤ: không thay thành phẩm chính")
+        dau.assert_called_once_with("s_moi", "dai", 120.0)
+        (args, kw), = mark
+        self.assertEqual((args[2], args[3]), ("success", ("shorts",)))
+        self.assertEqual(kw["steps_by"]["shorts"][0]["detail"], "Đoạn 2:00–2:50 (50 giây, đoạn ồn nhất), khung dọc 9:16")
+        self.assertEqual((st["shorts"], st["shorts_id"]), ("done", "s_moi"))
+
+    def test_thanh_pham_ngan_thi_khong_cat(self):
+        st, mark, goi_cat, *_ = self.chay(thoi_luong=120.0)
+        goi_cat.assert_not_called()
+        self.assertEqual(mark[0][0][2], "success")
+        self.assertIn("đăng thẳng đã là Shorts", mark[0][1]["steps_by"]["shorts"][0]["detail"])
+
+    def test_loi_chi_ghi_vao_cong_doan(self):
+        st, mark, *_ , them, _dau = self.chay(loi="ffmpeg hỏng")
+        them.assert_not_called()
+        self.assertEqual((mark[0][0][2], st["shorts"]), ("failed", "error"))
+        self.assertIn("ffmpeg hỏng", st["shorts_error"])
+
+    def test_tat_thi_khong_lam_gi(self):
+        with mock.patch.object(quy_trinh, "_mark") as m:
+            quy_trinh._make_shorts("dai", "g1", "T", WorkflowOptions(langs=["vi"]), {})
+        m.assert_not_called()
+
+    def test_ban_shorts_khong_tinh_la_thanh_pham_chua_dang_cua_video(self):
+        self.assertEqual([p["id"] for p in quy_trinh._thanh_pham_chua_dang([tp("dai"), tp("s", product={"kind": "shorts", "source_id": "g1"})])], ["dai"])
+
+
+class DangShortsTest(unittest.TestCase):
+    DICH = [{"id": "y" * 12, "nen_tang": "youtube"}, {"id": "f" * 12, "nen_tang": "facebook"}]
+
+    def chay(self, video_dai, chay_thu=False):
+        shorts = tp("s", product={"workflow": "QT", "source_id": "g1", "kind": "shorts", "cha": "dai"})
+        with mock.patch.object(lib, "get_item", return_value=shorts), mock.patch.object(tang_studio.san_sang, "yeu_cau"), \
+                mock.patch.object(dang, "danh_sach_dich", return_value=self.DICH), mock.patch.object(dang, "video_dai_cua_shorts", return_value=video_dai), \
+                mock.patch.object(dang, "co_anh_bia", return_value=False), mock.patch.object(dang, "xep_hang", return_value=[{"id": "v"}]) as xep:
+            viec = tang_studio.dang_mot_thanh_pham("s", ["y" * 12, "f" * 12], chay_thu=chay_thu)
+        return viec, xep
+
+    def test_chi_dang_youtube_sau_video_dai(self):
+        viec, xep = self.chay({"da_dang": True, "link": "https://youtu.be/AAAAAAAAAAA"})
+        self.assertEqual(viec, [{"id": "v"}])
+        self.assertEqual(xep.call_args[0][1], ["y" * 12], "bản Shorts không lên Facebook")
+
+    def test_video_dai_chua_len_youtube_thi_cho(self):
+        viec, xep = self.chay({"da_dang": False, "link": None})
+        self.assertEqual(viec, [])
+        xep.assert_not_called()
+        viec, xep = self.chay({"da_dang": False, "link": None}, chay_thu=True)
+        self.assertEqual(xep.call_args[0][1], ["y" * 12], "chạy thử không phải chờ")
+
+    def test_video_dai_tu_so_luot_xem_khi_da_bi_don(self):
+        with mock.patch.object(lib, "get_item", return_value=None), \
+                mock.patch("backend.tu_dong_hoa.services.luot_xem._doc", return_value={"bai": {"dai": {"nen_tang": {"youtube": {"link": "https://youtu.be/X"}}}}}):
+            self.assertEqual(dang.video_dai_cua_shorts({"product": {"kind": "shorts", "cha": "dai"}}), {"da_dang": True, "link": "https://youtu.be/X"})
+        with mock.patch.object(lib, "get_item", return_value={"publish": {"dang": {"facebook": {"link": None}}}}), \
+                mock.patch("backend.tu_dong_hoa.services.luot_xem._doc", return_value={"bai": {}}):
+            self.assertFalse(dang.video_dai_cua_shorts({"product": {"cha": "dai"}})["da_dang"])
+
+
+class GanVideoLienQuanTest(unittest.TestCase):
+    class Cs:
+        def __init__(self, co_o=True, chan=True):
+            self.co_o, self.chan, self.js_ds = co_o, chan, []
+
+        def js(self, bt, timeout=20):
+            self.js_ds.append(bt)
+            if bt == dang.YT_JS_CO_O_LIEN_QUAN:
+                return self.co_o
+            if bt == dang.YT_JS_BAM_O_LIEN_QUAN:
+                return self.co_o
+            if bt == dang.YT_JS_CHAN_LIEN_QUAN:
+                return self.chan
+            if bt == dang.YT_JS_DONG_CHAN_LIEN_QUAN:
+                return True
+            return None
+
+    def test_kenh_chua_duoc_dung_tinh_nang(self):
+        """Đã dò thật 28/11/2026: kênh của tài khoản quản lý chưa xác minh thì YouTube mở hộp "Chỉ chủ sở hữu kênh..." thay vì hộp chọn video."""
+        cs, buoc = self.Cs(), []
+        with mock.patch.object(dang.time, "sleep"):
+            self.assertEqual(dang._yt_gan_video_lien_quan(cs, "AAAAAAAAAAA", buoc.append), "khong_cho")
+        self.assertIn(dang.YT_JS_DONG_CHAN_LIEN_QUAN, cs.js_ds, "đóng hộp thông báo để các bước sau bấm được")
+        self.assertEqual(buoc[-1], dang.LUU_Y_LIEN_QUAN_KHONG_CHO)
+
+    def test_khong_thay_o_thi_ghi_luu_y_va_khong_nem(self):
+        cs, buoc = self.Cs(co_o=False), []
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_LIEN_QUAN_CHO", 0):
+            self.assertEqual(dang._yt_gan_video_lien_quan(cs, "AAAAAAAAAAA", buoc.append), "loi")
+        self.assertTrue(buoc[-1].startswith("Lưu ý: chưa gắn được \"Video có liên quan\""))
+        self.assertIn(dang.YT_JS_HUY_HOP_LIEN_QUAN, cs.js_ds)
+
+
+if __name__ == "__main__":
+    unittest.main()

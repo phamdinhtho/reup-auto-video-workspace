@@ -57,6 +57,11 @@ def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False, chay
         san_sang.yeu_cau(ma_muc)                                 # cổng: chỉ thành phẩm của video đã xử lý ĐỦ các bước mới vào hàng chờ (chạy thử không đăng nên không chặn)
     muc = kho.get_item(ma_muc) or {}
     nguon = (muc.get("product") or {}).get("source_id")
+    if kho.la_shorts(muc):                                       # bản Shorts (28/11/2026): chỉ lên YouTube, và chỉ SAU khi video dài đã lên YouTube (để gắn "Video có liên quan")
+        nt = {x.get("id"): x.get("nen_tang") for x in dang_trinh_duyet.danh_sach_dich()}
+        dich_ids = [d for d in dich_ids if nt.get(d) == "youtube"]
+        if not dich_ids or (not chay_thu and not dang_trinh_duyet.video_dai_cua_shorts(muc)["da_dang"]):
+            return []
     dem = {"can": None, "ok": 0, "hong": False}
 
     def hoan_thanh_neu_du() -> None:

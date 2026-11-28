@@ -325,7 +325,7 @@ class NutLamLaiTest(KhoTamBase):
         self.assertIsNone(lib.get_item("a").get("flow"))
         self.setUp()
         kq = wfs.lam_lai_tu_buoc("a", "render")
-        self.assertEqual(kq["dropped"], ["render", "edit", "qc", "product", "publish"])
+        self.assertEqual(kq["dropped"], ["render", "edit", "qc", "product", "shorts", "publish"])
         self.assertFalse(kq["tai_cho"])
         self.assertIn("newcover", lib.get_item("a")["stages"])
 

@@ -51,6 +51,8 @@ class WorkflowOptions(BaseModel):
     hashtags: bool = True                   # gắn hashtag AI gợi ý vào thành phẩm để đăng. Tắt (người dùng 21/11/2026: "chuyển hashtag thành optional trong quy trình") thì không gọi AI gợi ý bù hashtag, thành phẩm đăng không kèm hashtag. KHÔNG vào chữ ký công đoạn: bật/tắt không làm viết lại tên hay dựng lại thành phẩm, chỉ áp dụng cho thành phẩm lưu sau đó
     new_cover: bool = False                 # tạo ảnh bìa MỚI (cả chế độ giữ video gốc lẫn dịch/lồng tiếng từ 11/11/2026) (khung hình khác ảnh bìa gốc + tên thành phẩm in lên) cạnh thành phẩm (cần save_product)
     cover_ai: bool = False                  # KHÔNG CÒN DÙNG (04/11/2026: mọi thumbnail mới đều do AI tạo, không tự xử lý): giữ để đọc cấu hình cũ, bị bỏ qua
+    shorts: bool = False                    # cắt thêm MỘT bản Shorts dọc 9:16 (đoạn ồn nhất, `shorts_giay` giây) từ thành phẩm dài để đăng riêng lên YouTube, gắn "Video liên quan" về bản dài (cần save_product; 28/11/2026, dung_video/services/cat_shorts.py)
+    shorts_giay: int = Field(50, ge=15, le=60)
     cover_style: Literal["nhan_vat"] | None = None   # kiểu ảnh bìa mới: None = AI làm mới ảnh bìa gốc (như cũ); "nhan_vat" = tự cắt 2 đến 3 nhân vật khác nhau từ video, ghép lại rồi nhờ AI hài hoà và vẽ chữ (giữ nguyên mặt và trang phục)
 
     @field_validator("voices_by")
