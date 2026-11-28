@@ -349,6 +349,55 @@ class DangYoutubeTest(unittest.TestCase):
         self.assertNotIn(("bam", "#done-button"), cs.nhat_ky)
         self.assertFalse(getattr(cs, "cho_tai_xong", False))       # chưa bấm Đăng: cửa sổ không cần giữ tới khi tải xong
 
+    def test_yt_chi_tiet_sai(self):
+        """Lỗi thật 28/11/2026: mô tả bị chèn vào ĐẦU ô Tiêu đề (523/100 ký tự), ô Mô tả trống."""
+        td = "Phần 1 - Toàn Dân Đối Đầu Trò Chơi Kinh Dị, Cao Thủ Đại Hạ Dùng Dị Đàm Trấn Áp Chư Quốc"
+        mt = "Thế giới bị cuốn vào những trò chơi kinh dị sinh tử, mỗi quốc gia phải cử người tham gia để bảo vệ vận mệnh của mình.\n\n#phim #kinhdi"
+        sai = dang.yt_chi_tiet_sai
+        self.assertIsNone(sai(td, mt.replace("\n", " \n "), td, mt), "đúng (khoảng trắng / xuống dòng khác vẫn là đúng)")
+        self.assertIn("mô tả bị gõ vào ô Tiêu đề", sai(mt + td, "", td, mt))
+        self.assertIn("ô Mô tả trống", sai(td, "", td, mt))
+        self.assertIn("quá 100", sai(td + " " + "x" * 30, mt, td, mt))
+        self.assertEqual(sai("", mt, td, mt), "ô Tiêu đề trống")
+        self.assertIsNone(sai(None, None, td, mt), "không đọc được ô: không chặn")
+        self.assertIsNone(sai("A b", "", "A <b>", ""), "YouTube tự bỏ < >")
+        self.assertIsNone(sai(td, td + " " + mt, td, td + "\n" + mt), "mô tả mở đầu bằng tiêu đề không bị coi là lọt vào ô Tiêu đề")
+
+    def test_go_nham_o_thi_dien_lai_roi_moi_dang(self):
+        class GoNham(CuaSoGia):
+            """Lần điền đầu: YouTube kéo con trỏ về đầu ô Tiêu đề nên mô tả chèn vào trước tiêu đề; các lần sau đúng ô."""
+            def __init__(self, nham=1, **kw):
+                super().__init__(**kw)
+                self.o, self.nham = {"t": "", "d": ""}, nham
+
+            def nhap(self, bo_chon, chu, mo_ta):
+                super().nhap(bo_chon, chu, mo_ta)
+                if "title" in bo_chon:
+                    self.o["t"] = chu
+                elif self.nham > 0:
+                    self.nham -= 1
+                    self.o["t"] = chu + self.o["t"]
+                else:
+                    self.o["d"] = chu
+
+            def js(self, bieu_thuc, timeout=20):
+                if bieu_thuc == dang.YT_JS_DOC_CHI_TIET:
+                    return json.dumps(self.o)
+                return super().js(bieu_thuc, timeout)
+
+        mt = "Mô tả dài của video, đủ hơn ba mươi chữ để nhận ra khi lọt sang ô khác."
+        cs = GoNham(nham=1, next_truoc_khi_thay=0)
+        link, buoc = self.chay(cs, mo_ta=mt)
+        self.assertEqual(link, "https://youtu.be/abc123")
+        self.assertEqual(cs.o, {"t": "Tiêu đề", "d": mt})
+        self.assertEqual([o[1] for o in cs.nhat_ky if o[0] == "nhap"], ["#title-textarea #textbox", "#description-textarea #textbox"] * 2)
+        self.assertTrue(any("điền lại tiêu đề và mô tả (lần 2/3)" in b for b in buoc))
+
+        cs = GoNham(nham=99, next_truoc_khi_thay=0)
+        with self.assertRaisesRegex(dang.DangLoi, "không nhận đúng tiêu đề / mô tả sau 3 lần điền: mô tả bị gõ vào ô Tiêu đề"):
+            self.chay(cs, mo_ta=mt)
+        self.assertNotIn(("bam", "#done-button"), cs.nhat_ky, "sai ô thì không bao giờ tới nút Đăng")
+
     def test_danh_dau_giu_cua_so_truoc_khi_bam_dang(self):
         """YouTube tải tiếp video NGẦM sau khi bấm Đăng: cửa sổ phải được đánh dấu trước cú bấm để `_CuaSoGiu` không đóng nó (25/11/2026)."""
         class GhiLucBam(CuaSoGia):

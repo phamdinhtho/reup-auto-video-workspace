@@ -1469,6 +1469,14 @@ def _yt_chan_doan(cs) -> str:
 
 YT_JS_O_TEP = "!!document.querySelector('input[type=file][name=Filedata]')"          # ô chọn tệp của hộp thoại tải lên
 YT_JS_CHI_TIET = "!!document.querySelector('#title-textarea #textbox')"             # trang nhập chi tiết video (sau khi YouTube nhận tệp)
+# Điền tiêu đề / mô tả rồi ĐỌC LẠI (28/11/2026, lỗi thật trên kênh Thơ Phạm Review: hộp thoại tải lên mới, có nút "Dùng lại thông tin", tự đặt con trỏ vào
+# ô Tiêu đề hơi TRỄ sau khi hiện; bộ đăng gõ tiêu đề xong, chuyển sang ô Mô tả đúng lúc YouTube kéo con trỏ về đầu ô Tiêu đề, nên MÔ TẢ bị chèn vào trước
+# tiêu đề (523/100 ký tự, "Tiêu đề quá dài"), ô Mô tả trống, nút Tiếp khoá và việc đăng chỉ báo lỗi ở bước "chế độ hiển thị"). DOM hai ô không đổi.
+YT_JS_DOC_CHI_TIET = ("JSON.stringify({t:(document.querySelector('#title-textarea #textbox')||{}).innerText??null,"
+                      "d:(document.querySelector('#description-textarea #textbox')||{}).innerText??null})")
+YT_DIEN_CHO = 1.5               # giây chờ hộp thoại ổn định trước khi điền, và sau khi điền rồi mới đọc lại hai ô
+YT_DIEN_LAI_TOI_DA = 3          # số lần điền tiêu đề + mô tả khi đọc lại thấy sai ô; hết lượt thì DangLoi (chưa bấm Đăng nên an toàn để thử lại)
+YT_KHOA_SO = 30                 # số chữ đầu (đã gộp khoảng trắng) dùng để nhận ra tiêu đề / mô tả trong ô
 YT_LAM_MOI_TOI_DA = 2           # số lần làm mới trang và chọn lại tệp khi YouTube hiện hộp thoại "Bạn đã hoàn tất... hãy thử làm mới trang"
 # Hộp thoại thông báo của YouTube Studio mà người dùng gặp (ảnh chụp 02/11/2026): "Bạn đã hoàn tất — Bạn đã có quyền sử dụng tính năng này rồi. Hãy thử làm mới
 # trang." nút "Đã hiểu", nằm đè lên bước "Chọn tệp". Nó hiện sau khi chọn tệp (video dài, YouTube kiểm tra quyền "tính năng nâng cao" bằng trạng thái cũ của trang)
@@ -1572,6 +1580,53 @@ def _dang_youtube(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, h
         raise DangLoi(goc + _yt_chan_doan(cs)) from e
 
 
+def yt_chi_tiet_sai(o_tieu_de, o_mo_ta, tieu_de: str, mo_ta: str) -> str | None:
+    """Lý do hai ô Tiêu đề / Mô tả ĐỌC LẠI không đúng chữ đã điền; None nếu đúng. Ô Tiêu đề không đọc được (YouTube đổi giao diện) thì None: không chặn
+    việc đăng vì một chốt kiểm. Không so từng ký tự (YouTube có thể tự bỏ `<` `>`), chỉ bắt các lỗi làm hỏng bài: mô tả lọt vào ô Tiêu đề, tiêu đề quá dài,
+    ô Tiêu đề không có tiêu đề, ô Mô tả trống / khác. Hàm thuần."""
+    if not isinstance(o_tieu_de, str):
+        return None
+    bo = lambda s: _gon(re.sub(r"[<>]", "", str(s or "")))       # YouTube không nhận < > trong tiêu đề / mô tả
+    t, d, td, mt = bo(o_tieu_de), bo(o_mo_ta), bo(tieu_de), bo(mo_ta)
+    rieng = mt[len(td):].strip() if td and mt.startswith(td) else mt        # phần mô tả KHÔNG trùng tiêu đề (mô tả có thể mở đầu bằng tiêu đề)
+    if rieng and rieng[:YT_KHOA_SO] in t:
+        return f"mô tả bị gõ vào ô Tiêu đề (ô Tiêu đề có {len(t)} ký tự)"
+    if len(t) > TIEU_DE_TOI_DA:
+        return f"ô Tiêu đề có {len(t)} ký tự, quá {TIEU_DE_TOI_DA}"
+    if td and td[:YT_KHOA_SO] not in t:
+        return "ô Tiêu đề không có tiêu đề đã điền" if t else "ô Tiêu đề trống"
+    if mt and mt[:YT_KHOA_SO] not in d:
+        return "ô Mô tả trống" if not d else "ô Mô tả không có mô tả đã điền"
+    return None
+
+
+def _yt_dien_chi_tiet(cs: _CuaSo, tieu_de: str, mo_ta: str, buoc) -> None:
+    """Điền tiêu đề và mô tả rồi đọc lại hai ô; sai (YouTube giành con trỏ giữa chừng) thì điền lại, tối đa `YT_DIEN_LAI_TOI_DA` lần, vẫn sai thì DangLoi
+    (trước điểm không quay lại: YouTube chỉ giữ bản nháp)."""
+    tieu_de = tieu_de[:TIEU_DE_TOI_DA]
+    mo_ta = _cat(mo_ta, MO_TA_TOI_DA) if mo_ta else ""
+    time.sleep(YT_DIEN_CHO)                              # để YouTube tự đặt con trỏ vào ô Tiêu đề XONG trước khi bộ đăng gõ
+    ly_do = None
+    for lan in range(YT_DIEN_LAI_TOI_DA):
+        if lan:
+            buoc(f"YouTube điền sai ô ({ly_do}): điền lại tiêu đề và mô tả (lần {lan + 1}/{YT_DIEN_LAI_TOI_DA})...")
+        cs.nhap("#title-textarea #textbox", tieu_de, "tiêu đề")
+        if mo_ta:
+            cs.nhap("#description-textarea #textbox", mo_ta, "mô tả")
+        time.sleep(YT_DIEN_CHO)
+        try:
+            o = json.loads(cs.js(YT_JS_DOC_CHI_TIET) or "null")
+        except Exception:
+            o = None
+        if not isinstance(o, dict):                      # không đọc được hai ô: không chặn (như các chốt kiểm khác)
+            return
+        ly_do = yt_chi_tiet_sai(o.get("t"), o.get("d"), tieu_de, mo_ta)
+        if not ly_do:
+            return
+    raise DangLoi(f"YouTube không nhận đúng tiêu đề / mô tả sau {YT_DIEN_LAI_TOI_DA} lần điền: {ly_do}. Chưa bấm Đăng nên chưa có bài; "
+                  "YouTube giữ một bản nháp riêng tư (xoá ở YouTube Studio, mục Nội dung).")
+
+
 def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
                        anh_bia: Path | None = None, danh_sach_phat: dict | None = None) -> str:
     """Upload và đăng một video lên kênh YouTube qua YouTube Studio; trả link video (rỗng nếu không đọc được link).
@@ -1587,9 +1642,7 @@ def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: s
     buoc("Đang tải video lên YouTube...")
     _yt_chon_tep_cho_chi_tiet(cs, dich, url_tai_len, tep, buoc)
     buoc("Đang điền tiêu đề và mô tả...")
-    cs.nhap("#title-textarea #textbox", tieu_de[:TIEU_DE_TOI_DA], "tiêu đề")
-    if mo_ta:
-        cs.nhap("#description-textarea #textbox", _cat(mo_ta, MO_TA_TOI_DA), "mô tả")
+    _yt_dien_chi_tiet(cs, tieu_de, mo_ta, buoc)
     cs.bam("[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']", "lựa chọn \"Không, video này không dành cho trẻ em\"")
     if nhan_ai:
         _bat_nhan_ai_youtube(cs, buoc)
