@@ -2,10 +2,10 @@
 // Bấm một thẻ mở hộp xem video (features/kho/ChiTietKho.tsx: phát, so sánh với video gốc, đăng từng nơi, mọi thao tác của menu "⋯" cũ).
 // Thanh chọn nhiều: loại bỏ / khôi phục / xoá thành phẩm / dọn Hoàn thành, nối (theo thứ tự chọn) và chia đều thành N phần.
 // ?mo=<mã> mở thẳng một video (link "library.html?open=" của server đi qua chuyenLienKet).
-import { useDeferredValue, useEffect, useState } from "react";
+import { useDeferredValue, useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
-import { Archive, ChevronDown, ChevronRight, Film, Link2, ListChecks, ListVideo, Package, Plus, RefreshCw, Scissors, Search, Send, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, Film, Layers, Link2, ListChecks, ListVideo, Package, Plus, RefreshCw, Scissors, Search, Send, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { del, get, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { useKho, useKiemBaiDang } from "@/api/queries";
@@ -82,6 +82,33 @@ function kiemCum(cacTp: MucKho[], kq: Record<string, KiemThanhPham>): KiemCum {
   return { tt: ds.every((d) => d.x!.du) ? "du" : "thieu", dong, thieuNt: [...thieu], tpThieu, luc };
 }
 
+/** Thứ tự các bản trong khung của một video gốc ở tab Thành phẩm: bản dài, Shorts, bản Facebook, bản phụ khác. */
+const hangBan = (m: MucKho) => (m.shorts ? 1 : m.phu === "fb_ngan" ? 2 : m.phu ? 3 : 0);
+const tenBan = (m: MucKho) => (m.shorts ? "Shorts" : m.phu === "fb_ngan" ? "Bản Facebook" : m.phu ? "Bản phụ" : "Video dài");
+// Tên lớp viết đầy đủ để Tailwind quét được; khung chiếm đúng số cột bằng số bản (tối đa 4)
+const KHUNG_SPAN: Record<number, string> = { 2: "col-span-2", 3: "col-span-2 md:col-span-3", 4: "col-span-2 md:col-span-3 xl:col-span-4" };
+const KHUNG_COT: Record<number, string> = { 2: "grid-cols-2", 3: "grid-cols-2 md:grid-cols-3", 4: "grid-cols-2 md:grid-cols-3 xl:grid-cols-4" };
+
+/** Tab Thành phẩm (28/11/2026, người dùng: "cần đóng khung cho rõ vì reels and short đều là của 1 video dài"): các bản của CÙNG một video gốc chung một khung. */
+function KhungVideoGoc({ ds, children }: { ds: MucKho[]; children: ReactNode }) {
+  const n = Math.min(ds.length, 4);
+  const dai = ds.find((m) => hangBan(m) === 0) ?? ds[0];
+  return (
+    <div role="group" aria-label={`Các bản của video «${dai.title}»`} className={cn("rounded-xl border border-line-strong bg-surface-2 p-2", KHUNG_SPAN[n])}>
+      <div className="mb-2 flex items-center gap-1.5 px-1 text-[11.5px]">
+        <Layers className="size-3.5 shrink-0 text-accent-fg" aria-hidden />
+        <span className="min-w-0 truncate font-medium text-fg" title={dai.title}>
+          {dai.title}
+        </span>
+        <span className="so ml-auto shrink-0 text-subtle">
+          {ds.map(tenBan).join(" + ")} · {dungLuong(ds.reduce((s, m) => s + (m.size || 0), 0))}
+        </span>
+      </div>
+      <div className={cn("grid gap-2", KHUNG_COT[n])}>{children}</div>
+    </div>
+  );
+}
+
 /** Tab Hoàn thành: một thẻ cho cả CỤM (video gốc + các thành phẩm của nó). */
 interface Cum {
   /** các thành phẩm của video gốc (bấm để xem chi tiết từng cái) */
@@ -122,7 +149,8 @@ function TheVideo({
         {chon && thuTu > 0 && <span className="so text-[10.5px] font-semibold text-white">{thuTu}</span>}
         <input type="checkbox" className="accent-[var(--btn)]" checked={chon} onChange={(e) => onChon(e.target.checked)} aria-label={`Chọn ${m.title}`} />
       </label>
-      <button type="button" onClick={onMo} className="relative block aspect-video bg-[#0a0a0b]" aria-label={`Mở ${m.title}`}>
+      {/* overflow-hidden: không có thì ảnh dọc 9:16 (bản Shorts) đẩy khung aspect-video cao ra (min-height tự động của aspect-ratio) */}
+      <button type="button" onClick={onMo} className="relative block aspect-video overflow-hidden bg-[#0a0a0b]" aria-label={`Mở ${m.title}`}>
         {m.has_thumb && !anhLoi ? (
           <img src={`/api/library/${encodeURIComponent(m.id)}/thumb${m.has_thumb_vi ? "?lang=vi" : ""}`} alt="" loading="lazy" onError={() => setAnhLoi(true)} className="size-full object-contain" />
         ) : (
@@ -305,7 +333,11 @@ function HangStudio() {
 
 export function Kho() {
   const [sp, setSp] = useSearchParams();
-  const [khu, setKhu] = useState<Khu>("source");
+  // ?tab=product|completed|excluded: mở thẳng một tab (link dẫn tới, bộ kiem-giao-dien)
+  const [khu, setKhu] = useState<Khu>(() => {
+    const t = sp.get("tab") ?? "";
+    return laTab(t) ? t : "source";
+  });
   const tab: TabKho = laTab(khu) ? khu : "source";
   const [tim, setTim] = useState("");
   const q = useDeferredValue(tim.trim());
@@ -522,6 +554,31 @@ export function Kho() {
       };
     });
   })();
+  // Tab Thành phẩm: gom các bản theo video gốc (giữ thứ tự xuất hiện đầu tiên của server), trong nhóm bản dài trước rồi Shorts, bản Facebook
+  const nhomTp: MucKho[][] = (() => {
+    if (tab !== "product" || !d) return [];
+    const nhom = new Map<string, MucKho[]>();
+    for (const m of d.items) nhom.set(khoaCum(m), [...(nhom.get(khoaCum(m)) ?? []), m]);
+    return [...nhom.values()].map((g) => [...g].sort((a, b) => hangBan(a) - hangBan(b)));
+  })();
+  const veThe = (m: MucKho, cum?: Cum) => (
+    <TheVideo
+      key={m.id}
+      m={m}
+      cum={cum}
+      tab={tab}
+      chon={chon.has(m.id)}
+      thuTu={ids.indexOf(m.id) + 1}
+      onMo={() => datMo(m.id)}
+      onMoId={datMo}
+      onChon={(on) => {
+        const x = new Set(chon);
+        if (on) x.add(m.id);
+        else x.delete(m.id);
+        setChon(x);
+      }}
+    />
+  );
   // Số trên tab Hoàn thành đếm theo VIDEO (mỗi cụm gốc + thành phẩm một thẻ) cho khớp với số thẻ, ở mọi tab: đang xem tab đó thì đếm từ dữ liệu đang
   // hiện, ở tab khác thì đọc nhẹ danh sách Hoàn thành; danh sách chưa tải đủ (còn trang sau) thì giữ số mục của server.
   const htQ = useQuery({
@@ -672,25 +729,11 @@ export function Kho() {
                 </Card>
               )}
               {thanhChon}
-              <div className={cn("grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6", kho.isPlaceholderData && "opacity-70")}>
-                {cacThe.map(({ m, cum }) => (
-                  <TheVideo
-                    key={m.id}
-                    m={m}
-                    cum={cum}
-                    tab={tab}
-                    chon={chon.has(m.id)}
-                    thuTu={ids.indexOf(m.id) + 1}
-                    onMo={() => datMo(m.id)}
-                    onMoId={datMo}
-                    onChon={(on) => {
-                      const x = new Set(chon);
-                      if (on) x.add(m.id);
-                      else x.delete(m.id);
-                      setChon(x);
-                    }}
-                  />
-                ))}
+              {/* grid-flow-row-dense: khung nhiều cột để lại chỗ trống cuối hàng thì thẻ lẻ phía sau lấp vào */}
+              <div className={cn("grid grid-flow-row-dense grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6", kho.isPlaceholderData && "opacity-70")}>
+                {tab === "product"
+                  ? nhomTp.map((g) => (g.length === 1 ? veThe(g[0]) : <KhungVideoGoc key={khoaCum(g[0])} ds={g}>{g.map((m) => veThe(m))}</KhungVideoGoc>))
+                  : cacThe.map(({ m, cum }) => veThe(m, cum))}
               </div>
               {d.has_more && (
                 <div className="mt-5 text-center">

@@ -199,3 +199,9 @@ Người dùng: "cần thêm nút hiển thị video đã dọn" (video đã xo�
 ## Hàng chờ xử lý có ảnh bìa, kéo thả xếp thứ tự (28/11/2026)
 
 Người dùng (ảnh khối "Video sẽ chạy lần tới"): "cần hiển thị ảnh và hiển thị các video khác, chỗ này có thể sắp xếp thứ tự video chạy". `pages/quy-trinh/HangChoQt.tsx` thay khối cũ trong hàng mở rộng của Cấu hình quy trình: video làm nốt (từ `next`, `finishing`) ở trên; MỌI video chờ (`pick`, server trả đúng thứ tự sẽ chạy, tối đa 50) có ảnh bìa, số thứ tự, nhãn "Lần tới" cho các video lần chạy tới sẽ lấy (= số mục không phải làm nốt trong `next`); kéo thả (HTML5 drag, thả lên một hàng = lấy vị trí hàng đó) hoặc ⤒ ↑ ↓ gửi CẢ danh sách qua `useThaoTac().xepThuTuVideo` (`PUT /api/workflows/{id}/thu-tu`); "Về thứ tự mặc định" gửi rỗng. Đang lưu thì không đồng bộ lại theo server để khỏi nháy về thứ tự cũ (`dangLuu` ref). Trang nhận `?mo=<mã>` để mở sẵn một quy trình (dùng cho `kiem-giao-dien`).
+
+## Tab Thành phẩm: khung chung cho các bản của một video gốc (28/11/2026)
+
+Người dùng (ảnh ba thẻ rời: bản dài, Shorts, bản Facebook): "biết là tách riêng ra rồi nhưng trên giao diện cần đóng khung cho rõ vì reels and short đều là của 1 video dài". `KhungVideoGoc` (pages/Kho.tsx) gom thẻ theo `khoaCum` (= `source_id`), thứ tự bản dài → Shorts → bản Facebook (`hangBan`), đầu khung ghi tên + "Video dài + Shorts + Bản Facebook · dung lượng"; khung chiếm đúng số cột bằng số bản (`KHUNG_SPAN` / `KHUNG_COT`, tối đa 4), lưới `grid-flow-row-dense` để thẻ lẻ lấp chỗ trống cuối hàng. Video chỉ có một bản trong trang thì vẽ như cũ.
+- **Sửa kèm:** thẻ Shorts cao vọt vì ảnh 9:16 đẩy khung `aspect-video` (min-height tự động của `aspect-ratio` khi overflow visible): thêm `overflow-hidden` cho khung ảnh. Gặp lại ở chỗ khác có ảnh dọc trong khung `aspect-*` thì sửa y như vậy.
+- Trang Kho nhận `?tab=product|completed|excluded` (kiểm bằng `TRANG="/kho?tab=product"`).
