@@ -102,6 +102,7 @@ class DoTest(unittest.TestCase):
     def test_do_ca_ba_nen_tang_va_giu_sau_khi_don(self):
         kq = lx.do(T0)
         self.assertEqual((kq["do"], kq["loi"], kq["nen_tang_loi"], kq["chan_doan"]), (4, 0, {}, {}))
+        self.assertEqual(kq["mau_bang"]["tiktok"], {"truong": ["statistics.play_count"], "so": {"statistics.play_count": 77}})
         tt = lx.trang_thai(T0)
         self.assertEqual([(g["ten"], g["xem"]) for g in tt["quy_trinh"]], [("QT A", 1234 + 77 + 1500), ("QT B", 5)])
         self.items = []                                       # thành phẩm bị dọn: sổ vẫn đo tiếp

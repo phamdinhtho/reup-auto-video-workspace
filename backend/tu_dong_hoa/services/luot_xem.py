@@ -85,6 +85,19 @@ def so_luot_xem(b, sau: int = 0):
     return None
 
 
+def so_dem(b, sau: int = 0, tien_to: str = "") -> dict:
+    """{đường dẫn trường: số} của mọi trường đếm (tên có "count") trong một bài, để kiểm đã đọc đúng trường lượt xem."""
+    ra = {}
+    if not isinstance(b, dict) or sau > 2:
+        return ra
+    for k, v in b.items():
+        if isinstance(v, dict):
+            ra.update(so_dem(v, sau + 1, f"{tien_to}{k}."))
+        elif "count" in str(k).lower() and isinstance(v, (int, float, str)) and not isinstance(v, bool):
+            ra[f"{tien_to}{k}"] = v
+    return dict(list(ra.items())[:30])
+
+
 def ten_truong(b, sau: int = 0) -> list:
     """Tên các trường (không có giá trị) của một bài, để chẩn đoán khi không tìm được số lượt xem."""
     if not isinstance(b, dict) or sau > 2:
@@ -239,6 +252,9 @@ def _do_tiktok(st: dict, bay_gio: float, kq: dict) -> None:
         return
     if cac_bai and so_luot_xem(cac_bai[0]) is None:
         kq["chan_doan"]["tiktok"] = ten_truong(cac_bai[0])
+    elif cac_bai:                                   # để kiểm đọc đúng trường: các trường đếm (chỉ số, không có chữ của bài) của bài đầu
+        kq.setdefault("mau_bang", {})["tiktok"] = {"truong": [t for t in ten_truong(cac_bai[0]) if "count" in t.lower() or t.lower().endswith("vv")][:30],
+                                                   "so": so_dem(cac_bai[0])}
     for x in ds:
         n = x["nen_tang"]["tiktok"]
         khoa = kiem_bai_dang.khoa_tieu_de(x.get("title"))
