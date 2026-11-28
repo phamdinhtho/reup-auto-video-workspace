@@ -25,7 +25,8 @@ function useTheme() {
   return [theme, () => setTheme((t) => (t === "dark" ? "light" : "dark"))] as const;
 }
 
-const MAU_DEM = { err: "bg-err/20 text-err", warn: "bg-warn/20 text-warn", run: "bg-run/20 text-run" } as const;
+// err: chữ màu chính trên nền đỏ (chữ đỏ trên nền đỏ nhạt chỉ đạt 3,7:1 khi mục đang chọn, kiem-giao-dien 28/11/2026)
+const MAU_DEM = { err: "bg-err/35 text-fg", warn: "bg-warn/20 text-warn", run: "bg-run/20 text-run" } as const;
 const CHAM_DEM = { err: "bg-err", warn: "bg-warn", run: "bg-run" } as const;
 
 function NavItem({ m, dem, gon }: { m: MucNav; dem: Dem; gon: boolean }) {

@@ -241,5 +241,23 @@ export function useThaoTac() {
     [chay],
   );
 
-  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, lamMoi, chay };
+  /** Cài đặt riêng của một nơi đăng (YouTube: video dành cho trẻ em). Áp dụng cho các lần đăng SAU, bài đã đăng không đổi. */
+  const suaNoiDang = useCallback(
+    async (id: string, ten: string, caiDat: { tre_em?: boolean }) => {
+      if (caiDat.tre_em !== undefined) {
+        const ok = await confirm({
+          title: caiDat.tre_em ? `Đánh dấu «${ten}» là kênh dành cho trẻ em?` : `Bỏ đánh dấu trẻ em cho «${ten}»?`,
+          body: caiDat.tre_em
+            ? "Từ lần đăng sau, bộ đăng chọn \"Có, video này dành cho trẻ em\". YouTube khi đó tắt bình luận, thông báo và quảng cáo cá nhân hoá của video; đổi lại video được xếp đúng nhóm khán giả (YouTube Kids). Bài đã đăng không đổi."
+            : "Từ lần đăng sau, bộ đăng chọn \"Không, video này không dành cho trẻ em\". Chỉ chọn vậy khi nội dung thật sự không nhắm tới trẻ em: YouTube và luật COPPA bắt buộc khai đúng.",
+          confirm: caiDat.tre_em ? "Đánh dấu trẻ em" : "Bỏ đánh dấu",
+        });
+        if (!ok) return;
+      }
+      return chay(() => put(`/api/dang/dich/${enc(id)}`, caiDat), "Đã lưu cài đặt nơi đăng", ["dang"]);
+    },
+    [chay, confirm],
+  );
+
+  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, lamMoi, chay };
 }

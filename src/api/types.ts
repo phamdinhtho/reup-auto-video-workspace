@@ -462,6 +462,10 @@ export interface NoiDang {
   ten_kenh?: string;
   anh_luc?: number | null;
   loai?: string;
+  /** chỉ YouTube: bộ đăng chọn "Có, video này dành cho trẻ em" (server từ 28/11/2026) */
+  tre_em?: boolean;
+  /** kết quả ảnh bìa của lần đăng thành công gần nhất lên nơi này (server từ 28/11/2026); giay = thời lượng video */
+  anh_bia?: { kq: "da_dat" | "khong_cho" | "chua_thay" | "khong_co" | "khong_ho_tro" | string; luc: number; giay: number | null } | null;
 }
 export interface ViecDang {
   id: string;
@@ -581,9 +585,52 @@ export interface HanCheYoutube {
   luc: number | null;
   /** tên kênh → lỗi khi đọc kênh đó */
   loi: Record<string, string> | null;
-  tom_tat: { so_kenh: number; so_bai: number; xem: number; han_che: { kenh: string; tieu_de: string; van_de: string }[] } | null;
+  tom_tat: {
+    so_kenh: number;
+    so_bai: number;
+    xem: number;
+    han_che: { kenh: string; tieu_de: string; van_de: string }[];
+    /** số liệu Analytics 28 ngày ("Chế độ nâng cao") đọc cùng lượt (server từ 28/11/2026) */
+    hieu_suat?: HieuSuatYoutube;
+  } | null;
   dang_chay: boolean;
   bat_dau: number | null;
+}
+/** Chẩn đoán từng bài theo phễu: có được hiển thị không → có ai bấm không → có xem lâu không */
+export type ChanDoanYoutube = "moi" | "khong_ro" | "it_hien_thi" | "ctr_thap" | "giu_chan_thap" | "on";
+export interface HieuSuatYoutube {
+  kenh: {
+    ten: string;
+    dang_ky: number | null;
+    xem: number | null;
+    hien_thi: number | null;
+    /** phần trăm, 2.9 = 2,9% */
+    ctr: number | null;
+    /** thời lượng xem trung bình, giây */
+    avd: number | null;
+    /** nguồn lưu lượng nhiều lượt xem nhất trước; ty_le là phần trăm */
+    nguon: { ten: string; xem: number; ty_le: number | null }[];
+    loi: string | null;
+  }[];
+  bai: {
+    kenh: string;
+    tieu_de: string;
+    ma: string | null;
+    hien_thi: number | null;
+    ctr: number | null;
+    xem: number | null;
+    avd: number | null;
+    thoi_luong: number | null;
+    chan_doan: ChanDoanYoutube;
+    cau: string;
+  }[];
+  dem: Partial<Record<ChanDoanYoutube, number>>;
+  /** "9/12 bài YouTube: ..." (rỗng khi chưa có bài đủ tuổi để xét) */
+  ket_luan: string;
+  /** phần trăm lượt xem 28 ngày của mọi kênh theo nguồn: Shorts ("Trang video ngắn"), Tìm kiếm, đề xuất (trang chủ + video đề xuất) */
+  shorts: number | null;
+  tim_kiem?: number | null;
+  de_xuat?: number | null;
 }
 /** GET /api/ban-tin */
 export interface BanTin {

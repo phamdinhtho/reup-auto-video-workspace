@@ -168,3 +168,9 @@ Backend (repo autoreup) chuẩn hoá link bài (`chuan_hoa_link_bai`) và tự t
 
 Backend (repo autoreup, `suc_khoe_bai`) đọc cột "Thông báo" và "Chế độ hiển thị" của YouTube Studio > Nội dung cuối mỗi lượt đo lượt xem, trả ở `han_che` của `/api/luot-xem` (và `GET /api/suc-khoe-bai`). Ở đây: `HanCheYoutubeDong` dưới bảng của `LuotXemQuyTrinh`: không có vấn đề thì một dòng xám "N bài, không bài nào bị hạn chế hay chưa công khai: 0 lượt xem là do chưa được đề xuất, không phải bị chặn"; có thì tối đa 5 dòng cảnh báo `kênh · tiêu đề: vấn đề` (phần còn lại ở Cần chú ý, khoá `yt-han-che:*`), kênh đọc lỗi thì một dòng riêng. Không có nút riêng: nút "Cập nhật" của thẻ đã chạy cả bước này.
 - **Why:** người dùng hỏi vì sao YouTube / TikTok 0 lượt xem; cần phân biệt "bị chặn" với "chưa được đề xuất". TikTok Studio không có trường hạn chế trong dữ liệu danh sách bài nên chỉ có YouTube.
+
+## Hiệu suất YouTube, "Trẻ em" và ảnh bìa của nơi đăng (28/11/2026)
+
+Kế hoạch tăng độ phủ YouTube (người dùng: "làm 1 → 2 → 3 → 4 5 6"). Thẻ Lượt xem: `HieuSuatYoutubeKhoi` dưới dòng YouTube Studio, từ `han_che.tom_tat.hieu_suat` (Analytics 28 ngày: kết luận, tỉ lệ lượt xem theo nguồn Shorts / Tìm kiếm / Đề xuất, bảng từng kênh, chẩn đoán từng bài AutoReup theo phễu, 5 bài đầu rồi "Xem cả N bài"). Trang Đăng & nơi đăng: nơi đăng YouTube có công tắc "Trẻ em" (`tt.suaNoiDang`, hỏi xác nhận, `PUT /api/dang/dich/{mã}`), và mọi nơi đăng có dòng `AnhBiaGanNhat` (kết quả ảnh bìa của lần đăng gần nhất; YouTube "không cho đặt" thì gợi ý xác minh số điện thoại, video ≤ 3 phút là Shorts nên không báo).
+- **Why:** số lượt xem không đủ để biết sửa gì; cần biết YouTube có hiển thị không, có ai bấm không. Kênh trẻ em từng bị khai "không dành cho trẻ em".
+- **How to apply:** CTR, tỉ lệ nguồn server trả ở dạng phần trăm (2.9 = 2,9%), không dùng `phanTram()` (hàm đó nhân 100). Kiểu ở `HieuSuatYoutube`, `NoiDang.tre_em`, `NoiDang.anh_bia`.

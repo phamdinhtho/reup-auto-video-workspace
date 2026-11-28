@@ -9,7 +9,7 @@ import { useThaoTac } from "@/api/thao-tac";
 import type { NoiDang, ViecDang, ViecLich } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { ngayGio, so, tuongDoi } from "@/lib/format";
-import { Badge, Button, Card, CardHeader, Dot, Empty, IconButton, LinkButton, PageHeader, SkeletonRows } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, Empty, IconButton, LinkButton, PageHeader, SkeletonRows, Switch } from "@/components/ui/core";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import type { Tone } from "@/components/ui/tone";
 import { DongViec } from "@/features/DongViec";
@@ -28,6 +28,30 @@ function AnhNoi({ id, ten }: { id: string; ten: string }) {
   const [loi, setLoi] = useState(false);
   if (loi) return <span className="flex size-8 items-center justify-center rounded-full bg-surface-3 text-[12px] font-semibold text-muted">{ten.slice(0, 1).toUpperCase()}</span>;
   return <img src={`/api/dang/anh/${encodeURIComponent(id)}`} alt="" className="size-8 rounded-full border border-line object-cover" onError={() => setLoi(true)} />;
+}
+
+/** Kết quả ảnh bìa của lần đăng gần nhất lên nơi này (28/11/2026): kênh YouTube chưa xác minh số điện thoại thì không cho đặt ảnh bìa riêng. */
+function AnhBiaGanNhat({ n }: { n: NoiDang }) {
+  const ab = n.anh_bia;
+  if (!ab) return null;
+  const ngan = n.nen_tang === "youtube" && ab.giay != null && ab.giay <= 180;
+  const [chu, tone] =
+    ab.kq === "da_dat"
+      ? ["Ảnh bìa riêng: đã đặt", "text-subtle"]
+      : ab.kq === "khong_cho"
+        ? ngan
+          ? ["Ảnh bìa: video ngắn (Shorts) không đặt ảnh bìa riêng được", "text-subtle"]
+          : [n.nen_tang === "youtube" ? "Ảnh bìa: YouTube không cho đặt (kênh chưa xác minh số điện thoại?)" : "Ảnh bìa: không đặt được", "text-warn"]
+        : ab.kq === "chua_thay"
+          ? ["Ảnh bìa: đã đặt nhưng chưa thấy nhận", "text-warn"]
+          : ab.kq === "khong_co"
+            ? ["Ảnh bìa: thành phẩm không có ảnh bìa riêng", "text-subtle"]
+            : ["Ảnh bìa: nơi này chưa tự đặt được", "text-subtle"];
+  return (
+    <div className={cn("truncate text-[11.5px]", tone)} title={`Lần đăng gần nhất ${ngayGio(ab.luc)}`}>
+      {chu} · {tuongDoi(ab.luc)}
+    </div>
+  );
 }
 
 function DongViecDang({ v }: { v: ViecDang }) {
@@ -135,6 +159,7 @@ export function Dang() {
   };
   const dang = useDang();
   const tang = useTang();
+  const tt = useThaoTac();
   const [hop, setHop] = useState<{ viec?: ViecLich | null } | null>(null);
   const d = dang.data;
   const studio = tang.data?.find((t) => t.tang === "studio");
@@ -242,7 +267,14 @@ export function Dang() {
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-[13px] font-medium">{n.ten}</div>
                           {n.ten_kenh && n.ten_kenh !== n.ten && <div className="truncate text-[11.5px] text-subtle">{n.ten_kenh}</div>}
+                          <AnhBiaGanNhat n={n} />
                         </div>
+                        {n.nen_tang === "youtube" && (
+                          <label className="flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted" title={'Bộ đăng chọn "Có, video này dành cho trẻ em" cho kênh này'}>
+                            Trẻ em
+                            <Switch size="sm" checked={!!n.tre_em} label={`Video của «${n.ten}» dành cho trẻ em`} onChange={(v) => tt.suaNoiDang(n.id, n.ten, { tre_em: v })} />
+                          </label>
+                        )}
                         <IconButton label="Lấy lại tên và logo" onClick={() => lam(() => post(`/api/dang/dich/${enc(n.id)}/thong-tin`), "Đang lấy tên và logo (mở trình duyệt ẩn)")}>
                           <RefreshCw className="size-3.5" />
                         </IconButton>

@@ -24,7 +24,7 @@ import {
 import { useBanTin, useChuY, useDang, useDieuPhoi, useHoatDong, useLuotXem, useQuanTri, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import { NHAN_TANG } from "@/api/viec";
-import type { ChuY, CongDoan, HanCheYoutube } from "@/api/types";
+import type { ChanDoanYoutube, ChuY, CongDoan, HanCheYoutube, HieuSuatYoutube } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { gio, phanTram, rutGon, so, thoiLuong, tuongDoi } from "@/lib/format";
 import { chuyenLienKet } from "@/lib/lien-ket";
@@ -547,6 +547,95 @@ function HanCheYoutubeDong({ hc }: { hc: HanCheYoutube }) {
           Không đọc được YouTube Studio của {kenh}: {l}
         </div>
       ))}
+      {t?.hieu_suat && <HieuSuatYoutubeKhoi hs={t.hieu_suat} />}
+    </div>
+  );
+}
+
+const NHAN_CHAN_DOAN: Record<ChanDoanYoutube, { nhan: string; tone: string }> = {
+  it_hien_thi: { nhan: "Ít hiển thị", tone: "text-warn" },
+  ctr_thap: { nhan: "CTR thấp", tone: "text-warn" },
+  giu_chan_thap: { nhan: "Bỏ sớm", tone: "text-warn" },
+  on: { nhan: "Ổn", tone: "text-ok" },
+  moi: { nhan: "Mới đăng", tone: "text-muted" },
+  khong_ro: { nhan: "Không rõ", tone: "text-muted" },
+};
+const pt = (x: number | null | undefined) => (x == null ? "–" : `${String(x).replace(".", ",")}%`);
+
+/** Hiệu suất YouTube 28 ngày (28/11/2026): số lần hiển thị, CTR, thời lượng xem trung bình, nguồn lưu lượng, đọc ở "Chế độ nâng cao" của YouTube Studio
+ *  Analytics cùng lượt đo; mỗi bài AutoReup được chẩn đoán theo phễu (hiển thị → bấm → xem). */
+function HieuSuatYoutubeKhoi({ hs }: { hs: HieuSuatYoutube }) {
+  const [moRong, setMoRong] = useState(false);
+  const xet = hs.bai.filter((b) => b.chan_doan !== "moi" && b.chan_doan !== "khong_ro");
+  const ds = [...hs.bai].sort((a, b) => Number(a.chan_doan === "on") - Number(b.chan_doan === "on") || (a.hien_thi ?? 0) - (b.hien_thi ?? 0));
+  const hien = moRong ? ds : ds.slice(0, 5);
+  return (
+    <div className="mt-1.5 space-y-1.5 border-t border-dashed border-line pt-1.5">
+      <div>
+        <span className="font-semibold text-fg">Hiệu suất 28 ngày (Analytics):</span>{" "}
+        <span className={hs.ket_luan && !hs.dem.on ? "text-warn" : "text-muted"}>{hs.ket_luan || "chưa có bài đủ 2 ngày để xét."}</span>
+      </div>
+      {hs.shorts != null && (
+        <div className="text-muted">
+          Lượt xem 28 ngày theo nguồn: Shorts {pt(hs.shorts)} · Tìm kiếm {pt(hs.tim_kiem)} · Đề xuất (trang chủ + video đề xuất) {pt(hs.de_xuat)}
+        </div>
+      )}
+      {hs.kenh.length > 0 && (
+        <table className="w-full">
+          <thead>
+            <tr className="text-left text-muted">
+              {["Kênh", "Đăng ký", "Lượt xem", "Hiển thị", "CTR", "Xem TB", "Nguồn chính"].map((h, i) => (
+                <th key={h} className={cn("py-0.5 pr-3 font-medium whitespace-nowrap", i > 0 && i < 6 && "text-right")}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {hs.kenh.map((k) => (
+              <tr key={k.ten}>
+                <td className="max-w-[180px] truncate py-0.5 pr-3 text-fg" title={k.loi ? `${k.ten}: ${k.loi}` : k.ten}>
+                  {k.ten}
+                  {k.loi && <span className="text-warn"> (đọc thiếu)</span>}
+                </td>
+                <td className="so py-0.5 pr-3 text-right">{so(k.dang_ky)}</td>
+                <td className="so py-0.5 pr-3 text-right">{so(k.xem)}</td>
+                <td className="so py-0.5 pr-3 text-right">{so(k.hien_thi)}</td>
+                <td className="so py-0.5 pr-3 text-right">{pt(k.ctr)}</td>
+                <td className="so py-0.5 pr-3 text-right">{k.avd == null ? "–" : thoiLuong(k.avd, true)}</td>
+                <td className="max-w-[260px] truncate py-0.5 text-muted" title={k.nguon.map((n) => `${n.ten}: ${so(n.xem)} (${pt(n.ty_le)})`).join("\n")}>
+                  {k.nguon.length ? k.nguon.slice(0, 2).map((n) => `${n.ten} ${pt(n.ty_le)}`).join(" · ") : "–"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {ds.length > 0 && (
+        <div className="space-y-0.5">
+          <div className="text-muted">
+            Bài AutoReup ({so(xet.length)} bài đủ 2 ngày):{" "}
+            {(["it_hien_thi", "ctr_thap", "giu_chan_thap", "on"] as const)
+              .filter((m) => hs.dem[m])
+              .map((m) => `${NHAN_CHAN_DOAN[m].nhan} ${hs.dem[m]}`)
+              .join(" · ") || "chưa có"}
+          </div>
+          {hien.map((b, i) => (
+            <div key={`${b.ma ?? b.tieu_de}-${i}`} className="flex items-baseline gap-2" title={`${b.kenh} · ${b.tieu_de}\n${b.cau}`}>
+              <span className={cn("w-[74px] shrink-0 font-medium", NHAN_CHAN_DOAN[b.chan_doan]?.tone)}>{NHAN_CHAN_DOAN[b.chan_doan]?.nhan ?? b.chan_doan}</span>
+              <span className="min-w-0 flex-1 truncate">
+                <span className="text-muted">{b.kenh} ·</span> {b.tieu_de}
+              </span>
+              <span className="so shrink-0 text-muted">{b.cau}</span>
+            </div>
+          ))}
+          {ds.length > 5 && (
+            <button type="button" className="text-accent hover:underline" onClick={() => setMoRong((x) => !x)}>
+              {moRong ? "Thu gọn" : `Xem cả ${ds.length} bài`}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
