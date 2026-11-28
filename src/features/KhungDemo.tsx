@@ -3,6 +3,9 @@
 // vùng che (tối đa 6, mỗi chiều ≥ 2%) và khung cắt (một khung, mỗi chiều ≥ 20%, khớp EditCrop ở server); logo, watermark, ô dò chữ
 // ở góc chỉ hiển thị gần đúng vị trí / cỡ đã chọn. Toạ độ luôn theo tỉ lệ 0..1 của khung hình GỐC.
 // Nền: ảnh mẫu riêng của quy trình (GET/POST/DELETE /api/workflows/{id}/demo-image) hoặc ảnh bìa một video trong Kho.
+// Phụ đề (28/11/2026, người dùng: "hiển thị ảnh preview như chỉnh sửa tự động và Vị trí phụ đề có thể tự canh được trên preview ... hoặc dùng chung"): có `phuDe` thì
+// vẽ thêm một dòng phụ đề mẫu đúng kiểu đã chọn (cỡ theo % cạnh ngắn, lề theo % chiều cao, viền = cỡ × viền × 0,04 như `dot_phu_de` ở server) và công cụ "Phụ đề":
+// kéo dòng mẫu lên / xuống để đặt Vị trí (thả ở 1/3 trên = Trên, giữa = Giữa, dưới = Dưới) và cách mép. `chiPhuDe`: chỉ mở công cụ này (khung ở mục phụ đề).
 // Trạng thái kéo giữ ở useRef (pointermove tới trước khi React vẽ lại thì state cũ sẽ làm mất nét vẽ, xem MEMORY.md).
 import { useRef, useState, type PointerEvent as PE } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,7 +15,7 @@ import type { MucKho } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { Button, Seg } from "@/components/ui/core";
 import { useConfirm, useToast } from "@/components/ui/feedback";
-import type { AutoEdit, Vi } from "@/pages/quy-trinh/kieu";
+import type { AutoEdit, SubStyle, Vi } from "@/pages/quy-trinh/kieu";
 
 export interface ChuDe {
   text: string;
@@ -56,7 +59,7 @@ const kep = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 
 type Keo = {
   loai: "ve" | "doi" | "co";
-  ds: "vung" | "cat";
+  ds: "vung" | "cat" | "phude";
   idx: number;
   px: number;
   py: number;
@@ -73,15 +76,41 @@ interface Props {
   wfId?: string;
   /** ảnh nền ưu tiên (vd ảnh bìa video đang chọn ở Chạy thủ công) */
   anhNen?: { src: string; tiLe?: number } | null;
+  /** phụ đề in lên hình: vẽ dòng mẫu và cho kéo để đặt vị trí / cách mép */
+  phuDe?: { ss: SubStyle; setSs: (p: Partial<SubStyle>) => void; ghiCong?: string | null };
+  /** chỉ công cụ Phụ đề (khung ở mục "Kiểu phụ đề in trên hình"): vùng che, khung cắt chỉ để xem */
+  chiPhuDe?: boolean;
 }
 
-export function KhungDemo({ ae, setAe, wfId, anhNen }: Props) {
+const NHAN_VI_TRI: Record<SubStyle["position"], string> = { top: "Trên", middle: "Giữa", bottom: "Dưới" };
+
+/** Kiểu chữ của dòng phụ đề mẫu, theo cùng tỉ lệ với bộ vẽ phụ đề ở server (`cqmin` = % cạnh ngắn của khung). */
+function kieuPhuDe(ss: SubStyle) {
+  const vien = ss.size * ss.outline * 0.04 * 2; // CSS vẽ viền nửa trong nửa ngoài nét chữ: nhân đôi để phần ngoài bằng bản in
+  return {
+    fontFamily: `"${ss.font}", sans-serif`,
+    fontSize: `${ss.size}cqmin`,
+    fontWeight: ss.bold ? 700 : 400,
+    color: ss.color,
+    WebkitTextStroke: ss.outline > 0 ? `${vien}cqmin ${ss.outline_color}` : undefined,
+    paintOrder: "stroke fill",
+    ...(ss.box
+      ? { background: `color-mix(in srgb, ${ss.box_color} ${Math.round(ss.box_opacity * 100)}%, transparent)`, padding: `${ss.size * 0.175}cqmin ${ss.size * 0.35}cqmin`, borderRadius: `${ss.size * 0.25}cqmin` }
+      : {}),
+  } as const;
+}
+
+function viTriPhuDe(ss: SubStyle) {
+  return ss.position === "top" ? { top: `${ss.margin}%` } : ss.position === "middle" ? { top: "50%", transform: "translateY(-50%)" } : { bottom: `${ss.margin}%` };
+}
+
+export function KhungDemo({ ae, setAe, wfId, anhNen, phuDe, chiPhuDe }: Props) {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
   const vung = (ae.regions ?? []) as VungChe[];
   const cat = (ae.crop ?? null) as KhungCat | null;
-  const [cong, setCong] = useState<"vung" | "cat">("vung");
+  const [cong, setCong] = useState<"vung" | "cat" | "phude">(chiPhuDe ? "phude" : "vung");
   const [chon, setChon] = useState(vung.length ? 0 : -1);
   const [tiLeTay, setTiLeTay] = useState<number | null>(null);
   const khung = useRef<HTMLDivElement>(null);
@@ -128,6 +157,12 @@ export function KhungDemo({ ae, setAe, wfId, anhNen }: Props) {
     } catch {
       /* sự kiện giả (kiểm thử) không có con trỏ thật */
     }
+    if (cong === "phude") {
+      if (!phuDe) return;
+      keo.current = { loai: "doi", ds: "phude", idx: 0, px, py, goc: { x: 0, y: 0, w: 0, h: 0 }, truoc: null };
+      datPhuDe(py);
+      return;
+    }
     if (cong === "vung") {
       if (loai === "vung" && vung[idx]) {
         setChon(idx);
@@ -150,10 +185,25 @@ export function KhungDemo({ ae, setAe, wfId, anhNen }: Props) {
     datCat({ x: px, y: py, w: 0, h: 0, scale: cat?.scale });
   };
 
+  /** Đặt vị trí phụ đề theo điểm thả `py` (0..1 theo chiều cao, là giữa dòng phụ đề): 1/3 trên = Trên, 1/3 dưới = Dưới, còn lại = Giữa. */
+  const datPhuDe = (py: number) => {
+    if (!phuDe || !khung.current) return;
+    const r = khung.current.getBoundingClientRect();
+    const nuaCao = ((phuDe.ss.size / 100) * Math.min(r.width, r.height) * 1.2) / r.height / 2;
+    const le = (v: number) => Math.round(kep(v, 0, 0.4) * 100);
+    if (py < 1 / 3) phuDe.setSs({ position: "top", margin: le(py - nuaCao) });
+    else if (py > 2 / 3) phuDe.setSs({ position: "bottom", margin: le(1 - py - nuaCao) });
+    else phuDe.setSs({ position: "middle" });
+  };
+
   const di = (e: PE<HTMLDivElement>) => {
     const k = keo.current;
     if (!k) return;
     const { px, py } = diem(e);
+    if (k.ds === "phude") {
+      datPhuDe(py);
+      return;
+    }
     const g = k.goc;
     let r: { x: number; y: number; w: number; h: number };
     if (k.loai === "ve") r = { x: Math.min(k.px, px), y: Math.min(k.py, py), w: Math.abs(px - k.px), h: Math.abs(py - k.py) };
@@ -221,14 +271,17 @@ export function KhungDemo({ ae, setAe, wfId, anhNen }: Props) {
     <div className="col-span-2 grid grid-cols-[minmax(0,1fr)_260px] gap-4 rounded-lg border border-line bg-surface-2/40 p-3">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <Seg
-            value={cong}
-            onChange={setCong}
-            items={[
-              { value: "vung", label: `Vẽ vùng che (${vung.length}/${TOI_DA_VUNG})` },
-              { value: "cat", label: cat ? "Khung cắt" : "Khung cắt (tắt)" },
-            ]}
-          />
+          {!chiPhuDe && (
+            <Seg
+              value={cong}
+              onChange={setCong}
+              items={[
+                { value: "vung", label: `Vẽ vùng che (${vung.length}/${TOI_DA_VUNG})` },
+                { value: "cat", label: cat ? "Khung cắt" : "Khung cắt (tắt)" },
+                ...(phuDe ? [{ value: "phude" as const, label: "Phụ đề" }] : []),
+              ]}
+            />
+          )}
           <Seg value={String(tiLe)} onChange={(v) => setTiLeTay(Number(v))} items={TI_LE.map(([nhan, t]) => ({ value: String(t), label: nhan }))} />
         </div>
         <div className="flex justify-center rounded-md bg-[#07080b] p-2">
@@ -241,7 +294,7 @@ export function KhungDemo({ ae, setAe, wfId, anhNen }: Props) {
             role="application"
             aria-label="Khung demo: kéo để vẽ vùng che hoặc khung cắt, kéo vùng để di chuyển, kéo góc dưới phải để đổi cỡ"
             className="relative max-h-[440px] w-full touch-none overflow-hidden bg-[#111] select-none"
-            style={{ aspectRatio: String(tiLe), maxWidth: `${440 * tiLe}px` }}
+            style={{ aspectRatio: String(tiLe), maxWidth: `${440 * tiLe}px`, containerType: "size" }}
           >
             {nen ? (
               <img src={nen.src} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full object-cover" />
@@ -285,6 +338,13 @@ export function KhungDemo({ ae, setAe, wfId, anhNen }: Props) {
                 {cong === "cat" && <span data-co className="absolute -right-1 -bottom-1 size-3 cursor-nwse-resize rounded-sm border border-black bg-white" />}
               </div>
             )}
+            {phuDe && (
+              <div data-loai="phude" className={cn("absolute inset-x-0 flex justify-center", cong === "phude" ? "cursor-ns-resize" : "pointer-events-none")} style={viTriPhuDe(phuDe.ss)}>
+                <span className={cn("max-w-[90%] text-center leading-[1.2]", cong === "phude" && "outline-1 outline-offset-2 outline-dashed outline-accent")} style={kieuPhuDe(phuDe.ss)}>
+                  {phuDe.ghiCong ? `Phim được thuyết minh bởi ${phuDe.ghiCong}` : "Đây là dòng phụ đề mẫu của video"}
+                </span>
+              </div>
+            )}
             {logo && (
               <div className="pointer-events-none absolute flex aspect-square items-center justify-center rounded-full border border-white/70 bg-white/20 text-[9px] font-bold text-white" style={{ ...viTri(logo.position), width: `${logo.size}%`, opacity: logo.opacity }}>
                 LOGO
@@ -301,12 +361,30 @@ export function KhungDemo({ ae, setAe, wfId, anhNen }: Props) {
           </div>
         </div>
         <p className="text-[11px] text-subtle">
-          {cong === "vung" ? "Kéo trên khung để vẽ vùng che; kéo vùng để di chuyển, kéo ô vuông ở góc dưới phải để đổi cỡ." : "Kéo trên khung để vẽ khung giữ lại (bỏ phần ngoài); kéo khung để di chuyển, ô ở góc để đổi cỡ."} Logo, watermark và ô dò chữ chỉ hiện gần đúng.
+          {cong === "phude"
+            ? "Kéo dòng phụ đề mẫu lên / xuống (hoặc bấm vào chỗ muốn đặt): thả ở 1/3 trên = Trên, ở giữa = Giữa, 1/3 dưới = Dưới; khoảng cách tới mép tự tính."
+            : cong === "vung"
+              ? "Kéo trên khung để vẽ vùng che; kéo vùng để di chuyển, kéo ô vuông ở góc dưới phải để đổi cỡ."
+              : "Kéo trên khung để vẽ khung giữ lại (bỏ phần ngoài); kéo khung để di chuyển, ô ở góc để đổi cỡ."}{" "}
+          Logo, watermark, ô dò chữ và phụ đề mẫu chỉ hiện gần đúng.
         </p>
       </div>
 
       <div className="space-y-3 text-[12.5px]">
-        {cong === "vung" ? (
+        {cong === "phude" && phuDe ? (
+          <div className="space-y-1.5">
+            <b>Phụ đề in trên hình</b>
+            <p>
+              Vị trí: <b>{NHAN_VI_TRI[phuDe.ss.position]}</b>
+              {phuDe.ss.position !== "middle" && (
+                <>
+                  , cách mép <b className="so">{phuDe.ss.margin}%</b> chiều cao
+                </>
+              )}
+            </p>
+            <p className="text-[11.5px] text-subtle">Font, cỡ chữ, màu, viền, chữ đậm và nền hộp chỉnh ở các ô {chiPhuDe ? "phía trên" : "của mục Video và phụ đề"}; khung này vẽ theo đúng các ô đó.</p>
+          </div>
+        ) : cong === "vung" ? (
           r ? (
             <div className="space-y-2">
               <div className="flex items-center gap-2">

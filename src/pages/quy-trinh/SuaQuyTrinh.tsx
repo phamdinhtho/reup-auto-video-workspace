@@ -372,6 +372,8 @@ export function FormTuyChon({
               </Field>
               <CongTac nhan="Chữ đậm" on={ss.bold} set={(v) => setSs({ bold: v })} full={false} />
               <CongTac nhan="Nền hộp sau chữ" on={ss.box} set={(v) => setSs({ box: v })} full={false} />
+              {/* cùng khung xem trước với Chỉnh sửa tự động (ảnh nền mẫu, vùng che, khung cắt), chỉ mở công cụ Phụ đề: kéo dòng mẫu để đặt vị trí */}
+              <KhungDemo ae={ae ?? AUTO_EDIT_MAC_DINH} setAe={setAe} wfId={wfId} anhNen={anhNen} phuDe={{ ss, setSs, ghiCong: o.sub_credit }} chiPhuDe />
             </>
           )}
         </Muc>
@@ -495,7 +497,7 @@ export function FormTuyChon({
                   }}
                 />
               </Field>
-              <KhungDemo ae={ae} setAe={setAe} wfId={wfId} anhNen={anhNen} />
+              <KhungDemo ae={ae} setAe={setAe} wfId={wfId} anhNen={anhNen} phuDe={!goc && o.burn_subs ? { ss, setSs, ghiCong: o.sub_credit } : undefined} />
             </>
           )}
         </Muc>
