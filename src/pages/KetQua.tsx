@@ -297,7 +297,7 @@ function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
                   <div className="min-w-0 flex-1">
                     <div className="text-[13px] font-medium">{t.tieu_de}</div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                      <Badge tone="accent">{LOAI_THANH_PHAM[t.phu ?? "chinh"]}</Badge>
+                      {t.phu !== undefined && <Badge tone="accent">{LOAI_THANH_PHAM[t.phu ?? "chinh"]}</Badge>}
                       {t.thoi_luong ? <span className="so text-[12px] text-muted">{dongHo(t.thoi_luong)}</span> : null}
                       <Badge tone={t.da_hoan_thanh ? "idle" : t.san_sang ? "ok" : "warn"}>{t.da_hoan_thanh ? "Đã Hoàn thành" : t.san_sang ? "Vào được hàng chờ Studio" : "Chưa đủ điều kiện"}</Badge>
                       {t.duyet_tay && <Badge tone="accent">Duyệt tay {gio(t.duyet_tay.at)}</Badge>}
