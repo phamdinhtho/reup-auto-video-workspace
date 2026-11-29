@@ -454,9 +454,22 @@ def buoc_ket(nhom: list, flow: str | None, flow_loi: str | None) -> dict | None:
     return ra(g) if g else None
 
 
+def _ten_quy_trinh_hien_co() -> set | None:
+    """Tên (đã chuẩn hoá) của các quy trình đang có, đọc một lần cho cả danh sách; None khi không đọc được (giao diện coi như không biết, không làm mờ)."""
+    from backend.tu_dong_hoa.services import quy_trinh
+    try:
+        return {_chuan(w["name"]) for w in quy_trinh.lich_cac_quy_trinh() if _chuan(w["name"])}
+    except Exception:
+        return None
+
+
 def tom_tat() -> list:
-    """Mỗi dòng một video gốc đã/đang xử lý: tiến độ các bước, lỗi, và nhóm để lọc. Mới nhất trước, tối đa GIOI_HAN_DANH_SACH."""
+    """Mỗi dòng một video gốc đã/đang xử lý: tiến độ các bước, lỗi, và nhóm để lọc. Mới nhất trước, tối đa GIOI_HAN_DANH_SACH.
+    `quy_trinh_hien_co` (29/11/2026, người dùng: "sort theo các quy trình chưa xoá hiện tại, còn các quy trình xoá rồi thì làm tối màu đi"): tên quy trình ghi
+    trên video có trùng tên một quy trình ĐANG CÓ không (so ĐÚNG tên, không đoán như `_tim_quy_trinh`: tên cũ của quy trình đã đổi tên cũng tính là không còn);
+    None khi video không rõ quy trình hoặc không đọc được danh sách quy trình."""
     muc = kho.list_items()
+    hien_co = _ten_quy_trinh_hien_co()
     theo_nguon: dict = {}
     for p in muc:
         sid = (p.get("product") or {}).get("source_id")
@@ -486,7 +499,8 @@ def tom_tat() -> list:
         else:
             nhom = "thieu"
         ra.append({"ma": n["id"], "tieu_de": n.get("title") or "", "nen_tang": n.get("platform") or "", "kenh": n.get("channel") or "",
-                   "quy_trinh": dg["quy_trinh"], "flow": flow, "tong": dg["tong"], "xong": dg["xong"], "loi": dg["loi"], "thieu": dg["thieu"],
+                   "quy_trinh": dg["quy_trinh"], "quy_trinh_hien_co": (_chuan(dg["quy_trinh"]) in hien_co) if dg["quy_trinh"] and hien_co is not None else None,
+                   "flow": flow, "tong": dg["tong"], "xong": dg["xong"], "loi": dg["loi"], "thieu": dg["thieu"],
                    "nhom_tong": dg["nhom_tong"], "nhom_xong": dg["nhom_xong"],
                    "so_thanh_pham": len(sp), "so_san_sang": len(con_cho), "thanh_pham": [{"id": t["id"], "san_sang": t["san_sang"], "da_hoan_thanh": t["da_hoan_thanh"]} for t in sp], "nhom": nhom, "luc": (n.get("flow") or {}).get("at") or n.get("added_at") or "",
                    # cho danh sách: ảnh bìa (`/api/library/{ma}/thumb`), thời lượng, tổng thời gian máy, và bước đang đứng (video đã đăng thì không cần)

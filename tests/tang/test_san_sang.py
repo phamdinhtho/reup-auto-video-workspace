@@ -147,6 +147,30 @@ class DanhGiaVaTomTatTest(NenCong):
             self.assertEqual(s.tom_tat(), [])
 
 
+class QuyTrinhHienCoTest(NenCong):
+    """Bảng "Theo quy trình" xếp quy trình đang có trước và làm mờ quy trình đã xoá (29/11/2026): mỗi dòng nói tên quy trình của video còn là quy trình đang có không."""
+
+    def _tom_tat(self, ten_video, cac_quy_trinh):
+        s = self.chay()
+        with mock.patch.object(san_sang, "_tuy_chon", return_value=({"x": 1}, ten_video)), \
+                mock.patch("backend.tu_dong_hoa.services.quy_trinh.lich_cac_quy_trinh", return_value=[{"id": n, "name": n, "schedule": {}} for n in cac_quy_trinh]):
+            return s.tom_tat()[0]["quy_trinh_hien_co"]
+
+    def test_trung_ten_quy_trinh_dang_co(self):
+        self.assertTrue(self._tom_tat("Xử lý - Ăn gì hôm nay", ["Xử lý - Ăn gì hôm nay", "QT khác"]))
+        self.assertTrue(self._tom_tat("xử lý  - ăn gì hôm nay", ["Xử lý - Ăn gì hôm nay"]))          # khác hoa thường, khoảng trắng vẫn là một
+
+    def test_quy_trinh_da_xoa_hoac_chi_giong_mot_phan_ten_thi_khong_con(self):
+        self.assertFalse(self._tom_tat("Cậu Vàng Review", ["Xử lý - Ăn gì hôm nay"]))
+        self.assertFalse(self._tom_tat("Ăn gì hôm nay", ["Xử lý - Ăn gì hôm nay"]))                  # tên cũ: không đoán là cùng quy trình
+
+    def test_khong_ro_quy_trinh_hoac_khong_doc_duoc_danh_sach_thi_none(self):
+        self.assertIsNone(self._tom_tat(None, ["QT"]))
+        s = self.chay()
+        with mock.patch("backend.tu_dong_hoa.services.quy_trinh.lich_cac_quy_trinh", side_effect=RuntimeError("hỏng")):
+            self.assertIsNone(s.tom_tat()[0]["quy_trinh_hien_co"])
+
+
 class BuocKetTest(NenCong):
     """Mỗi dòng danh sách Kết quả video nói được video đang đứng ở bước nào, vì sao (27/11/2026), kèm ảnh bìa và thời lượng cho giao diện."""
 
