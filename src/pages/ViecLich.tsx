@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { CalendarClock, History, Plus } from "lucide-react";
 import { useLichSu, useTang } from "@/api/queries";
-import { CAC_TANG, type Tang, type ViecLich } from "@/api/types";
+import { CAC_TANG, type LanChay, type Tang, type ViecLich } from "@/api/types";
 import { ketQuaViec, NHAN_LOAI, NHAN_TANG, STT_TANG } from "@/api/viec";
 import { cn } from "@/lib/cn";
 import { gio, so, thoiLuong } from "@/lib/format";
@@ -26,9 +26,31 @@ const NHAN_TK: Record<string, string> = {
   hoan_thanh: "hoàn thành",
 };
 
+/** Lịch sử chạy của tầng. Các lần của CÙNG một việc mà cùng kết quả (vd. "Đủ video, không lấy" mỗi 36 phút, các kênh chạy xen kẽ nhau) gộp thành một dòng
+ * "×N · từ HH:MM" ở vị trí lần gần nhất (29/11/2026: trang Việc lịch nhiều chữ); kết quả khác thì tách dòng nên thay đổi vẫn thấy. Câu phụ chỉ hiện khi kết quả
+ * có vấn đề, còn lại là chú thích khi rê chuột. */
 function LichSu({ tang, viec }: { tang: Tang; viec: ViecLich[] }) {
   const q = useLichSu(tang, undefined, 25);
   const ten = useMemo(() => Object.fromEntries(viec.map((v) => [v.id, v])), [viec]);
+  const nhom = useMemo(() => {
+    const ra: { l: LanChay; kq: ReturnType<typeof ketQuaViec>; v?: ViecLich; n: number; cuNhat: number | null }[] = [];
+    const theoKhoa = new Map<string, (typeof ra)[number]>();
+    for (const l of q.data ?? []) {                              // mới nhất trước
+      const v = l.viec_id ? ten[l.viec_id] : undefined;
+      const kq = ketQuaViec(v?.loai ?? "", l);
+      const khoa = l.trang_thai === "chay" ? null : [l.viec_id ?? "", kq.text, kq.msg, l.kieu ?? "auto"].join("\u0001");
+      const co = khoa ? theoKhoa.get(khoa) : undefined;
+      if (co) {
+        co.n += 1;
+        co.cuNhat = l.bat_dau ?? co.cuNhat;
+        continue;
+      }
+      const g = { l, kq, v, n: 1, cuNhat: null };
+      ra.push(g);
+      if (khoa) theoKhoa.set(khoa, g);
+    }
+    return ra;
+  }, [q.data, ten]);
   return (
     <Card>
       <CardHeader icon={<History className="size-4" />} title="Lịch sử chạy" sub={`25 lần gần nhất của tầng ${NHAN_TANG[tang]}`} />
@@ -38,22 +60,25 @@ function LichSu({ tang, viec }: { tang: Tang; viec: ViecLich[] }) {
         <Empty title="Chưa có lần chạy nào" />
       ) : (
         <ul className="max-h-[720px] divide-y divide-line overflow-y-auto">
-          {q.data.map((l, i) => {
-            const v = l.viec_id ? ten[l.viec_id] : undefined;
-            const kq = ketQuaViec(v?.loai ?? "", l);
+          {nhom.map(({ l, kq, v, n, cuNhat }, i) => {
             const dai = l.ket_thuc && l.bat_dau ? l.ket_thuc - l.bat_dau : null;
+            const coVanDe = kq.tone === "warn" || kq.tone === "err";
             return (
-              <li key={l.id ?? i} className="grid grid-cols-[88px_minmax(0,1fr)_auto] items-start gap-3 px-4 py-2.5">
-                <span className="so pt-0.5 text-[12px] text-subtle">{gio(l.bat_dau)}</span>
+              <li key={l.id ?? i} className="grid grid-cols-[88px_minmax(0,1fr)_auto] items-start gap-3 px-4 py-2.5" title={kq.msg || undefined}>
+                <span className="so pt-0.5 text-[12px] text-subtle" title={n > 1 && cuNhat ? `${n} lần, từ ${gio(cuNhat)} đến ${gio(l.bat_dau)}` : undefined}>
+                  {gio(l.bat_dau)}
+                </span>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-[13px]">
                     <Dot tone={l.trang_thai === "chay" ? "run" : kq.tone} pulse={l.trang_thai === "chay"} />
                     <span className="truncate font-medium">{v?.ten ?? "Việc đã xoá"}</span>
+                    {n > 1 && <Badge tone="idle">×{n}</Badge>}
                     {l.kieu && l.kieu !== "auto" && <Badge tone="accent">bấm tay</Badge>}
                   </div>
-                  <p className="truncate pl-4 text-[11.5px] text-muted" title={kq.msg}>
+                  <p className="truncate pl-4 text-[11.5px] text-muted">
                     {kq.text}
-                    {kq.msg ? ` · ${kq.msg}` : ""}
+                    {coVanDe && kq.msg ? ` · ${kq.msg}` : ""}
+                    {n > 1 && cuNhat ? ` · từ ${gio(cuNhat)}` : ""}
                   </p>
                 </div>
                 <span className="so text-[12px] text-subtle">{dai != null ? thoiLuong(dai, true) : ""}</span>
@@ -96,6 +121,7 @@ export function ViecLichTrang() {
               key={x}
               type="button"
               onClick={() => chon(x)}
+              title={d?.tom_tat}
               className={cn("rounded-xl border bg-surface p-4 text-left transition-colors", on ? "border-accent/60 ring-1 ring-accent/40" : "border-line hover:border-line-strong")}
             >
               <div className="flex items-center gap-2">
@@ -107,7 +133,6 @@ export function ViecLichTrang() {
                   </Badge>
                 )}
               </div>
-              <p className="mt-1.5 line-clamp-1 text-[12px] text-muted">{d?.tom_tat ?? " "}</p>
               <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
                 {Object.entries(d?.thong_ke ?? {}).map(([k, n]) => (
                   <span key={k} className="text-[12px] text-muted">
@@ -134,7 +159,7 @@ export function ViecLichTrang() {
           <CardHeader
             icon={<CalendarClock className="size-4" />}
             title={`Việc của tầng ${NHAN_TANG[tang]}`}
-            sub={t ? `Vào: ${t.vao} · Ra: ${t.ra}` : undefined}
+            goiY={t ? `Vào: ${t.vao} · Ra: ${t.ra}` : undefined}
           />
           {tangQ.isPending ? (
             <SkeletonRows n={5} />

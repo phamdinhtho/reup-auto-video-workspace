@@ -91,6 +91,17 @@ export function ketQuaViec(loai: string, l: LanChay | ViecBatKy["lan_cuoi"] | nu
   if (o.trang_thai === "o_dia_day") return { tone: "warn", text: "Ổ gần đầy, không lấy", msg: o.ghi_chu || "" };
   if (o.trang_thai === "tam_dung") return { tone: "idle", text: "Quy trình tạm dừng", msg: o.ghi_chu || "" };
   if (o.trang_thai === "da_huy") return { tone: "idle", text: "Đã huỷ", msg: o.ghi_chu || "" };
+  if (o.trang_thai === "khong_ro") return { tone: "idle", text: "Không rõ kết quả", msg: o.ghi_chu || "" };
+  // Chạy quy trình (`tang_xu_ly._tong_ket`: trang_thai, xong, loi, bo_qua, loi_chi_tiet?, ghi_chu?): trước 29/11/2026 rơi xuống "Xong" kèm nguyên JSON
+  if ("xong" in o && "bo_qua" in o) {
+    const xong = Number(o.xong) || 0;
+    const loi = Number(o.loi) || 0;
+    const dung = Number(o.bo_qua) || 0;
+    const chiTiet = Array.isArray(o.loi_chi_tiet) && o.loi_chi_tiet.length ? String(o.loi_chi_tiet[0]) : "";
+    if (loi) return { tone: "warn", text: `Xử lý xong ${xong}, lỗi ${loi} video`, msg: chiTiet || o.ghi_chu || "" };
+    if (xong) return { tone: "ok", text: `Xử lý xong ${xong} video`, msg: [dung ? `${dung} video dừng giữa chừng` : "", o.ghi_chu || ""].filter(Boolean).join(" · ") };
+    return { tone: "idle", text: "Không có video để xử lý", msg: [dung ? `${dung} video dừng giữa chừng` : "", o.ghi_chu || ""].filter(Boolean).join(" · ") };
+  }
   // Kiểm đăng nhập AI web (27/11/2026): AI không qua cũng hiện ở Cần chú ý, mỗi AI một dòng
   if (loai === "kiem_phien_ai") {
     const loi = Array.isArray(o.ai_loi) ? (o.ai_loi as { ten?: string }[]) : [];

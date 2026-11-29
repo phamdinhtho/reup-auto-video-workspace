@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { HardDrive } from "lucide-react";
 import { get, put } from "@/lib/api";
 import { so } from "@/lib/format";
-import { Badge, Button, Card } from "@/components/ui/core";
+import { Badge, Button, Card, GoiY } from "@/components/ui/core";
 import { useToast } from "@/components/ui/feedback";
 
 interface GioiHan {
@@ -88,7 +88,10 @@ export function GioiHanKho({ tang }: { tang: "luu_tru" | "xu_ly" }) {
       <HardDrive className="size-4 text-subtle" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2 text-[13px]">
-          <b>Giới hạn để đỡ tốn ổ cứng</b>
+          <b className="inline-flex items-center gap-1">
+            Giới hạn để đỡ tốn ổ cứng
+            <GoiY>{theoQt && "giai_thich_qt" in nd ? nd.giai_thich_qt : nd.giai_thich}</GoiY>
+          </b>
           {theoQt ? (
             <>
               <Badge tone={n > 0 ? "ok" : "idle"}>{n > 0 ? `mỗi quy trình tối đa ${n} ${nd.ten}` : `tắt`}</Badge>
@@ -117,7 +120,6 @@ export function GioiHanKho({ tang }: { tang: "luu_tru" | "xu_ly" }) {
             </Badge>
           )}
         </div>
-        <p className="mt-0.5 text-[11.5px] text-subtle">{theoQt && "giai_thich_qt" in nd ? nd.giai_thich_qt : nd.giai_thich}</p>
       </div>
       <label className="flex items-center gap-2 text-[12.5px] text-muted">
         Tối đa

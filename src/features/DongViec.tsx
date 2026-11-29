@@ -20,18 +20,16 @@ export function KetQuaO({ v }: { v: ViecBatKy }) {
       : { tone: "idle" as const, text: "Chưa chạy", msg: "" }
     : ketQuaViec(v.loai, v.lan_cuoi);
   const dangChay = (laLichQuyTrinh(v) && v.dang_chay) || (!laLichQuyTrinh(v) && v.lan_cuoi?.trang_thai === "chay");
+  // câu phụ (lý do, chi tiết) chỉ hiện khi kết quả có vấn đề; ổn thì là chú thích khi rê chuột (29/11/2026: trang Việc lịch nhiều chữ)
+  const hienMsg = !!kq.msg && (kq.tone === "warn" || kq.tone === "err");
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" title={kq.msg || undefined}>
       <div className="flex items-center gap-1.5 text-[12.5px]">
         {dangChay ? <Xoay nho /> : <Dot tone={kq.tone} />}
         <span className={cn("font-medium", dangChay ? "text-run" : "text-fg")}>{dangChay ? "Đang chạy" : kq.text}</span>
         {v.lan_cuoi?.bat_dau ? <span className="text-subtle">· {gio(v.lan_cuoi.bat_dau)}</span> : null}
       </div>
-      {kq.msg && (
-        <div className="mt-0.5 truncate text-[11.5px] text-subtle" title={kq.msg}>
-          {kq.msg}
-        </div>
-      )}
+      {hienMsg && <div className="mt-0.5 truncate text-[11.5px] text-subtle">{kq.msg}</div>}
     </div>
   );
 }
