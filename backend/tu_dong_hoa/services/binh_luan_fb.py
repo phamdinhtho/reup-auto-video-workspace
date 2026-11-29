@@ -9,8 +9,14 @@ Trên facebook.com ô bình luận là `[role=textbox][contenteditable=true]` ar
 phiên Facebook, nên: làm trong khoá Facebook của bộ đăng, luôn chuyển VỀ tư cách ban đầu và đọc lại; chuyển về không được thì ghi `lech_tu_cach` và bộ đăng
 tài khoản cá nhân từ chối đăng (`kiem_tu_cach_ca_nhan`) cho tới khi tư cách đúng lại.
 
-LUỒNG: bản rút gọn (`kho.la_fb_ngan`) đã đăng Facebook (dấu `publish.dang.facebook`) → lần đầu thấy thì ghi `thay_luc` → sau `fb_binh_luan_cho` phút (tuỳ
-chọn của quy trình) mỗi `NHIP` giây thử một lần: cần link YouTube của video dài (`dang_trinh_duyet.video_dai_cua_shorts`), tìm mã bài theo tiêu đề ở bảng
+CÔNG TẮC RIÊNG (29/11/2026, người dùng: "Bình luận link youtube tách ra thành chức năng riêng", chọn áp dụng cho MỌI bài Facebook): trước đó chỉ bản rút gọn
+được bình luận và chỉ khi bật `fb_ngan`. Nay theo `fb_binh_luan_bat` của quy trình (`binh_luan_bat`; quy trình cũ chưa đặt thì theo `fb_ngan`), cho mọi thành
+phẩm đã lên Facebook: bản rút gọn / bản cắt (`product.cha`) → link video dài, video đầy đủ → link YouTube của chính nó (`link_youtube`). CHỈ bình luận bài
+lên Facebook trong lúc công tắc BẬT: lần quét đầu sau khi tách, mọi thành phẩm đã có trên Facebook (trừ bản rút gọn, vốn đã được theo dõi) bị ghi `bo_qua`
+(mốc `moc_tach`); bài thấy lúc công tắc tắt ghi `tat` rồi thành `bo_qua` khi bật lại, KHÔNG bình luận lên bài cũ. Bản ghi ẩn (`an`) không hiện ở danh sách.
+
+LUỒNG: thành phẩm đã đăng Facebook (dấu `publish.dang.facebook`) → lần đầu thấy thì ghi `thay_luc` → sau `fb_binh_luan_cho` phút (tuỳ
+chọn của quy trình) mỗi `NHIP` giây thử một lần: cần link YouTube (`link_youtube`), tìm mã bài theo tiêu đề ở bảng
 Business Suite, mở bài (chưa có ô bình luận = Facebook còn duyệt / xử lý: thử lại sau), đã có bình luận chứa mã video YouTube thì coi là xong, không thì chuyển
 tư cách sang Page, gõ mẫu bình luận (xoay vòng theo mã thành phẩm), ghi `da_bam` NGAY TRƯỚC khi bấm "Đăng bình luận" (từ đó KHÔNG BAO GIỜ tự bình luận lại:
 người dùng xác nhận ở `dat_lai`), đọc lại thấy bình luận thì `xong`. Quá `HET_HAN` giây từ `thay_luc` mà chưa xong thì `loi` (Cần chú ý).
@@ -123,17 +129,55 @@ def asset_cua(dich: dict) -> str | None:
     return ma if ma.isdigit() else None
 
 
-def ung_vien(items: list, st: dict, bay_gio: float, cho_phut) -> list:
-    """[(mục, bản ghi)] các bản rút gọn đã đăng Facebook cần bình luận LÚC NÀY. Ghi `thay_luc` cho bài mới thấy vào `st` (người gọi lưu). `cho_phut(mục)` = số
-    phút chờ sau khi đăng (tuỳ chọn của quy trình). Bỏ bài đã xong / đã bấm / lỗi hẳn, và bài vừa thử chưa đủ `NHIP` giây. Hàm thuần (trừ ghi vào `st`)."""
+def binh_luan_bat(opts: dict | None) -> bool:
+    """Công tắc «Bình luận link YouTube dưới bài Facebook» của quy trình (`fb_binh_luan_bat`, 29/11/2026). Quy trình chưa đặt (None): theo `fb_ngan` như trước
+    khi tách thành công tắc riêng."""
+    o = opts or {}
+    v = o.get("fb_binh_luan_bat")
+    return bool(o.get("fb_ngan")) if v is None else bool(v)
+
+
+def link_youtube(muc: dict) -> str | None:
+    """Link YouTube để bình luận: bản rút gọn / bản cắt từ video dài (`product.cha`) → link của video dài; video đầy đủ → link YouTube của chính nó."""
+    from backend.tu_dong_hoa.services import dang_trinh_duyet as dang
+    if ((muc or {}).get("product") or {}).get("cha"):
+        return dang.video_dai_cua_shorts(muc).get("link")
+    pub = muc.get("publish") if isinstance(muc.get("publish"), dict) else {}
+    yt = (pub.get("dang") or {}).get("youtube")
+    return yt.get("link") if isinstance(yt, dict) else None
+
+
+def ung_vien(items: list, st: dict, bay_gio: float, cho_phut, bat=lambda m: True) -> list:
+    """[(mục, bản ghi)] các thành phẩm đã đăng Facebook cần bình luận LÚC NÀY. Ghi `thay_luc` cho bài mới thấy vào `st` (người gọi lưu). `cho_phut(mục)` = số
+    phút chờ sau khi đăng, `bat(mục)` = công tắc bình luận của quy trình (`binh_luan_bat`). Bỏ bài đã xong / đã bấm / lỗi hẳn, bài vừa thử chưa đủ `NHIP` giây,
+    và bài KHÔNG lên Facebook trong lúc công tắc bật (xem docstring đầu file: mốc `moc_tach`, trạng thái `tat`). Hàm thuần (trừ ghi vào `st`)."""
     from backend.kho_video.services import kho
     bai = st.setdefault("bai", {})
+    moc = st.get("moc_tach")
     ra = []
     for m in items or []:
         pub = m.get("publish") if isinstance(m.get("publish"), dict) else {}
-        if not kho.la_fb_ngan(m) or "facebook" not in (pub.get("dang") or {}):
+        if not (m.get("product") or kho.la_fb_ngan(m)) or "facebook" not in (pub.get("dang") or {}):
             continue
-        x = bai.setdefault(m["id"], {"trang_thai": "cho", "thay_luc": bay_gio, "lan_thu": 0, "tieu_de": m.get("title") or ""})
+        on = bool(bat(m))
+        x = bai.get(m["id"])
+        if x is None:
+            goc = {"thay_luc": bay_gio, "lan_thu": 0, "tieu_de": m.get("title") or ""}
+            if not moc and not kho.la_fb_ngan(m):
+                bai[m["id"]] = {**goc, "trang_thai": "bo_qua", "an": True,
+                                "loi": "đã lên Facebook trước khi bình luận link YouTube thành công tắc riêng (29/11/2026)"}
+                continue
+            if not on:
+                bai[m["id"]] = {**goc, "trang_thai": "tat", "an": True}
+                continue
+            x = bai[m["id"]] = {**goc, "trang_thai": "cho"}
+        if x.get("trang_thai") == "tat":
+            if on:                                       # bài đã lên lúc công tắc tắt: không bình luận lên bài cũ khi bật lại
+                x.update(trang_thai="bo_qua", loi="bài lên Facebook lúc công tắc bình luận của quy trình đang tắt")
+            continue
+        if x.get("trang_thai") == "cho" and not on:      # tắt công tắc khi bài còn chờ: thôi, bật lại sau cũng không bình luận bài này
+            x.update(trang_thai="tat", an=True)
+            continue
         if x.get("trang_thai") in ("xong", "da_bam", "loi", "bo_qua"):
             continue
         if bay_gio - float(x.get("thay_luc") or bay_gio) < float(cho_phut(m)) * 60:
@@ -141,6 +185,7 @@ def ung_vien(items: list, st: dict, bay_gio: float, cho_phut) -> list:
         if x.get("lan_cuoi") and bay_gio - float(x["lan_cuoi"]) < NHIP - 5:
             continue
         ra.append((m, x))
+    st.setdefault("moc_tach", bay_gio)
     return ra
 
 
@@ -380,10 +425,9 @@ def _xu_ly(muc: dict, x: dict, bay_gio: float) -> None:
         if not dich or dich.get("nen_tang") != "facebook" or dich.get("loai") != "page":
             x.update(trang_thai="bo_qua", loi="bài không đăng lên Page Facebook (chỉ bình luận được dưới tên Page)")
             return
-        link = dang.video_dai_cua_shorts(muc).get("link")
-        ma_yt = kiem_bai_dang.ma_youtube(link)
+        ma_yt = kiem_bai_dang.ma_youtube(link_youtube(muc))
         if not ma_yt:
-            raise ChuaDuoc("video dài chưa có link YouTube (kiểm bài đăng sẽ tự tìm theo tiêu đề)")
+            raise ChuaDuoc(("video dài" if (muc.get("product") or {}).get("cha") else "video") + " chưa có link YouTube (kiểm bài đăng sẽ tự tìm theo tiêu đề)")
         if not x.get("ma_bai"):
             x["ma_bai"] = _tim_ma_bai(dich, muc.get("title") or x.get("tieu_de") or "")
             if not x["ma_bai"]:
@@ -419,13 +463,24 @@ def quet(bay_gio: float | None = None) -> dict:
             return {"lech_tu_cach": 1}
     with _lock:
         st = _doc()
-    cho_phut = lambda m: int(_tuy_chon(m).get("fb_binh_luan_cho") or MAC_DINH_CHO)   # noqa: E731
-    ds = ung_vien(kho.list_items(), st, bay_gio, cho_phut)
+    nho: dict = {}                                               # tuỳ chọn theo tên quy trình, đọc một lần mỗi lượt
+
+    def tuy_chon(m: dict) -> dict:
+        ten = (m.get("product") or {}).get("workflow") or ""
+        if ten not in nho:
+            nho[ten] = _tuy_chon(m)
+        return nho[ten]
+    cho_phut = lambda m: int(tuy_chon(m).get("fb_binh_luan_cho") or MAC_DINH_CHO)   # noqa: E731
+    items = kho.list_items()
+    ds = ung_vien(items, st, bay_gio, cho_phut, bat=lambda m: binh_luan_bat(tuy_chon(m)))
     for m, x in ds:
         if x.get("trang_thai") != "cho":
             continue
         _xu_ly(m, x, bay_gio)
-    for k in [k for k, x in st["bai"].items() if bay_gio - float(x.get("thay_luc") or bay_gio) > GIU_NGAY * 86400]:
+    # Chỉ dọn bản ghi cũ khi thành phẩm KHÔNG còn trong Kho: dọn cả bản ghi của bài còn đó thì lần quét sau thấy nó như bài mới và bình luận lên bài cũ
+    con = {i.get("id") for i in items}
+    xoa = [k for k, x in st["bai"].items() if bay_gio - float(x.get("thay_luc") or bay_gio) > GIU_NGAY * 86400 and k not in con]
+    for k in xoa:
         del st["bai"][k]
     with _lock:
         moi = _doc()
@@ -433,6 +488,9 @@ def quet(bay_gio: float | None = None) -> dict:
             if k in moi["bai"] and moi["bai"][k].get("trang_thai") == "da_bam" and x.get("trang_thai") == "cho":
                 continue                                         # khi_bam đã ghi "da_bam" giữa chừng: không ghi đè bằng bản cũ
             moi["bai"][k] = {**moi["bai"].get(k, {}), **x}
+        for k in xoa:                                            # trước 29/11/2026 chỉ xoá ở bản `st` nên bản ghi cũ không bao giờ bị dọn
+            moi["bai"].pop(k, None)
+        moi["moc_tach"] = moi.get("moc_tach") or st.get("moc_tach")
         _ghi(moi)
     dem = {}
     for x in st["bai"].values():
@@ -445,7 +503,7 @@ def trang_thai() -> dict:
     with _lock:
         d = _doc()
         chay = dict(_chay)
-    ds = sorted(({"ma": k, **v} for k, v in d["bai"].items()), key=lambda x: -float(x.get("thay_luc") or 0))
+    ds = sorted(({"ma": k, **v} for k, v in d["bai"].items() if not v.get("an")), key=lambda x: -float(x.get("thay_luc") or 0))
     return {"bai": ds[:50], "lech_tu_cach": d.get("lech_tu_cach"), "ten_ca_nhan": d.get("ten_ca_nhan"), "bat": BAT, "nhip": NHIP, **chay}
 
 

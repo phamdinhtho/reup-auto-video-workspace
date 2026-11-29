@@ -202,6 +202,90 @@ class XuLyTest(unittest.TestCase):
         self.assertEqual(bl.dat_lai("fb1", True)["trang_thai"], "xong")
         self.assertEqual(bl.dat_lai("fb1", False)["trang_thai"], "cho")
 
+    def test_video_day_du_binh_luan_link_youtube_cua_chinh_no(self):
+        muc = {**self.muc, "product": {"workflow": "QT"}, "publish": {**self.muc["publish"], "dang": {"facebook": {}, "youtube": {"link": "https://youtu.be/BBBBBBBBBBB"}}}}
+        x = {"trang_thai": "cho", "thay_luc": 0.0}
+        with mock.patch.object(dang, "video_dai_cua_shorts") as dai, mock.patch.object(bl, "_tim_ma_bai", return_value="9"), \
+                mock.patch.object(bl, "binh_luan_tren_trang", return_value={"ket_qua": "xong", "nhat_ky": []}) as goi:
+            bl._xu_ly(muc, x, 1000.0)
+        dai.assert_not_called()
+        self.assertEqual(goi.call_args[0][2], "Xem full: https://youtu.be/BBBBBBBBBBB")
+
+
+class CongTacRiengTest(unittest.TestCase):
+    """Bình luận link YouTube là công tắc RIÊNG của quy trình, cho MỌI bài Facebook (29/11/2026, người dùng: "Bình luận link youtube tách ra thành chức năng
+    riêng"). Bài cũ (đã lên Facebook trước khi tách, hoặc lúc công tắc tắt) KHÔNG bao giờ bị bình luận."""
+
+    RUT_GON = {"id": "rg", "title": "Rút gọn", "product": {"kind": "fb_ngan", "cha": "dai", "workflow": "QT"}, "publish": {"dang": {"facebook": {}}}}
+    DAY_DU = {"id": "dd", "title": "Đầy đủ", "product": {"workflow": "QT"}, "publish": {"dang": {"facebook": {}, "youtube": {"link": "https://youtu.be/X"}}}}
+
+    def test_cong_tac_va_quy_trinh_cu_theo_fb_ngan(self):
+        self.assertTrue(bl.binh_luan_bat({"fb_ngan": True}))
+        self.assertFalse(bl.binh_luan_bat({"fb_ngan": False}))
+        self.assertFalse(bl.binh_luan_bat({"fb_ngan": True, "fb_binh_luan_bat": False}))
+        self.assertTrue(bl.binh_luan_bat({"fb_ngan": False, "fb_binh_luan_bat": True}))
+        self.assertFalse(bl.binh_luan_bat(None))
+
+    def test_link_youtube(self):
+        with mock.patch.object(dang, "video_dai_cua_shorts", return_value={"link": "https://youtu.be/DAI"}):
+            self.assertEqual(bl.link_youtube(self.RUT_GON), "https://youtu.be/DAI")
+        self.assertEqual(bl.link_youtube(self.DAY_DU), "https://youtu.be/X")
+        self.assertIsNone(bl.link_youtube({"id": "z", "product": {}, "publish": {"dang": {"facebook": {}}}}))
+
+    def test_lan_quet_dau_bo_qua_bai_da_co_tru_ban_rut_gon(self):
+        st = {}
+        bl.ung_vien([self.RUT_GON, self.DAY_DU], st, 1000.0, lambda m: 0)
+        self.assertEqual((st["bai"]["rg"]["trang_thai"], st["bai"]["dd"]["trang_thai"]), ("cho", "bo_qua"))
+        self.assertTrue(st["bai"]["dd"]["an"])
+        self.assertEqual(st["moc_tach"], 1000.0)
+        moi = {**self.DAY_DU, "id": "dd2"}                                                    # bài lên SAU mốc: được bình luận
+        self.assertEqual([m["id"] for m, _ in bl.ung_vien([self.DAY_DU, moi], st, 2000.0, lambda m: 0)], ["dd2"])
+
+    def test_bai_len_luc_cong_tac_tat_khong_bao_gio_binh_luan(self):
+        st = {"moc_tach": 1.0}
+        tat, bat = (lambda m: False), (lambda m: True)
+        self.assertEqual(bl.ung_vien([self.DAY_DU], st, 1000.0, lambda m: 0, bat=tat), [])
+        self.assertEqual(st["bai"]["dd"]["trang_thai"], "tat")
+        self.assertEqual(bl.ung_vien([self.DAY_DU], st, 2000.0, lambda m: 0, bat=bat), [], "bật lại sau: bài cũ không bị bình luận")
+        self.assertEqual(st["bai"]["dd"]["trang_thai"], "bo_qua")
+        st2 = {"moc_tach": 1.0}                                                               # đang chờ tới hạn thì tắt công tắc: thôi luôn
+        bl.ung_vien([self.DAY_DU], st2, 1000.0, lambda m: 15, bat=bat)
+        self.assertEqual(st2["bai"]["dd"]["trang_thai"], "cho")
+        bl.ung_vien([self.DAY_DU], st2, 1100.0, lambda m: 15, bat=tat)
+        self.assertEqual(bl.ung_vien([self.DAY_DU], st2, 9000.0, lambda m: 15, bat=bat), [])
+
+    def test_quet_doc_cong_tac_an_ban_ghi_an_va_khong_don_ban_ghi_bai_con_trong_kho(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tuy_chon = {"QT": {"fb_binh_luan_bat": True}, "Khác": {"fb_ngan": True, "fb_binh_luan_bat": False}}
+        tp_khac = {**self.DAY_DU, "id": "khac", "product": {"workflow": "Khác"}}
+        cu = 1000.0
+        with mock.patch.object(bl, "FILE", Path(tmp.name) / "bl.json"), mock.patch.object(bl, "lech_tu_cach", return_value=None), \
+                mock.patch.object(bl, "_tuy_chon", side_effect=lambda m: tuy_chon[m["product"]["workflow"]]), \
+                mock.patch("backend.kho_video.services.kho.list_items", return_value=[self.DAY_DU, tp_khac]), mock.patch.object(bl, "_xu_ly") as xu_ly:
+            bl._ghi({"bai": {"dd": {"trang_thai": "xong", "thay_luc": cu}, "da_mat": {"trang_thai": "xong", "thay_luc": cu}}, "moc_tach": cu})
+            bl.quet(cu + bl.GIU_NGAY * 86400 + 10)
+            d = bl._doc()
+            self.assertIn("dd", d["bai"], "thành phẩm còn trong Kho: giữ bản ghi, nếu không lần sau sẽ bình luận lại bài cũ")
+            self.assertNotIn("da_mat", d["bai"])
+            self.assertEqual(d["bai"]["khac"]["trang_thai"], "tat")                       # quy trình tắt công tắc (dù bật bản rút gọn)
+            self.assertEqual([b["ma"] for b in bl.trang_thai()["bai"]], ["dd"])          # bản ghi ẩn không hiện
+        xu_ly.assert_not_called()
+
+    def test_moc_tach_duoc_luu_nen_bai_moi_sau_lan_quet_dau_duoc_binh_luan(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        moi = {**self.DAY_DU, "id": "moi"}
+        with mock.patch.object(bl, "FILE", Path(tmp.name) / "bl.json"), mock.patch.object(bl, "lech_tu_cach", return_value=None), \
+                mock.patch.object(bl, "_tuy_chon", return_value={"fb_binh_luan_bat": True, "fb_binh_luan_cho": 5}), mock.patch.object(bl, "_xu_ly") as xu_ly:
+            with mock.patch("backend.kho_video.services.kho.list_items", return_value=[self.DAY_DU]):
+                bl.quet(1000.0)                                                               # lần đầu: bài có sẵn bị bỏ qua, mốc được LƯU
+            self.assertEqual(bl._doc()["moc_tach"], 1000.0)
+            with mock.patch("backend.kho_video.services.kho.list_items", return_value=[self.DAY_DU, moi]):
+                bl.quet(2000.0)
+                bl.quet(2000.0 + 6 * 60)
+        self.assertEqual([c.args[0]["id"] for c in xu_ly.call_args_list], ["moi"])
+
 
 if __name__ == "__main__":
     unittest.main()

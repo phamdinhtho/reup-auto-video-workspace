@@ -58,9 +58,13 @@ class WorkflowOptions(BaseModel):
     shorts: bool = False                    # cắt thêm MỘT bản Shorts dọc 9:16 (đoạn ồn nhất, `shorts_giay` giây) từ thành phẩm dài để đăng riêng lên YouTube, gắn "Video liên quan" về bản dài (cần save_product; 28/11/2026, dung_video/services/cat_shorts.py)
     shorts_giay: int = Field(50, ge=15, le=60)
     # Facebook chỉ đăng BẢN RÚT GỌN (28/11/2026, người dùng chọn cho Thơ Phạm Review): `fb_ngan_phut` phút đầu, cắt ở chỗ lặng gần mốc; video dài khi đó chỉ lên
-    # YouTube; bài Facebook (Page) được bình luận link YouTube dưới tên Page (`fb_binh_luan`, xoay vòng các mẫu) sau `fb_binh_luan_cho` phút (cần save_product)
+    # YouTube (cần save_product).
+    # Bình luận link YouTube dưới bài Facebook (Page) là công tắc RIÊNG `fb_binh_luan_bat` (29/11/2026, người dùng: "Bình luận link youtube tách ra thành chức
+    # năng riêng", chọn áp dụng cho MỌI bài Facebook): bản rút gọn → link video dài, video đầy đủ → link YouTube của chính nó; mẫu `fb_binh_luan` (xoay vòng),
+    # chờ `fb_binh_luan_cho` phút sau khi bài lên. None = quy trình cũ chưa đặt: theo `fb_ngan` như trước khi tách (`binh_luan_fb.binh_luan_bat`).
     fb_ngan: bool = False
     fb_ngan_phut: int = Field(15, ge=1, le=120)
+    fb_binh_luan_bat: bool | None = None
     fb_binh_luan: list[str] = Field(default_factory=lambda: [MAU_BINH_LUAN_FB], max_length=5)
     fb_binh_luan_cho: int = Field(15, ge=5, le=180)
     cover_style: Literal["nhan_vat"] | None = None   # kiểu ảnh bìa mới: None = AI làm mới ảnh bìa gốc (như cũ); "nhan_vat" = tự cắt 2 đến 3 nhân vật khác nhau từ video, ghép lại rồi nhờ AI hài hoà và vẽ chữ (giữ nguyên mặt và trang phục)
