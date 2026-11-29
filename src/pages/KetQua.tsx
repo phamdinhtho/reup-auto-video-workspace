@@ -185,7 +185,9 @@ function BuocO({ b, ma, chay, onXem }: { b: NhomBuoc; ma: string; chay: boolean;
               <li key={i} className="text-[12px]">
                 <div className="flex items-center gap-2">
                   {s.status === "running" ? <Xoay nho /> : <Dot tone={toneBuoc(s.status)} className="size-1.5" />}
-                  <span className="text-fg">{s.name}</span>
+                  <span className={s.status === "skip" ? "text-muted" : "text-fg"}>{s.name}</span>
+                  {/* Bước con bỏ qua (việc đang tắt như in phụ đề, che chữ mà không thấy chữ) cùng chấm xám với bước đang chờ: ghi chữ cho khỏi nhầm */}
+                  {s.status === "skip" && <span className="text-[11px] text-subtle">· {NHAN_BUOC.skip}</span>}
                   {s.percent != null && s.status === "running" && <span className="so text-run">{Math.round(s.percent)}%</span>}
                   <span className="so ml-auto text-subtle">{s.seconds ? thoiLuong(s.seconds, true) : ""}</span>
                 </div>
