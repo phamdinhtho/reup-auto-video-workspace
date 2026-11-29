@@ -221,33 +221,21 @@ def _reap_idle() -> None:
     canh_phien_ranh(lambda: _session, lambda: IDLE_CLOSE, lambda: _browser_lock, lambda: _close_session())
 
 
-_FIND_LATEST_META_SCRIPT = """(() => {
-  const links = [...document.querySelectorAll('a[href*="/c/"], a[href*="/chat/"]')].map(a => a.href);
-  return links.length ? links[0] : '';
-})()"""
+def _la_doan_chat_meta(href: str) -> bool:
+    """`href` là một đoạn chat của Meta AI (`https://www.meta.ai/prompt/<mã>`, cùng mẫu `RE_CHAT` của phần tạo ảnh): chỉ địa chỉ dạng này mới được nhớ
+    làm đoạn chat của lần nghe video và mở lại. Trước 29/11/2026 code chỉ nhớ đường dẫn có "/c/" hoặc "/chat/" nên KHÔNG BAO GIỜ nhớ được (lỗi AI web #110)."""
+    try:
+        p = urlparse(str(href or ""))
+    except Exception:
+        return False
+    return p.scheme == "https" and p.hostname in ("www.meta.ai", "meta.ai") and bool(RE_CHAT.match(p.path))
 
 
 def _open_chat(cdp, sid, url: str | None = None, force_new: bool = False) -> dict:
-    """Mở cuộc trò chuyện cũ gần nhất của Meta AI (hoặc cuộc trò chuyện mới nếu `force_new`), chờ ô nhập."""
-    if force_new:
-        target_url = URL
-    else:
-        target_url = url or get_last_session_url()
-        if not target_url:
-            cdp.call("Page.navigate", {"url": URL}, session=sid, timeout=PAGE_TIMEOUT)
-            deadline = time.time() + 10
-            first_conv = ""
-            while time.time() < deadline:
-                first_conv = str(chat_web._eval(cdp, sid, _FIND_LATEST_META_SCRIPT) or "")
-                if first_conv:
-                    break
-                time.sleep(0.5)
-            if first_conv:
-                target_url = first_conv
-                set_last_session_url(target_url)
-            else:
-                target_url = URL
-
+    """Mở đoạn chat `url` của Meta AI, chờ ô nhập. Không có `url` (hoặc `force_new`) thì mở trang chủ: gửi tin ở đó là mở một đoạn chat MỚI.
+    Trước 29/11/2026, không có `url` thì mở trang chủ rồi chờ 10 giây tìm liên kết "/c/" hoặc "/chat/" ở thanh bên để mở "đoạn chat gần nhất": đoạn chat
+    Meta là `/prompt/<mã>` nên không bao giờ thấy (nút Kiểm tra mất ~10 giây vô ích), và đoạn chat mới nhất ở thanh bên có thể là đoạn chat dịch hay tạo ảnh."""
+    target_url = url if url and not force_new else URL
     cdp.call("Page.navigate", {"url": target_url}, session=sid, timeout=PAGE_TIMEOUT)
     deadline, st, mo_lai = time.time() + READY_TIMEOUT, {}, 0
     while time.time() < deadline:
@@ -599,19 +587,19 @@ def to_cues(lines: list, total: float | None = None, max_dur: float = 8.0) -> li
 
 @theo_doi("meta", "hỏi kèm video")
 def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai: float | None = None) -> str:
-    """Gửi một file mp4 và câu lệnh cho Meta AI, trả chữ của phần trả lời. Mở phiên cũ gần nhất, nếu lỗi thì mở phiên mới.
-    `do_dai` (giây, thời lượng video) kéo dài hạn chờ câu trả lời cho video dài (`ANSWER_HE_SO`)."""
+    """Gửi một file mp4 và câu lệnh cho Meta AI, trả chữ của phần trả lời. MỖI VIDEO MỘT ĐOẠN CHAT MỚI: câu trả lời được đọc từ chữ của CẢ trang, nên gửi
+    vào đoạn chat của video trước thì dòng lời của video trước lẫn vào (29/11/2026: trước đây code định dùng lại đoạn chat cũ nhưng không bao giờ nhớ được
+    địa chỉ, nên thực tế lần nào cũng là chat mới; nay làm rõ). Đoạn chat vừa dùng được nhớ (`last_session_url`) CHỈ để `hoi_tiep` mở lại khi viết tiếp.
+    `force_new` giữ cho tương thích (luôn mở chat mới). `do_dai` (giây, thời lượng video) kéo dài hạn chờ câu trả lời cho video dài (`ANSWER_HE_SO`)."""
     han_tra_loi = max(ANSWER_TIMEOUT, int((do_dai or 0) * ANSWER_HE_SO))
     from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
 
-    target = URL if force_new else (get_last_session_url() or None)
-    is_reusing = bool(not force_new and target and target != URL)
-
     try:
+        clear_last_session_url()                                      # đoạn chat của video trước không còn là chỗ để viết tiếp
         cdp, sid = _page()
-        _open_chat(cdp, sid, url=target, force_new=force_new)
+        _open_chat(cdp, sid, force_new=True)
         job["stage"] = "Đang gửi video cho Meta AI..."
         cdp.call("DOM.enable", session=sid)
         _dat_file_vao_o_chon(cdp, sid, job, [path])
@@ -648,29 +636,20 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai
                 if _session is not None:
                     _session["used"] = time.time()
                 cur_url = str(chat_web._eval(cdp, sid, "location.href") or "")
-                if "/c/" in cur_url or "/chat/" in cur_url:
+                if _la_doan_chat_meta(cur_url):
                     set_last_session_url(cur_url)
                 return cur
         raise MetaWebError(f"Meta AI không trả lời xong sau {max(1, han_tra_loi // 60)} phút.")
+    except MetaWebError as e:                                         # PHẢI đứng trước `except RuntimeError` (MetaWebError là RuntimeError)
+        _set_last(False, str(e))
+        raise
     except RuntimeError as e:
         if not chat_web.tab_da_dong(e):
             raise                                                     # huỷ ("Đã huỷ") đi thẳng lên tác vụ
         err = _loi_dieu_khien(e)                                      # lỗi DevTools cũng là RuntimeError: tab bị đóng giữa chừng thì báo rõ (lỗi AI web #110)
         _set_last(False, str(err))
         raise err from None
-    except MetaWebError as e:
-        if is_reusing and not force_new:
-            # Phiên cũ lỗi hoặc hết hạn mức -> Mở phiên mới và thử lại
-            clear_last_session_url()
-            _browser_lock.release()
-            return ask_video(path, prompt, job, force_new=True, do_dai=do_dai)
-        _set_last(False, str(e))
-        raise
     except Exception as e:
-        if is_reusing and not force_new:
-            clear_last_session_url()
-            _browser_lock.release()
-            return ask_video(path, prompt, job, force_new=True, do_dai=do_dai)
         err = _loi_dieu_khien(e)
         _set_last(False, str(err))
         raise err from None
@@ -724,11 +703,18 @@ def hoi_tiep(prompt: str, job: dict, do_dai: float | None = None, nhan: str | No
         raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
     try:
         cdp, sid = _page()
-        if not _la_trang_chat(str(chat_web._eval(cdp, sid, "location.href") or "")):
-            url = get_last_session_url()
-            if not url:
-                raise MetaWebError(f"{LABEL} không còn đoạn chat của lần nghe trước để viết tiếp.")
-            _open_chat(cdp, sid, url=url)
+        url = get_last_session_url()
+        nho = url if _la_doan_chat_meta(url) else ""
+        hien_tai = str(chat_web._eval(cdp, sid, "location.href") or "")
+        if nho and urlparse(hien_tai).path != urlparse(nho).path:
+            # Trang đang ở chỗ khác (trang chủ, đoạn chat dịch hay tạo ảnh của lượt chen giữa): mở lại ĐÚNG đoạn chat của lần nghe; mở không được
+            # (đoạn chat đã bị dọn) thì báo lỗi, KHÔNG gửi vào trang đang hiện vì ở đó không có video để viết tiếp.
+            _open_chat(cdp, sid, url=nho)
+            if urlparse(str(chat_web._eval(cdp, sid, "location.href") or "")).path != urlparse(nho).path:
+                clear_last_session_url()
+                raise MetaWebError(f"{LABEL} không mở lại được đoạn chat của lần nghe trước (có thể đã bị dọn) để viết tiếp.")
+        elif not nho and not _la_trang_chat(hien_tai):
+            raise MetaWebError(f"{LABEL} không còn đoạn chat của lần nghe trước để viết tiếp.")
         truoc = chat_web._eval(cdp, sid, "document.body.innerText") or ""
         _gui_tin(cdp, sid, prompt)
         job["stage"] = nhan or "Meta AI đang viết tiếp phần lời còn thiếu..."
@@ -1325,9 +1311,8 @@ def clean_old_sessions(keep: int = 2) -> dict:
         if not res.get("ok") and not int(res.get("deleted") or 0):
             # Không xoá được đoạn nào: báo lỗi thật, không giả vờ "dọn xong" (trước đây luôn trả ok với deleted = 0)
             raise MetaWebError(f"Không dọn được đoạn chat của {LABEL} ({total} đoạn): {res.get('error') or 'trang không trả kết quả'}. Giao diện trang có thể đã đổi.")
-        # Cập nhật lại session gần nhất
-        first_conv = str(chat_web._eval(cdp, sid, _FIND_LATEST_META_SCRIPT) or "")
-        set_last_session_url(first_conv)
+        # Không đổi `last_session_url`: đó là đoạn chat của lần NGHE VIDEO gần nhất (cho `hoi_tiep`), không phải đoạn chat mới nhất ở thanh bên
+        # (có thể là đoạn chat dịch hay tạo ảnh); đoạn chat đó bị dọn thì `hoi_tiep` tự nhận ra và báo lỗi.
         return {
             "ok": True,
             "note": res.get("error") or "",

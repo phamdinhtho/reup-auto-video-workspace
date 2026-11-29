@@ -197,6 +197,51 @@ class FakeAskTest(unittest.TestCase):
         self.assertNotIsInstance(cm2.exception, mw.MetaWebError, "lỗi RuntimeError khác (huỷ...) không bị nuốt thành lỗi trang")
         self.assertIn("huỷ", str(cm2.exception))
 
+    def ask_ghi_nho(self, href):
+        """Chạy ask_video trên trang giả mà `location.href` sau khi trả lời là `href`; trả (các lần mở chat, các lần ghi nhớ, số lần xoá nhớ)."""
+        page = "1.0 | 你好"
+        bodies = iter(["", page] + [page] * 40)
+        last = {"b": ""}
+
+        def fake_eval(c, s, expr, timeout=20):
+            if expr == mw._SEND_CLICK:
+                return True
+            if expr == "location.href":
+                return href
+            if "aria-label" in expr and "disabled" in expr:
+                return '{"disabled": false}'
+            if "document.body.innerText" in expr:
+                last["b"] = next(bodies, last["b"])
+                return last["b"]
+            return None
+        cdp = mock.Mock()
+        cdp.call.side_effect = self.cdp_binh_thuong
+        clock = {"t": 0.0}
+        with mock.patch.object(mw, "_page", return_value=(cdp, "sid")), mock.patch.object(mw, "_open_chat") as mo, \
+                mock.patch.object(mw, "get_last_session_url", return_value="https://www.meta.ai/prompt/cccccccc-1111-2222-3333-444444444444"), \
+                mock.patch.object(mw, "set_last_session_url") as ghi, mock.patch.object(mw, "clear_last_session_url") as xoa, \
+                mock.patch.object(mw.chat_web, "_eval", fake_eval), mock.patch.object(mw.time, "sleep", lambda s: clock.update(t=clock["t"] + s)), \
+                mock.patch.object(mw.time, "time", lambda: clock["t"]):
+            self.assertIn("你好", mw.ask_video("x.mp4", "p", {}))
+        return mo.call_args_list, [c.args[0] for c in ghi.call_args_list], xoa.call_count
+
+    def test_moi_video_mot_doan_chat_moi_va_nho_doan_chat_do_cho_viet_tiep(self):
+        """29/11/2026: code cũ định dùng lại đoạn chat đã nhớ cho video MỚI (câu trả lời đọc từ cả trang nên lẫn dòng của video trước) nhưng chỉ nhớ địa chỉ có
+        "/c/" hoặc "/chat/", mà đoạn chat Meta là `/prompt/<mã>`, nên không bao giờ nhớ được. Nay: luôn chat mới, nhớ đúng `/prompt/<mã>` cho `hoi_tiep`."""
+        chat = "https://www.meta.ai/prompt/aaaaaaaa-1111-2222-3333-444444444444"
+        mo, ghi, xoa = self.ask_ghi_nho(chat)
+        self.assertEqual(len(mo), 1)
+        self.assertTrue(mo[0].kwargs.get("force_new"), "không mở lại đoạn chat của video trước dù đã nhớ")
+        self.assertIsNone(mo[0].kwargs.get("url"))
+        self.assertEqual(ghi, [chat])
+        self.assertEqual(xoa, 1, "bỏ đoạn chat của video trước ngay khi bắt đầu video mới")
+
+    def test_dia_chi_khong_phai_doan_chat_meta_thi_khong_nho(self):
+        for href in ("https://www.meta.ai/", "https://www.meta.ai/c/123", "https://evil.example/prompt/aaaaaaaa-1111-2222-3333-444444444444",
+                     "http://www.meta.ai/prompt/aaaaaaaa-1111-2222-3333-444444444444"):
+            _, ghi, _ = self.ask_ghi_nho(href)
+            self.assertEqual(ghi, [], href)
+
     def test_tab_bi_dong_giua_chung_thi_bao_ro_chu_khong_bay_cau_devtools_tho(self):
         """Lỗi AI web #110 (29/11/2026): lỗi DevTools cũng là RuntimeError nên trước đây `except RuntimeError: raise` (để huỷ đi thẳng) cho câu
         "Session with given id not found." bay thẳng lên lời gốc và không đóng phiên đã hỏng."""
@@ -216,15 +261,18 @@ class HoiTiepTest(unittest.TestCase):
     """hoi_tiep: gửi MỘT tin chữ vào đoạn chat đang mở rồi lấy phần trả lời mới, với trang giả."""
     TRUOC = "Phiên cũ\n0.5 | 大家好\n3.0 | 再见"
 
-    def chay(self, bodies, href="https://www.meta.ai/prompt/abc123def456", send_ok=True, last_url="", han_cho_gui=None):
+    CHAT_NGHE = "https://www.meta.ai/prompt/aaaaaaaa-1111-2222-3333-444444444444"     # đoạn chat của lần nghe video (đúng dạng `RE_CHAT`)
+
+    def chay(self, bodies, href="https://www.meta.ai/prompt/abc123def456", send_ok=True, last_url="", han_cho_gui=None, mo_den=None):
+        """`mo_den`: trang thật sự tới đâu sau khi mở lại đoạn chat (mặc định đúng địa chỉ được mở; đoạn chat đã bị dọn thì về trang chủ)."""
         cdp = mock.Mock()
         bodies = iter(bodies)
-        cur = {"b": self.TRUOC}
+        cur = {"b": self.TRUOC, "href": href}
         gui = {"da_gui": False, "mo_lai": None}
 
         def fake_eval(c, s, expr, timeout=20):
             if expr == "location.href":
-                return href
+                return cur["href"]
             if expr == mw._SEND_CLICK:
                 gui["da_gui"] = True
                 return send_ok
@@ -239,14 +287,17 @@ class HoiTiepTest(unittest.TestCase):
 
         def mo_lai(c, s, url=None, force_new=False):
             gui["mo_lai"] = url
+            cur["href"] = mo_den or url
         with mock.patch.object(mw, "_page", return_value=(cdp, "sid")), mock.patch.object(mw, "_open_chat", mo_lai), \
-                mock.patch.object(mw, "get_last_session_url", return_value=last_url), \
+                mock.patch.object(mw, "get_last_session_url", return_value=last_url), mock.patch.object(mw, "clear_last_session_url") as xoa, \
                 mock.patch.object(mw.chat_web, "_eval", fake_eval), mock.patch.object(mw.time, "sleep", lambda s: clock.update(t=clock["t"] + s)), \
                 mock.patch.object(mw.time, "time", lambda: clock["t"]):
             try:
-                return mw.hoi_tiep("viết tiếp đi", {}, do_dai=han_cho_gui), gui
+                kq = mw.hoi_tiep("viết tiếp đi", {}, do_dai=han_cho_gui)
             except mw.MetaWebError as e:
-                return e, gui
+                kq = e
+            gui["xoa_nho"] = xoa.call_count
+            return kq, gui
 
     def test_tra_ve_chi_phan_chu_moi_sau_khi_gui(self):
         moi = self.TRUOC + "\nviết tiếp đi\n1260.0 | 继续\n1320.0 | 然后"
@@ -263,8 +314,29 @@ class HoiTiepTest(unittest.TestCase):
 
     def test_trang_khong_con_o_doan_chat_thi_mo_lai_doan_chat_da_nho(self):
         moi = self.TRUOC + "\nviết tiếp đi\n1260.0 | 继续"
-        _, gui = self.chay(["", moi] + [moi] * 60, href="https://www.meta.ai/", last_url="https://www.meta.ai/prompt/zzz999zzz999")
-        self.assertEqual(gui["mo_lai"], "https://www.meta.ai/prompt/zzz999zzz999")
+        _, gui = self.chay(["", moi] + [moi] * 60, href="https://www.meta.ai/", last_url=self.CHAT_NGHE)
+        self.assertEqual(gui["mo_lai"], self.CHAT_NGHE)
+        self.assertTrue(gui["da_gui"])
+
+    def test_trang_dang_o_doan_chat_khac_thi_mo_lai_dung_doan_chat_cua_lan_nghe(self):
+        """29/11/2026: trước đây trang ở BẤT KỲ đoạn chat nào (đoạn chat dịch, tạo ảnh của lượt chen giữa) cũng được coi là chỗ viết tiếp."""
+        moi = self.TRUOC + "\nviết tiếp đi\n1260.0 | 继续"
+        _, gui = self.chay(["", moi] + [moi] * 60, href="https://www.meta.ai/prompt/bbbbbbbb-1111-2222-3333-444444444444", last_url=self.CHAT_NGHE)
+        self.assertEqual(gui["mo_lai"], self.CHAT_NGHE)
+        self.assertTrue(gui["da_gui"])
+
+    def test_dang_o_dung_doan_chat_da_nho_thi_khong_dieu_huong(self):
+        moi = self.TRUOC + "\nviết tiếp đi\n1260.0 | 继续"
+        _, gui = self.chay(["", moi] + [moi] * 60, href=self.CHAT_NGHE, last_url=self.CHAT_NGHE)
+        self.assertIsNone(gui["mo_lai"])
+        self.assertTrue(gui["da_gui"])
+
+    def test_doan_chat_da_nho_bi_don_thi_bao_loi_khong_gui_vao_trang_dang_hien(self):
+        out, gui = self.chay([], href="https://www.meta.ai/", last_url=self.CHAT_NGHE, mo_den="https://www.meta.ai/")
+        self.assertIsInstance(out, mw.MetaWebError)
+        self.assertIn("không mở lại được đoạn chat", str(out))
+        self.assertFalse(gui["da_gui"], "không gửi lời nhờ viết tiếp vào trang không có video")
+        self.assertEqual(gui["xoa_nho"], 1, "bỏ địa chỉ đã nhớ không còn dùng được")
 
     def test_khong_con_doan_chat_nao_la_loi_ro_rang_khong_mo_chat_moi(self):
         out, gui = self.chay([], href="https://www.meta.ai/", last_url="")

@@ -90,6 +90,24 @@ class CheckTest(MetaCase):
         mw._browser_lock.release()
 
 
+class MoTrangKhongChoTimDoanChatTest(MetaCase):
+    def test_khong_co_dia_chi_thi_mo_thang_trang_chu_khong_cho_tim_doan_chat_gan_nhat(self):
+        """29/11/2026: trước đây mở trang chủ rồi chờ 10 giây tìm liên kết "/c/" | "/chat/" (đoạn chat Meta là `/prompt/<mã>` nên không bao giờ thấy)."""
+        cdp = mock.Mock()
+        with mock.patch.object(mw, "_state", return_value={"input": True, "login_cta": False}), mock.patch.object(mw.chat_web, "_eval") as ev, \
+                mock.patch.object(mw, "get_last_session_url", return_value="https://www.meta.ai/prompt/aaaaaaaa-1111-2222-3333-444444444444"):
+            mw._open_chat(cdp, "sid")
+        dieu_huong = [c.args[1]["url"] for c in cdp.call.call_args_list if c.args[0] == "Page.navigate"]
+        self.assertEqual(dieu_huong, [mw.URL], "không có `url` thì trang chủ, KHÔNG mở đoạn chat của lần nghe video")
+        ev.assert_not_called()
+
+    def test_la_doan_chat_meta(self):
+        self.assertTrue(mw._la_doan_chat_meta("https://www.meta.ai/prompt/aaaaaaaa-1111-2222-3333-444444444444"))
+        for sai in ("", "https://www.meta.ai/", "https://www.meta.ai/c/123", "https://www.meta.ai/prompt/xx",
+                    "https://evil.example/prompt/aaaaaaaa-1111-2222-3333-444444444444", "http://www.meta.ai/prompt/aaaaaaaa-1111-2222-3333-444444444444"):
+            self.assertFalse(mw._la_doan_chat_meta(sai), sai)
+
+
 class TabBiDongTest(MetaCase):
     """Lỗi AI web #110 (29/11/2026): bấm Kiểm tra Meta AI hai lần liền đều báo "Không điều khiển được trình duyệt (RuntimeError: Session with given id not found.)".
     Đo bằng Edge thật cùng ngày: câu DevTools đó nghĩa là tab đã bị đóng từ ngoài (trình duyệt chung đang hiện, cửa sổ có thể bị đóng tay)."""
