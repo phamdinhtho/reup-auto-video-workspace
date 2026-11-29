@@ -30,6 +30,10 @@ const TAB: { value: TabKho; label: string }[] = [
   { value: "excluded", label: "Loại bỏ" },
 ];
 const laTab = (k: string): k is TabKho => TAB.some((t) => t.value === k);
+const laKhu = (k: string): k is Khu => laTab(k) || k === "series" || k === "links" || k === "don";
+/** giá trị hợp lệ của ?trang_thai= và ?xep= (khớp các nút / mục chọn bên dưới) */
+const TRANG_THAI = new Set(["todo", "active", "done", "error"]);
+const XEP = new Set(["title", "duration", "size", "status"]);
 
 const FLOW: Record<string, { nhan: string; tone: Tone }> = {
   running: { nhan: "Đang xử lý", tone: "run" },
@@ -333,22 +337,48 @@ function HangStudio() {
 
 export function Kho() {
   const [sp, setSp] = useSearchParams();
-  // ?tab=product|completed|excluded: mở thẳng một tab (link dẫn tới, bộ kiem-giao-dien)
-  const [khu, setKhu] = useState<Khu>(() => {
-    const t = sp.get("tab") ?? "";
-    return laTab(t) ? t : "source";
-  });
+  // Mọi bộ lọc nằm trên URL (người dùng 29/11/2026: "đưa các filter lên param url luôn") để tải lại trang, gửi link hay mở tab mới vẫn đúng chỗ:
+  // ?tab= (THAM_SO_KHO.tab) &q= tìm tiêu đề &nen_tang= &kenh= &trang_thai= (chỉ tab Video gốc) &xep= &da_don=1 (hiện video đã dọn) &mo= (hộp chi tiết).
+  // Ghi bằng `replace` như trang Kết quả: đổi bộ lọc không chồng thêm lịch sử trình duyệt. Giá trị lạ trên URL thì coi như không lọc.
+  const datSp = (doi: Record<string, string | null>) => {
+    const s = new URLSearchParams(sp);
+    for (const [k, v] of Object.entries(doi)) {
+      if (v) s.set(k, v);
+      else s.delete(k);
+    }
+    setSp(s, { replace: true });
+  };
+  const t = sp.get("tab") ?? "";
+  const khu: Khu = laKhu(t) ? t : "source";
   const tab: TabKho = laTab(khu) ? khu : "source";
-  const [tim, setTim] = useState("");
+  const platform = sp.get("nen_tang") ?? "";
+  const channel = sp.get("kenh") ?? "";
+  const status = TRANG_THAI.has(sp.get("trang_thai") ?? "") ? sp.get("trang_thai")! : "";
+  const sort = XEP.has(sp.get("xep") ?? "") ? sp.get("xep")! : "";
+  // Ô tìm giữ chữ đang gõ ở state (gõ không giật), chữ đã ổn định mới ghi lên URL; URL đổi từ ngoài (bấm "Kho video" ở thanh bên) thì ô tìm theo URL.
+  const qUrl = sp.get("q") ?? "";
+  const [tim, setTim] = useState(qUrl);
   const q = useDeferredValue(tim.trim());
-  const [platform, setPlatform] = useState("");
-  const [channel, setChannel] = useState("");
-  const [status, setStatus] = useState("");
-  const [sort, setSort] = useState("");
+  useEffect(() => {
+    if (q !== qUrl) datSp({ q: q || null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+  useEffect(() => {
+    setTim((cu) => (cu.trim() === qUrl ? cu : qUrl));
+  }, [qUrl]);
   const [limit, setLimit] = useState(48);
-  // Video đã dọn (xoá file, giữ link) ẩn ở Video gốc và Hoàn thành, bật công tắc mới hiện; nhớ lựa chọn như bản cũ (quyết định 11/11/2026)
-  const [hienDaDon, setHienDaDon] = useState(() => docLuu("autoreup-web-kho-hien-da-don", false));
-  useEffect(() => ghiLuu("autoreup-web-kho-hien-da-don", hienDaDon), [hienDaDon]);
+  // Video đã dọn (xoá file, giữ link) ẩn ở Video gốc và Hoàn thành, bật công tắc mới hiện; nhớ lựa chọn như bản cũ (quyết định 11/11/2026). URL có `da_don` thì theo URL,
+  // không có thì theo lựa chọn đã nhớ và ghi lên URL cho link đầy đủ.
+  const daDonUrl = sp.get("da_don");
+  const hienDaDon = daDonUrl != null ? daDonUrl === "1" : docLuu("autoreup-web-kho-hien-da-don", false);
+  useEffect(() => {
+    if (daDonUrl == null && hienDaDon) datSp({ da_don: "1" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [daDonUrl]);
+  const setHienDaDon = (v: boolean) => {
+    ghiLuu("autoreup-web-kho-hien-da-don", v);
+    datSp({ da_don: v ? "1" : null });
+  };
   const kho = useKho({ tab, q, platform, channel, status: tab === "source" ? status : "", sort, limit, cleaned: hienDaDon });
   const series = useSeries();
   const [chon, setChon] = useState<Set<string>>(new Set());
@@ -359,12 +389,7 @@ export function Kho() {
   const confirm = useConfirm();
   const ids = [...chon];
   const mo = sp.get("mo");
-  const datMo = (id: string | null) => {
-    const x = new URLSearchParams(sp);
-    if (id) x.set("mo", id);
-    else x.delete("mo");
-    setSp(x, { replace: true });
-  };
+  const datMo = (id: string | null) => datSp({ mo: id });
   const lam = async (fn: () => Promise<unknown>, ok: string) => {
     try {
       await fn();
@@ -593,8 +618,7 @@ export function Kho() {
   const sc = d?.status_counts ?? {};
   const doiKhu = (k: Khu) => {
     setChon(new Set());
-    setKhu(k);
-    setStatus("");
+    datSp({ tab: k === "source" ? null : k, trang_thai: null });
     setLimit(48);
   };
   const soSeries = (series.data ?? []).reduce((n, k) => n + k.series.length, 0);
@@ -625,7 +649,7 @@ export function Kho() {
         {khu === "source" && (
           <Seg
             value={status}
-            onChange={setStatus}
+            onChange={(v) => datSp({ trang_thai: v || null })}
             items={[
               { value: "", label: "Mọi trạng thái" },
               { value: "todo", label: "Chờ xử lý", count: sc.todo, tone: "accent" },
@@ -651,19 +675,19 @@ export function Kho() {
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
               <input className="o-nhap-nho w-72 pl-8" placeholder="Tìm tiêu đề..." value={tim} onChange={(e) => setTim(e.target.value)} />
             </label>
-            <select className="o-nhap-nho" value={platform} onChange={(e) => setPlatform(e.target.value)} aria-label="Nền tảng">
+            <select className="o-nhap-nho" value={platform} onChange={(e) => datSp({ nen_tang: e.target.value || null })} aria-label="Nền tảng">
               <option value="">Mọi nền tảng</option>
-              {(d?.platforms ?? []).map((p) => (
+              {[...new Set([...(d?.platforms ?? []), ...(platform ? [platform] : [])])].map((p) => (
                 <option key={p}>{p}</option>
               ))}
             </select>
-            <select className="o-nhap-nho max-w-[240px]" value={channel} onChange={(e) => setChannel(e.target.value)} aria-label="Kênh">
+            <select className="o-nhap-nho max-w-[240px]" value={channel} onChange={(e) => datSp({ kenh: e.target.value || null })} aria-label="Kênh">
               <option value="">Mọi kênh</option>
-              {(d?.channels ?? []).map((c) => (
+              {[...new Set([...(d?.channels ?? []), ...(channel ? [channel] : [])])].map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </select>
-            <select className="o-nhap-nho" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sắp xếp">
+            <select className="o-nhap-nho" value={sort} onChange={(e) => datSp({ xep: e.target.value || null })} aria-label="Sắp xếp">
               <option value="">Mới thêm trước</option>
               <option value="title">Theo tên</option>
               <option value="duration">Theo độ dài</option>
