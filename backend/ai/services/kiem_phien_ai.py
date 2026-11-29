@@ -5,11 +5,13 @@ quy trình chạy đêm. Việc lịch `kiem_phien_ai` của tầng Xử lý (m�
 nhập và có ô chat, KHÔNG gửi gì. AI nào không qua thì thành một dòng lỗi ở "Cần chú ý" (`dang_mat_phien`) cho tới khi người dùng đăng nhập lại hoặc
 AI đó dùng được lần sau.
 
-- "Đang dùng" = AI mà dây chuyền sẽ gọi tới: AI có công tắc riêng (DeepSeek, Gemini, ChatGPT, Claude web) thì theo công tắc; Meta AI / Grok / Qwen
+- "Đang dùng" = AI mà dây chuyền sẽ gọi tới: AI có công tắc riêng (DeepSeek, Gemini, ChatGPT) thì theo công tắc; Meta AI / Grok / Qwen
   không có công tắc chung (là nơi dự phòng của nhiều bước) nên theo "đã từng đăng nhập". Grok / Qwen / DeepSeek đang nghỉ vì hết lượt thì không kiểm.
 - AI đang bận (khoá cửa sổ của nó đang giữ: một bước đang dùng nó) thì KHÔNG chờ (check của Gemini / Meta có thể chờ tới 15 phút) và không ghi đè kết
   quả cũ: đang dùng được thì lần dùng đó tự cập nhật `last` của AI.
 - Claude Code CLI không kiểm ở đây (không phải trang web; gọi thử tốn hạn mức tuần), nó có cảnh báo riêng ở khối "Đang dịch bằng".
+- Claude web (tab Nội dung) KHÔNG kiểm nữa (người dùng 29/11/2026: "bỏ kiểm tra claude nội dung", sau khi Cần chú ý báo claude.ai đòi xác minh Cloudflare):
+  nó chỉ phục vụ tab Nội dung, không thuộc dây chuyền video. Kết quả đã lưu của nó cũng không còn hiện ở Cần chú ý (`dang_mat_phien` bỏ mã không có trong `_AI`).
 """
 
 import importlib
@@ -35,7 +37,6 @@ _AI = (
     ("meta", "Meta AI", "meta_web", lambda m: m.da_dang_nhap(), "ai.html"),
     ("grok", "Grok", "grok_web", lambda m: m.da_dang_nhap(), "ai.html"),
     ("qwen", "Qwen", "qwen_web", lambda m: m.da_dang_nhap(), "ai.html"),
-    ("claude_web", "Claude (tab Nội dung)", "claude_web", lambda m: m.enabled(), "noi-dung.html"),
 )
 _THEO_MA = {a[0]: a for a in _AI}
 _NGHI_HET_LUOT = ("webchat", "grok", "qwen")      # các module có `dang_het_luot()`

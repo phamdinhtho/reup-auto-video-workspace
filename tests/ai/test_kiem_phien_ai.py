@@ -156,6 +156,17 @@ class DangMatPhienTest(Base):
         self.assertEqual(kp.dang_mat_phien(), [])
 
 
+class BoClaudeNoiDungTest(Base):
+    """Người dùng 29/11/2026: "bỏ kiểm tra claude nội dung" (Cần chú ý báo Claude tab Nội dung cần đăng nhập lại vì Cloudflare)."""
+
+    def test_khong_kiem_claude_web_va_ket_qua_cu_khong_con_hien(self):
+        self.assertNotIn("claude_web", [a[0] for a in kp._AI])
+        cu = time.time() - 600                                        # kết quả lỗi đã lưu từ lần kiểm trước khi bỏ
+        kp.ghi_json(kp.KET_QUA_FILE, {"version": 1, "luc": cu, "ai": {"claude_web": {"ten": "Claude (tab Nội dung)", "kq": kp.LOI, "loi": "Cloudflare",
+                                                                                       "luc": cu, "href": "noi-dung.html"}}}, kp.NOI_DUNG)
+        self.assertEqual(kp.dang_mat_phien(), [])
+
+
 class ChuYTest(unittest.TestCase):
     def test_moi_ai_mot_dong_loi_kem_trang_ai(self):
         bay_gio = time.time()
