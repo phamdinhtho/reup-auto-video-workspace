@@ -3066,6 +3066,11 @@ def quy_trinh_cua_muc(item: dict) -> dict | None:
     Mã quy trình gán tay mà quy trình đã bị xoá thì coi như chưa gán (xét tiếp theo nguồn)."""
     with _lock:
         wfs = _load()
+    return _quy_trinh_cua_muc(item, wfs)
+
+
+def _quy_trinh_cua_muc(item: dict, wfs: list) -> dict | None:
+    """`quy_trinh_cua_muc` với danh sách quy trình đã đọc sẵn (dùng lặp cho cả Kho mà không đọc lại cấu hình mỗi mục)."""
     by_id = {w["id"]: w for w in wfs}
     gan = item.get("workflow_id")
     if gan and gan in by_id:
@@ -3080,6 +3085,41 @@ def quy_trinh_cua_muc(item: dict) -> dict | None:
         if _matches(thu, w.get("sources") or [], _crawl_profiles(w), w["id"]):
             return {"id": w["id"], "name": w.get("name") or "", "reason": "source"}
     return None
+
+
+LOC_KHAC = "khac"
+
+
+def ma_muc_theo_quy_trinh(chon: str) -> set:
+    """Mã các mục Kho thuộc quy trình `chon` (mã quy trình), hoặc KHÔNG thuộc quy trình nào đang có khi `chon` = `LOC_KHAC` (bộ lọc Quy trình ở trang Kho,
+    29/11/2026, người dùng: "cho lọc theo quy trình", "cái nào không có trong quy trình thì ở mục khác"). Video gốc: theo `quy_trinh_cua_muc` (gán tay,
+    quy trình đã xử lý nó theo tên, rồi nguồn; quy trình đã xoá thì coi như không có); thành phẩm: quy trình ghi trên thành phẩm (`product.workflow`), không
+    có hoặc đã xoá thì theo video gốc của nó. Chỉ đọc; đọc cấu hình quy trình một lần cho cả Kho."""
+    with _lock:
+        wfs = _load()
+    ten_ma = {w.get("name"): w["id"] for w in wfs if w.get("name")}
+    items = lib.list_items()
+    theo_ma = {i.get("id"): i for i in items}
+    nho: dict = {}
+
+    def cua(item: dict) -> str | None:
+        ma = item.get("id")
+        if ma in nho:
+            return nho[ma]
+        nho[ma] = None                                            # chặn vòng lặp dữ liệu lạ (thành phẩm trỏ về chính nó)
+        sp = item.get("product") if isinstance(item.get("product"), dict) else None
+        if sp:
+            kq = ten_ma.get(sp.get("workflow") or "")
+            if not kq and sp.get("source_id") in theo_ma:
+                kq = cua(theo_ma[sp["source_id"]])
+        else:
+            kq = (_quy_trinh_cua_muc(item, wfs) or {}).get("id")
+        nho[ma] = kq
+        return kq
+
+    if chon == LOC_KHAC:
+        return {i["id"] for i in items if i.get("id") and not cua(i)}
+    return {i["id"] for i in items if i.get("id") and cua(i) == chon}
 
 
 def _canh_bao_da_co_quy_trinh(cur: dict, dich: str) -> str:

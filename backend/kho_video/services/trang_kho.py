@@ -16,6 +16,7 @@ Chỉ mục Kho không nằm trong SQLite (SQLITE_CHINH=0, test dùng thư mục
 trang, không cho cả Kho: đó là chỗ tốn nhất của `/api/library` cũ (vài lần `stat` mỗi mục)."""
 
 from functools import lru_cache
+import json
 import unicodedata
 
 from backend.database import csdl_chinh
@@ -100,10 +101,13 @@ SELECT
     for k, tts in STATUS_FILTERS.items()) + "\nFROM m"
 
 
-def _dung_sql(tab, q, platform, channel, status, cleaned) -> tuple:
-    """(điều kiện của tab, tham số), (điều kiện đã lọc, tham số)."""
+def _dung_sql(tab, q, platform, channel, status, cleaned, chi_ma=None) -> tuple:
+    """(điều kiện của tab, tham số), (điều kiện đã lọc, tham số). `chi_ma`: chỉ các mã này (bộ lọc Quy trình, tập do route tính); None = không lọc."""
     tab_dk = _DK_TAB[tab] + (" AND NOT don" if tab in TAB_AN_DA_DON and not cleaned else "")
     dk, ts = [tab_dk], []
+    if chi_ma is not None:
+        dk.append("ma IN (SELECT value FROM json_each(?))")
+        ts.append(json.dumps(sorted(chi_ma)))
     if platform:
         dk.append("nt = ?")
         ts.append(platform)
@@ -121,8 +125,8 @@ def _dung_sql(tab, q, platform, channel, status, cleaned) -> tuple:
     return tab_dk, " AND ".join(dk), ts
 
 
-def _trang_sql(tab, q, platform, channel, status, sort, cleaned, offset, limit) -> dict:
-    tab_dk, dk, ts = _dung_sql(tab, q, platform, channel, status, cleaned)
+def _trang_sql(tab, q, platform, channel, status, sort, cleaned, offset, limit, chi_ma=None) -> dict:
+    tab_dk, dk, ts = _dung_sql(tab, q, platform, channel, status, cleaned, chi_ma)
     db = csdl_chinh.ket_noi()
     try:
         db.create_collation("TEN", _so_ten)
@@ -181,7 +185,7 @@ def _hop_tab(m: dict, tab: str, cleaned: bool) -> bool:
     return not m["la_tp"] and not m["xong"] and not m["loai"] and (cleaned or not m["don"])
 
 
-def _trang_python(tab, q, platform, channel, status, sort, cleaned, offset, limit) -> dict:
+def _trang_python(tab, q, platform, channel, status, sort, cleaned, offset, limit, chi_ma=None) -> dict:
     dong = _dong_python(kho.list_items())
     goc = [m for m in dong if not m["la_tp"] and not m["xong"] and not m["loai"] and not m["don"]]
     dem = {"source": len(goc), "source_cleaned": sum(1 for m in dong if not m["la_tp"] and not m["xong"] and not m["loai"] and m["don"]),
@@ -193,7 +197,7 @@ def _trang_python(tab, q, platform, channel, status, sort, cleaned, offset, limi
     trong_tab = [m for m in dong if _hop_tab(m, tab, cleaned)]
     tu = q.lower()
     loc = [m for m in trong_tab
-           if (not platform or m["nt"] == platform) and (not channel or m["kn"] == channel)
+           if (chi_ma is None or m["ma"] in chi_ma) and (not platform or m["nt"] == platform) and (not channel or m["kn"] == channel)
            and (tab != "source" or status not in STATUS_FILTERS or (m["tt"] in STATUS_FILTERS[status] and not m["don"]))
            and (not tu or tu in f"{m['td']} {m['kr']}".lower())]
     nhom: dict = {}
@@ -266,10 +270,12 @@ def dung_sql() -> bool:
 
 
 def trang(tab: str = "source", q: str = "", platform: str = "", channel: str = "", status: str = "", sort: str = "",
-          cleaned: bool = False, offset: int = 0, limit: int = TRANG_MAC_DINH) -> dict:
+          cleaned: bool = False, offset: int = 0, limit: int = TRANG_MAC_DINH, chi_ma: set | None = None) -> dict:
     """Một trang của một tab Kho. Trả {items, offset, limit, total, bytes, has_more, tab_total, tab_bytes, counts, status_counts,
     platforms, channels, groups, source}: `counts` là số trên các tab, `status_counts` số trên các nút lọc trạng thái của tab Video gốc,
-    `groups` tổng số video và dung lượng từng nhóm nền tảng/kênh của KẾT QUẢ ĐÃ LỌC (không chỉ trang này)."""
+    `groups` tổng số video và dung lượng từng nhóm nền tảng/kênh của KẾT QUẢ ĐÃ LỌC (không chỉ trang này). `chi_ma`: chỉ lấy các mục có mã
+    trong tập này (bộ lọc Quy trình, 29/11/2026; tập do route tính bằng `quy_trinh.ma_muc_theo_quy_trinh` vì Kho không import tầng quy trình);
+    như lọc nền tảng, nó không đổi số trên các tab."""
     tab = tab if tab in TABS else "source"
     sort = sort if sort in SORTS else ""
     status = status if status in STATUS_FILTERS else ""
@@ -278,4 +284,4 @@ def trang(tab: str = "source", q: str = "", platform: str = "", channel: str = "
     q = (q or "").strip()[:200]
     kho.get_item("")                                      # nạp chỉ mục (lần đầu: chuyển dữ liệu cũ vào SQLite) trước khi hỏi bằng SQL
     lam = _trang_sql if dung_sql() else _trang_python
-    return lam(tab, q, platform or "", channel or "", status, sort, bool(cleaned), offset, limit)
+    return lam(tab, q, platform or "", channel or "", status, sort, bool(cleaned), offset, limit, chi_ma)

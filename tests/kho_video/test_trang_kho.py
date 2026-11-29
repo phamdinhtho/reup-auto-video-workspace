@@ -157,7 +157,7 @@ class QuyTacChung(DuLieuMau):
         self.assertEqual(tp["p2"]["source"], {"flow": lib._public_flow(lib.get_item("s7")), "missing": False})
 
     def test_route_co_tab_tra_mot_trang_khong_co_tab_tra_ca_kho(self):
-        k = dict(q="", platform="", channel="", status="", sort="", cleaned=False, offset=0, limit=2)
+        k = dict(q="", platform="", channel="", status="", sort="", cleaned=False, quy_trinh_loc="", offset=0, limit=2)
         d = asyncio.run(route.api_library_list(tab="source", **k))
         self.assertEqual((len(d["items"]), d["total"], d["has_more"]), (2, 9, True))
         for khoa in ("jobs", "crawls", "dir", "counts", "status_counts", "groups"):
@@ -165,6 +165,19 @@ class QuyTacChung(DuLieuMau):
         ca = asyncio.run(route.api_library_list(tab=None, **k))
         self.assertEqual(ca["count"], len(self.du_lieu()))
         self.assertNotIn("counts", ca)
+
+    def test_loc_theo_quy_trinh_bang_tap_ma(self):
+        """Bộ lọc Quy trình (29/11/2026): route tính tập mã (`quy_trinh.ma_muc_theo_quy_trinh`), trang chỉ lấy các mã đó; số trên tab không đổi."""
+        goc = trang_kho.trang(tab="source", limit=500)
+        d = trang_kho.trang(tab="source", limit=500, chi_ma={"s2", "s3", "p2"})
+        self.assertEqual(sorted(i["id"] for i in d["items"]), ["s2", "s3"])                         # p2 là thành phẩm: không thuộc tab này
+        self.assertEqual((d["total"], d["counts"], d["status_counts"]), (2, goc["counts"], goc["status_counts"]))
+        self.assertEqual(self.ids(tab="product", chi_ma=set()), [])
+        k = dict(q="", platform="", channel="", status="", sort="", cleaned=False, offset=0, limit=500)
+        with mock.patch("backend.tu_dong_hoa.services.quy_trinh.ma_muc_theo_quy_trinh", return_value={"s9"}) as tinh:
+            r = asyncio.run(route.api_library_list(tab="source", quy_trinh_loc="khac", **k))
+        tinh.assert_called_once_with("khac")
+        self.assertEqual([i["id"] for i in r["items"]], ["s9"])
 
 
 class TrangKhoTrenSqliteTest(QuyTacChung, unittest.TestCase):

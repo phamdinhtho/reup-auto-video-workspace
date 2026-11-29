@@ -59,15 +59,18 @@ async def api_library_list(tab: str | None = Query(None, pattern="^(source|produ
                            q: str = Query("", max_length=200), platform: str = Query("", max_length=300),
                            channel: str = Query("", max_length=300), status: str = Query("", pattern="^(todo|active|done|error)?$"),
                            sort: str = Query("", pattern="^(added|title|duration|size|status)?$"), cleaned: bool = Query(False),
+                           quy_trinh_loc: str = Query("", alias="quy_trinh", max_length=64),
                            offset: int = Query(0, ge=0, le=1_000_000), limit: int = Query(trang_kho.TRANG_MAC_DINH, ge=1, le=trang_kho.TRANG_TOI_DA)):
     """Không có `tab`: cả Kho (Tổng quan, Quy trình, Lịch... cần cả danh sách). Có `tab`: MỘT TRANG của tab đó, lọc/đếm/sắp xếp bằng SQL
-    (trang Kho, xem kho_video/services/trang_kho.py). Cả hai chạy ở threadpool: kiểm file trên đĩa từng mục từng chặn cả server."""
+    (trang Kho, xem kho_video/services/trang_kho.py). Cả hai chạy ở threadpool: kiểm file trên đĩa từng mục từng chặn cả server.
+    `quy_trinh` (chỉ khi có `tab`): mã một quy trình, hoặc "khac" = video không thuộc quy trình nào đang có (`quy_trinh.ma_muc_theo_quy_trinh`)."""
     if not lib.LIBRARY_ENABLED:
         return {"enabled": False, "items": [], "jobs": [], "crawls": [], "count": 0, "bytes": 0, "dir": ""}
     if tab is None:
         out = await run_in_threadpool(_ca_kho)
     else:
-        out = await run_in_threadpool(trang_kho.trang, tab, q, platform, channel, status, sort, cleaned, offset, limit)
+        chi_ma = await run_in_threadpool(quy_trinh.ma_muc_theo_quy_trinh, quy_trinh_loc.strip()) if quy_trinh_loc.strip() else None
+        out = await run_in_threadpool(trang_kho.trang, tab, q, platform, channel, status, sort, cleaned, offset, limit, chi_ma)
     return {
         "enabled": True, **out, "jobs": lib.active_jobs(), "dir": _dir_label(), "o_trong": _o_trong(),
         "crawls": [c for c in crawl.list_crawls() if c["status"] in ("listing", "running")],

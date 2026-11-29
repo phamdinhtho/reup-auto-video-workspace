@@ -146,6 +146,33 @@ class DanhSachNheTest(unittest.TestCase):
         self.assertEqual(ra, [{"id": "a", "name": "A", "mode": "original", "sources": ["YouTube"]}, {"id": "b", "name": "", "mode": "dub", "sources": []}])
 
 
+class MaMucTheoQuyTrinhTest(unittest.TestCase):
+    """Bộ lọc Quy trình ở trang Kho (29/11/2026): video gốc theo gán tay → quy trình đã xử lý (theo tên) → nguồn; thành phẩm theo quy trình ghi trên nó,
+    không có thì theo video gốc; "khac" = không thuộc quy trình nào đang có (kể cả quy trình đã xoá)."""
+
+    WFS = [{"id": "w1", "name": "Trẻ em", "sources": ["Bilibili/玩乐剧场"]}, {"id": "w2", "name": "Ăn gì", "sources": ["Bilibili/小贝饿了"]}]
+    ITEMS = [
+        {"id": "nguon", "platform": "Bilibili", "channel": "玩乐剧场"},                                   # khớp nguồn w1
+        {"id": "gan", "platform": "YouTube", "channel": "X", "workflow_id": "w2"},                     # gán tay vào w2
+        {"id": "da_xu_ly", "platform": "YouTube", "channel": "Y", "flow": {"status": "done", "by": "Trẻ em"}},
+        {"id": "qt_da_xoa", "platform": "YouTube", "channel": "Z", "flow": {"status": "done", "by": "Cậu Vàng Review"}},
+        {"id": "le", "platform": "Douyin", "channel": "K"},                                             # không thuộc quy trình nào
+        {"id": "tp1", "platform": "AutoReup", "product": {"workflow": "Ăn gì", "source_id": "nguon"}},   # ghi tên quy trình trên thành phẩm
+        {"id": "tp2", "platform": "AutoReup", "product": {"workflow": "", "source_id": "nguon"}},       # không ghi: theo video gốc
+        {"id": "tp3", "platform": "AutoReup", "product": {"workflow": "Cậu Vàng Review", "source_id": "le"}},
+    ]
+
+    def _loc(self, chon):
+        with mock.patch.object(wfs, "_load", return_value=self.WFS), mock.patch.object(wfs.lib, "list_items", return_value=self.ITEMS):
+            return wfs.ma_muc_theo_quy_trinh(chon)
+
+    def test_theo_tung_quy_trinh_va_muc_khac(self):
+        self.assertEqual(self._loc("w1"), {"nguon", "da_xu_ly", "tp2"})
+        self.assertEqual(self._loc("w2"), {"gan", "tp1"})
+        self.assertEqual(self._loc(wfs.LOC_KHAC), {"qt_da_xoa", "le", "tp3"})
+        self.assertEqual(self._loc("khong-co"), set())
+
+
 class RunTest(unittest.TestCase):
     def _run(self, trigger, now):
         items = [{"id": "a", "title": "A"}, {"id": "b", "title": "B"}]
