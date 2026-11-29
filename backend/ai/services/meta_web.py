@@ -65,6 +65,26 @@ class MetaLoiPhiaMeta(MetaWebError):
     Thông báo có "lỗi phía máy chủ" nên bảng lỗi AI web không ghi (`loi_ai_web._BO_QUA_CAU`), như Qwen quá tải."""
 
 
+THONG_BAO_TAB_DONG = (f"Cửa sổ {LABEL} bị đóng giữa chừng nên không còn tab để điều khiển. Hãy thử lại: AutoReup tự mở cửa sổ mới. "
+                      "Cửa sổ AutoReup mở trong trình duyệt chung tự đóng khi rảnh, không cần đóng tay lúc nó đang chạy.")
+
+
+def _loi_dieu_khien(e: Exception, khi: str = "") -> MetaWebError:
+    """Lỗi lệnh DevTools bất ngờ thành MetaWebError tiếng Việt; đóng cửa sổ đang giữ (kết nối hay tab có thể đã hỏng, lần sau mở lại).
+    Tab bị đóng giữa chừng (lỗi AI web #110, `chat_web.tab_da_dong`) thì nói rõ thay cho câu DevTools thô. Câu DevTools gốc vào dòng Chẩn đoán của
+    bảng lỗi AI web (`chan_doan`), không vào thông báo. Gọi khi đang giữ `_browser_lock`."""
+    try:
+        _close_session()
+    except Exception:
+        pass
+    if chat_web.tab_da_dong(e):
+        err = MetaWebError(THONG_BAO_TAB_DONG)
+    else:
+        err = MetaWebError(f"Không điều khiển được trình duyệt{khi} ({type(e).__name__}: {str(e)[:80]}).")
+    err.chan_doan = f"DevTools: {type(e).__name__}: {str(e)[:160]}"
+    return err
+
+
 # ---------------------------------------------------------------- cấu hình
 
 def _read_config() -> dict:
@@ -266,19 +286,27 @@ def check() -> dict:
         raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
     t0 = time.time()
     try:
-        cdp, sid = _page()
-        st = _open_chat(cdp, sid)
+        for lan in range(2):
+            try:
+                cdp, sid = _page()
+                st = _open_chat(cdp, sid)
+                break
+            except MetaWebError:
+                raise
+            except Exception as e:
+                if lan or not chat_web.tab_da_dong(e):
+                    raise
+                try:                                  # tab bị đóng giữa chừng (lỗi AI web #110): bỏ cửa sổ cũ, mở cửa sổ mới thử lại MỘT lần
+                    _close_session()
+                except Exception:
+                    pass
         if _session is not None:
             _session["used"] = time.time()
     except MetaWebError as e:
         _set_last(False, str(e))
         raise
     except Exception as e:
-        try:
-            _close_session()
-        except Exception:
-            pass
-        err = MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+        err = _loi_dieu_khien(e)
         _set_last(False, str(err))
         raise err from None
     finally:
@@ -624,8 +652,12 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai
                     set_last_session_url(cur_url)
                 return cur
         raise MetaWebError(f"Meta AI không trả lời xong sau {max(1, han_tra_loi // 60)} phút.")
-    except RuntimeError:
-        raise                                                         # huỷ ("Đã huỷ") đi thẳng lên tác vụ
+    except RuntimeError as e:
+        if not chat_web.tab_da_dong(e):
+            raise                                                     # huỷ ("Đã huỷ") đi thẳng lên tác vụ
+        err = _loi_dieu_khien(e)                                      # lỗi DevTools cũng là RuntimeError: tab bị đóng giữa chừng thì báo rõ (lỗi AI web #110)
+        _set_last(False, str(err))
+        raise err from None
     except MetaWebError as e:
         if is_reusing and not force_new:
             # Phiên cũ lỗi hoặc hết hạn mức -> Mở phiên mới và thử lại
@@ -639,11 +671,7 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai
             clear_last_session_url()
             _browser_lock.release()
             return ask_video(path, prompt, job, force_new=True, do_dai=do_dai)
-        try:
-            _close_session()
-        except Exception:
-            pass
-        err = MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+        err = _loi_dieu_khien(e)
         _set_last(False, str(err))
         raise err from None
     finally:
@@ -723,14 +751,12 @@ def hoi_tiep(prompt: str, job: dict, do_dai: float | None = None, nhan: str | No
                     _session["used"] = time.time()
                 return _phan_moi(truoc, cur, prompt)
         raise MetaWebError(f"Meta AI không trả lời phần viết tiếp sau {max(1, han_tra_loi // 60)} phút.")
-    except RuntimeError:
-        raise
+    except RuntimeError as e:
+        if not chat_web.tab_da_dong(e):
+            raise
+        raise _loi_dieu_khien(e, " khi viết tiếp") from None          # tab bị đóng giữa chừng (lỗi AI web #110)
     except Exception as e:
-        try:
-            _close_session()
-        except Exception:
-            pass
-        raise MetaWebError(f"Không điều khiển được trình duyệt khi viết tiếp ({type(e).__name__}: {str(e)[:80]}).") from None
+        raise _loi_dieu_khien(e, " khi viết tiếp") from None
     finally:
         try:
             _browser_lock.release()
@@ -827,15 +853,14 @@ def hoi_chu(prompt: str, done, timeout: float | None = None) -> str:
                     continue
                 raise MetaWebError(_loi_chu(phan, done, int(yen), not xong_viet, tai_lai))
         raise MetaWebError(f"{LABEL} không trả lời xong sau {han} giây.")
-    except RuntimeError:
-        raise
+    except RuntimeError as e:
+        if not chat_web.tab_da_dong(e):
+            raise
+        cdp = None                                               # tab bị đóng giữa chừng (lỗi AI web #110): không còn trang để trả về chỗ cũ
+        raise _loi_dieu_khien(e) from None
     except Exception as e:
-        try:
-            _close_session()
-        except Exception:
-            pass
         cdp = None
-        raise MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).") from None
+        raise _loi_dieu_khien(e) from None
     finally:
         try:
             if cdp is not None:                                  # trả trang về chỗ cũ để `hoi_tiep` của lần nghe video không gửi nhầm vào đoạn chat dịch
@@ -944,14 +969,14 @@ def ocr_images(images: list, languages: str = "Chinese", counts: list | None = N
         except MetaWebError as e:
             _set_last(False, str(e))
             raise
-        except RuntimeError:
-            raise
+        except RuntimeError as e:
+            if not chat_web.tab_da_dong(e):
+                raise
+            err = _loi_dieu_khien(e)                                         # tab bị đóng giữa chừng (lỗi AI web #110)
+            _set_last(False, str(err))
+            raise err from None
         except Exception as e:
-            try:
-                _close_session()
-            except Exception:
-                pass
-            err = MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+            err = _loi_dieu_khien(e)
             _set_last(False, str(err))
             raise err from None
         finally:
@@ -1170,11 +1195,7 @@ def _tao_anh_mot_luot(src: Path | None, dst: Path, prompt: str, key: str | None 
         _set_last(False, str(e))
         raise
     except Exception as e:
-        try:
-            _close_session()                          # kết nối DevTools có thể đã hỏng: lần sau mở lại cửa sổ
-        except Exception:
-            pass
-        err = MetaWebError(f"Không điều khiển được trình duyệt ({type(e).__name__}: {str(e)[:80]}).")
+        err = _loi_dieu_khien(e)                      # kết nối DevTools có thể đã hỏng: lần sau mở lại cửa sổ
         _set_last(False, str(err))
         raise err from None
     finally:

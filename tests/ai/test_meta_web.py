@@ -90,6 +90,52 @@ class CheckTest(MetaCase):
         mw._browser_lock.release()
 
 
+class TabBiDongTest(MetaCase):
+    """Lỗi AI web #110 (29/11/2026): bấm Kiểm tra Meta AI hai lần liền đều báo "Không điều khiển được trình duyệt (RuntimeError: Session with given id not found.)".
+    Đo bằng Edge thật cùng ngày: câu DevTools đó nghĩa là tab đã bị đóng từ ngoài (trình duyệt chung đang hiện, cửa sổ có thể bị đóng tay)."""
+
+    def chay_check(self, loi_mo):
+        mo = mock.Mock(side_effect=loi_mo)
+        with mock.patch.object(mw, "_page", return_value=(mock.Mock(), "sid")) as page, mock.patch.object(mw, "_open_chat", mo), \
+                mock.patch.object(mw, "_close_session") as dong:
+            try:
+                return mw.check(), mo, page, dong
+            except mw.MetaWebError as e:
+                return e, mo, page, dong
+
+    def test_nhan_ra_cau_devtools_cua_tab_da_dong(self):
+        self.assertTrue(chat_web.tab_da_dong(RuntimeError("Session with given id not found.")))
+        self.assertTrue(chat_web.tab_da_dong(RuntimeError("No target with given id found")))
+        self.assertFalse(chat_web.tab_da_dong(RuntimeError("Trình duyệt không trả lời (Runtime.evaluate)")))   # trang sập: treo tới hết giờ, không phải tab đóng
+        self.assertFalse(chat_web.tab_da_dong(RuntimeError("Could not find node with given id")))            # nút trên trang cũ, tab vẫn còn
+        self.assertFalse(chat_web.tab_da_dong(RuntimeError("Đã huỷ")))
+
+    def test_tab_bi_dong_thi_mo_cua_so_moi_thu_lai_mot_lan(self):
+        out, mo, page, dong = self.chay_check([RuntimeError("Session with given id not found."), {"input": True, "login_cta": False}])
+        self.assertIsInstance(out, dict)
+        self.assertTrue(out["ok"])
+        self.assertEqual((mo.call_count, page.call_count, dong.call_count), (2, 2, 1), "bỏ cửa sổ cũ rồi mở cửa sổ mới đúng một lần")
+        self.assertTrue(mw._last["ok"])
+
+    def test_tab_bi_dong_ca_hai_lan_thi_bao_ro_va_giu_cau_devtools_o_chan_doan(self):
+        e, mo, _, _ = self.chay_check(RuntimeError("Session with given id not found."))
+        self.assertIsInstance(e, mw.MetaWebError)
+        self.assertEqual(str(e), mw.THONG_BAO_TAB_DONG)
+        self.assertNotIn("Session with given id", str(e), "thông báo là câu tiếng Việt, câu DevTools chỉ ở dòng Chẩn đoán")
+        self.assertIn("Session with given id not found", e.chan_doan)
+        self.assertEqual(mo.call_count, 2, "chỉ thử lại một lần")
+        self.assertFalse(mw._last["ok"])
+        self.assertTrue(mw._browser_lock.acquire(blocking=False))
+        mw._browser_lock.release()
+
+    def test_loi_devtools_khac_khong_thu_lai_va_giu_cau_bao_cu(self):
+        e, mo, _, dong = self.chay_check(RuntimeError("Trình duyệt không trả lời (Page.navigate)"))
+        self.assertIsInstance(e, mw.MetaWebError)
+        self.assertIn("Không điều khiển được trình duyệt (RuntimeError: Trình duyệt không trả lời", str(e))
+        self.assertEqual(mo.call_count, 1)
+        self.assertEqual(dong.call_count, 1, "vẫn đóng cửa sổ hỏng để lần sau mở lại")
+
+
 class MoTrangLoiMangTest(MetaCase):
     """Đo thật 24/11/2026: 1 trong 5 lần mở meta.ai liền nhau, cả trang chỉ là "AsyncSocketException: Network error, type = Network error, errno = 104 (Connection
     reset by peer)". Code cũ chờ đủ 45 giây rồi báo "Không thấy ô nhập... giao diện trang có thể đã đổi"; nay tải lại ngay, tối đa `MO_LAI_LOI_MANG` lần."""

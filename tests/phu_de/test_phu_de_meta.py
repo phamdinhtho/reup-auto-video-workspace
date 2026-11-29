@@ -197,6 +197,20 @@ class FakeAskTest(unittest.TestCase):
         self.assertNotIsInstance(cm2.exception, mw.MetaWebError, "lỗi RuntimeError khác (huỷ...) không bị nuốt thành lỗi trang")
         self.assertIn("huỷ", str(cm2.exception))
 
+    def test_tab_bi_dong_giua_chung_thi_bao_ro_chu_khong_bay_cau_devtools_tho(self):
+        """Lỗi AI web #110 (29/11/2026): lỗi DevTools cũng là RuntimeError nên trước đây `except RuntimeError: raise` (để huỷ đi thẳng) cho câu
+        "Session with given id not found." bay thẳng lên lời gốc và không đóng phiên đã hỏng."""
+        def tab_dong(m, *a, **k):
+            if m == "DOM.enable":
+                raise RuntimeError("Session with given id not found.")
+            return self.cdp_binh_thuong(m)
+        with mock.patch.object(mw, "_close_session") as dong, self.assertRaises(mw.MetaWebError) as cm:
+            self.run_ask([], [], cdp_call=tab_dong)
+        self.assertEqual(str(cm.exception), mw.THONG_BAO_TAB_DONG)
+        self.assertIn("Session with given id not found", cm.exception.chan_doan)
+        self.assertEqual(dong.call_count, 1, "bỏ cửa sổ đã mất tab để lần sau mở cửa sổ mới")
+        self.assertFalse(mw._last["ok"])
+
 
 class HoiTiepTest(unittest.TestCase):
     """hoi_tiep: gửi MỘT tin chữ vào đoạn chat đang mở rồi lấy phần trả lời mới, với trang giả."""

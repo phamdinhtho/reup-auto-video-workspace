@@ -98,6 +98,19 @@ class DeepSeekHetLuot(WebChatError):
     het_luot = True
 
 
+# Câu DevTools báo tab đang điều khiển KHÔNG CÒN (lỗi AI web #110, 29/11/2026: Meta AI "Session with given id not found." hai lần liền khi bấm Kiểm tra).
+# Đã đo bằng Edge thật cùng ngày: tab bị đóng từ ngoài (người dùng đóng cửa sổ của trình duyệt chung đang hiện, hoặc trình duyệt đóng tab) thì lệnh kế
+# tiếp báo đúng câu này; trang bị sập thì KHÔNG báo thế (lệnh treo tới hết giờ, tab còn và điều hướng lại được); trang tự `window.close()` không đóng được
+# tab do DevTools tạo. AutoReup chỉ đóng cửa sổ của chính từng tính năng (`trinh_duyet_chung._CdpPhamVi.dong_cac_cua_so`).
+LOI_TAB_DA_DONG = ("session with given id not found", "no session with given id", "no target with given id")
+
+
+def tab_da_dong(e: BaseException) -> bool:
+    """Lỗi `e` (lỗi lệnh DevTools) có nghĩa là tab đã bị đóng dưới tay AutoReup không: mở cửa sổ mới là làm tiếp được."""
+    s = str(e).lower()
+    return any(x in s for x in LOI_TAB_DA_DONG)
+
+
 # ---------------------------------------------------------------- cấu hình
 
 def _read_config() -> dict:
