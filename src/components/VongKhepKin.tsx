@@ -121,7 +121,7 @@ export function useVongKhepKin() {
   return { tram, khepKin, soKhepKin, tongQt: qts.length, dangTai: tang.isPending || dp.isPending, donBat };
 }
 
-function TramO({ t }: { t: Tram }) {
+function TramO({ t, nhe }: { t: Tram; nhe?: boolean }) {
   return (
     <Link
       to={t.to}
@@ -137,13 +137,15 @@ function TramO({ t }: { t: Tram }) {
           <div className="truncate text-[13px] font-semibold text-fg">{t.ten}</div>
         </div>
       </div>
-      <div className="mt-3 flex items-baseline gap-1.5">
+      <div className="mt-3 flex items-baseline gap-1.5" title={nhe ? t.phu : undefined}>
         {t.so != null && <span className="so text-[26px] leading-none font-semibold tracking-tight text-fg">{so(t.so)}</span>}
         <span className={cn("text-[12px]", t.so != null ? "text-muted" : "text-[13px] font-medium text-fg")}>{t.nhanSo}</span>
       </div>
-      <div className="mt-1 truncate text-[12px] text-subtle" title={t.phu}>
-        {t.phu}
-      </div>
+      {!nhe && (
+        <div className="mt-1 truncate text-[12px] text-subtle" title={t.phu}>
+          {t.phu}
+        </div>
+      )}
       <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-2.5">
         <span className="truncate text-[11.5px] text-muted" title={t.viec}>
           {t.viec}
@@ -156,7 +158,8 @@ function TramO({ t }: { t: Tram }) {
   );
 }
 
-export function VongKhepKin({ gon }: { gon?: boolean }) {
+/** `nhe` (Trung tâm điều hành, 29/11/2026: "nhiều chữ quá đọc bị lú"): bỏ đoạn giải thích, dòng phụ của trạm (thành chú thích khi rê chuột) và chú thích vòng về. */
+export function VongKhepKin({ gon, nhe }: { gon?: boolean; nhe?: boolean }) {
   const v = useVongKhepKin();
   if (v.dangTai)
     return (
@@ -170,7 +173,7 @@ export function VongKhepKin({ gon }: { gon?: boolean }) {
         <RotateCcw className="size-4 text-accent" />
         <div className="min-w-0 flex-1">
           <h2 className="text-[13.5px] font-semibold">Vòng tự động khép kín</h2>
-          <p className="text-[12px] text-muted">Video tự đi từ kênh nguồn tới bài đăng, video đã đăng được dọn để lấy video mới. Không cần thao tác tay khi mọi trạm đều xanh.</p>
+          {!nhe && <p className="text-[12px] text-muted">Video tự đi từ kênh nguồn tới bài đăng, video đã đăng được dọn để lấy video mới. Không cần thao tác tay khi mọi trạm đều xanh.</p>}
         </div>
         <Badge tone={v.khepKin ? "ok" : "warn"} dot>
           {v.khepKin ? "Đã khép kín" : `${v.soKhepKin}/${v.tongQt} quy trình tự động đủ 3 khâu${v.donBat ? "" : " · chưa tự dọn"}`}
@@ -185,7 +188,7 @@ export function VongKhepKin({ gon }: { gon?: boolean }) {
         <div className="flex items-stretch gap-0">
           {v.tram.map((t, i) => (
             <div key={t.stt} className="flex min-w-0 flex-1 items-stretch">
-              <TramO t={t} />
+              <TramO t={t} nhe={nhe} />
               {i < v.tram.length - 1 && (
                 <div className="flex w-7 shrink-0 items-center justify-center" aria-hidden>
                   <div className="day-noi h-px w-full" />
@@ -199,7 +202,7 @@ export function VongKhepKin({ gon }: { gon?: boolean }) {
           <div className="absolute inset-x-0 top-0 h-4 rounded-b-lg border-x border-b border-dashed border-line-strong" />
           <span className="absolute -top-0.5 left-0 -translate-x-1/2 text-[10px] leading-none text-subtle">▲</span>
         </div>
-        <p className="-mt-1 text-center text-[11.5px] text-subtle">Dọn xong giải phóng ổ đĩa → trạm 1 lấy video mới</p>
+        {!nhe && <p className="-mt-1 text-center text-[11.5px] text-subtle">Dọn xong giải phóng ổ đĩa → trạm 1 lấy video mới</p>}
       </div>
     </Card>
   );

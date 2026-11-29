@@ -1,4 +1,6 @@
 // Trung tâm điều hành: vòng khép kín, sản lượng, việc cần chú ý, việc đang chạy, sức khoẻ AI và hệ thống, hiệu quả từng công đoạn.
+// Nhìn lướt trước, chi tiết khi cần (29/11/2026, người dùng: "trung tâm điều hành nhiều chữ quá đọc bị lú"): mặc định chỉ số, trạng thái và tiêu đề MỘT dòng;
+// đoạn giải thích, cột phụ, bảng phân tích và các mục đang ổn nằm sau nút "Chi tiết" / "▾" (nhớ lựa chọn, `useMo`) hoặc chú thích khi rê chuột.
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import {
@@ -7,6 +9,7 @@ import {
   ArrowUpRight,
   Bot,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Download,
   Eye,
@@ -28,6 +31,7 @@ import type { ChanDoanYoutube, ChuY, CongDoan, HanCheYoutube, HieuSuatYoutube } 
 import { cn } from "@/lib/cn";
 import { gio, phanTram, rutGon, so, thoiLuong, tuongDoi } from "@/lib/format";
 import { chuyenLienKet } from "@/lib/lien-ket";
+import { docLuu, ghiLuu } from "@/lib/clipboard";
 import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Meter, PageHeader, Seg, Skeleton, SkeletonRows } from "@/components/ui/core";
 import { NHAN_AI, NHAN_KHAU, toneAi, toneHeThong, toneKhau, type Tone } from "@/components/ui/tone";
 import { VongKhepKin } from "@/components/VongKhepKin";
@@ -47,15 +51,39 @@ function LinkLienKet({ href, children, className }: { href: string | null; child
   );
 }
 
+/** Một phần chi tiết mở / thu được, nhớ lựa chọn theo `khoa` (mặc định thu). */
+function useMo(khoa: string): [boolean, () => void] {
+  const k = `autoreup-web-tq-mo-${khoa}`;
+  const [mo, setMo] = useState(() => docLuu(k, false));
+  return [
+    mo,
+    () => {
+      ghiLuu(k, !mo);
+      setMo(!mo);
+    },
+  ];
+}
+
+function NutMo({ mo, onClick, nhan = "Chi tiết" }: { mo: boolean; onClick: () => void; nhan?: string }) {
+  return (
+    <button type="button" onClick={onClick} aria-expanded={mo} className="inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-fg">
+      {mo ? "Thu gọn" : nhan}
+      <ChevronDown className={cn("size-3.5 transition-transform", mo && "rotate-180")} />
+    </button>
+  );
+}
+
+/** Ô số: chỉ tên và số; câu giải nghĩa (`phu`) là chú thích khi rê chuột. */
 function Kpi({ icon, nhan, gia, phu, tone }: { icon: ReactNode; nhan: string; gia: string; phu?: string; tone?: Tone }) {
   return (
     <Card className="p-4">
-      <div className="flex items-center gap-2 text-muted [&>svg]:size-4">
-        {icon}
-        <span className="text-[12px]">{nhan}</span>
+      <div title={phu}>
+        <div className="flex items-center gap-2 text-muted [&>svg]:size-4">
+          {icon}
+          <span className="text-[12px]">{nhan}</span>
+        </div>
+        <div className={cn("so mt-2 text-[24px] leading-none font-semibold tracking-tight", tone === "err" ? "text-err" : "text-fg")}>{gia}</div>
       </div>
-      <div className={cn("so mt-2 text-[24px] leading-none font-semibold tracking-tight", tone === "err" ? "text-err" : "text-fg")}>{gia}</div>
-      {phu && <div className="mt-1.5 truncate text-[11.5px] text-subtle">{phu}</div>}
     </Card>
   );
 }
@@ -89,16 +117,17 @@ function SanLuong({ soNgay }: { soNgay: number }) {
   );
 }
 
+/** Một mục cần chú ý: tiêu đề một dòng + nút xử lý; đoạn giải thích bấm "▾" mới hiện. */
 function DongChuY({ e }: { e: ChuY }) {
   const tt = useThaoTac();
+  const [mo, setMo] = useState(false);
   const tone: Tone = e.level === "error" ? "err" : e.level === "warn" ? "warn" : e.level === "info" ? "run" : "accent";   // info: đã có lần tự chạy sẽ làm tiếp
   return (
-    <li className="flex gap-3 px-4 py-3">
-      <Dot tone={tone} className="mt-1.5" />
-      <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-medium text-fg">{e.title}</div>
-        {e.detail && <p className="mt-0.5 line-clamp-3 text-[12px] leading-5 text-muted">{e.detail}</p>}
-        <div className="mt-2 flex flex-wrap gap-1.5">
+    <li className="px-4 py-2.5">
+      <div className="flex items-start gap-3">
+        <Dot tone={tone} className="mt-1.5" />
+        <div className="min-w-0 flex-1 text-[13px] leading-5 font-medium text-fg">{e.title}</div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           {e.do?.kieu === "lam_lai_buoc" && (
             <Button size="xs" variant="subtle" icon={<RotateCcw className="size-3.5" />} onClick={() => tt.lamLaiNhom(e.do!.nguon, e.do!.buoc, e.do!.nhan_buoc)}>
               {e.do.nhan}
@@ -112,8 +141,21 @@ function DongChuY({ e }: { e: ChuY }) {
               {e.action || "Xem"} <ArrowUpRight className="size-3.5 text-subtle" />
             </LinkLienKet>
           )}
+          {e.detail && (
+            <button
+              type="button"
+              onClick={() => setMo(!mo)}
+              aria-expanded={mo}
+              aria-label={mo ? "Thu gọn chi tiết" : "Xem chi tiết"}
+              title={mo ? "Thu gọn" : "Xem chi tiết"}
+              className="inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-fg"
+            >
+              <ChevronDown className={cn("size-4 transition-transform", mo && "rotate-180")} />
+            </button>
+          )}
         </div>
       </div>
+      {mo && e.detail && <p className="mt-1 pl-5 text-[12px] leading-5 text-muted">{e.detail}</p>}
     </li>
   );
 }
@@ -131,7 +173,6 @@ function CanChuY() {
             Cần chú ý
           </span>
         }
-        sub="Việc dây chuyền không tự gỡ được: cần bạn quyết định hoặc bấm làm lại"
         actions={canLam ? <Badge tone="warn">{canLam}</Badge> : ds.length ? <Badge tone="run">Dây chuyền tự làm tiếp</Badge> : <Badge tone="ok">Không có</Badge>}
       />
       {q.isPending ? (
@@ -157,7 +198,6 @@ function DayChuyenGon() {
       <CardHeader
         icon={<Workflow className="size-4" />}
         title="Quy trình lớn"
-        sub="Mỗi hàng: tình trạng ba khâu Lấy video · Xử lý · Đăng"
         actions={
           <Link to="/day-chuyen" className="text-[12.5px] font-medium text-accent hover:underline">
             Mở bảng
@@ -170,17 +210,12 @@ function DayChuyenGon() {
         <ul className="divide-y divide-line">
           {ds.map((q) => (
             <li key={q.id}>
-              <Link to={`/day-chuyen?qt=${q.id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Dot tone={q.dang_chay ? "run" : toneKhau(q.trang_thai)} pulse={q.dang_chay} />
-                    <span className="truncate text-[13px] font-medium">{q.ten}</span>
-                  </div>
-                  <p className="truncate pl-4 text-[11.5px] text-subtle" title={q.ly_do}>
-                    {q.ly_do}
-                  </p>
+              <Link to={`/day-chuyen?qt=${q.id}`} title={q.ly_do} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Dot tone={q.dang_chay ? "run" : toneKhau(q.trang_thai)} pulse={q.dang_chay} />
+                  <span className="truncate text-[13px] font-medium">{q.ten}</span>
                 </div>
-                <div className="flex items-center gap-1" aria-label="Ba khâu">
+                <div className="flex items-center gap-1" aria-label="Ba khâu: Lấy video · Xử lý · Đăng">
                   {q.khau.map((k) => (
                     <span
                       key={k.ma}
@@ -214,7 +249,7 @@ function DangChay() {
   const ganDay = (hd.data?.runs ?? []).filter((r) => r.status !== "running" && r.status !== "queued").slice(0, 4);
   return (
     <Card>
-      <CardHeader icon={<Activity className="size-4" />} title="Đang chạy" sub="Việc nền của cả ba tầng" actions={<Badge tone={tong ? "run" : "idle"} dot pulse={!!tong}>{tong ? `${tong} việc` : "Rảnh"}</Badge>} />
+      <CardHeader icon={<Activity className="size-4" />} title="Đang chạy" actions={<Badge tone={tong ? "run" : "idle"} dot pulse={!!tong}>{tong ? `${tong} việc` : "Rảnh"}</Badge>} />
       <div className="divide-y divide-line">
         {hd.isPending && <SkeletonRows n={2} />}
         {runs.map((r) => {
@@ -293,19 +328,38 @@ function DangChay() {
   );
 }
 
+/** Dòng cuối khối AI / Hệ thống: tóm tắt các mục đang ổn (đã ẩn) và nút xem tất cả. */
+function DongTomTatOn({ chu, mo, onMo, coAn }: { chu: string; mo: boolean; onMo: () => void; coAn: boolean }) {
+  return (
+    <div className="flex items-center gap-2 px-4 py-2 text-[12px] text-muted">
+      <CheckCircle2 className="size-3.5 text-ok" />
+      <span className="min-w-0 flex-1 truncate">{chu}</span>
+      {coAn && <NutMo mo={mo} onClick={onMo} nhan="Xem tất cả" />}
+    </div>
+  );
+}
+
 function SucKhoeAi() {
   const qt = useQuanTri();
-  const ds = qt.data?.ai ?? [];
+  const [mo, doiMo] = useMo("ai");
+  const tatCa = qt.data?.ai ?? [];
+  const vanDe = tatCa.filter((a) => a.trang_thai !== "san_sang" && a.trang_thai !== "tat");
+  const ds = mo ? tatCa : vanDe;
+  const san = tatCa.filter((a) => a.trang_thai === "san_sang").length;
+  const tat = tatCa.filter((a) => a.trang_thai === "tat").length;
   return (
     <Card>
       <CardHeader
         icon={<Bot className="size-4" />}
         title="AI"
-        sub="Đăng nhập, lần gọi gần nhất, đang nghỉ vì hết lượt"
         actions={
-          <Link to="/he-thong" className="text-[12.5px] font-medium text-accent hover:underline">
-            Chi tiết
-          </Link>
+          vanDe.length ? (
+            <Badge tone={vanDe.some((a) => a.trang_thai === "loi") ? "err" : "warn"}>{vanDe.length} cần xem</Badge>
+          ) : (
+            <Link to="/he-thong" className="text-[12.5px] font-medium text-accent hover:underline">
+              Chi tiết
+            </Link>
+          )
         }
       />
       {qt.isPending ? (
@@ -321,6 +375,9 @@ function SucKhoeAi() {
               </span>
             </li>
           ))}
+          <li>
+            <DongTomTatOn chu={`${san} AI sẵn sàng${tat ? ` · ${tat} đang tắt` : ""}`} mo={mo} onMo={doiMo} coAn={tatCa.length > vanDe.length} />
+          </li>
         </ul>
       )}
     </Card>
@@ -329,10 +386,17 @@ function SucKhoeAi() {
 
 function HeThongGon() {
   const qt = useQuanTri();
-  const ds = qt.data?.he_thong ?? [];
+  const [mo, doiMo] = useMo("he-thong");
+  const tatCa = qt.data?.he_thong ?? [];
+  const vanDe = tatCa.filter((h) => h.trang_thai === "loi" || h.trang_thai === "canh_bao");
+  const ds = mo ? tatCa : vanDe;
   return (
     <Card>
-      <CardHeader icon={<ServerCog className="size-4" />} title="Hệ thống" sub="Trình duyệt, ổ đĩa, cơ sở dữ liệu, cookie, đăng nhập nơi đăng" />
+      <CardHeader
+        icon={<ServerCog className="size-4" />}
+        title="Hệ thống"
+        actions={vanDe.length ? <Badge tone={vanDe.some((h) => h.trang_thai === "loi") ? "err" : "warn"}>{vanDe.length} cần xem</Badge> : null}
+      />
       {qt.isPending ? (
         <SkeletonRows n={4} />
       ) : (
@@ -348,6 +412,14 @@ function HeThongGon() {
               </div>
             </li>
           ))}
+          <li>
+            <DongTomTatOn
+              chu={vanDe.length ? `${tatCa.length - vanDe.length} mục khác ổn` : `Mọi mục ổn (${tatCa.length}): trình duyệt, ổ đĩa, dữ liệu, cookie, đăng nhập`}
+              mo={mo}
+              onMo={doiMo}
+              coAn={tatCa.length > vanDe.length}
+            />
+          </li>
         </ul>
       )}
     </Card>
@@ -358,14 +430,19 @@ function HieuQuaCongDoan({ soNgay }: { soNgay: number }) {
   const qt = useQuanTri(soNgay);
   const ds: CongDoan[] = qt.data?.cong_doan.cong_doan.filter((c) => c.lan > 0) ?? [];
   const max = Math.max(1, ...ds.map((c) => c.ty_trong));
+  const [mo, doiMo] = useMo("cong-doan");
+  const cham = ds.find((c) => c.cham_nhat);
+  const hayLoi = ds.find((c) => c.hay_loi_nhat);
   return (
     <Card>
       <CardHeader
         icon={<Gauge className="size-4" />}
         title="Hiệu quả từng công đoạn"
-        sub={`Thời gian máy làm việc thật và tỉ lệ lỗi, ${soNgay} ngày qua. Thanh = tỉ trọng trong tổng thời gian xử lý.`}
+        sub={[cham ? `Chậm nhất: ${cham.ten} (${phanTram(cham.ty_trong)} thời gian)` : "", hayLoi ? `hay lỗi nhất: ${hayLoi.ten}` : ""].filter(Boolean).join(" · ") || undefined}
+        actions={ds.length ? <NutMo mo={mo} onClick={doiMo} nhan="Xem bảng" /> : null}
+        className={!mo && ds.length ? "border-b-0" : undefined}
       />
-      {qt.isPending ? (
+      {!mo && ds.length ? null : qt.isPending ? (
         <SkeletonRows n={6} />
       ) : !ds.length ? (
         <Empty title="Chưa có công đoạn nào chạy trong khoảng này" />
@@ -427,22 +504,23 @@ function LuotXemQuyTrinh() {
   const loiNt = Object.entries(d?.lan_cuoi?.nen_tang_loi ?? {});
   const loiBai = d?.loi_ds ?? [];
   const cotFb = d?.lan_cuoi?.cot_dung?.facebook;
+  const [mo, doiMo] = useMo("luot-xem");
+  const soHanChe = d?.han_che?.tom_tat?.han_che?.length ?? 0;
+  const nhacThu = [soHanChe ? `${soHanChe} bài YouTube có vấn đề` : "", loiNt.length ? `không đo được ${loiNt.map(([nt]) => TEN_NT[nt] ?? nt).join(", ")}` : ""].filter(Boolean).join(" · ");
   return (
     <Card>
       <CardHeader
         icon={<Eye className="size-4" />}
         title="Lượt xem theo quy trình"
-        sub={
-          d
-            ? `${so(d.so_bai)} bài đăng trong ${d.giu_ngay} ngày, đo mỗi ngày ${d.gio} (chỉ đọc)` +
-              (d.lan_cuoi ? ` · lần đo ${gio(d.lan_cuoi.luc)}` : ` · lần đo đầu ${gio(d.ke_tiep)}`)
-            : undefined
-        }
+        sub={d ? (d.lan_cuoi ? `${so(d.so_bai)} bài · đo lúc ${gio(d.lan_cuoi.luc)}` : `lần đo đầu ${gio(d.ke_tiep)}`) : undefined}
         actions={
           d ? (
-            <Button size="xs" variant="subtle" loading={d.dang_chay} onClick={() => tt.capNhatLuotXem()} title="Đo ngay: mở YouTube, TikTok Studio, Business Suite để ĐỌC số lượt xem, không bấm gì">
-              {d.dang_chay ? "Đang đo..." : "Cập nhật"}
-            </Button>
+            <>
+              <NutMo mo={mo} onClick={doiMo} />
+              <Button size="xs" variant="subtle" loading={d.dang_chay} onClick={() => tt.capNhatLuotXem()} title="Đo ngay: mở YouTube, TikTok Studio, Business Suite để ĐỌC số lượt xem, không bấm gì">
+                {d.dang_chay ? "Đang đo..." : "Cập nhật"}
+              </Button>
+            </>
           ) : null
         }
       />
@@ -459,7 +537,7 @@ function LuotXemQuyTrinh() {
           <table className="w-full text-[12.5px]">
             <thead>
               <tr className="border-b border-line text-left">
-                {["Quy trình", "Bài", "Lượt xem", "+24 giờ", "TB / bài", "Theo nền tảng", "Bài nhiều lượt xem nhất"].map((h, i) => (
+                {["Quy trình", "Bài", "Lượt xem", "+24 giờ", ...(mo ? ["TB / bài", "Theo nền tảng", "Bài nhiều lượt xem nhất"] : [])].map((h, i) => (
                   <th key={h} className={cn("nhan-nho px-3 py-2 font-semibold whitespace-nowrap first:pl-4 last:pr-4", i > 0 && i < 5 && "text-right")}>
                     {h}
                   </th>
@@ -474,29 +552,39 @@ function LuotXemQuyTrinh() {
                   </td>
                   <td className="so px-3 py-2.5 text-right text-muted">{so(g.so_bai)}</td>
                   <td className="so px-3 py-2.5 text-right font-semibold">{so(g.xem)}</td>
-                  <td className={cn("so px-3 py-2.5 text-right", g.tang_24h ? "text-ok" : "text-subtle")}>{g.tang_24h ? `+${so(g.tang_24h)}` : "0"}</td>
-                  <td className="so px-3 py-2.5 text-right text-muted">{so(g.tb)}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-muted">
-                    {Object.entries(g.nen_tang)
-                      .map(([nt, n]) => `${TEN_NT[nt] ?? nt} ${so(n)}`)
-                      .join(" · ")}
-                  </td>
-                  <td className="max-w-[260px] truncate px-3 py-2.5 pr-4" title={g.top[0]?.title}>
-                    {g.top[0] ? (
-                      <>
-                        <span className="so text-muted">{so(g.top[0].xem)}</span> {g.top[0].title}
-                      </>
-                    ) : (
-                      "–"
-                    )}
-                  </td>
+                  <td className={cn("so px-3 py-2.5 text-right", g.tang_24h ? "text-ok" : "text-subtle", !mo && "pr-4")}>{g.tang_24h ? `+${so(g.tang_24h)}` : "0"}</td>
+                  {mo && (
+                    <>
+                      <td className="so px-3 py-2.5 text-right text-muted">{so(g.tb)}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap text-muted">
+                        {Object.entries(g.nen_tang)
+                          .map(([nt, n]) => `${TEN_NT[nt] ?? nt} ${so(n)}`)
+                          .join(" · ")}
+                      </td>
+                      <td className="max-w-[260px] truncate px-3 py-2.5 pr-4" title={g.top[0]?.title}>
+                        {g.top[0] ? (
+                          <>
+                            <span className="so text-muted">{so(g.top[0].xem)}</span> {g.top[0].title}
+                          </>
+                        ) : (
+                          "–"
+                        )}
+                      </td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      {(loiNt.length > 0 || loiBai.length > 0 || (cotFb && cotFb !== "Lượt xem")) && (
+      {!mo && nhacThu && (
+        <button type="button" onClick={doiMo} className="flex w-full items-center gap-2 border-t border-line px-4 py-2 text-left text-[12px] text-warn hover:bg-surface-2/60">
+          <TriangleAlert className="size-3.5" />
+          {nhacThu} · bấm để xem
+        </button>
+      )}
+      {mo && (loiNt.length > 0 || loiBai.length > 0 || (cotFb && cotFb !== "Lượt xem")) && (
         <div className="space-y-0.5 border-t border-line px-4 py-2 text-[11.5px]">
           {loiNt.map(([nt, loi]) => (
             <div key={nt} className="truncate text-warn" title={loi}>
@@ -512,7 +600,7 @@ function LuotXemQuyTrinh() {
           {cotFb && cotFb !== "Lượt xem" && <div className="text-muted">Facebook không có cột lượt xem: số Facebook là «{cotFb}».</div>}
         </div>
       )}
-      {d?.han_che && <HanCheYoutubeDong hc={d.han_che} />}
+      {mo && d?.han_che && <HanCheYoutubeDong hc={d.han_che} />}
     </Card>
   );
 }
@@ -644,7 +732,9 @@ function HieuSuatYoutubeKhoi({ hs }: { hs: HieuSuatYoutube }) {
 function BanTinSang() {
   const bt = useBanTin();
   const tt = useThaoTac();
+  const [mo, doiMo] = useMo("ban-tin");
   const g = bt.data?.gan_nhat;
+  const coChiTiet = !!g && (g.xu_ly.length > 0 || g.loi_ds.length > 0 || (g.dang?.length ?? 0) > 0);
   const o = (nhan: string, gia: ReactNode, tone?: string) => (
     <div className="rounded-md border border-line bg-surface-2 px-2.5 py-1.5">
       <div className="text-[11px] text-muted">{nhan}</div>
@@ -656,7 +746,7 @@ function BanTinSang() {
       <CardHeader
         icon={<Sunrise className="size-4" />}
         title="Bản tin sáng"
-        sub={bt.data ? (bt.data.bat ? `Tự tạo lúc ${bt.data.gio} mỗi ngày${bt.data.ke_tiep ? ` · lần tới ${gio(bt.data.ke_tiep)}` : ""}` : "Đang tắt: bật ở trang AI & hệ thống") : undefined}
+        sub={bt.data ? (bt.data.bat ? (g ? `Từ ${gio(g.tu)} đến ${gio(g.den)}` : `Lần tới ${gio(bt.data.ke_tiep)}`) : "Đang tắt: bật ở trang AI & hệ thống") : undefined}
         actions={
           bt.data ? (
             <Button size="xs" variant="subtle" onClick={() => tt.taoBanTinNgay()} title="Tạo bản tin từ bản tin trước tới giờ; bản tin sáng hôm sau sẽ tính từ lúc này">
@@ -673,10 +763,7 @@ function BanTinSang() {
         <Empty title="Chưa có bản tin nào">Bản tin đầu tiên được tạo lúc {bt.data?.gio} sáng mai, hoặc bấm Tạo ngay.</Empty>
       ) : (
         <div className="space-y-3 px-4 py-3 text-[12.5px]">
-          <div className="text-[11.5px] text-muted">
-            Từ {gio(g.tu)} đến {gio(g.den)}
-            {g.thong_bao && !g.thong_bao.ok && g.thong_bao.loi !== "tắt" ? ` · thông báo Windows không hiện được: ${g.thong_bao.loi}` : ""}
-          </div>
+          {g.thong_bao && !g.thong_bao.ok && g.thong_bao.loi !== "tắt" && <div className="text-[11.5px] text-warn">Thông báo Windows không hiện được: {g.thong_bao.loi}</div>}
           <div className="grid grid-cols-2 gap-2">
             {o("Xử lý xong", <>{g.xong}{g.loi ? <span className="text-[12px] font-medium text-err"> · {g.loi} lỗi</span> : null}</>)}
             {o("Bài mới lên", g.dang ? g.dang.length : "–")}
@@ -692,7 +779,12 @@ function BanTinSang() {
               </span>
             </div>
           )}
-          {g.xu_ly.length > 0 && (
+          {coChiTiet && (
+            <div className="flex justify-end">
+              <NutMo mo={mo} onClick={doiMo} />
+            </div>
+          )}
+          {mo && g.xu_ly.length > 0 && (
             <ul className="space-y-1">
               {g.xu_ly.map((x) => (
                 <li key={x.ten} className="flex items-center gap-2">
@@ -706,7 +798,7 @@ function BanTinSang() {
               ))}
             </ul>
           )}
-          {g.loi_ds.length > 0 && (
+          {mo && g.loi_ds.length > 0 && (
             <div className="space-y-1 border-t border-line pt-2">
               {g.loi_ds.map((x) => (
                 <Link key={x.id} to={`/ket-qua?id=${encodeURIComponent(x.id)}`} className="block hover:underline">
@@ -716,7 +808,7 @@ function BanTinSang() {
               ))}
             </div>
           )}
-          {g.dang && g.dang.length > 0 && (
+          {mo && g.dang && g.dang.length > 0 && (
             <div className="space-y-0.5 border-t border-line pt-2 text-[12px]">
               {g.dang.slice(0, 5).map((x) => (
                 <div key={`${x.id}-${x.nen_tang}`} className="truncate" title={x.title}>
@@ -726,7 +818,7 @@ function BanTinSang() {
               {g.dang.length > 5 && <div className="text-muted">và {g.dang.length - 5} bài khác</div>}
             </div>
           )}
-          {g.dang === null && <p className="text-[11.5px] text-muted">Số bài mới lên có từ bản tin thứ hai (bản tin đầu chụp lại các bài đã đăng để so).</p>}
+          {mo && g.dang === null && <p className="text-[11.5px] text-muted">Số bài mới lên có từ bản tin thứ hai (bản tin đầu chụp lại các bài đã đăng để so).</p>}
         </div>
       )}
     </Card>
@@ -741,7 +833,6 @@ export function TongQuan() {
     <>
       <PageHeader
         title="Trung tâm điều hành"
-        sub="Toàn cảnh dây chuyền reup tự động: video vào, video ra, chỗ nào đang nghẽn và việc gì cần bạn quyết."
         actions={
           <>
             {qt.data && <span className="text-[12px] text-subtle">Cập nhật {gio(qt.data.luc)}</span>}
@@ -757,7 +848,7 @@ export function TongQuan() {
         }
       />
       <div className="space-y-5">
-        <VongKhepKin />
+        <VongKhepKin nhe />
         <SanLuong soNgay={n} />
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,1fr)]">
           <div className="min-w-0 space-y-5">

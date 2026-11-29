@@ -250,3 +250,9 @@ Người dùng: "Bình luận link youtube tách ra thành chức năng riêng",
 ## Hộp việc đăng: nơi đăng gom theo nền tảng, có ảnh đại diện (29/11/2026)
 
 Người dùng (ở `/lich?tang=studio`, hộp sửa việc đăng): "sort theo nền tảng và hiển thị thêm avatar hình như đã có lưu". Ô "Nơi đăng" của `HopThoaiViec` gom theo nền tảng (YouTube → Facebook → TikTok → nền tảng lạ, `THU_TU_NEN_TANG`), mỗi nhóm có tiêu đề, trong nhóm xếp theo tên (`localeCompare` "vi"); mỗi nơi có ảnh đại diện server đã chụp (`GET /api/dang/anh/{id}`, `?v=anh_luc` để đổi ảnh là thấy ngay), lỗi / chưa có ảnh thì chữ cái đầu. Component dùng chung `features/AnhNoiDang.tsx` (trang Đăng & nơi đăng dùng lại, thay `AnhNoi` riêng của nó).
+
+## Trung tâm điều hành: nhìn lướt trước, chi tiết khi cần (29/11/2026)
+
+Người dùng: "trung tâm điều hành nhiều chữ quá đọc bị lú". Trang dài 2780 px → 1356 px mà không bỏ thông tin: bỏ dòng mô tả dưới tiêu đề trang và các khối; `VongKhepKin nhe` (bỏ đoạn giải thích, dòng phụ của trạm thành chú thích khi rê chuột, chú thích vòng về); ô số chỉ tên + số (giải nghĩa ở `title`); "Cần chú ý" mỗi mục một dòng + nút xử lý + "▾" mở đoạn giải thích; "Quy trình lớn" tên + 3 vạch (lý do ở `title`); "Lượt xem" 4 cột, cột phụ + cảnh báo + khối YouTube Studio / Analytics sau "Chi tiết", thu gọn vẫn có một dòng nhắc vấn đề; Bản tin sáng 4 ô số + lượt xem, danh sách sau "Chi tiết"; AI / Hệ thống chỉ hiện mục có vấn đề, mục ổn gộp một dòng "Xem tất cả"; Hiệu quả công đoạn thu gọn, tiêu đề phụ chỉ "Chậm nhất / hay lỗi nhất".
+
+- **How to apply:** thêm khối mới vào trang này thì giữ đúng kiểu: mặc định chỉ số / trạng thái / tiêu đề một dòng, chi tiết sau `useMo(khoa)` + `NutMo` (nhớ ở localStorage `autoreup-web-tq-mo-<khoá>`) hoặc `title`; việc cần người làm thì luôn hiện (dòng nhắc, huy hiệu "N cần xem"), không giấu sau nút.
