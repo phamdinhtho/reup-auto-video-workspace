@@ -1,6 +1,6 @@
 // Kết quả video: mỗi video gốc một dòng (ảnh bìa, bước đang kẹt và vì sao, tiến độ), gom theo nhóm; bên phải là dòng thời gian từng bước, lỗi,
 // thành phẩm vào được hàng chờ Studio. Chưa chọn video thì bên phải là bảng tổng quan theo quy trình và bước hay kẹt nhất.
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { AlertTriangle, CheckCircle2, ChevronDown, Eye, Film, ListChecks, PackageCheck, RotateCcw, Search, ShieldCheck, X } from "lucide-react";
 import { useKetQua, useKetQuaChiTiet } from "@/api/queries";
@@ -39,6 +39,14 @@ const CAN_XEM: NhomHien[] = ["loi", "tam_dung", "thieu", "chua_co_tp"];
 /** nhãn cột của bảng theo quy trình (khung phải hẹp, 7 cột) */
 const NHAN_NGAN: Record<NhomHien, string> = { dang_xu_ly: "Đang xử lý", tam_dung: "Tạm dừng", loi: "Lỗi", thieu: "Thiếu bước", chua_co_tp: "Chưa có TP", san_sang: "Sẵn sàng", da_dang: "Đã đăng" };
 const MOI_LAN = 120;
+
+/** Tên các quy trình đã xoá (29/11/2026, người dùng: "sort theo các quy trình chưa xoá hiện tại, còn các quy trình xoá rồi thì làm tối màu đi"): server ghi
+ * `quy_trinh_hien_co` = false khi tên trên video không còn là quy trình nào. Server cũ chưa có trường thì coi như còn (không làm mờ nhầm). */
+function tenDaXoa(ds: KetQuaDong[]): Set<string> {
+  const s = new Set<string>();
+  for (const x of ds) if (x.quy_trinh && x.quy_trinh_hien_co === false) s.add(x.quy_trinh);
+  return s;
+}
 
 const anhBia = (ma: string) => `/api/library/${encodeURIComponent(ma)}/thumb`;
 
@@ -344,6 +352,7 @@ function demBuocKet(ds: KetQuaDong[]) {
 
 /** Chưa chọn video: bảng quy trình × nhóm (bấm ô để lọc), bước hay kẹt nhất, và các video cần xem trước (bấm để mở). */
 function TongQuanKhiChuaChon({ ds, onLoc, onMo }: { ds: KetQuaDong[]; onLoc: (nhom: Loc, qt: string | null, buoc?: string) => void; onMo: (ma: string) => void }) {
+  const daXoa = useMemo(() => tenDaXoa(ds), [ds]);
   const bang = useMemo(() => {
     const m = new Map<string, Record<NhomHien, number> & { tong: number }>();
     for (const v of ds) {
@@ -353,8 +362,12 @@ function TongQuanKhiChuaChon({ ds, onLoc, onMo }: { ds: KetQuaDong[]; onLoc: (nh
       r.tong += 1;
       m.set(k, r);
     }
-    return [...m.entries()].sort((a, b) => CAN_XEM.reduce((s, k) => s + b[1][k], 0) - CAN_XEM.reduce((s, k) => s + a[1][k], 0) || b[1].tong - a[1].tong);
-  }, [ds]);
+    // quy trình đang có trước, rồi quy trình đã xoá, "Chưa rõ quy trình" cuối; trong mỗi phần: nhiều video cần xem trước, rồi nhiều video trước
+    const phan = (k: string) => (!k ? 2 : daXoa.has(k) ? 1 : 0);
+    return [...m.entries()].sort(
+      (a, b) => phan(a[0]) - phan(b[0]) || CAN_XEM.reduce((s, k) => s + b[1][k], 0) - CAN_XEM.reduce((s, k) => s + a[1][k], 0) || b[1].tong - a[1].tong,
+    );
+  }, [ds, daXoa]);
   const tong = Object.fromEntries(THU_TU.map((k) => [k, ds.filter((x) => nhomCua(x) === k).length])) as Record<NhomHien, number>;
   // Chỉ hiện cột có video (cột toàn 0 không nói gì mà chiếm chỗ của tên quy trình khi khung hẹp)
   const cot = THU_TU.filter((k) => tong[k] > 0);
@@ -389,26 +402,42 @@ function TongQuanKhiChuaChon({ ds, onLoc, onMo }: { ds: KetQuaDong[]; onLoc: (nh
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {bang.map(([qt, r]) => (
-                <tr key={qt || "_"} className="hover:bg-surface-2/50">
-                  <td className="truncate px-3 py-1.5 text-fg" title={qt || undefined}>
-                    <button type="button" className="max-w-full truncate text-left hover:text-accent-fg" onClick={() => onLoc("tat_ca", qt || null)}>
-                      {qt || <span className="text-subtle">Chưa rõ quy trình</span>}
-                    </button>
-                  </td>
-                  {cot.map((k) => (
-                    <td key={k} className="px-1 py-1.5 text-right">
-                      {r[k] ? (
-                        <button type="button" onClick={() => onLoc(k, qt || null)} className={cn("so rounded px-1.5 py-0.5 font-medium hover:bg-surface-3", k === "da_dang" ? "text-muted" : TONE_TEXT[NHOM[k].tone])}>
-                          {so(r[k])}
+              {bang.map(([qt, r], i) => {
+                const xoa = daXoa.has(qt);
+                return (
+                  <Fragment key={qt || "_"}>
+                    {xoa && (i === 0 || !daXoa.has(bang[i - 1][0])) && (
+                      <tr>
+                        <td colSpan={cot.length + 1} className="px-3 pt-2.5 pb-1 text-[11.5px] font-medium text-subtle">
+                          Quy trình đã xoá
+                        </td>
+                      </tr>
+                    )}
+                    <tr className="hover:bg-surface-2/50">
+                      <td className={cn("truncate px-3 py-1.5", xoa ? "text-subtle" : "text-fg")} title={qt ? (xoa ? `${qt} (đã xoá)` : qt) : undefined}>
+                        <button type="button" className="max-w-full truncate text-left hover:text-accent-fg" onClick={() => onLoc("tat_ca", qt || null)}>
+                          {qt || <span className="text-subtle">Chưa rõ quy trình</span>}
                         </button>
-                      ) : (
-                        <span aria-hidden="true" className="text-subtle/60">·</span>
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
+                      </td>
+                      {cot.map((k) => (
+                        <td key={k} className="px-1 py-1.5 text-right">
+                          {r[k] ? (
+                            <button
+                              type="button"
+                              onClick={() => onLoc(k, qt || null)}
+                              className={cn("so rounded px-1.5 py-0.5 hover:bg-surface-3", xoa || !qt ? "text-subtle" : k === "da_dang" ? "font-medium text-muted" : cn("font-medium", TONE_TEXT[NHOM[k].tone]))}
+                            >
+                              {so(r[k])}
+                            </button>
+                          ) : (
+                            <span aria-hidden="true" className="text-subtle/60">·</span>
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                  </Fragment>
+                );
+              })}
             </tbody>
             <tfoot>
               <tr className="border-t border-line-strong bg-surface-2/40">
@@ -503,7 +532,11 @@ export function KetQua() {
   const [moDaDang, setMoDaDang] = useState(false);
   const ct = useKetQuaChiTiet(chon);
   const tatCa = useMemo(() => ds.data ?? [], [ds.data]);
-  const cacQt = useMemo(() => [...new Set(tatCa.map((x) => x.quy_trinh).filter(Boolean) as string[])].sort(), [tatCa]);
+  const cacQt = useMemo(() => {
+    const tat = [...new Set(tatCa.map((x) => x.quy_trinh).filter(Boolean) as string[])].sort();
+    const xoa = tenDaXoa(tatCa);
+    return { con: tat.filter((q) => !xoa.has(q)), xoa: tat.filter((q) => xoa.has(q)) };
+  }, [tatCa]);
   const loc_ = useMemo(() => {
     const t = timHoan.trim().toLowerCase();
     return tatCa.filter(
@@ -589,11 +622,20 @@ export function KetQua() {
         />
         <select className="o-nhap-nho max-w-[260px]" value={qt} onChange={(e) => datSp({ qt: e.target.value || null })} aria-label="Lọc theo quy trình">
           <option value="">Mọi quy trình</option>
-          {cacQt.map((q) => (
+          {cacQt.con.map((q) => (
             <option key={q} value={q}>
               {q}
             </option>
           ))}
+          {cacQt.xoa.length > 0 && (
+            <optgroup label="Quy trình đã xoá">
+              {cacQt.xoa.map((q) => (
+                <option key={q} value={q}>
+                  {q}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
         {locBuoc && (
           <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-warn/30 bg-warn/8 pr-1 pl-2.5 text-[12.5px] text-warn">

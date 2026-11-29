@@ -255,6 +255,8 @@ export interface KetQuaDong {
   nen_tang: string;
   kenh: string;
   quy_trinh: string | null;
+  /** tên quy trình còn là một quy trình ĐANG CÓ không (false = đã xoá hoặc tên cũ); null = không rõ quy trình; chưa có trường = server cũ */
+  quy_trinh_hien_co?: boolean | null;
   flow: string | null;
   tong: number;
   xong: number;

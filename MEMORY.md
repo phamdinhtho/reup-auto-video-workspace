@@ -218,3 +218,10 @@ Người dùng (ảnh trang `/kho`, mũi tên chỉ thanh địa chỉ): "đưa 
 - **Ô tìm** giữ chữ đang gõ ở state, chữ đã ổn định (`useDeferredValue`) mới ghi `q`; `q` trên URL đổi từ ngoài (bấm "Kho video" ở thanh bên ra `/kho` trơn) thì ô tìm theo URL. `da_don`: URL có thì theo URL, không có thì theo lựa chọn đã nhớ ở `localStorage` (quyết định 11/11/2026) và ghi `da_don=1` lên URL. Ô chọn nền tảng / kênh luôn có giá trị đang lọc dù danh sách server trả chưa có (đang tải, hay giá trị từ link cũ).
 - **Bẫy:** hai lần `setSearchParams` trong CÙNG một nhịp đều dựng từ `sp` cũ nên lần sau đè lần trước; các effect ghi URL ở đây chỉ chạy khi thật sự khác URL nên lúc mở trang nhiều nhất một effect ghi. Thêm effect ghi URL nữa thì gộp vào một lần `datSp`.
 - **Đã kiểm:** `kiem-giao-dien` với `TRANG='/kho?nen_tang=Bilibili&trang_thai=todo&xep=size&q=...'` (sáng / tối, 0 lỗi) và kịch bản thao tác ở scratchpad (preview CHỈ ĐỌC + Edge ẩn, mọi /api không phải GET bị chặn trong trình duyệt): đổi tab / nền tảng / xếp / gõ tìm / trạng thái đều hiện lên URL, tải lại giữ nguyên, bấm "Kho video" ở thanh bên xoá hết, `?tab=series` mở Danh sách phát.
+
+## Kết quả video: quy trình đang có trước, quy trình đã xoá tối màu (29/11/2026)
+
+Người dùng: "sort theo các quy trình chưa xoá hiện tại, còn các quy trình xoá rồi thì làm tối màu đi". Bảng "Theo quy trình" xếp quy trình đang có trước, rồi phần "Quy trình đã xoá" (chữ và số `text-subtle`), "Chưa rõ quy trình" cuối; ô lọc quy trình để quy trình đã xoá trong `<optgroup>` riêng.
+
+- **Why lấy từ server:** biết quy trình nào còn phải có danh sách quy trình; `/api/workflows` nặng (~1,2 giây, 400 KB, đo 29/11/2026) nên không tải ở trang này. AutoReup trả `quy_trinh_hien_co` trên từng dòng `/api/tang/ket-qua` (so ĐÚNG tên, không đoán theo tên gần giống: tên cũ của quy trình đã đổi tên như "Ăn gì hôm nay" cũng tính là đã xoá).
+- **How to apply:** chỉ `=== false` mới làm mờ (`tenDaXoa` ở `KetQua.tsx`); server cũ chưa có trường thì không mờ gì. Đã kiểm bằng phản hồi giả đánh dấu theo danh sách quy trình thật (preview CHỈ ĐỌC + Edge ẩn) và `kiem-giao-dien TRANG=/ket-qua` (sáng / tối, 0 lỗi).
