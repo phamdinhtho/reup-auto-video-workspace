@@ -2,10 +2,10 @@
 // thêm danh sách QUY TRÌNH (29/11/2026, chuyển từ trang "Cấu hình quy trình" cũ): lịch tự chạy của quy trình chính là việc «Chạy quy trình» của tầng này.
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
-import { CalendarClock, History, Plus } from "lucide-react";
+import { CalendarClock, History, Plus, Settings2 } from "lucide-react";
 import { useLichSu, useTang } from "@/api/queries";
 import { CAC_TANG, type LanChay, type Tang, type ViecLich } from "@/api/types";
-import { ketQuaViec, NHAN_LOAI, NHAN_TANG, STT_TANG } from "@/api/viec";
+import { ketQuaViec, LOAI_HE_THONG, NHAN_LOAI, NHAN_TANG, STT_TANG, xepTheoTen } from "@/api/viec";
 import { cn } from "@/lib/cn";
 import { gio, so, thoiLuong } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, PageHeader, SkeletonRows } from "@/components/ui/core";
@@ -98,6 +98,11 @@ export function ViecLichTrang() {
   const [hop, setHop] = useState<{ viec?: ViecLich | null } | null>(null);
   const t = tangQ.data?.find((x) => x.tang === tang);
   const chon = (x: Tang) => setSp({ tang: x }, { replace: true });
+  // Việc của dây chuyền xếp theo tên (cùng dây chuyền đứng cùng vị trí ở cả ba tầng); việc hệ thống (dọn kho, kiểm đăng nhập AI) tách khối riêng (29/11/2026)
+  const [viecDayChuyen, viecHeThong] = useMemo(() => {
+    const ds = (t?.viec ?? []).map((v) => ({ ...v, tang }));
+    return [xepTheoTen(ds.filter((v) => !LOAI_HE_THONG.has(v.loai))), xepTheoTen(ds.filter((v) => LOAI_HE_THONG.has(v.loai)))];
+  }, [t, tang]);
 
   return (
     <>
@@ -155,30 +160,48 @@ export function ViecLichTrang() {
       {(tang === "luu_tru" || tang === "xu_ly") && <GioiHanKho tang={tang} />}
       {tang === "xu_ly" && <DanhSachQuyTrinh />}
       <div className="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1.6fr)_minmax(360px,1fr)]">
-        <Card>
-          <CardHeader
-            icon={<CalendarClock className="size-4" />}
-            title={`Việc của tầng ${NHAN_TANG[tang]}`}
-            goiY={t ? `Vào: ${t.vao} · Ra: ${t.ra}` : undefined}
-          />
-          {tangQ.isPending ? (
-            <SkeletonRows n={5} />
-          ) : tangQ.isError && !tangQ.data ? (
-            <div className="p-4">
-              <ErrorBox error={tangQ.error} onRetry={() => tangQ.refetch()} />
-            </div>
-          ) : !t?.viec.length ? (
-            <Empty icon={<CalendarClock className="size-8" />} title="Tầng này chưa có việc lịch nào">
-              Các loại việc: {t?.loai_viec.map((l) => NHAN_LOAI[l.loai] ?? l.loai).join(", ")}
-            </Empty>
-          ) : (
-            <div className="divide-y divide-line">
-              {t.viec.map((v) => (
-                <DongViec key={v.id} v={{ ...v, tang }} onSua={(x) => setHop({ viec: x })} />
-              ))}
-            </div>
+        <div className="flex min-w-0 flex-col gap-5">
+          <Card>
+            <CardHeader
+              icon={<CalendarClock className="size-4" />}
+              title={`Việc của tầng ${NHAN_TANG[tang]}`}
+              goiY={t ? `Vào: ${t.vao} · Ra: ${t.ra}. Tên việc: «<dây chuyền> · <chi tiết>», cùng tên dây chuyền ở cả ba tầng.` : undefined}
+            />
+            {tangQ.isPending ? (
+              <SkeletonRows n={5} />
+            ) : tangQ.isError && !tangQ.data ? (
+              <div className="p-4">
+                <ErrorBox error={tangQ.error} onRetry={() => tangQ.refetch()} />
+              </div>
+            ) : !t?.viec.length ? (
+              <Empty icon={<CalendarClock className="size-8" />} title="Tầng này chưa có việc lịch nào">
+                Các loại việc: {t?.loai_viec.map((l) => NHAN_LOAI[l.loai] ?? l.loai).join(", ")}
+              </Empty>
+            ) : !viecDayChuyen.length ? (
+              <Empty title="Chưa có việc nào của dây chuyền" />
+            ) : (
+              <div className="divide-y divide-line">
+                {viecDayChuyen.map((v) => (
+                  <DongViec key={v.id} v={v} onSua={(x) => setHop({ viec: x })} />
+                ))}
+              </div>
+            )}
+          </Card>
+          {viecHeThong.length > 0 && (
+            <Card>
+              <CardHeader
+                icon={<Settings2 className="size-4" />}
+                title="Việc hệ thống"
+                goiY="Việc chung của cả hệ thống, không thuộc dây chuyền nào (dọn kho, kiểm đăng nhập AI web...)."
+              />
+              <div className="divide-y divide-line">
+                {viecHeThong.map((v) => (
+                  <DongViec key={v.id} v={v} heThong onSua={(x) => setHop({ viec: x })} />
+                ))}
+              </div>
+            </Card>
           )}
-        </Card>
+        </div>
         <LichSu tang={tang} viec={t?.viec ?? []} />
       </div>
       <HopThoaiViec open={!!hop} onClose={() => setHop(null)} tang={tang} viec={hop?.viec} />

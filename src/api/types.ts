@@ -148,6 +148,8 @@ export interface Khau {
 export interface QuyTrinhLon {
   id: string;
   ten: string;
+  /** kiểu xử lý của quy trình (server từ 29/11/2026): "dub" | "original"; dùng đặt tên việc «Chạy quy trình» */
+  mode?: string;
   nguon: string[];
   kenh: string[];
   trang_thai: "loi" | "cho" | "tot";

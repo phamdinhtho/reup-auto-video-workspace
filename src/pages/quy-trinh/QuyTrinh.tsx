@@ -9,7 +9,7 @@ import { ChevronDown, Pause, Pencil, Play, Plus, Square, Trash2, Workflow } from
 import { del, enc, post } from "@/lib/api";
 import { useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
-import { keTiep, moTaLich } from "@/api/viec";
+import { keTiep, moTaLich, NHAN_CHE_DO, tenViec } from "@/api/viec";
 import type { ViecLich } from "@/api/types";
 import { gio, ngayGio, rutGon, thoiLuong } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -529,7 +529,7 @@ export function DanhSachQuyTrinh() {
   const viecXuLy = (tangQ.data?.find((t) => t.tang === "xu_ly")?.viec ?? []).map((v) => ({ ...v, tang: "xu_ly" as const }));
   const viecCua = (w: Qt) => viecXuLy.filter((v) => v.loai === "chay_quy_trinh" && v.tham_so?.workflow_id === w.id);
   const datLich = (w: Qt, v: ViecLich | null) =>
-    setHopLich(v ? { viec: v } : { mau: { loai: "chay_quy_trinh", ten: `Xử lý: ${w.name}`, bat: true, tham_so: { workflow_id: w.id, giu_thanh_pham: 0 } } });
+    setHopLich(v ? { viec: v } : { mau: { loai: "chay_quy_trinh", ten: tenViec(w.name, NHAN_CHE_DO[w.options.mode] ?? ""), bat: true, tham_so: { workflow_id: w.id, giu_thanh_pham: 0 } } });
   const moHang = (w: Qt) => mo === w.id || mo === w.name;
   return (
     <Card className="mb-5">

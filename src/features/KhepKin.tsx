@@ -13,7 +13,7 @@ import { enc, post, put } from "@/lib/api";
 import { LichChay, loiLich, type GiaTriLich } from "@/features/LichChay";
 import { slugify } from "@/lib/format";
 import { useConfirm, useToast } from "@/components/ui/feedback";
-import { KHUNG_GOI_Y, moTaLich } from "@/api/viec";
+import { HE_THONG, KHUNG_GOI_Y, moTaLich, NHAN_CHE_DO, tenViec } from "@/api/viec";
 import { laLichQuyTrinh, type QuyTrinhLon, type Tang, type ViecLich } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { Badge, Button, SkeletonRows, Switch, Xoay } from "@/components/ui/core";
@@ -83,7 +83,7 @@ function dungDeXuat(q: QuyTrinhLon, viecLuuTru: ViecLich[]): DeXuat[] {
         tang: "xu_ly",
         nhan: `Tạo việc chạy quy trình «${q.ten}»`,
         giaiThich: "Xử lý video chưa xử lý trong khung ban đêm; còn ít hơn 2 thành phẩm chờ đăng thì xử lý luôn cả ngoài khung.",
-        body: { loai: "chay_quy_trinh", ten: `Xử lý: ${q.ten}`.slice(0, 80), tham_so: { workflow_id: q.id, giu_thanh_pham: 2 }, che_do: "khoang", moi_gio: 2, luc: "08:00" },
+        body: { loai: "chay_quy_trinh", ten: tenViec(q.ten, NHAN_CHE_DO[q.mode ?? ""] ?? ""), tham_so: { workflow_id: q.id, giu_thanh_pham: 2 }, che_do: "khoang", moi_gio: 2, luc: "08:00" },
         macDinhBat: true,
       });
   }
@@ -137,7 +137,7 @@ function dungDeXuat(q: QuyTrinhLon, viecLuuTru: ViecLich[]): DeXuat[] {
         nhan: "Tạo việc dọn video Hoàn thành sau 1 ngày",
         giaiThich:
           "Xoá file của video Hoàn thành từ 1 ngày trước, GIỮ link để không tải lại. Trước khi dọn luôn mở YouTube / TikTok / Facebook xem bài đã lên đủ chưa; chưa đủ thì giữ lại và cảnh báo.",
-        body: { loai: "don_hoan_thanh", ten: "Dọn video Hoàn thành sau 1 ngày", tham_so: { so_ngay: 1 }, che_do: "hang_ngay", moi_gio: 24, luc: "03:00" },
+        body: { loai: "don_hoan_thanh", ten: tenViec(HE_THONG, "Dọn video Hoàn thành sau 1 ngày"), tham_so: { so_ngay: 1 }, che_do: "hang_ngay", moi_gio: 24, luc: "03:00" },
         macDinhBat: true,
       });
   }

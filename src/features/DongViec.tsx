@@ -5,7 +5,7 @@ import { Link, useSearchParams } from "react-router";
 import { ListOrdered, ListX, Pencil, Play, Trash2 } from "lucide-react";
 import { laLichQuyTrinh, type ViecBatKy, type ViecLich } from "@/api/types";
 import { useThaoTac } from "@/api/thao-tac";
-import { NHAN_LOAI, NHAN_TANG, keTiep, ketQuaViec, LOAI_CONG_KHAI, moTaLich } from "@/api/viec";
+import { boTienToHeThong, NHAN_LOAI, NHAN_TANG, keTiep, ketQuaViec, LOAI_CONG_KHAI, moTaLich } from "@/api/viec";
 import { cn } from "@/lib/cn";
 import { gio } from "@/lib/format";
 import { Badge, Button, Dot, IconButton, Switch, Tag, Xoay } from "@/components/ui/core";
@@ -34,7 +34,8 @@ export function KetQuaO({ v }: { v: ViecBatKy }) {
   );
 }
 
-export function DongViec({ v, onSua, hienTang, gon }: { v: ViecBatKy; onSua?: (v: ViecLich) => void; hienTang?: boolean; gon?: boolean }) {
+/** `heThong`: dòng nằm trong khối "Việc hệ thống" của trang Việc lịch, bỏ tiền tố "Hệ thống · " vì tiêu đề khối đã nói (tooltip giữ tên đủ). */
+export function DongViec({ v, onSua, hienTang, gon, heThong }: { v: ViecBatKy; onSua?: (v: ViecLich) => void; hienTang?: boolean; gon?: boolean; heThong?: boolean }) {
   const tt = useThaoTac();
   const [thamSo] = useSearchParams();
   const [moHang, setMoHang] = useState(() => thamSo.get("hang") === v.id);
@@ -66,7 +67,8 @@ export function DongViec({ v, onSua, hienTang, gon }: { v: ViecBatKy; onSua?: (v
   const coHang = v.loai === "dang_thanh_pham";
   // Tên tự đặt kiểu "Đăng thành phẩm: Cậu Vàng Review" lặp lại nhãn loại việc đã có ở dòng phụ, mà cột tên hẹp thì cắt mất đúng phần phân biệt: bỏ tiền tố trùng
   const nhanLoai = NHAN_LOAI[v.loai];
-  const tenHien = !gon && nhanLoai && v.ten.startsWith(`${nhanLoai}:`) && v.ten.length > nhanLoai.length + 1 ? v.ten.slice(nhanLoai.length + 1).trim() : v.ten;
+  const tenGoc = heThong ? boTienToHeThong(v.ten) : v.ten;
+  const tenHien = !gon && nhanLoai && tenGoc.startsWith(`${nhanLoai}:`) && tenGoc.length > nhanLoai.length + 1 ? tenGoc.slice(nhanLoai.length + 1).trim() : tenGoc;
   const dong = (
     <div className={cn("grid grid-cols-[44px_minmax(0,1.4fr)_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5", !v.bat && "opacity-80")}>
       <div className="flex justify-center">

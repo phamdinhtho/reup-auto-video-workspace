@@ -21,6 +21,46 @@ export const NHAN_LOAI: Record<string, string> = {
 /** Loại việc ĐĂNG CÔNG KHAI: bật / chạy phải hỏi xác nhận kiểu nguy hiểm. */
 export const LOAI_CONG_KHAI = new Set(["dang_thanh_pham"]);
 
+// ---------------------------------------------------------------- quy ước tên việc (29/11/2026)
+// Giống `autoreup/backend/tang/services/ten_viec.py`: việc của một dây chuyền "<tên quy trình> · <chi tiết>" (cùng tên quy trình ở cả ba tầng; chi tiết:
+// kênh nguồn / kiểu xử lý / nơi đăng), việc chung "Hệ thống · <việc>". Server đổi tên quy trình thì đổi theo các tên có tiền tố "<tên cũ> · ".
+export const PHAN_CACH_TEN = " · ";
+export const HE_THONG = "Hệ thống";
+const TEN_TOI_DA = 80;
+/** Loại việc không thuộc dây chuyền nào: trang Việc lịch tách thành khối "Hệ thống" riêng. */
+export const LOAI_HE_THONG = new Set(["don_hoan_thanh", "kiem_phien_ai", "quet_kenh", "quet_noi_dung"]);
+export const NHAN_CHE_DO: Record<string, string> = { dub: "Dịch & lồng tiếng", original: "Giữ video gốc" };
+const TEN_NEN_TANG: Record<string, string> = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
+const THU_TU_NEN_TANG = ["youtube", "facebook", "tiktok"];
+
+export function tenViec(quyTrinh: string | null | undefined, chiTiet = ""): string {
+  return [quyTrinh ?? "", chiTiet]
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .join(PHAN_CACH_TEN)
+    .slice(0, TEN_TOI_DA);
+}
+
+/** Chi tiết nơi đăng của việc đăng: một nơi "YouTube Sân Khấu Vui Nhộn", nhiều nơi chỉ nền tảng "YouTube + Facebook" (tên đủ dài quá cột tên). */
+export function chiTietNoiDang(noi: { ten: string; nen_tang: string }[]): string {
+  const thu = (nt: string) => (THU_TU_NEN_TANG.includes(nt) ? THU_TU_NEN_TANG.indexOf(nt) : THU_TU_NEN_TANG.length);
+  const ds = [...noi].sort((a, b) => thu(a.nen_tang) - thu(b.nen_tang));
+  const ten = (nt: string) => TEN_NEN_TANG[nt] ?? nt;
+  if (ds.length === 1) return `${ten(ds[0].nen_tang)} ${ds[0].ten}`;
+  return [...new Set(ds.map((d) => ten(d.nen_tang)))].join(" + ");
+}
+
+/** Tên bỏ tiền tố "Hệ thống · " (dùng trong khối Hệ thống, nơi tiền tố chỉ lặp lại tiêu đề khối). */
+export function boTienToHeThong(ten: string): string {
+  const tt = HE_THONG + PHAN_CACH_TEN;
+  return ten.startsWith(tt) && ten.length > tt.length ? ten.slice(tt.length) : ten;
+}
+
+/** Xếp theo tên (tiếng Việt) để cùng một dây chuyền nằm cùng vị trí ở cả ba tầng. */
+export function xepTheoTen<T extends { ten: string }>(ds: T[]): T[] {
+  return [...ds].sort((a, b) => a.ten.localeCompare(b.ten, "vi"));
+}
+
 /** Khung giờ gợi ý theo tầng (giữ đúng TG_KHUNG_GOI_Y của giao diện cũ). */
 export const KHUNG_GOI_Y: Record<Tang, { bat: boolean; tu: string; den: string }> = {
   luu_tru: { bat: false, tu: "06:00", den: "21:00" },

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useDang, useDieuPhoi, useKenh, useTang } from "@/api/queries";
 import { useThaoTac, type ViecMoi } from "@/api/thao-tac";
-import { KHUNG_GOI_Y, LOAI_CONG_KHAI, NHAN_LOAI, NHAN_TANG } from "@/api/viec";
+import { chiTietNoiDang, HE_THONG, KHUNG_GOI_Y, LOAI_CONG_KHAI, LOAI_HE_THONG, NHAN_CHE_DO, NHAN_LOAI, NHAN_TANG, tenViec } from "@/api/viec";
 import { LichChay } from "@/features/LichChay";
 import type { NoiDang, Tang, ViecLich } from "@/api/types";
 import { AnhNoiDang } from "@/features/AnhNoiDang";
@@ -90,19 +90,25 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
     return [...m.entries()];
   }, [noiDang]);
 
-  // Để trống tên thì dùng tên gợi ý theo đúng thứ vừa chọn (cùng kiểu tên trình Khép kín đặt): 27/11/2026 bấm thử thấy ô tên chỉ có chữ mờ
-  // "Lấy video một kênh" trông như đã có tên, mà nút "Tạo việc" vẫn khoá vì "Nhập tên việc".
+  // Để trống tên thì dùng tên gợi ý theo đúng thứ vừa chọn: 27/11/2026 bấm thử thấy ô tên chỉ có chữ mờ "Lấy video một kênh" trông như đã có tên,
+  // mà nút "Tạo việc" vẫn khoá vì "Nhập tên việc". Quy ước tên (29/11/2026, `tenViec`): "<quy trình> · <chi tiết>", việc chung "Hệ thống · <việc>".
   const tenGoiY = (() => {
     const nhan = NHAN_LOAI[loai] ?? "";
+    if (LOAI_HE_THONG.has(loai)) return tenViec(HE_THONG, loai === "don_hoan_thanh" ? `Dọn video Hoàn thành sau ${lay("so_ngay", 1)} ngày` : nhan);
     if (loai === "crawl_mot_kenh") {
       const k = (kenh.data ?? []).find((x) => x.id === lay("profile_id", ""));
-      return k ? `Lấy video: ${k.name_vi || k.name}` : nhan;
+      if (!k) return nhan;
+      const q = quyTrinh.find((x) => x.kenh.includes(`${k.platform}/${k.name}`));     // dây chuyền dùng kênh này làm nguồn
+      return tenViec(q?.ten, `${k.platform} ${k.name_vi || k.name}`);
     }
     if (loai === "chay_quy_trinh") {
       const w = quyTrinh.find((x) => x.id === lay("workflow_id", ""));
-      return w ? `Xử lý: ${w.ten}` : nhan;
+      return w ? tenViec(w.ten, NHAN_CHE_DO[w.mode ?? ""] ?? "") : nhan;
     }
-    if (loai === "dang_thanh_pham" && lay("quy_trinh", "")) return `Đăng thành phẩm: ${lay("quy_trinh", "")}`;
+    if (loai === "dang_thanh_pham") {
+      const noi = noiDang.filter((d) => lay<string[]>("dich_ids", []).includes(d.id));
+      return tenViec(lay("quy_trinh", ""), noi.length ? chiTietNoiDang(noi) : "") || nhan;
+    }
     return nhan;
   })();
   const tenDung = ten.trim() || tenGoiY;
