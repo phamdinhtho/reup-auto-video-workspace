@@ -204,7 +204,7 @@ Người dùng (ảnh khối "Video sẽ chạy lần tới"): "cần hiển th�
 
 Người dùng (ảnh ba thẻ rời: bản dài, Shorts, bản Facebook): "biết là tách riêng ra rồi nhưng trên giao diện cần đóng khung cho rõ vì reels and short đều là của 1 video dài". `KhungVideoGoc` (pages/Kho.tsx) gom thẻ theo `khoaCum` (= `source_id`), thứ tự bản dài → Shorts → bản Facebook (`hangBan`), đầu khung ghi tên + "Video dài + Shorts + Bản Facebook · dung lượng"; khung chiếm đúng số cột bằng số bản (`KHUNG_SPAN` / `KHUNG_COT`, tối đa 4), lưới `grid-flow-row-dense` để thẻ lẻ lấp chỗ trống cuối hàng. Video chỉ có một bản trong trang thì vẽ như cũ.
 - **Sửa kèm:** thẻ Shorts cao vọt vì ảnh 9:16 đẩy khung `aspect-video` (min-height tự động của `aspect-ratio` khi overflow visible): thêm `overflow-hidden` cho khung ảnh. Gặp lại ở chỗ khác có ảnh dọc trong khung `aspect-*` thì sửa y như vậy.
-- Trang Kho nhận `?tab=product|completed|excluded` (kiểm bằng `TRANG="/kho?tab=product"`).
+- Trang Kho nhận `?tab=product|completed|excluded` (kiểm bằng `TRANG="/kho?tab=product"`); từ 29/11/2026 mọi bộ lọc đều trên URL, xem mục "Bộ lọc trang Kho nằm trên URL".
 
 ## Hàng chờ đăng của từng việc đăng thành phẩm (28/11/2026)
 
