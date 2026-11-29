@@ -263,3 +263,9 @@ Người dùng (về câu dưới tiêu đề trang Dây chuyền): "mấy câu 
 
 - **Why ⓘ chứ không "!":** người dùng nói "icon chấm than", nhưng dấu "!" trong app đang mang nghĩa cảnh báo (Cần chú ý, lỗi); ⓘ là dấu chuẩn cho "giải thích". Muốn đổi thì chỉ sửa icon trong `GoiY`.
 - **How to apply:** quy ước ghi ở `AGENTS.md` (Quy ước): mô tả cố định → `goiY`, số liệu → `sub`, cảnh báo nguy hiểm không giấu.
+
+## Dây chuyền: nhóm 1 (gọn chữ, Dự trữ, điểm nghẽn, avatar, sắp xếp) (29/11/2026)
+
+Người dùng xin gợi ý "cho chuyên nghiệp", rồi "làm nhóm 1 cho trang dây chuyền". Bảng (`pages/DayChuyen.tsx`): ô khâu chỉ trạng thái + số (lý do ở `title`); **điểm nghẽn** = khâu đầu tiên Lỗi, không có thì khâu đầu tiên Đang chờ (không tính khâu đang chạy), có nhãn "Điểm nghẽn" và nút gợi ý đầu tiên của server (`hanh_dong[0]`, `HanhDongNut`, chữ xuống dòng khi ô hẹp, không mở ngăn chi tiết); ô Đăng có ảnh đại diện nơi đăng của việc đăng ĐANG BẬT; cột **Dự trữ** = video chờ ÷ nhịp xử lý/ngày và thành phẩm chờ đăng ÷ nhịp đăng/ngày (`q.nhip`, đỏ < 1 ngày, vàng < 2) + thanh cân bằng xử lý / đăng (vàng khi xử lý nhanh hơn đăng > 0,5/ngày); tiêu đề cột dính dưới thanh trên (`sticky top-[57px]`, thanh trên `h-14` + viền); sắp xếp "Cần xem trước / Sắp cạn trước / Theo tên" (localStorage `autoreup-web-day-chuyen-xep`); vòng khép kín bản `nhe`. Ngăn chi tiết giữ đủ chữ.
+
+- **Đo trên dữ liệu thật lúc làm:** Reup trực tiếp còn 0,8 ngày, Thơ Phạm 0,4 ngày video chờ xử lý (đỏ).

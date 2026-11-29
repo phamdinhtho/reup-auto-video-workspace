@@ -1,23 +1,30 @@
-// Dây chuyền khép kín: mỗi quy trình lớn một hàng, ba khâu Lấy video → Xử lý → Đăng, cột cuối là mức tự động.
+// Dây chuyền khép kín: mỗi quy trình lớn một hàng, ba khâu Lấy video → Xử lý → Đăng, cột Dự trữ (đủ dùng bao nhiêu ngày + cân bằng xử lý / đăng) và mức tự động.
 // Bấm hàng mở ngăn chi tiết: lý do từng khâu, gợi ý sửa của server, việc lịch của khâu (bật / chạy / sửa), nút Khép kín.
+// 29/11/2026 (người dùng: "làm nhóm 1 cho trang dây chuyền"): ô khâu chỉ còn trạng thái + số (lý do là chú thích khi rê chuột), điểm nghẽn của hàng có nút xử lý
+// một chạm, ảnh đại diện nơi đăng, cột Dự trữ, tiêu đề cột dính khi cuộn, sắp xếp "cần xem trước / sắp cạn / tên" (nhớ ở localStorage).
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ArrowRight, ChevronRight, Link2, Play, Plus, RotateCcw, Workflow } from "lucide-react";
-import { useDieuPhoi, useTang } from "@/api/queries";
+import { useDang, useDieuPhoi, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
-import { laLichQuyTrinh, type HanhDong, type Khau, type QuyTrinhLon, type Tang, type ViecLich } from "@/api/types";
+import { laLichQuyTrinh, type HanhDong, type Khau, type NoiDang, type QuyTrinhLon, type Tang, type ViecLich } from "@/api/types";
 import { cn } from "@/lib/cn";
+import { docLuu, ghiLuu } from "@/lib/clipboard";
 import { gio, so } from "@/lib/format";
-import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, PageHeader, Seg, SkeletonRows, Tag, Xoay } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Meter, PageHeader, Seg, SkeletonRows, Tag, Xoay } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
-import { NHAN_KHAU, TONE_BORDER_L, toneKhau } from "@/components/ui/tone";
+import { NHAN_KHAU, TONE_BORDER_L, TONE_TEXT, toneKhau, type Tone } from "@/components/ui/tone";
 import { VongKhepKin } from "@/components/VongKhepKin";
+import { AnhNoiDang } from "@/features/AnhNoiDang";
 import { DongViec } from "@/features/DongViec";
 import { HanhDongNut } from "@/features/HanhDongNut";
 import { HopThoaiViec, type MauViec } from "@/features/HopThoaiViec";
 import { HopThoaiKhepKin } from "@/features/KhepKin";
 
 type Loc = "tat_ca" | "loi" | "cho" | "tot";
+type Xep = "can_xem" | "sap_can" | "ten";
+const KHOA_XEP = "autoreup-web-day-chuyen-xep";
+const HANG_TT: Record<QuyTrinhLon["trang_thai"], number> = { loi: 0, cho: 1, tot: 2 };
 
 function SoKhau({ k }: { k: Khau }) {
   const s = k.so as Record<string, number>;
@@ -59,82 +66,159 @@ function khauDangChay(k: Khau, q: QuyTrinhLon): boolean {
 }
 const coKhauChay = (q: QuyTrinhLon) => q.khau.some((k) => khauDangChay(k, q));
 
-function OKhau({ k, chay }: { k: Khau; chay: boolean }) {
+/** Lưới cột của bảng (tiêu đề và từng hàng dùng chung). */
+const LUOI = "grid-cols-[minmax(200px,1.1fr)_repeat(3,minmax(0,1fr))_180px_128px]";
+
+/** Ô một khâu: trạng thái + số (lý do / tóm tắt là chú thích khi rê chuột). Khâu là ĐIỂM NGHẼN của hàng thì có nhãn và nút xử lý một chạm (gợi ý đầu tiên của
+ * server). Khâu Đăng hiện ảnh đại diện các nơi đăng của việc đăng đang bật. */
+function OKhau({ k, chay, nghen, noiDang, onTao, onSua }: { k: Khau; chay: boolean; nghen: boolean; noiDang: NoiDang[]; onTao: (h: Extract<HanhDong, { kieu: "tao_viec" }>) => void; onSua: (h: Extract<HanhDong, { kieu: "sua_viec" }>) => void }) {
   const tone = chay ? "run" : toneKhau(k.trang_thai);
+  const goiY = k.trang_thai !== "tot" && k.ly_do.length ? k.ly_do.join("\n") : k.tom_tat;
+  const h = nghen ? k.hanh_dong[0] : undefined;
   return (
     // Nền surface-2 (không tô màu run): huy hiệu "đang chạy" đã có nền run riêng, chồng thêm nền run làm chữ dưới ngưỡng tương phản (đo 28/11/2026: 4,25:1)
-    <div className={cn("min-w-0 border-l-2 pl-3", TONE_BORDER_L[tone], chay && "-my-1.5 rounded-r-md bg-surface-2 py-1.5 pr-2")}>
-      <div className="mb-1 flex items-center gap-1.5">
+    <div title={goiY} className={cn("min-w-0 border-l-2 pl-3", TONE_BORDER_L[tone], (chay || nghen) && "-my-1.5 rounded-r-md bg-surface-2 py-1.5 pr-2")}>
+      <div className="mb-1 flex flex-wrap items-center gap-1.5">
         <Badge tone={tone} dot spin={chay} className={cn(chay && "font-semibold")}>
           {chay ? NHAN_CHAY[k.ma] : NHAN_KHAU[k.trang_thai]}
         </Badge>
-        {!k.tu_dong && <Tag title="Khâu này chưa có việc lịch nào đang bật">Chưa tự động</Tag>}
+        {nghen && <span className={cn("text-[11px] font-semibold", k.trang_thai === "loi" ? "text-err" : "text-warn")}>Điểm nghẽn</span>}
+        {!k.tu_dong && !nghen && <Tag title="Khâu này chưa có việc lịch nào đang bật">Chưa tự động</Tag>}
       </div>
       <SoKhau k={k} />
-      <p className="mt-1 line-clamp-2 text-[11.5px] leading-4 text-subtle" title={k.ly_do[0] || k.tom_tat}>
-        {k.trang_thai !== "tot" && k.ly_do[0] ? k.ly_do[0] : k.tom_tat}
-      </p>
+      {noiDang.length > 0 && (
+        <div className="mt-1.5 flex items-center -space-x-1.5" aria-label={`Nơi đăng: ${noiDang.map((d) => d.ten).join(", ")}`}>
+          {noiDang.slice(0, 5).map((d) => (
+            <span key={d.id} title={d.ten} className="rounded-full ring-2 ring-surface">
+              <AnhNoiDang id={d.id} ten={d.ten} anhLuc={d.anh_luc} className="size-5" />
+            </span>
+          ))}
+          {noiDang.length > 5 && <span className="so pl-2.5 text-[11px] text-muted">+{noiDang.length - 5}</span>}
+        </div>
+      )}
+      {h && (
+        // nút của điểm nghẽn: không để cú bấm mở ngăn chi tiết của hàng; ô hẹp thì chữ trong nút xuống dòng thay vì tràn ra ngoài
+        <div
+          className="mt-1.5 [&>*]:h-auto [&>*]:min-h-7 [&>*]:max-w-full [&>*]:py-1 [&>*]:text-left [&>*]:whitespace-normal"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <HanhDongNut h={h} onTao={onTao} onSua={onSua} />
+        </div>
+      )}
     </div>
   );
 }
 
 const soNgay = (x: number) => String(Math.round(x * 10) / 10).replace(".", ",");
 
-/** Cân bằng xử lý / đăng theo lịch: xử lý nhanh hơn đăng thì thành phẩm dồn tới giới hạn chờ đăng rồi quy trình tạm dừng xử lý video mới. */
-function NhipQuyTrinh({ n }: { n: NonNullable<QuyTrinhLon["nhip"]> }) {
-  const don = n.xu_ly > n.dang + 0.5;
-  const giaiThich = don
-    ? "Theo lịch, quy trình xử lý nhiều video hơn số bài được đăng mỗi ngày: thành phẩm chờ đăng sẽ tăng tới giới hạn rồi quy trình tạm dừng xử lý video mới. Tăng số lần đăng (Điều phối) hoặc thưa lịch xử lý."
-    : "Số tối đa theo lịch; máy chỉ chạy một quy trình một lúc, giới hạn tồn Kho và ổ đĩa có thể làm thấp hơn.";
+/** Số ngày còn đủ dùng theo nhịp lịch: `con` video / thành phẩm chia `moiNgay`; null khi khâu đó không tự chạy (nhịp 0). */
+const duNgay = (con: number, moiNgay: number): number | null => (moiNgay > 0 ? con / moiNgay : null);
+const toneNgay = (n: number | null): Tone => (n == null ? "idle" : n < 1 ? "err" : n < 2 ? "warn" : "ok");
+
+function duTru(q: QuyTrinhLon) {
+  const so_ = (ma: Khau["ma"], khoa: string) => Number(q.khau.find((k) => k.ma === ma)?.so[khoa] ?? 0);
+  const n = q.nhip;
+  const kho = n ? duNgay(so_("lay_video", "con_cho"), n.xu_ly) : null;
+  const tp = n ? duNgay(so_("dang", "cho_dang"), n.dang) : null;
+  const ngan = [kho, tp].filter((x): x is number => x != null);
+  return { kho, tp, it_nhat: ngan.length ? Math.min(...ngan) : null };
+}
+
+function DongNgay({ nhan, n, goiY }: { nhan: string; n: number | null; goiY: string }) {
+  const tone = toneNgay(n);
   return (
-    <p className={cn("mt-1.5 pl-4 text-[11.5px] leading-4", don ? "text-warn" : "text-subtle")} title={giaiThich}>
-      Theo lịch: xử lý ~{soNgay(n.xu_ly)}/ngày · đăng ~{soNgay(n.dang)}/ngày{n.dang_chung ? " (việc đăng chung)" : ""}
-      {don && ` · thành phẩm dồn ~${soNgay(n.xu_ly - n.dang)}/ngày`}
-    </p>
+    <div className="flex items-baseline justify-between gap-2 text-[12px]" title={goiY}>
+      <span className="text-muted">{nhan}</span>
+      {n == null ? (
+        <span className="text-subtle">–</span>
+      ) : (
+        <span className={TONE_TEXT[tone]}>
+          <b className="so text-[13.5px] font-semibold">{n >= 10 ? Math.round(n) : soNgay(n)}</b> ngày
+        </span>
+      )}
+    </div>
   );
 }
 
-function HangQuyTrinh({ q, onMo, onKhepKin }: { q: QuyTrinhLon; onMo: () => void; onKhepKin: () => void }) {
+/** Cột Dự trữ: đủ dùng bao nhiêu ngày (video chờ xử lý, thành phẩm chờ đăng) và thanh cân bằng nhịp xử lý / đăng theo lịch. */
+function ODuTru({ q }: { q: QuyTrinhLon }) {
+  const n = q.nhip;
+  const d = duTru(q);
+  if (!n) return <span className="text-[12px] text-subtle">–</span>;
+  const max = Math.max(n.xu_ly, n.dang, 0.1);
+  const don = n.xu_ly > n.dang + 0.5;
+  const giaiThich =
+    `Theo lịch: xử lý ~${soNgay(n.xu_ly)}/ngày · đăng ~${soNgay(n.dang)}/ngày${n.dang_chung ? " (việc đăng chung cho nhiều quy trình)" : ""}. ` +
+    (don
+      ? `Xử lý nhanh hơn đăng: thành phẩm dồn ~${soNgay(n.xu_ly - n.dang)}/ngày tới giới hạn chờ đăng rồi quy trình tạm dừng xử lý video mới. Tăng số lần đăng hoặc thưa lịch xử lý.`
+      : "Số tối đa theo lịch; máy chạy một quy trình một lúc, giới hạn tồn Kho và ổ đĩa có thể làm thấp hơn.");
+  return (
+    <div className="space-y-1">
+      <DongNgay nhan="Video chờ" n={d.kho} goiY={d.kho == null ? "Quy trình không tự xử lý theo lịch" : `Video chờ xử lý đủ cho khoảng ${soNgay(d.kho)} ngày xử lý theo lịch`} />
+      <DongNgay nhan="Chờ đăng" n={d.tp} goiY={d.tp == null ? "Không có việc đăng nào đang bật cho quy trình" : `Thành phẩm chờ đăng đủ cho khoảng ${soNgay(d.tp)} ngày đăng theo lịch`} />
+      <div className="space-y-0.5 pt-1" title={giaiThich}>
+        <div className="flex items-center gap-1.5">
+          <span className="w-9 text-[11px] text-subtle">Xử lý</span>
+          <Meter value={n.xu_ly / max} tone={don ? "warn" : "accent"} className="flex-1" />
+          <span className="so w-7 text-right text-[11px] text-muted">{soNgay(n.xu_ly)}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="w-9 text-[11px] text-subtle">Đăng</span>
+          <Meter value={n.dang / max} tone="ok" className="flex-1" />
+          <span className="so w-7 text-right text-[11px] text-muted">{soNgay(n.dang)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Khâu nghẽn của hàng: khâu đầu tiên đang Lỗi, không có thì khâu đầu tiên đang chờ (không tính khâu đang chạy). */
+const khauNghen = (q: QuyTrinhLon): Khau["ma"] | null =>
+  (q.khau.find((k) => k.trang_thai === "loi" && !khauDangChay(k, q)) ?? q.khau.find((k) => k.trang_thai === "cho" && !khauDangChay(k, q)))?.ma ?? null;
+
+function HangQuyTrinh({ q, noiDang, onMo, onKhepKin, onTao, onSua }: {
+  q: QuyTrinhLon;
+  noiDang: NoiDang[];
+  onMo: () => void;
+  onKhepKin: () => void;
+  onTao: (h: Extract<HanhDong, { kieu: "tao_viec" }>) => void;
+  onSua: (h: Extract<HanhDong, { kieu: "sua_viec" }>) => void;
+}) {
   const chay = coKhauChay(q);
   const tone = chay ? "run" : toneKhau(q.trang_thai);
+  const nghen = khauNghen(q);
   return (
     <div
       role="button"
       tabIndex={0}
+      title={q.ly_do}
       onClick={onMo}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onMo())}
       className={cn(
-        "group relative grid cursor-pointer grid-cols-[minmax(220px,1.25fr)_repeat(3,minmax(0,1fr))_150px] items-start gap-4 px-4 py-3.5 transition-colors",
+        "group relative grid cursor-pointer items-start gap-4 px-4 py-3.5 transition-colors",
+        LUOI,
         chay ? "bg-run/5 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-run hover:bg-run/10" : "hover:bg-surface-2",
       )}
     >
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           {chay ? <Xoay className="-mx-[3px]" /> : <Dot tone={tone} />}
-          <span className={cn("truncate text-[13.5px] font-semibold group-hover:text-accent-fg", chay ? "text-run" : "text-fg")} title={q.ten}>
-            {q.ten}
-          </span>
+          <span className={cn("truncate text-[13.5px] font-semibold group-hover:text-accent-fg", chay ? "text-run" : "text-fg")}>{q.ten}</span>
         </div>
-        <p className="mt-1 line-clamp-2 pl-4 text-[12px] leading-4 text-muted" title={q.ly_do}>
-          {q.ly_do}
-        </p>
         {q.kenh.length > 0 && (
-          <div className="mt-1.5 flex flex-wrap gap-1 pl-4">
-            {q.kenh.slice(0, 2).map((k) => (
-              <Tag key={k} title={k}>
-                <span className="max-w-[160px] truncate">{k}</span>
-              </Tag>
-            ))}
-            {q.kenh.length > 2 && <Tag>+{q.kenh.length - 2}</Tag>}
-          </div>
+          <p className="mt-1 truncate pl-4 text-[11.5px] text-subtle" title={q.kenh.join("\n")}>
+            {q.kenh[0]}
+            {q.kenh.length > 1 ? ` +${q.kenh.length - 1}` : ""}
+          </p>
         )}
-        {q.nhip && <NhipQuyTrinh n={q.nhip} />}
       </div>
       {q.khau.map((k) => (
-        <OKhau key={k.ma} k={k} chay={khauDangChay(k, q)} />
+        <OKhau key={k.ma} k={k} chay={khauDangChay(k, q)} nghen={nghen === k.ma} noiDang={k.ma === "dang" ? noiDang : []} onTao={onTao} onSua={onSua} />
       ))}
+      <ODuTru q={q} />
       <div className="flex flex-col items-end gap-2">
-        <Badge tone={q.tu_dong.du ? "ok" : "warn"}>{q.tu_dong.du ? "Tự động đủ 3 khâu" : `Thiếu ${q.tu_dong.thieu.length} khâu`}</Badge>
+        <Badge tone={q.tu_dong.du ? "ok" : "warn"}>{q.tu_dong.du ? "Đủ 3 khâu" : `Thiếu ${q.tu_dong.thieu.length} khâu`}</Badge>
         {!q.tu_dong.du ? (
           <Button
             size="xs"
@@ -263,8 +347,29 @@ export function DayChuyen() {
   const [moId, setMoId] = useState<string | null>(sp.get("qt"));
   const [khepKinId, setKhepKinId] = useState<string | null>(null);
   const [hop, setHop] = useState<{ tang: Tang; viec?: ViecLich | null; mau?: MauViec | null } | null>(null);
+  const [xep, setXep] = useState<Xep>(() => docLuu<Xep>(KHOA_XEP, "can_xem"));
+  const dang = useDang();
+  const tang = useTang();
   const ds = dp.data?.quy_trinh ?? [];
-  const loc_ = useMemo(() => (loc === "tat_ca" ? ds : ds.filter((q) => q.trang_thai === loc)), [ds, loc]);
+  const loc_ = useMemo(() => {
+    const l = loc === "tat_ca" ? ds : ds.filter((q) => q.trang_thai === loc);
+    const ngay = (q: QuyTrinhLon) => duTru(q).it_nhat ?? Number.POSITIVE_INFINITY;
+    return [...l].sort((a, b) =>
+      xep === "ten" ? a.ten.localeCompare(b.ten, "vi") : xep === "sap_can" ? ngay(a) - ngay(b) || a.ten.localeCompare(b.ten, "vi") : HANG_TT[a.trang_thai] - HANG_TT[b.trang_thai] || ngay(a) - ngay(b),
+    );
+  }, [ds, loc, xep]);
+  // nơi đăng của các việc ĐĂNG đang bật của từng quy trình (ảnh đại diện ở ô Đăng)
+  const noiDangCua = (q: QuyTrinhLon): NoiDang[] => {
+    const ids = new Set<string>();
+    for (const v of q.khau.find((k) => k.ma === "dang")?.viec ?? [])
+      if (!laLichQuyTrinh(v) && v.loai === "dang_thanh_pham" && v.bat) for (const id of (v.tham_so?.dich_ids as string[] | undefined) ?? []) ids.add(id);
+    return (dang.data?.dich ?? []).filter((d) => ids.has(d.id));
+  };
+  const timViec = (h: Extract<HanhDong, { kieu: "sua_viec" }>) => tang.data?.find((t) => t.tang === h.tang)?.viec.find((v) => v.id === h.id);
+  const datXep = (x: Xep) => {
+    setXep(x);
+    ghiLuu(KHOA_XEP, x);
+  };
   const mo = ds.find((q) => q.id === moId) ?? null;
   const khepKin = ds.find((q) => q.id === khepKinId) ?? null;
   const dem = dp.data?.dem;
@@ -290,7 +395,7 @@ export function DayChuyen() {
         }
       />
       <div className="space-y-5">
-        <VongKhepKin gon />
+        <VongKhepKin gon nhe />
         <Card>
           <CardHeader
             icon={<Workflow className="size-4" />}
@@ -311,6 +416,12 @@ export function DayChuyen() {
               )
             }
             actions={
+              <>
+              <select className="o-nhap-nho" value={xep} onChange={(e) => datXep(e.target.value as Xep)} aria-label="Sắp xếp quy trình">
+                <option value="can_xem">Cần xem trước</option>
+                <option value="sap_can">Sắp cạn trước</option>
+                <option value="ten">Theo tên</option>
+              </select>
               <Seg
                 value={loc}
                 onChange={setLoc}
@@ -321,6 +432,7 @@ export function DayChuyen() {
                   { value: "tot", label: "Tốt", count: dem?.tot ?? 0, tone: "ok" },
                 ]}
               />
+              </>
             }
           />
           {dp.isPending ? (
@@ -339,18 +451,33 @@ export function DayChuyen() {
             </Empty>
           ) : (
             <>
-              <div className="grid grid-cols-[minmax(220px,1.25fr)_repeat(3,minmax(0,1fr))_150px] gap-4 border-b border-line bg-surface-2/60 px-4 py-2">
+              {/* tiêu đề cột dính ngay dưới thanh trên (cao 57px) khi cuộn bảng dài */}
+              <div className={cn("sticky top-[57px] z-20 grid gap-4 border-b border-line bg-surface-2 px-4 py-2", LUOI)}>
                 <span className="nhan-nho">Quy trình</span>
                 {["① Lấy video vào Kho", "② Xử lý video", "③ Đăng thành phẩm"].map((t, i) => (
                   <span key={t} className="nhan-nho flex items-center gap-1.5">
                     {t} {i < 2 && <ArrowRight className="size-3" />}
                   </span>
                 ))}
+                <span className="nhan-nho" title="Đủ dùng bao nhiêu ngày theo nhịp lịch, và cân bằng xử lý / đăng (video mỗi ngày)">
+                  Dự trữ
+                </span>
                 <span className="nhan-nho text-right">Tự động</span>
               </div>
               <div className="divide-y divide-line">
                 {loc_.map((q) => (
-                  <HangQuyTrinh key={q.id} q={q} onMo={() => moChiTiet(q.id)} onKhepKin={() => setKhepKinId(q.id)} />
+                  <HangQuyTrinh
+                    key={q.id}
+                    q={q}
+                    noiDang={noiDangCua(q)}
+                    onMo={() => moChiTiet(q.id)}
+                    onKhepKin={() => setKhepKinId(q.id)}
+                    onTao={(x) => setHop({ tang: x.tang, mau: { loai: x.loai, ten: x.ten, tham_so: x.tham_so, bat: false } })}
+                    onSua={(x) => {
+                      const v = timViec(x);
+                      if (v) setHop({ tang: v.tang, viec: v });
+                    }}
+                  />
                 ))}
               </div>
             </>
