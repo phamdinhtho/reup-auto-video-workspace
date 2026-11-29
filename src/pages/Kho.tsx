@@ -8,7 +8,7 @@ import { Link, useSearchParams } from "react-router";
 import { Archive, ChevronDown, ChevronRight, Film, Layers, Link2, ListChecks, ListVideo, Package, Plus, RefreshCw, Scissors, Search, Send, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { del, get, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
-import { useKho, useKiemBaiDang } from "@/api/queries";
+import { useKho, useKiemBaiDang, useQuyTrinhNhe } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { KiemThanhPham, KqNenTang, MucKho, TabKho, TrangKho } from "@/api/types";
 import { cn } from "@/lib/cn";
@@ -338,7 +338,9 @@ function HangStudio() {
 export function Kho() {
   const [sp, setSp] = useSearchParams();
   // Mọi bộ lọc nằm trên URL (người dùng 29/11/2026: "đưa các filter lên param url luôn") để tải lại trang, gửi link hay mở tab mới vẫn đúng chỗ:
-  // ?tab= (THAM_SO_KHO.tab) &q= tìm tiêu đề &nen_tang= &kenh= &trang_thai= (chỉ tab Video gốc) &xep= &da_don=1 (hiện video đã dọn) &mo= (hộp chi tiết).
+  // ?tab= (THAM_SO_KHO.tab) &q= tìm tiêu đề &nen_tang= &kenh= &trang_thai= (chỉ tab Video gốc) &xep= &da_don=1 (hiện video đã dọn) &mo= (hộp chi tiết)
+  // &quy_trinh= (mã quy trình, hoặc "khac" = không thuộc quy trình nào; 29/11/2026, người dùng: "cho lọc theo quy trình", "cái nào không có trong quy trình
+  // thì ở mục khác"; server tính video nào thuộc quy trình nào: gán tay → quy trình đã xử lý → nguồn, thành phẩm theo quy trình ghi trên nó).
   // Ghi bằng `replace` như trang Kết quả: đổi bộ lọc không chồng thêm lịch sử trình duyệt. Giá trị lạ trên URL thì coi như không lọc.
   const datSp = (doi: Record<string, string | null>) => {
     const s = new URLSearchParams(sp);
@@ -355,6 +357,8 @@ export function Kho() {
   const channel = sp.get("kenh") ?? "";
   const status = TRANG_THAI.has(sp.get("trang_thai") ?? "") ? sp.get("trang_thai")! : "";
   const sort = XEP.has(sp.get("xep") ?? "") ? sp.get("xep")! : "";
+  const quyTrinh = sp.get("quy_trinh") ?? "";
+  const dsQt = useQuyTrinhNhe();
   // Ô tìm giữ chữ đang gõ ở state (gõ không giật), chữ đã ổn định mới ghi lên URL; URL đổi từ ngoài (bấm "Kho video" ở thanh bên) thì ô tìm theo URL.
   const qUrl = sp.get("q") ?? "";
   const [tim, setTim] = useState(qUrl);
@@ -379,7 +383,7 @@ export function Kho() {
     ghiLuu("autoreup-web-kho-hien-da-don", v);
     datSp({ da_don: v ? "1" : null });
   };
-  const kho = useKho({ tab, q, platform, channel, status: tab === "source" ? status : "", sort, limit, cleaned: hienDaDon });
+  const kho = useKho({ tab, q, platform, channel, status: tab === "source" ? status : "", sort, limit, cleaned: hienDaDon, quyTrinh });
   const series = useSeries();
   const [chon, setChon] = useState<Set<string>>(new Set());
   const [soPhan, setSoPhan] = useState(2);
@@ -686,6 +690,16 @@ export function Kho() {
               {[...new Set([...(d?.channels ?? []), ...(channel ? [channel] : [])])].map((c) => (
                 <option key={c}>{c}</option>
               ))}
+            </select>
+            <select className="o-nhap-nho max-w-[260px]" value={quyTrinh} onChange={(e) => datSp({ quy_trinh: e.target.value || null })} aria-label="Quy trình">
+              <option value="">Mọi quy trình</option>
+              {(dsQt.data ?? []).map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name || w.id}
+                </option>
+              ))}
+              {quyTrinh && quyTrinh !== "khac" && dsQt.data && !dsQt.data.some((w) => w.id === quyTrinh) && <option value={quyTrinh}>Quy trình đã xoá</option>}
+              <option value="khac">Khác (không thuộc quy trình nào)</option>
             </select>
             <select className="o-nhap-nho" value={sort} onChange={(e) => datSp({ xep: e.target.value || null })} aria-label="Sắp xếp">
               <option value="">Mới thêm trước</option>

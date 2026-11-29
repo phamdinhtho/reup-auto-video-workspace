@@ -236,3 +236,7 @@ Người dùng: "chuyển auto run job ở quy trình vào bên màn hình này 
 ## Hộp "Thêm video vào Kho bằng link" chọn được quy trình (29/11/2026)
 
 Người dùng: "chỗ này thêm chọn Quy trình". `ThemLink.tsx` có ô "Quy trình xử lý" (mặc định "Theo nguồn của quy trình (không gán)"), gửi `workflow_id` kèm `POST /api/library/batch`; nhớ lựa chọn ở localStorage `autoreup-web-them-link-quy-trinh` (quy trình đã xoá thì về mặc định). Danh sách lấy bằng `useQuyTrinhNhe` (`GET /api/workflows/nhe`, chỉ hỏi khi hộp mở) chứ không `useQuyTrinh` (`/api/workflows` ~1,2 giây). Video đã có trong Kho không bị đổi quy trình (ghi chú sau khi lưu nhắc dùng "Chuyển vào quy trình").
+
+## Trang Kho lọc theo quy trình (29/11/2026)
+
+Người dùng: "/kho cho lọc theo quy trình", "cái nào không có trong quy trình thì ở mục khác". Ô "Mọi quy trình" cạnh ô kênh, tham số URL `quy_trinh` (mã quy trình, hoặc `khac` = "Khác (không thuộc quy trình nào)"), gửi sang `GET /api/library` cùng tên; danh sách từ `useQuyTrinhNhe`. Mã trên URL không còn trong danh sách thì hiện "Quy trình đã xoá" thay vì mất lựa chọn. Server quyết định video thuộc quy trình nào (xem `autoreup/docs/memory/tai-video-va-kho.md`). Đã kiểm `kiem-giao-dien` với `/kho?quy_trinh=khac` và `/kho?tab=product&quy_trinh=<mã>` (sáng / tối, 0 lỗi).

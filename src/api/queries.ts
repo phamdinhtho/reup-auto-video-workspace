@@ -102,6 +102,8 @@ export interface ThamSoKho {
   limit?: number;
   /** hiện cả mục đã dọn (xoá file, giữ link) ở tab Video gốc / Hoàn thành; số trên các tab tính cả chúng */
   cleaned?: boolean;
+  /** mã một quy trình, hoặc "khac" = không thuộc quy trình nào (29/11/2026) */
+  quyTrinh?: string;
 }
 export const useKho = (p: ThamSoKho) =>
   useQuery({
@@ -116,6 +118,7 @@ export const useKho = (p: ThamSoKho) =>
       if (p.status) s.set("status", p.status);
       if (p.sort) s.set("sort", p.sort);
       if (p.cleaned) s.set("cleaned", "true");
+      if (p.quyTrinh) s.set("quy_trinh", p.quyTrinh);
       s.set("limit", String(p.limit ?? 48));
       return get<TrangKho>(`/api/library?${s}`, signal);
     },
