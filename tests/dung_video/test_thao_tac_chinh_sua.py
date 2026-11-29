@@ -3,8 +3,9 @@ của bước dựng (lúc đó công đoạn không còn lệnh ffmpeg riêng n
 
 import unittest
 
-from backend.dung_video.models.chinh_sua import EditJob, EditLogo, EditRegion, EditSource, EditWatermark
-from backend.dung_video.models.tu_dong_chinh_sua import AutoEdit, AutoEditLogo, CoverCorners, CoverText
+from backend.dung_video.models.chinh_sua import EditJob, EditLogo, EditRegion, EditSource, EditWatermark, SubStyle
+from backend.dung_video.models.tu_dong_chinh_sua import AutoEdit, AutoEditLogo, CoverCorners, CoverSubs, CoverText
+from backend.giong_noi.models.long_tieng import DubJob
 from backend.dung_video.services import quy_trinh_chuan
 from backend.giong_noi.services import long_tieng
 from backend.tu_dong_hoa.services import quy_trinh
@@ -104,6 +105,63 @@ class ThaoTacChinhSuaTest(unittest.TestCase):
     def test_many_steps_fit_in_the_stored_limit(self):
         """Cấu hình đầy đủ nhất (2 bước dò + 8 thao tác + bước áp dụng + che theo vật thể) vẫn nằm trong giới hạn bước con lưu bền."""
         self.assertGreaterEqual(quy_trinh_chuan.BUOC_CON_TOI_DA, 2 + 8 + 1 + 1)
+
+
+class ThaoTacDungVideoTest(unittest.TestCase):
+    """Bước Dựng video liệt kê từng việc của nó (29/11/2026, người dùng: "quy trình tôi tắt cháy phụ đề rồi mà vẫn hiển thị là chưa đúng", "cần liệt kê rõ ra"):
+    tên bước trước đây luôn là "Dựng video (lồng tiếng + phụ đề)" kể cả khi quy trình tắt in phụ đề lên hình."""
+
+    VI = ("vi", "vie", "Tiếng Việt", None)
+
+    def _job(self, **kw) -> DubJob:
+        return DubJob(langs=["vi"], render=True, **kw)
+
+    def test_burn_off_is_named_and_listed_as_off(self):
+        req = self._job(burn_subs=False, keep_original=False)
+        self.assertEqual(long_tieng._phan_buoc_dung(req, [self.VI]), "lồng tiếng")
+        ops = {o["key"]: o for o in long_tieng._thao_tac_dung(req, [self.VI], "zh")}
+        self.assertEqual(ops["phu-de"]["status"], "skip")
+        self.assertIn("Đang tắt", ops["phu-de"]["detail"])
+        self.assertEqual(ops["tieng"]["detail"], "Tiếng Việt (lồng tiếng)")
+
+    def test_burn_on_names_it_and_lists_style(self):
+        req = self._job(burn_subs=True, sub_style=SubStyle(font="Tahoma", size=4, position="top"))
+        self.assertEqual(long_tieng._phan_buoc_dung(req, [self.VI]), "lồng tiếng + in phụ đề")
+        ops = {o["key"]: o for o in long_tieng._thao_tac_dung(req, [self.VI], "zh")}
+        self.assertEqual(ops["phu-de"]["status"], "pending")
+        self.assertEqual(ops["phu-de"]["detail"], "phụ đề tiếng Việt, chữ Tahoma cỡ 4%, trên khung hình")
+
+    def test_lists_only_what_is_done_in_running_order(self):
+        req = self._job(burn_subs=True, keep_original=True, cut_end=3725.4, cover_subs=CoverSubs(mode="blur", windows=[[0, 5, 0.8, 0.9], [6, 9, 0.7, 0.8]]))
+        ops = long_tieng._thao_tac_dung(req, [self.VI], "zh")
+        self.assertEqual([o["key"] for o in ops], ["che", "phu-de", "tieng", "cat-ket", "ma-hoa"])
+        mo_ta = {o["key"]: o["detail"] for o in ops}
+        self.assertEqual(mo_ta["che"], "xoá chữ (delogo), theo vị trí phụ đề đã dò (2 đoạn)")
+        self.assertEqual(mo_ta["tieng"], "Tiếng Việt (lồng tiếng) là luồng chính, tiếng gốc là luồng phụ")
+        self.assertEqual(mo_ta["cat-ket"], "bỏ thẻ kênh ở cuối video gốc, video dừng ở 1:02:05")
+        ops = [o["key"] for o in long_tieng._thao_tac_dung(self._job(keep_original=False), [self.VI], "zh")]
+        self.assertEqual(ops, ["phu-de", "tieng", "ma-hoa"])            # không che, không cắt đoạn kết: không liệt kê
+
+    def test_mux_only_does_not_mention_subtitles(self):
+        req = DubJob(langs=["vi"], render=False, mux_video=True)
+        self.assertNotIn("phu-de", [o["key"] for o in long_tieng._thao_tac_dung(req, [self.VI], "zh")])
+
+    def test_merged_edit_keeps_one_audio_track(self):
+        self.assertEqual(long_tieng._mo_ta_luong_tieng(["Tiếng Việt (lồng tiếng)", "Tiếng gốc"], True),
+                         "Tiếng Việt (lồng tiếng) (bản chỉnh sửa chỉ giữ một luồng tiếng, bỏ tiếng gốc)")
+
+    def test_written_as_render_substeps_without_time(self):
+        ops = long_tieng._thao_tac_dung(self._job(burn_subs=False), [self.VI], "zh")
+        job: dict = {}
+        long_tieng._ghi_thao_tac(job, ops, "cho", tien_to="dung")
+        long_tieng._ghi_thao_tac(job, ops, "xong", tien_to="dung")
+        buoc = {b["key"]: b for b in job["steps"]}
+        self.assertEqual(buoc["dung-phu-de"]["status"], "skip")
+        self.assertEqual(buoc["dung-tieng"]["status"], "done")
+        self.assertIsNone(buoc["dung-tieng"]["seconds"])
+        chia = quy_trinh._buoc_theo_cong_doan([{"key": "render", "name": "Dựng"}] + job["steps"] + [{"key": "sua-logo", "name": "Logo"}])
+        self.assertEqual([b["key"] for b in chia["render"]], ["render", "dung-phu-de", "dung-tieng", "dung-ma-hoa"])
+        self.assertEqual([b["key"] for b in chia["edit"]], ["sua-logo"])
 
 
 if __name__ == "__main__":

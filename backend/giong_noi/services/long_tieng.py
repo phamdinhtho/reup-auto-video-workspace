@@ -1125,8 +1125,13 @@ def _buoc_dung_video(job, req, job_dir, base, v, a, done_tracks, src_export, src
     if want_video:
         _kiem_tra_huy(job)
         job["phase"] = "render"
-        job["stage"] = "Đang xuất video (lồng tiếng + phụ đề)..." if req.render else "Đang ghép các bản tiếng vào video..."
-        _ghi_buoc(job, "render", "Dựng video (lồng tiếng + phụ đề)" if req.render else "Ghép các bản tiếng vào video", status="running", detail=job["stage"])
+        # Tên bước theo đúng việc lần này làm (29/11/2026: trước luôn ghi "(lồng tiếng + phụ đề)" kể cả khi quy trình tắt in phụ đề), và từng việc của
+        # bước dựng là một bước con `dung-<việc>` (như `sua-<việc>` của chỉnh sửa tự động) để trang Kết quả liệt kê rõ đã làm gì, việc nào đang tắt
+        phan_dung = _phan_buoc_dung(req, done_tracks)
+        job["stage"] = f"Đang xuất video ({phan_dung})..." if req.render else "Đang ghép các bản tiếng vào video..."
+        _ghi_buoc(job, "render", f"Dựng video ({phan_dung})" if req.render else "Ghép các bản tiếng vào video", status="running", detail=job["stage"])
+        thao_tac_dung = _thao_tac_dung(req, done_tracks, src_lang)
+        _ghi_thao_tac(job, thao_tac_dung, "cho", tien_to="dung")
         # Đã dựng đúng thứ này ở lần trước (cùng video, tiếng, phụ đề, vùng che): lấy bản đã lưu, khỏi vẽ phụ đề và mã hoá lại
         rkey = _render_key(req, v, a, src_lang, done_tracks, job_dir) if lib_item else None
         cached_video = kho.get_render(lib_item, "dub", rkey) if rkey else None
@@ -1135,10 +1140,12 @@ def _buoc_dung_video(job, req, job_dir, base, v, a, done_tracks, src_export, src
         gop_xong = False                      # video đã chỉnh sửa dựng XONG bằng một lệnh ffmpeg (không có dub.mp4 riêng)
         if cached_video is not None:
             _giai_doan_buoc(job, "render", "Dùng video đã dựng trước đó...")
+            _sua_thao_tac(thao_tac_dung, "ma-hoa", detail="Dùng video đã dựng trước đó (cùng đầu vào), không mã hoá lại")
             _lien_ket_tep(cached_video, job_dir / "dub.mp4")
         elif edit_cached is not None:
             # Bản gộp không giữ video dựng riêng: đã có bản chỉnh sửa đã lưu (cùng đầu vào) thì dựng lại chỉ để vứt đi là phí
             _giai_doan_buoc(job, "render", "Đã có bản chỉnh sửa đã lưu, không dựng lại...")
+            _sua_thao_tac(thao_tac_dung, "ma-hoa", detail="Dùng bản chỉnh sửa đã lưu (cùng đầu vào), không dựng lại")
         else:
             def dung_va_chay(gop) -> None:
                 """Dựng video bằng MỘT lệnh ffmpeg. `gop` (kết quả `_chuan_bi_chinh_sua(..., gop=True)`) khác None thì lệnh này làm luôn các bộ lọc của
@@ -1191,6 +1198,7 @@ def _buoc_dung_video(job, req, job_dir, base, v, a, done_tracks, src_export, src
                         ov_idx = n + len(done_tracks)      # sau các đầu vào tiếng lồng
                     else:
                         burn = False                       # không có dòng phụ đề nào để đốt
+                        _sua_thao_tac(thao_tac_dung, "phu-de", status="skip", detail="File phụ đề không có dòng nào để in")
                 elif burn and "subtitles" not in _lay_bo_loc_ffmpeg():
                     raise RuntimeError("Máy chưa đốt được phụ đề cứng (thiếu Pillow và libass của ffmpeg).")
                 # Chuỗi lọc hình: che dải phụ đề cứng gốc (nếu có) rồi mới in phụ đề mới lên trên
@@ -1232,6 +1240,7 @@ def _buoc_dung_video(job, req, job_dir, base, v, a, done_tracks, src_export, src
                 dubs_first = req.render and (src_lang != "vi" or bool(req.default_lang))
                 order = (dubs + ([orig] if orig else [])) if dubs_first else (([orig] if orig else []) + dubs)
                 cat_trong_do_thi = False         # đã cắt đầu/cuối ngay trong đồ thị lọc (khi gộp)? có thì KHÔNG dùng `-t cut_end` ở đầu ra nữa
+                _sua_thao_tac(thao_tac_dung, "tieng", detail=_mo_ta_luong_tieng([t for _, _, t in order], gop is not None))
                 if gop is not None:
                     order = order[:1]            # bản chỉnh sửa tự động chỉ giữ luồng tiếng đầu tiên (đúng như khi nó chạy riêng trên video đã dựng)
                     # Gộp chỉnh sửa tự động vào CÙNG đồ thị lọc (một lần mã hoá thay vì dựng rồi mã hoá lại): chuỗi lọc của chỉnh sửa nhận nhãn hình cuối của bước
@@ -1279,6 +1288,9 @@ def _buoc_dung_video(job, req, job_dir, base, v, a, done_tracks, src_export, src
                 cmd += ["-c:v", "copy" if vok else "libx264", "-c:a", "aac", "-b:a", "160k"]
                 if not vok:
                     cmd += ["-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+                _sua_thao_tac(thao_tac_dung, "ma-hoa", detail="Chép nguyên luồng hình gốc, không mã hoá lại" if vok else
+                              "Mã hoá lại hình H.264 (crf 20)" + (", cùng lượt với chỉnh sửa tự động" if gop is not None else ""))
+                _ghi_thao_tac(job, thao_tac_dung, "cho", tien_to="dung")       # ghi lại chi tiết đã biết chắc (luồng tiếng, cách mã hoá)
                 # Chỉ luồng đầu là mặc định; các luồng khác phải bỏ cờ default (ffmpeg chép cờ từ file m4a đầu vào,
                 # nếu để nguyên thì trình phát bật nhiều tiếng cùng lúc)
                 for k in range(len(order)):
@@ -1293,6 +1305,8 @@ def _buoc_dung_video(job, req, job_dir, base, v, a, done_tracks, src_export, src
                 job.pop("proc", None)
                 _kiem_tra_huy(job)
                 if proc.returncode != 0:
+                    if gop is None:                  # lệnh gộp lỗi thì còn dựng lại kiểu cũ, chưa phải lỗi của các việc này
+                        _ghi_thao_tac(job, thao_tac_dung, "loi", "ffmpeg lỗi khi ghép", tien_to="dung")
                     raise (_LoiGop if gop is not None else RuntimeError)("ffmpeg lỗi khi ghép: " + tom_tat_loi_ffmpeg(err))
                 if rkey and gop is None:
                     kho.save_render(lib_item, "dub", rkey, job_dir / "dub.mp4")
@@ -1331,6 +1345,7 @@ def _buoc_dung_video(job, req, job_dir, base, v, a, done_tracks, src_export, src
                 dung_va_chay(None)
         if (job_dir / "dub.mp4").is_file():
             files["video"] = (job_dir / "dub.mp4", f"{base}.long_tieng.mp4")
+        _ghi_thao_tac(job, thao_tac_dung, "xong", tien_to="dung")
         _ghi_buoc(job, "render", status="done", detail="Dùng bản đã dựng trước đó" if cached_video is not None
                   else "Đã gộp chỉnh sửa tự động vào lần mã hoá này" if gop_xong else "Dùng bản chỉnh sửa đã lưu" if edit_cached is not None else "")
         if req.render and req.auto_edit:
@@ -2041,6 +2056,7 @@ _GOC_VI = {"tl": "trái trên", "tr": "phải trên", "bl": "trái dưới", "br
 _CACH_CHE_VI = {"blur": "xoá chữ (delogo)", "box": "hộp đen", "delogo": "xoá logo", "inpaint": "tái tạo nền"}   # "blur" xoá bằng delogo từ 20/11/2026
 _KHUNG_VI = {"reels": "dọc 9:16", "youtube": "ngang 16:9", "square": "vuông 1:1"}
 _FIT_VI = {"blur": "nền mờ", "crop": "cắt cho vừa khung", "pad": "viền đen"}
+_VI_TRI_PHU_DE_VI = {"bottom": "dưới", "middle": "giữa", "top": "trên"}
 
 
 def _thao_tac_chinh_sua(cfg, req) -> list:
@@ -2092,13 +2108,84 @@ def _doi_chieu_ket_qua_do(thao_tac: list, ket_do: dict) -> None:
             t["status"], t["detail"] = "skip", ly_do or "Không thấy chữ nào để che"
 
 
-def _ghi_thao_tac(job: dict, thao_tac, giai_doan: str, ly_do: str = "") -> None:
-    """Ghi từng thao tác chỉnh sửa tự động thành MỘT bước con của công đoạn Chỉnh sửa (khoá `sua-<khoá>`) để trang Kết quả video liệt kê đã làm gì.
+def _phan_buoc_dung(req, done_tracks) -> str:
+    """Phần trong ngoặc của tên bước Dựng video, theo đúng việc lần này làm: "lồng tiếng" (hay "tiếng gốc" khi không có bản lồng) và "in phụ đề" CHỈ khi
+    quy trình bật in phụ đề lên hình (29/11/2026, người dùng: "quy trình tôi tắt cháy phụ đề rồi mà vẫn hiển thị là chưa đúng")."""
+    phan = ["lồng tiếng" if done_tracks else "tiếng gốc"]
+    if req.render and req.burn_subs:
+        phan.append("in phụ đề")
+    return " + ".join(phan)
+
+
+def _moc_gio(giay: float) -> str:
+    """Mốc thời gian kiểu đồng hồ cho chữ hiển thị: 1:05:12 hoặc 13:28."""
+    g = max(0, int(round(float(giay))))
+    return f"{g // 3600}:{g // 60 % 60:02d}:{g % 60:02d}" if g >= 3600 else f"{g // 60}:{g % 60:02d}"
+
+
+def _thuong_dau(chu: str) -> str:
+    """Viết thường CHỈ chữ đầu ("Tiếng Việt" thành "tiếng Việt", không thành "tiếng việt")."""
+    return chu[:1].lower() + chu[1:]
+
+
+def _mo_ta_luong_tieng(ten_luong: list, gop: bool) -> str:
+    """Chữ mô tả các luồng tiếng của video dựng ra, theo đúng thứ tự `-map`: luồng đầu là mặc định. Gộp chỉnh sửa tự động chỉ giữ luồng đầu."""
+    if not ten_luong:
+        return "Không có luồng tiếng"
+    if len(ten_luong) == 1:
+        return ten_luong[0]
+    if gop:
+        return f"{ten_luong[0]} (bản chỉnh sửa chỉ giữ một luồng tiếng, bỏ {', '.join(_thuong_dau(t) for t in ten_luong[1:])})"
+    return f"{ten_luong[0]} là luồng chính, {', '.join(_thuong_dau(t) for t in ten_luong[1:])} là luồng phụ"
+
+
+def _thao_tac_dung(req, done_tracks, src_lang) -> list:
+    """Các việc của bước Dựng video theo THỨ TỰ CHẠY THẬT của `dung_va_chay`: [{key, name, detail, status}] (cùng dạng `_thao_tac_chinh_sua`, ghi bằng
+    `_ghi_thao_tac(..., tien_to="dung")`). In phụ đề lên hình ĐANG TẮT vẫn được liệt kê (`skip` kèm lý do) để thấy rõ video không có phụ đề in lên hình
+    (29/11/2026, người dùng: "cần liệt kê rõ ra"); các việc khác chỉ liệt kê khi có làm. Chi tiết luồng tiếng và cách mã hoá được `dung_va_chay` sửa lại
+    (`_sua_thao_tac`) khi đã biết chắc (gộp chỉnh sửa tự động chỉ giữ một luồng tiếng; chép luồng hay mã hoá lại)."""
+    ops: list = []
+
+    def them(khoa: str, ten: str, chi_tiet: str, trang_thai: str = "pending") -> None:
+        ops.append({"key": khoa, "name": ten, "detail": chi_tiet, "status": trang_thai})
+
+    cover = req.cover_subs if req.render else None
+    if cover:
+        cho = f"theo vị trí phụ đề đã dò ({len(cover.windows)} đoạn)" if cover.windows else f"dải cố định cao {round(cover.height * 100)}% khung hình"
+        them("che", "Che phụ đề gốc", f"{_CACH_CHE_VI.get(cover.mode, cover.mode)}, {cho}")
+    if req.render:
+        burn_srt = done_tracks[0][0] if done_tracks else src_lang
+        if not req.burn_subs:
+            them("phu-de", "In phụ đề lên hình", "Đang tắt trong quy trình: video không có phụ đề in lên hình, phụ đề chỉ nằm trong file .srt", "skip")
+        elif not burn_srt:
+            them("phu-de", "In phụ đề lên hình", "Không biết ngôn ngữ phụ đề để in", "skip")
+        else:
+            ten = done_tracks[0][2] if done_tracks else DUB_LANGS.get(burn_srt, ("", "", "", burn_srt))[3]
+            kieu = req.sub_style or SubStyle()
+            them("phu-de", "In phụ đề lên hình", f"phụ đề {_thuong_dau(ten)}, chữ {kieu.font} cỡ {kieu.size:g}%, {_VI_TRI_PHU_DE_VI.get(kieu.position, kieu.position)} khung hình")
+    tieng = [f"{t[2]} (lồng tiếng)" for t in done_tracks] + (["Tiếng gốc"] if (req.keep_original or not done_tracks) else [])
+    them("tieng", "Ghép tiếng", _mo_ta_luong_tieng(tieng, False))
+    if req.cut_end:
+        them("cat-ket", "Cắt đoạn kết", f"bỏ thẻ kênh ở cuối video gốc, video dừng ở {_moc_gio(req.cut_end)}")
+    them("ma-hoa", "Mã hoá video", "")
+    return ops
+
+
+def _sua_thao_tac(thao_tac, khoa: str, **gia_tri) -> None:
+    """Sửa chi tiết / trạng thái của một việc trong danh sách `_thao_tac_dung` (chưa ghi vào tác vụ; lần `_ghi_thao_tac` kế tiếp ghi)."""
+    for t in thao_tac or []:
+        if t["key"] == khoa:
+            t.update(gia_tri)
+
+
+def _ghi_thao_tac(job: dict, thao_tac, giai_doan: str, ly_do: str = "", tien_to: str = "sua") -> None:
+    """Ghi từng thao tác chỉnh sửa tự động thành MỘT bước con của công đoạn Chỉnh sửa (khoá `sua-<khoá>`) để trang Kết quả video liệt kê đã làm gì;
+    `tien_to="dung"` cho các việc của bước Dựng video (`_thao_tac_dung`, khoá `dung-<khoá>`, thuộc công đoạn Dựng video).
     `giai_doan`: "cho" (sắp làm: bước cần làm là pending, bước không có việc là skip), "xong" (đã làm: pending thành done), "loi" (ffmpeg lỗi: pending thành error).
     KHÔNG ghi `started` và đặt `seconds` = None: các thao tác này chạy chung một lệnh ffmpeg (đã có bước dựng hoặc bước ffmpeg đo thời gian), nên không tính vào
     thời gian làm việc của công đoạn và giao diện không ghi "<1s" cho việc không đo riêng được. Chỉ là thông tin hiển thị, `_ghi_buoc` không bao giờ ném lỗi."""
     for t in thao_tac or []:
-        khoa = f"sua-{t['key']}"
+        khoa = f"{tien_to}-{t['key']}"
         if t["status"] == "skip":
             _ghi_buoc(job, khoa, t["name"], status="skip", detail=t["detail"], seconds=None)
         elif giai_doan == "cho":

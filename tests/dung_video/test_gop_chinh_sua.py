@@ -85,6 +85,13 @@ class GopChinhSuaTest(DubEnvCase):
             self.assertTrue(all(b["seconds"] is None and b["started"] is None for b in thao_tac.values()))
             self.assertEqual(thao_tac["sua-regions"]["detail"], "1 vùng: 1 hộp đen")
             self.assertIn("gộp", buoc["render"]["phases"][-1]["text"] if buoc["render"].get("phases") else "gộp")
+            # bước dựng cũng liệt kê từng việc của nó; không bật in phụ đề thì tên bước không nhắc phụ đề và việc in phụ đề ghi rõ là đang tắt (29/11/2026)
+            self.assertEqual(buoc["render"]["name"], "Dựng video (lồng tiếng)")
+            dung = {k: b for k, b in buoc.items() if k.startswith("dung-")}
+            self.assertEqual(list(dung), ["dung-phu-de", "dung-tieng", "dung-ma-hoa"])
+            self.assertEqual(dung["dung-phu-de"]["status"], "skip")
+            self.assertEqual((dung["dung-tieng"]["status"], dung["dung-tieng"]["detail"]), ("done", "Tiếng Việt (lồng tiếng)"))
+            self.assertEqual(dung["dung-ma-hoa"]["detail"], "Mã hoá lại hình H.264 (crf 20), cùng lượt với chỉnh sửa tự động")
             gop_file = Path(gop["files"]["video-edited"][0])
             # làm lại bằng đường hai lượt (xoá bản dựng và chỉnh sửa đã lưu, tắt gộp) rồi so từng khung
             quy_trinh_chuan.invalidate("a1", "render")

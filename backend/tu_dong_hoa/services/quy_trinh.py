@@ -2132,7 +2132,7 @@ def _chia_buoc_ngon_ngu(b: dict) -> list:
 def _buoc_theo_cong_doan(steps) -> dict:
     """Chia `job["steps"]` của tác vụ lồng tiếng về từng công đoạn của quy trình chuẩn: `lang:*` (dịch rồi đọc từng ngôn ngữ) → translate và voice
     (xem `_chia_buoc_ngon_ngu`); dò chữ (`scan-*`), từng thao tác chỉnh sửa (`sua-*`: cắt, che, logo...), che theo vật thể (`track`) và `edit` → edit;
-    `transcript`, `render`, `qc` về đúng công đoạn cùng tên. Bước lạ thì bỏ."""
+    từng việc của bước dựng (`dung-*`) → render; `transcript`, `render`, `qc` về đúng công đoạn cùng tên. Bước lạ thì bỏ."""
     out: dict = {}
     for b in list(steps or []):
         k = str((b or {}).get("key") or "")
@@ -2142,6 +2142,8 @@ def _buoc_theo_cong_doan(steps) -> dict:
             continue
         elif k.startswith(("scan-", "sua-")) or k in ("track", "edit"):
             dich = "edit"
+        elif k.startswith("dung-"):                          # từng việc của bước dựng (che phụ đề gốc, in phụ đề, ghép tiếng...: `long_tieng._thao_tac_dung`)
+            dich = "render"
         elif k == "emotion":                                  # gắn nhãn cảm xúc chỉ để đọc giọng (xem giong_noi/services/cam_xuc.py)
             dich = "voice"
         elif k == "meta":                                     # viết lại tên, mô tả và hashtag (ghi ở `_build_request`)
