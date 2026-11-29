@@ -256,3 +256,10 @@ Người dùng (ở `/lich?tang=studio`, hộp sửa việc đăng): "sort theo 
 Người dùng: "trung tâm điều hành nhiều chữ quá đọc bị lú". Trang dài 2780 px → 1356 px mà không bỏ thông tin: bỏ dòng mô tả dưới tiêu đề trang và các khối; `VongKhepKin nhe` (bỏ đoạn giải thích, dòng phụ của trạm thành chú thích khi rê chuột, chú thích vòng về); ô số chỉ tên + số (giải nghĩa ở `title`); "Cần chú ý" mỗi mục một dòng + nút xử lý + "▾" mở đoạn giải thích; "Quy trình lớn" tên + 3 vạch (lý do ở `title`); "Lượt xem" 4 cột, cột phụ + cảnh báo + khối YouTube Studio / Analytics sau "Chi tiết", thu gọn vẫn có một dòng nhắc vấn đề; Bản tin sáng 4 ô số + lượt xem, danh sách sau "Chi tiết"; AI / Hệ thống chỉ hiện mục có vấn đề, mục ổn gộp một dòng "Xem tất cả"; Hiệu quả công đoạn thu gọn, tiêu đề phụ chỉ "Chậm nhất / hay lỗi nhất".
 
 - **How to apply:** thêm khối mới vào trang này thì giữ đúng kiểu: mặc định chỉ số / trạng thái / tiêu đề một dòng, chi tiết sau `useMo(khoa)` + `NutMo` (nhớ ở localStorage `autoreup-web-tq-mo-<khoá>`) hoặc `title`; việc cần người làm thì luôn hiện (dòng nhắc, huy hiệu "N cần xem"), không giấu sau nút.
+
+## Câu mô tả trang / khối nằm sau ⓘ (29/11/2026)
+
+Người dùng (về câu dưới tiêu đề trang Dây chuyền): "mấy câu này nên để vào icon chấm than ai muốn xem thì xem tránh tốn diện tích, sửa cho các page khác luôn". `GoiY` (`components/ui/core.tsx`): nút ⓘ cạnh tiêu đề, rê chuột / Tab tới thì hiện, bấm thì ghim, bấm ra ngoài hoặc Esc để đóng; `PageHeader` / `CardHeader` nhận `goiY`. Đã đổi 43 câu `sub="..."` cố định ở 21 file (script chỉ đổi bên trong thẻ `PageHeader` / `CardHeader`, không đụng `sub` của `Dialog`) và tách 4 chỗ trộn mô tả + số liệu (Kho, Thứ tự dịch, Bình luận link YouTube, Tác vụ lồng tiếng gần đây); đoạn giải thích của "Vòng tự động khép kín" cũng vào ⓘ.
+
+- **Why ⓘ chứ không "!":** người dùng nói "icon chấm than", nhưng dấu "!" trong app đang mang nghĩa cảnh báo (Cần chú ý, lỗi); ⓘ là dấu chuẩn cho "giải thích". Muốn đổi thì chỉ sửa icon trong `GoiY`.
+- **How to apply:** quy ước ghi ở `AGENTS.md` (Quy ước): mô tả cố định → `goiY`, số liệu → `sub`, cảnh báo nguy hiểm không giấu.

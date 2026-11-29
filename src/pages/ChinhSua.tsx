@@ -48,7 +48,7 @@ function ChonNhanh({ onChon, onMoKho }: { onChon: (m: MucKho) => void; onMoKho: 
       <CardHeader
         icon={<Film className="size-4" />}
         title="Chọn nhanh từ Kho"
-        sub="Video mới vào Kho gần đây: bấm để mở trong trình chỉnh sửa. Hoặc tải file lên ở góc trên."
+        goiY="Video mới vào Kho gần đây: bấm để mở trong trình chỉnh sửa. Hoặc tải file lên ở góc trên."
         actions={
           <div className="flex items-center gap-2">
             <Seg value={tab} onChange={setTab} items={[{ value: "source", label: "Video gốc" }, { value: "product", label: "Thành phẩm" }]} />
@@ -384,7 +384,7 @@ export function ChinhSua() {
     <>
       <PageHeader
         title="Chỉnh sửa video"
-        sub="Cắt đoạn, che chữ / logo gốc, đổi khung hình cho Reels / Shorts, chèn logo và watermark, xuất ra file hoặc lưu thành phẩm vào Kho."
+        goiY="Cắt đoạn, che chữ / logo gốc, đổi khung hình cho Reels / Shorts, chèn logo và watermark, xuất ra file hoặc lưu thành phẩm vào Kho."
         actions={
           <>
             <Button icon={<FolderOpen className="size-3.5" />} onClick={() => setMoKho(true)}>
@@ -543,7 +543,7 @@ export function ChinhSua() {
               <Card>
                 <CardHeader
                   title={`Vùng che (${vung.length}/6)`}
-                  sub="Mỗi vùng có đoạn áp dụng riêng; bấm Theo dõi để khung che bám theo vật thể chuyển động (bắt đầu từ vị trí đang xem)."
+                  goiY="Mỗi vùng có đoạn áp dụng riêng; bấm Theo dõi để khung che bám theo vật thể chuyển động (bắt đầu từ vị trí đang xem)."
                   actions={
                     <div className="flex gap-1.5">
                       <Button size="xs" icon={<Wand2 className="size-3.5" />} loading={dangDo} disabled={vung.length >= 6} onClick={tuNhanDien} title="Đoán vùng chữ / logo từ khung hình mẫu; chỉ là gợi ý, kéo chỉnh lại sau">

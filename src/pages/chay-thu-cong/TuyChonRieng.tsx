@@ -162,7 +162,7 @@ function LichSuLongTieng() {
   const ds = ls.data ?? [];
   return (
     <Card>
-      <CardHeader title="Tác vụ lồng tiếng gần đây" sub={`${ds.length} tác vụ còn file trên máy. Dọn hàng loạt ở Kho → Dọn dẹp.`} />
+      <CardHeader title="Tác vụ lồng tiếng gần đây" sub={`${ds.length} tác vụ còn file trên máy`} goiY="Dọn hàng loạt ở Kho → Dọn dẹp." />
       {ls.isPending ? (
         <SkeletonRows n={4} className="p-4" />
       ) : !ds.length ? (
@@ -388,7 +388,7 @@ export function TuyChonRieng({ ids, ds, onXong }: { ids: string[]; ds: MucKho[];
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader title="② Tuỳ chọn riêng cho lần chạy này" sub="Không cần lưu quy trình. Bắt đầu từ bộ tuỳ chọn của một quy trình rồi sửa bất kỳ mục nào." />
+        <CardHeader title="② Tuỳ chọn riêng cho lần chạy này" goiY="Không cần lưu quy trình. Bắt đầu từ bộ tuỳ chọn của một quy trình rồi sửa bất kỳ mục nào." />
         <div className="space-y-3 p-4 text-[13px]">
           <Field label="Bắt đầu từ">
             <select className="o-nhap" value={tu} disabled={chay} onChange={(e) => chonMau(e.target.value)}>

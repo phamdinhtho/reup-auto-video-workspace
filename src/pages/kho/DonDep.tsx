@@ -225,7 +225,7 @@ function FileDaTao() {
       <CardHeader
         icon={<HardDrive className="size-4" />}
         title="File AutoReup tự tạo"
-        sub="Tác vụ lồng tiếng / chỉnh sửa, file tải lên, file tạm, mô hình giọng nói, logo. Không đụng tới Kho video."
+        goiY="Tác vụ lồng tiếng / chỉnh sửa, file tải lên, file tạm, mô hình giọng nói, logo. Không đụng tới Kho video."
         actions={
           u && (
             <div className="flex gap-1.5">

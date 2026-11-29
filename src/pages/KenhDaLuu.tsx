@@ -385,7 +385,7 @@ function TongQuanKenh({ ds, tk, luot, onChon }: { ds: Kenh[]; tk?: Record<string
   return (
     <div className="space-y-5">
       <Card>
-        <CardHeader icon={<Star className="size-4" />} title="Tổng quan các kênh" sub="Bấm một kênh để xem và lưu video của kênh đó" />
+        <CardHeader icon={<Star className="size-4" />} title="Tổng quan các kênh" goiY="Bấm một kênh để xem và lưu video của kênh đó" />
         <div className="grid grid-cols-2 gap-2.5 p-4 xl:grid-cols-4">
           {o("Video trong Kho", so(tong.kho))}
           {o("Chưa xử lý", so(tong.chua), tong.chua ? "accent" : undefined)}
@@ -506,7 +506,7 @@ export function KenhDaLuu() {
     <>
       <PageHeader
         title="Kênh đã lưu"
-        sub="Kênh nguồn của dây chuyền. Xem video của kênh, chọn video để lưu vào Kho, hoặc lưu N video mới nhất; việc lưu chạy nền trên máy chủ."
+        goiY="Kênh nguồn của dây chuyền. Xem video của kênh, chọn video để lưu vào Kho, hoặc lưu N video mới nhất; việc lưu chạy nền trên máy chủ."
       />
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
         <Card className="self-start overflow-hidden lg:sticky lg:top-[76px]">

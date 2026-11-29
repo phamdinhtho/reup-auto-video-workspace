@@ -7,7 +7,7 @@ import { useDieuPhoi, useQuanTri, useTang } from "@/api/queries";
 import type { Khau, ViecLich } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { gio, so } from "@/lib/format";
-import { Badge, Card, Skeleton } from "@/components/ui/core";
+import { Badge, Card, GoiY, Skeleton } from "@/components/ui/core";
 import type { Tone } from "@/components/ui/tone";
 
 interface Tram {
@@ -158,7 +158,8 @@ function TramO({ t, nhe }: { t: Tram; nhe?: boolean }) {
   );
 }
 
-/** `nhe` (Trung tâm điều hành, 29/11/2026: "nhiều chữ quá đọc bị lú"): bỏ đoạn giải thích, dòng phụ của trạm (thành chú thích khi rê chuột) và chú thích vòng về. */
+/** `nhe` (Trung tâm điều hành, 29/11/2026: "nhiều chữ quá đọc bị lú"): dòng phụ của trạm thành chú thích khi rê chuột, bỏ chú thích vòng về. Đoạn giải thích
+ * của khối luôn nằm sau ⓘ (`GoiY`). */
 export function VongKhepKin({ gon, nhe }: { gon?: boolean; nhe?: boolean }) {
   const v = useVongKhepKin();
   if (v.dangTai)
@@ -172,8 +173,10 @@ export function VongKhepKin({ gon, nhe }: { gon?: boolean; nhe?: boolean }) {
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
         <RotateCcw className="size-4 text-accent" />
         <div className="min-w-0 flex-1">
-          <h2 className="text-[13.5px] font-semibold">Vòng tự động khép kín</h2>
-          {!nhe && <p className="text-[12px] text-muted">Video tự đi từ kênh nguồn tới bài đăng, video đã đăng được dọn để lấy video mới. Không cần thao tác tay khi mọi trạm đều xanh.</p>}
+          <h2 className="flex items-center gap-1 text-[13.5px] font-semibold">
+            Vòng tự động khép kín
+            <GoiY>Video tự đi từ kênh nguồn tới bài đăng, video đã đăng được dọn để lấy video mới. Không cần thao tác tay khi mọi trạm đều xanh.</GoiY>
+          </h2>
         </div>
         <Badge tone={v.khepKin ? "ok" : "warn"} dot>
           {v.khepKin ? "Đã khép kín" : `${v.soKhepKin}/${v.tongQt} quy trình tự động đủ 3 khâu${v.donBat ? "" : " · chưa tự dọn"}`}

@@ -108,10 +108,10 @@ export function Reels() {
     <>
       <PageHeader
         title="Reels · đăng tay"
-        sub="Chọn nơi đăng, chọn thành phẩm, bấm Đăng. Chỉ thành phẩm của video đã xử lý ĐỦ các bước mới chọn được. Đăng đủ mọi nơi thì video tự sang Hoàn thành."
+        goiY="Chọn nơi đăng, chọn thành phẩm, bấm Đăng. Chỉ thành phẩm của video đã xử lý ĐỦ các bước mới chọn được. Đăng đủ mọi nơi thì video tự sang Hoàn thành."
       />
       <Card className="mb-5">
-        <CardHeader title="① Nơi đăng" sub="Mỗi nền tảng chọn một nơi; không nhớ qua lần mở trang để tránh đăng nhầm kênh." />
+        <CardHeader title="① Nơi đăng" goiY="Mỗi nền tảng chọn một nơi; không nhớ qua lần mở trang để tránh đăng nhầm kênh." />
         <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-3">
           {NT.map((nt) => {
             const ds_ = dich.filter((d) => d.nen_tang === nt);

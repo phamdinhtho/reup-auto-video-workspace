@@ -68,7 +68,7 @@ export function HeThong() {
     <>
       <PageHeader
         title="AI & hệ thống"
-        sub="Dây chuyền chỉ chạy trơn khi các AI đang dùng đã đăng nhập và máy đủ chỗ. Đỏ = việc cần AI đó sẽ lỗi."
+        goiY="Dây chuyền chỉ chạy trơn khi các AI đang dùng đã đăng nhập và máy đủ chỗ. Đỏ = việc cần AI đó sẽ lỗi."
         actions={
           <>
             <Link to="/ai" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong">
@@ -82,7 +82,7 @@ export function HeThong() {
       />
       <div className="space-y-5">
         <Card>
-          <CardHeader icon={<Bot className="size-4" />} title="AI đang dùng" sub="Vai trò theo công tắc thật; «Lần gọi» chỉ tính từ lúc server khởi động" actions={loiAi.data?.moi ? <Badge tone="warn">{loiAi.data.moi} lỗi AI web chưa xem</Badge> : null} />
+          <CardHeader icon={<Bot className="size-4" />} title="AI đang dùng" goiY="Vai trò theo công tắc thật; «Lần gọi» chỉ tính từ lúc server khởi động" actions={loiAi.data?.moi ? <Badge tone="warn">{loiAi.data.moi} lỗi AI web chưa xem</Badge> : null} />
           {qt.isPending ? (
             <SkeletonRows n={4} />
           ) : (
@@ -143,7 +143,7 @@ export function HeThong() {
           </Card>
           <div className="space-y-5">
             <Card>
-              <CardHeader icon={<Globe className="size-4" />} title="Trình duyệt dùng chung" sub="Một Edge / Chrome cho mọi AI web và việc đăng; mỗi tính năng là một cửa sổ" />
+              <CardHeader icon={<Globe className="size-4" />} title="Trình duyệt dùng chung" goiY="Một Edge / Chrome cho mọi AI web và việc đăng; mỗi tính năng là một cửa sổ" />
               {td.data ? (
                 <div className="space-y-3 px-4 py-3">
                   <div className="flex flex-wrap gap-1.5">
@@ -185,7 +185,7 @@ export function HeThong() {
               <CardHeader
                 icon={<Bell className="size-4" />}
                 title="Thông báo của Windows"
-                sub="Báo ngay trên máy khi «Cần chú ý» có lỗi hoặc cảnh báo mới; bấm vào thông báo để mở giao diện"
+                goiY="Báo ngay trên máy khi «Cần chú ý» có lỗi hoặc cảnh báo mới; bấm vào thông báo để mở giao diện"
                 actions={
                   tb.data ? (
                     <Switch
@@ -232,7 +232,7 @@ export function HeThong() {
           <CardHeader
             icon={<ScrollText className="size-4" />}
             title="Lỗi gần đây"
-            sub="Nhật ký lỗi của quy trình, tải video, đăng bài"
+            goiY="Nhật ký lỗi của quy trình, tải video, đăng bài"
             actions={
               <Link to="/nhat-ky" className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 text-[12px] font-medium hover:border-line-strong">
                 Nhật ký đầy đủ

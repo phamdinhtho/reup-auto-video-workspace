@@ -42,7 +42,7 @@ export function NoiDung() {
     <>
       <PageHeader
         title="Nội dung"
-        sub="Kế hoạch bài đăng cho từng Page: AI lập danh sách chủ đề, viết bài, tạo ảnh minh hoạ; bạn duyệt rồi đăng (hoặc bật tự đăng sau khi đã chạy thử)."
+        goiY="Kế hoạch bài đăng cho từng Page: AI lập danh sách chủ đề, viết bài, tạo ảnh minh hoạ; bạn duyệt rồi đăng (hoặc bật tự đăng sau khi đã chạy thử)."
         actions={
           <>
             {tq.data?.lich.tam_dung && <Badge tone="warn">Lịch đang tạm dừng</Badge>}

@@ -364,7 +364,7 @@ export function TabPrompt({ trang }: { trang: Trang[] }) {
       </Card>
       <div className="space-y-4">
         <Card>
-          <CardHeader title="Biến dùng được" sub="Viết {{TÊN}} trong prompt, AutoReup thay bằng dữ liệu của Page/bài. Biến lạ bị từ chối khi lưu." />
+          <CardHeader title="Biến dùng được" goiY="Viết {{TÊN}} trong prompt, AutoReup thay bằng dữ liệu của Page/bài. Biến lạ bị từ chối khi lưu." />
           <ul className="divide-y divide-line">
             {Object.entries(d?.bien ?? {}).map(([k, v]) => (
               <li key={k} className="px-4 py-1.5 text-[12px]">
@@ -375,7 +375,7 @@ export function TabPrompt({ trang }: { trang: Trang[] }) {
         </Card>
         {d?.dinh_dang && (
           <Card>
-            <CardHeader title="Định dạng trả lời (cố định)" sub="Luôn nối vào cuối prompt để đọc được kết quả." />
+            <CardHeader title="Định dạng trả lời (cố định)" goiY="Luôn nối vào cuối prompt để đọc được kết quả." />
             <pre className="max-h-64 overflow-auto px-4 py-3 font-mono text-[11.5px] leading-5 whitespace-pre-wrap text-muted">{d.dinh_dang}</pre>
           </Card>
         )}
@@ -392,7 +392,7 @@ export function TabKetNoi() {
   return (
     <div className="space-y-4">
       <Card>
-        <CardHeader title="Lịch tự động" sub="Quét mỗi 30 giây khi AutoReup đang chạy; công tắc theo từng Page ở tab Page." />
+        <CardHeader title="Lịch tự động" goiY="Quét mỗi 30 giây khi AutoReup đang chạy; công tắc theo từng Page ở tab Page." />
         <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-3">
           <label className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2.5 text-[13px]">
             Tạm dừng mọi việc tự động
@@ -429,7 +429,7 @@ export function TabNhatKy() {
   const q = useQuery({ queryKey: ["nd-lan-chay"], queryFn: ({ signal }) => get<LanChayNd[]>(ND("/lan-chay?gioi_han=150"), signal), refetchInterval: 10_000 });
   return (
     <Card>
-      <CardHeader title="Nhật ký việc" sub="Lập kế hoạch, viết bài, tạo ảnh, đề xuất Page, đăng bài" />
+      <CardHeader title="Nhật ký việc" goiY="Lập kế hoạch, viết bài, tạo ảnh, đề xuất Page, đăng bài" />
       {q.isPending ? (
         <SkeletonRows n={8} />
       ) : !q.data?.length ? (

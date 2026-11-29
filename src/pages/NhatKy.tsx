@@ -49,7 +49,7 @@ function LoiXuLy() {
       <CardHeader
         icon={<ScrollText className="size-4" />}
         title="Lỗi xử lý"
-        sub="Video xử lý lỗi, gửi Studio lỗi, quy trình theo lịch, lấy video theo lịch và lưu kênh; mới nhất trước"
+        goiY="Video xử lý lỗi, gửi Studio lỗi, quy trình theo lịch, lấy video theo lịch và lưu kênh; mới nhất trước"
         actions={
           <>
             <Button size="sm" icon={<RefreshCw className="size-3.5" />} onClick={() => q.refetch()} loading={q.isFetching}>
@@ -151,7 +151,7 @@ function LoiAiWeb() {
       <CardHeader
         icon={<Bot className="size-4" />}
         title="Lỗi AI web chat"
-        sub="AI đổi giao diện thì thao tác tự động dễ lỗi. Sao chép, dán cho Claude sửa, rồi đánh dấu Đã sửa (lỗi lại sẽ tự mở lại)."
+        goiY="AI đổi giao diện thì thao tác tự động dễ lỗi. Sao chép, dán cho Claude sửa, rồi đánh dấu Đã sửa (lỗi lại sẽ tự mở lại)."
         actions={
           <>
             <Button
@@ -243,7 +243,7 @@ export function NhatKy() {
     <>
       <PageHeader
         title="Nhật ký lỗi"
-        sub="Mọi lỗi ở một chỗ: lỗi khi xử lý video và lỗi của các AI web chat."
+        goiY="Mọi lỗi ở một chỗ: lỗi khi xử lý video và lỗi của các AI web chat."
       />
       <Seg
         className="mb-4"

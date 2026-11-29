@@ -183,7 +183,7 @@ export function GhepTieng() {
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       <Card>
-        <CardHeader title="Ghép tiếng vào video khác" sub="Lấy tiếng của một video (đã lồng tiếng Việt) ghép vào các clip hình của video khác, theo thứ tự." />
+        <CardHeader title="Ghép tiếng vào video khác" goiY="Lấy tiếng của một video (đã lồng tiếng Việt) ghép vào các clip hình của video khác, theo thứ tự." />
         <div className="space-y-4 p-4 text-[13px]">
           <Field label="① Video đã có tiếng Việt (lấy âm thanh)">
             <div className="flex gap-2">

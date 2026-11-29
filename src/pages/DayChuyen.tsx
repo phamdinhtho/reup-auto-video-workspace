@@ -282,7 +282,7 @@ export function DayChuyen() {
     <>
       <PageHeader
         title="Dây chuyền khép kín"
-        sub="Mỗi quy trình lớn gồm ba khâu nối nhau: lấy video vào Kho → xử lý → đăng thành phẩm; video đã đăng được dọn để giải phóng ổ đĩa. Khâu đỏ chặn cả dây chuyền."
+        goiY="Mỗi quy trình lớn gồm ba khâu nối nhau: lấy video vào Kho → xử lý → đăng thành phẩm; video đã đăng được dọn để giải phóng ổ đĩa. Khâu đỏ chặn cả dây chuyền."
         actions={
           <Button variant="secondary" icon={<Plus className="size-3.5" />} onClick={() => setHop({ tang: "luu_tru" })}>
             Thêm việc lịch
@@ -359,7 +359,7 @@ export function DayChuyen() {
 
         {(dp.data?.viec_le.length ?? 0) > 0 && (
           <Card>
-            <CardHeader title="Việc lịch không thuộc quy trình nào" sub="Việc chung của cả hệ thống (dọn kho, quét kênh, nội dung...) hoặc việc của quy trình đã xoá." />
+            <CardHeader title="Việc lịch không thuộc quy trình nào" goiY="Việc chung của cả hệ thống (dọn kho, quét kênh, nội dung...) hoặc việc của quy trình đã xoá." />
             <div className="divide-y divide-line">
               {dp.data!.viec_le.map((v) => (
                 <DongViec key={v.id} v={v} hienTang onSua={(x) => setHop({ tang: x.tang, viec: x })} />

@@ -610,7 +610,7 @@ export function KetQua() {
 
   return (
     <>
-      <PageHeader title="Kết quả video" sub="Mỗi video gốc đi qua những bước nào, kẹt ở đâu và vì sao, thành phẩm nào đủ điều kiện vào hàng chờ đăng." />
+      <PageHeader title="Kết quả video" goiY="Mỗi video gốc đi qua những bước nào, kẹt ở đâu và vì sao, thành phẩm nào đủ điều kiện vào hàng chờ đăng." />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Seg
           value={loc}

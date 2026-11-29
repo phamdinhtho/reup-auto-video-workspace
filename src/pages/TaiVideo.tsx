@@ -170,7 +170,7 @@ export function TaiVideo() {
     <>
       <PageHeader
         title="Tải video"
-        sub="Dán link video YouTube, TikTok, Facebook, Douyin hoặc Bilibili để xem thông tin, tải về máy (tối đa 1080p) hoặc lưu vào Kho để dây chuyền xử lý."
+        goiY="Dán link video YouTube, TikTok, Facebook, Douyin hoặc Bilibili để xem thông tin, tải về máy (tối đa 1080p) hoặc lưu vào Kho để dây chuyền xử lý."
       />
       <Card className="mb-5 p-4">
         <form

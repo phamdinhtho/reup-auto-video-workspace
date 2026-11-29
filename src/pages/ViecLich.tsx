@@ -78,7 +78,7 @@ export function ViecLichTrang() {
     <>
       <PageHeader
         title="Việc lịch"
-        sub="Mỗi tầng có bộ hẹn giờ riêng; tầng sau chỉ đọc kết quả của tầng trước qua Kho. Việc mới luôn tắt cho tới khi bạn bật."
+        goiY="Mỗi tầng có bộ hẹn giờ riêng; tầng sau chỉ đọc kết quả của tầng trước qua Kho. Việc mới luôn tắt cho tới khi bạn bật."
         actions={
           <Button variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setHop({})}>
             Thêm việc · {NHAN_TANG[tang]}

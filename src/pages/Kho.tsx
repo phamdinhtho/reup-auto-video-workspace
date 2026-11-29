@@ -631,7 +631,8 @@ export function Kho() {
     <>
       <PageHeader
         title="Kho video"
-        sub={d ? `${so(d.total)} mục · ${dungLuong(d.bytes)} · thư mục ${d.dir}` : "Video gốc tải về, thành phẩm sau xử lý, video đã đăng xong và video đã loại bỏ."}
+        sub={d ? `${so(d.total)} mục · ${dungLuong(d.bytes)} · thư mục ${d.dir}` : undefined}
+        goiY="Video gốc tải về, thành phẩm sau xử lý, video đã đăng xong và video đã loại bỏ."
         actions={
           <Button variant="primary" size="md" icon={<Plus className="size-3.5" />} onClick={() => setThem(true)}>
             Thêm bằng link

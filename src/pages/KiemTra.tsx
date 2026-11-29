@@ -127,7 +127,7 @@ export function KiemTra() {
     <>
       <PageHeader
         title="Kiểm tra tính năng"
-        sub="Một nút chạy thử mọi tính năng (ffmpeg, yt-dlp, phân tích video từng nền tảng, AI, giọng đọc, Kho...) và báo cái nào lỗi kèm cách xử lý. Không đăng, không tải gì vào Kho."
+        goiY="Một nút chạy thử mọi tính năng (ffmpeg, yt-dlp, phân tích video từng nền tảng, AI, giọng đọc, Kho...) và báo cái nào lỗi kèm cách xử lý. Không đăng, không tải gì vào Kho."
         actions={
           <>
             <label className="flex items-center gap-2 text-[12.5px] text-muted" title="Mở cửa sổ trình duyệt thật để kiểm AI web (chậm hơn)">
@@ -208,7 +208,7 @@ export function KiemTra() {
           )}
         </div>
         <Card className="self-start">
-          <CardHeader icon={<FlaskConical className="size-4" />} title="Video mẫu" sub="Link video dùng để thử phân tích từng nền tảng. Để trống: dùng video trong Kho hoặc mẫu có sẵn." />
+          <CardHeader icon={<FlaskConical className="size-4" />} title="Video mẫu" goiY="Link video dùng để thử phân tích từng nền tảng. Để trống: dùng video trong Kho hoặc mẫu có sẵn." />
           <div className="space-y-2.5 p-4">
             {checks
               .filter((c) => c.platform)

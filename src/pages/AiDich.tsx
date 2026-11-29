@@ -47,7 +47,8 @@ function ThuTuDich() {
         <CardHeader
           icon={<Sparkles className="size-4" />}
           title="Thứ tự dịch"
-          sub={`Mỗi lượt dịch dùng AI đầu tiên sẵn sàng; lỗi thì chuyển sang AI kế tiếp. ${dungDuoc}/${chain.length} AI dùng được · đang dùng ${st.data?.current_name ?? "–"}`}
+          sub={`${dungDuoc}/${chain.length} AI dùng được · đang dùng ${st.data?.current_name ?? "–"}`}
+          goiY="Mỗi lượt dịch dùng AI đầu tiên sẵn sàng; lỗi thì chuyển sang AI kế tiếp."
         />
         <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-4 py-3">
           {chain.map((c, i) => (
@@ -123,7 +124,7 @@ function ThuTuDich() {
       </Card>
       {claude.data && (
         <Card>
-          <CardHeader icon={<Bot className="size-4" />} title="Claude qua Claude Code CLI" sub="Dùng hạn mức gói Claude (không tính tiền API). Hết hạn mức tới ngưỡng thì tự nghỉ tới giờ reset và chuyển AI kế." />
+          <CardHeader icon={<Bot className="size-4" />} title="Claude qua Claude Code CLI" goiY="Dùng hạn mức gói Claude (không tính tiền API). Hết hạn mức tới ngưỡng thì tự nghỉ tới giờ reset và chuyển AI kế." />
           <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-3">
             <Field label="Model">
               <select
@@ -391,7 +392,7 @@ function ApiKey() {
       <CardHeader
         icon={<KeyRound className="size-4" />}
         title="API key dịch"
-        sub="AI tương thích OpenAI (Gemini AI Studio, OpenAI, máy chủ khác). Đứng cuối thứ tự dịch. Key lưu ở máy chạy AutoReup và không bao giờ hiện lại."
+        goiY="AI tương thích OpenAI (Gemini AI Studio, OpenAI, máy chủ khác). Đứng cuối thứ tự dịch. Key lưu ở máy chạy AutoReup và không bao giờ hiện lại."
         actions={
           <Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setThem((x) => !x)}>
             Thêm key
@@ -540,7 +541,7 @@ function NguonLoiGoc() {
   };
   return (
     <Card>
-      <CardHeader icon={<Mic className="size-4" />} title="Lấy lời gốc từ video" sub="Thứ tự: mốc phụ đề in trên hình → Meta AI nghe → Grok → Qwen → nhận dạng giọng nói → DeepSeek (ngoại lệ cuối). Nguồn lỗi thì chuyển nguồn sau." />
+      <CardHeader icon={<Mic className="size-4" />} title="Lấy lời gốc từ video" goiY="Thứ tự: mốc phụ đề in trên hình → Meta AI nghe → Grok → Qwen → nhận dạng giọng nói → DeepSeek (ngoại lệ cuối). Nguồn lỗi thì chuyển nguồn sau." />
       {q.isPending ? (
         <SkeletonRows n={5} />
       ) : (
@@ -593,7 +594,7 @@ export function AiDich() {
     <>
       <PageHeader
         title="AI dịch"
-        sub="Các AI mà dây chuyền dùng để nghe lời gốc, dịch, viết tên/mô tả, tạo ảnh bìa. AI web chat chạy trong trình duyệt thật trên máy, đăng nhập một lần bằng tài khoản phụ."
+        goiY="Các AI mà dây chuyền dùng để nghe lời gốc, dịch, viết tên/mô tả, tạo ảnh bìa. AI web chat chạy trong trình duyệt thật trên máy, đăng nhập một lần bằng tài khoản phụ."
       />
       <Seg
         className="mb-4"

@@ -1,6 +1,6 @@
 // Thành phần giao diện cơ bản: nút, nhãn, thẻ, công tắc, ô chọn phân đoạn, trạng thái trống / đang tải / lỗi.
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
+import { forwardRef, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { AlertTriangle, Info, Loader2, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { TONE_BAR, TONE_DOT, TONE_SOFT, TONE_TEXT, type Tone } from "./tone";
 
@@ -129,12 +129,62 @@ export function Card({ className, children, as: As = "section" }: { className?: 
   return <As className={cn("rounded-xl border border-line bg-surface", className)}>{children}</As>;
 }
 
-export function CardHeader({ title, sub, icon, actions, className }: { title: ReactNode; sub?: ReactNode; icon?: ReactNode; actions?: ReactNode; className?: string }) {
+/** Câu giải thích nằm sau biểu tượng ⓘ cạnh tiêu đề (29/11/2026, người dùng: "mấy câu này nên để vào icon ... ai muốn xem thì xem tránh tốn diện tích, sửa cho
+ * các page khác luôn"): rê chuột / Tab tới thì hiện, bấm thì ghim, bấm ra ngoài hoặc Esc để đóng. Chỉ cho câu MÔ TẢ cố định; số liệu (`sub`) và cảnh báo vẫn hiện. */
+export function GoiY({ children, nhan = "Giải thích", className }: { children: ReactNode; nhan?: string; className?: string }) {
+  const [mo, setMo] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!mo) return;
+    const ngoai = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setMo(false);
+    };
+    const phim = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMo(false);
+    };
+    document.addEventListener("mousedown", ngoai);
+    document.addEventListener("keydown", phim);
+    return () => {
+      document.removeEventListener("mousedown", ngoai);
+      document.removeEventListener("keydown", phim);
+    };
+  }, [mo]);
+  return (
+    <span ref={ref} className={cn("group/goiy relative inline-flex align-middle", className)}>
+      <button
+        type="button"
+        aria-label={nhan}
+        aria-expanded={mo}
+        onClick={(e) => {
+          e.stopPropagation();
+          setMo(!mo);
+        }}
+        className={cn("inline-flex size-5 items-center justify-center rounded-full text-subtle hover:bg-surface-2 hover:text-fg", mo && "bg-surface-2 text-fg")}
+      >
+        <Info className="size-3.5" />
+      </button>
+      <span
+        role="tooltip"
+        className={cn(
+          "absolute top-full left-0 z-40 mt-1.5 w-max max-w-[min(440px,80vw)] rounded-lg border border-line-strong bg-surface-3 px-3 py-2 text-left text-[12.5px] leading-5 font-normal tracking-normal whitespace-normal text-fg",
+          mo ? "block" : "hidden group-hover/goiy:block group-focus-within/goiy:block",
+        )}
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
+
+export function CardHeader({ title, sub, goiY, icon, actions, className }: { title: ReactNode; sub?: ReactNode; goiY?: ReactNode; icon?: ReactNode; actions?: ReactNode; className?: string }) {
   return (
     <header className={cn("flex items-start gap-3 border-b border-line px-4 py-3", className)}>
       {icon && <span className="mt-0.5 text-muted">{icon}</span>}
       <div className="min-w-0 flex-1">
-        <h2 className="text-[13.5px] font-semibold leading-5 text-fg">{title}</h2>
+        <h2 className="flex items-center gap-1 text-[13.5px] font-semibold leading-5 text-fg">
+          <span className="min-w-0">{title}</span>
+          {goiY && <GoiY>{goiY}</GoiY>}
+        </h2>
         {sub && <p className="mt-0.5 text-[12px] leading-4 text-muted">{sub}</p>}
       </div>
       {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
@@ -294,11 +344,14 @@ export function ToneText({ tone, children, className }: { tone: Tone; children: 
 }
 
 /** Thanh tiêu đề của một trang: tiêu đề, mô tả, thao tác. */
-export function PageHeader({ title, sub, actions, children }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
+export function PageHeader({ title, sub, goiY, actions, children }: { title: ReactNode; sub?: ReactNode; goiY?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
     <div className="mb-5 flex flex-wrap items-end gap-x-6 gap-y-3">
       <div className="min-w-0 flex-1">
-        <h1 className="text-[20px] font-semibold tracking-tight text-fg">{title}</h1>
+        <h1 className="flex items-center gap-1.5 text-[20px] font-semibold tracking-tight text-fg">
+          <span className="min-w-0">{title}</span>
+          {goiY && <GoiY nhan="Giải thích trang này">{goiY}</GoiY>}
+        </h1>
         {sub && <p className="mt-1 max-w-3xl text-[13px] text-muted">{sub}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

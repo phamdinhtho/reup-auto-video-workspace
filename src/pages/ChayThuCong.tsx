@@ -62,7 +62,7 @@ function XuLyVideo() {
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
       <Card>
-        <CardHeader title="① Chọn video trong Kho" sub="Chọn theo thứ tự muốn chạy (tối đa 50). Video đã xử lý hoặc lỗi: đặt lại dấu để chạy lại." />
+        <CardHeader title="① Chọn video trong Kho" goiY="Chọn theo thứ tự muốn chạy (tối đa 50). Video đã xử lý hoặc lỗi: đặt lại dấu để chạy lại." />
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
           <Seg value={trangThai} onChange={(v) => (setTrangThai(v), setChon([]))} items={Object.entries(TT_FLOW).map(([k, v]) => ({ value: k, label: v.nhan, tone: v.tone }))} />
           <label className="relative ml-auto">
@@ -146,7 +146,7 @@ function XuLyVideo() {
         ) : (
           <>
         <Card>
-          <CardHeader title="② Chọn quy trình và chạy" sub="Dùng đúng bộ tuỳ chọn của quy trình (sửa ở Cấu hình quy trình)." />
+          <CardHeader title="② Chọn quy trình và chạy" goiY="Dùng đúng bộ tuỳ chọn của quy trình (sửa ở Cấu hình quy trình)." />
           <div className="space-y-3 p-4">
             <select className="o-nhap" value={wfId} onChange={(e) => { const x = new URLSearchParams(sp); x.set("wf", e.target.value); setSp(x, { replace: true }); }}>
               {(qt.data?.workflows ?? []).map((x) => (
@@ -243,7 +243,7 @@ function ReupBaiDang() {
   return (
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-[380px_minmax(0,1fr)]">
       <Card className="self-start">
-        <CardHeader title="Reup bài đăng" sub="Bài cộng đồng (ảnh + chữ) của kênh YouTube → Page Facebook. Link và dòng «Nguồn:» luôn bị bỏ; mỗi bài chỉ đăng một lần lên mỗi nơi." />
+        <CardHeader title="Reup bài đăng" goiY="Bài cộng đồng (ảnh + chữ) của kênh YouTube → Page Facebook. Link và dòng «Nguồn:» luôn bị bỏ; mỗi bài chỉ đăng một lần lên mỗi nơi." />
         <div className="space-y-3 p-4">
           <Field label="Kênh YouTube nguồn (Kênh đã lưu)">
             <select className="o-nhap" value={f.kenh_id} onChange={(e) => setF({ ...f, kenh_id: e.target.value })}>
@@ -344,7 +344,7 @@ export function ChayThuCong() {
     <>
       <PageHeader
         title="Chạy thủ công"
-        sub="Xử lý ngay video bạn chọn (theo quy trình có sẵn hoặc tuỳ chọn riêng), ghép tiếng vào video khác, hoặc reup bài đăng ảnh + chữ. Cùng logic với dây chuyền tự động."
+        goiY="Xử lý ngay video bạn chọn (theo quy trình có sẵn hoặc tuỳ chọn riêng), ghép tiếng vào video khác, hoặc reup bài đăng ảnh + chữ. Cùng logic với dây chuyền tự động."
         actions={
           <>
             {dangChay > 0 && <Badge tone="run" dot pulse>{so(dangChay)} quy trình đang chạy</Badge>}

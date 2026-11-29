@@ -70,7 +70,8 @@ function BinhLuanFbThe() {
       <CardHeader
         icon={<MessageSquare className="size-4" />}
         title="Bình luận link YouTube trên Facebook"
-        sub={d ? (d.bat ? `Bài Facebook (Page) của quy trình bật «Bình luận link YouTube» được bình luận dưới tên Page, ${Math.round(d.nhip / 60)} phút quét một lần` : "Luồng nền đang tắt (BINH_LUAN_FB=0)") : undefined}
+        sub={d ? (d.bat ? `${Math.round(d.nhip / 60)} phút quét một lần` : "Luồng nền đang tắt (BINH_LUAN_FB=0)") : undefined}
+        goiY="Bài Facebook (Page) của quy trình bật «Bình luận link YouTube» được bình luận link YouTube dưới tên Page, sau số phút chờ của quy trình. Bài đã lên trước khi bật không bị bình luận."
         actions={
           d ? (
             <Button size="xs" variant="subtle" loading={d.dang_chay} onClick={() => tt.binhLuanFbChay()} title="Quét ngay các bài đã tới hạn">
@@ -267,7 +268,7 @@ export function Dang() {
     <>
       <PageHeader
         title="Đăng & nơi đăng"
-        sub="Khâu cuối của dây chuyền. Đăng công khai khó thu hồi: việc đăng tự động chỉ chạy với nơi đăng bạn đã chọn, mỗi lần tối đa vài video."
+        goiY="Khâu cuối của dây chuyền. Đăng công khai khó thu hồi: việc đăng tự động chỉ chạy với nơi đăng bạn đã chọn, mỗi lần tối đa vài video."
         actions={
           <>
             <Link to="/reels" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong">
@@ -328,7 +329,7 @@ export function Dang() {
             )}
           </Card>
           <Card>
-            <CardHeader icon={<Send className="size-4" />} title="Hàng đợi đăng bằng trình duyệt" sub="Mỗi lần một video, lần lượt TikTok → YouTube → Facebook" actions={<Badge tone="idle">{viec.length} việc</Badge>} />
+            <CardHeader icon={<Send className="size-4" />} title="Hàng đợi đăng bằng trình duyệt" goiY="Mỗi lần một video, lần lượt TikTok → YouTube → Facebook" actions={<Badge tone="idle">{viec.length} việc</Badge>} />
             {dang.isPending ? (
               <SkeletonRows n={4} />
             ) : !viec.length ? (

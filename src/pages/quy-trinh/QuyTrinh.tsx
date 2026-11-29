@@ -536,7 +536,7 @@ export function DanhSachQuyTrinh() {
       <CardHeader
         icon={<Workflow className="size-4" />}
         title="Quy trình"
-        sub="Mỗi quy trình xử lý video chưa xử lý trong Kho theo bộ tuỳ chọn riêng và lưu thành phẩm; lịch tự chạy là việc lịch «Chạy quy trình» của nó. Máy chạy một quy trình một lúc, còn lại xếp hàng."
+        goiY="Mỗi quy trình xử lý video chưa xử lý trong Kho theo bộ tuỳ chọn riêng và lưu thành phẩm; lịch tự chạy là việc lịch «Chạy quy trình» của nó. Máy chạy một quy trình một lúc, còn lại xếp hàng."
         actions={
           <Button variant="secondary" size="sm" icon={<Plus className="size-3.5" />} onClick={() => setTao(true)}>
             Tạo quy trình

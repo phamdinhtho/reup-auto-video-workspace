@@ -97,7 +97,7 @@ export function LuuGanDay({ soLuong = 30, className }: { soLuong?: number; class
       <CardHeader
         icon={<Archive className="size-4" />}
         title="Lưu vào Kho gần đây"
-        sub="Mọi lượt lưu từ lúc AutoReup khởi động: tải tay, dán link, quét kênh, phần còn thiếu của video nhiều phần"
+        goiY="Mọi lượt lưu từ lúc AutoReup khởi động: tải tay, dán link, quét kênh, phần còn thiếu của video nhiều phần"
         actions={
           ds.length > 0 && (
             <Seg

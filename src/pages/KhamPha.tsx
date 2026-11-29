@@ -102,7 +102,7 @@ export function KhamPha() {
     <>
       <PageHeader
         title="Khám phá"
-        sub="Tìm video theo chủ đề trên YouTube (Việt Nam) hoặc Bilibili (Trung Quốc), xem trước, rồi lưu vào Kho để dây chuyền xử lý."
+        goiY="Tìm video theo chủ đề trên YouTube (Việt Nam) hoặc Bilibili (Trung Quốc), xem trước, rồi lưu vào Kho để dây chuyền xử lý."
       />
       <Card className="mb-5 space-y-3.5 p-4">
         <form
