@@ -299,7 +299,9 @@ def _snapshot() -> list:
 
 
 def _eligible_items(sources: list, profiles: list = (), wf_id: str | None = None) -> list:
-    return [i for i, pub in _snapshot() if _eligible(pub["flow"]) and _matches(i, sources, profiles, wf_id)]
+    """Video chờ xử lý của quy trình. Video gốc đã có bản dài đã đăng thì KHÔNG BAO GIỜ được chọn lại, kể cả khi dấu quy trình bị xoá (`_ban_dai_da_dang`)."""
+    pm = _product_map()
+    return [i for i, pub in _snapshot() if _eligible(pub["flow"]) and _matches(i, sources, profiles, wf_id) and not _ban_dai_da_dang(pm.get(i["id"]) or [])]
 
 
 def _chon_theo_ma(ids: list, sources: list, profiles: list = (), wf_id: str | None = None) -> list:
@@ -398,6 +400,45 @@ def _phu_da_ra_ngoai(products: list, kieu: str) -> bool:
     return any(lib.kieu_phu(p) == kieu and (p.get("publish") or p.get("completed") or p.get("archived")) for p in products)
 
 
+def _co_bai_dang(p: dict) -> bool:
+    """Thành phẩm đã có bài công khai ở ít nhất một nền tảng (link trong `publish.dang`) hoặc Studio báo đã đăng."""
+    pub = p.get("publish")
+    if not isinstance(pub, dict):
+        return False
+    return pub.get("status") in ("published", "partial") or any(isinstance(v, dict) and v.get("link") for v in (pub.get("dang") or {}).values())
+
+
+def _ban_dai_da_dang(products: list) -> list:
+    """Thành phẩm CHÍNH (bản dài, không phải Shorts / bản Facebook) đã ra ngoài: đã có bài đăng hoặc đã Hoàn thành, mới nhất trước.
+
+    Quy tắc (29/11/2026, người dùng chốt sau lỗi thật): video gốc có bản dài đã đăng thì KHÔNG BAO GIỜ bị đặt lại hay dựng lại nữa. Đã gặp: đổi tuỳ chọn
+    dựng (bỏ in phụ đề, che góc thành cắt khung) làm bước Dựng của video đã đăng hiện "Cần làm lại"; bấm "Làm lại" xoá các bước từ Dựng, đặt video về "chưa
+    xử lý", lần chạy sau dựng ra bản dài THỨ HAI chưa có dấu đăng và việc đăng của Studio sẽ đăng nó thành bài trùng (5 video của quy trình Trẻ em)."""
+    return sorted((p for p in products if not lib.kieu_phu(p) and (p.get("completed") or _co_bai_dang(p))),
+                  key=lambda p: p.get("added_at") or "", reverse=True)
+
+
+def ban_dai_da_dang(source_id: str, products: list | None = None) -> dict | None:
+    """{id, link, nen_tang} của bản dài đã đăng mới nhất của video gốc `source_id` (None nếu chưa có). Dùng cho cổng Studio và trang Kết quả video."""
+    if products is None:
+        products = _product_map().get(source_id) or []
+    ds = _ban_dai_da_dang(products)
+    if not ds:
+        return None
+    dang = ((ds[0].get("publish") or {}).get("dang") or {}) if isinstance(ds[0].get("publish"), dict) else {}
+    nen_tang, link = next(((k, v.get("link")) for k, v in dang.items() if isinstance(v, dict) and v.get("link")), (None, None))
+    return {"id": ds[0]["id"], "link": link, "nen_tang": nen_tang, "da_hoan_thanh": bool(ds[0].get("completed"))}
+
+
+def _loi_da_dang(products: list) -> str:
+    """Câu 409 khi định đặt lại / dựng lại video gốc đã có bản dài đã đăng."""
+    bd = ban_dai_da_dang("", products) or {}
+    ten = {"youtube": "YouTube", "facebook": "Facebook", "tiktok": "TikTok"}.get(bd.get("nen_tang") or "", bd.get("nen_tang") or "")
+    noi = f" lên {ten} ({bd['link']})" if bd.get("link") else ""
+    return (f"Bản dài của video này đã đăng{noi}: làm lại sẽ dựng một bản dài MỚI và việc đăng có thể đăng nó thành bài TRÙNG, nên video đã đăng không làm lại "
+            "nữa. Muốn đăng lại bản cũ thì dùng «Đăng lại» ở Kho; Shorts / bản Facebook vẫn làm lại được.")
+
+
 def _buoc_thieu(item: dict, opts: WorkflowOptions, products: list | None = None) -> list:
     """Khoá các công đoạn ÁP DỤNG của quy trình mà video gốc chưa đạt (chưa làm, cần làm lại hoặc lỗi), theo thứ tự công đoạn. Bỏ `publish` (đăng là việc
     của tầng Studio). Cùng cách tính với cổng vào hàng chờ Studio (`tang/services/san_sang.py`), nên rỗng = cổng không còn chặn vì thiếu công đoạn.
@@ -441,32 +482,40 @@ def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions) -> str 
 
 def lam_lai_tu_buoc(item_id: str, key: str) -> dict:
     """Nút "Làm lại" một công đoạn (trang Kết quả video, Kho): xoá kết quả của công đoạn `key` và các công đoạn phụ thuộc nó (`quy_trinh_chuan.invalidate`), rồi:
+    - thành phẩm phụ (`shorts`, `fbngan`): cắt lại TẠI CHỖ từ bản dài còn file, kể cả khi bản dài đã đăng; KHÔNG BAO GIỜ đặt lại cả video (lỗi thật 28/11/2026).
     - ảnh bìa (`cover`/`newcover`, bước cuối độc lập) của video đã dựng xong và còn thành phẩm CHƯA đăng: GIỮ dấu quy trình, lần chạy tới bù ảnh TẠI CHỖ cho
       thành phẩm đó (`_bu_bia`: không dựng lại, không lưu lại thành phẩm); xoá bộ đếm bù của bước để bấm tay luôn được làm.
     - ảnh bìa của video mà mọi thành phẩm đã đăng / Hoàn thành: 409 (ảnh không còn tác dụng; chạy lại sẽ làm thêm một thành phẩm có thể bị đăng lần nữa).
+    - video gốc có bản dài ĐÃ ĐĂNG (`_ban_dai_da_dang`, 29/11/2026): 409, không đặt lại (dựng lại = bản dài thứ hai, bị đăng thành bài trùng).
     - còn lại: đặt video về "chưa xử lý" để quy trình nhặt lại; các bước còn kết quả được dùng lại.
     Trả {"dropped": [...], "tai_cho": bool}."""
     item = lib.get_item(item_id) or {}
-    _nang_chu_ky_cua_muc(item)                                   # TRƯỚC khi xoá bản ghi: ảnh bìa đã làm (chữ ký cũ) còn kiểm được để giữ lại
+    products = _product_map().get(item_id) or []
+    da_dang = _ban_dai_da_dang(products)
+    xong = (item.get("flow") or {}).get("status") == "done"
+    if key in BUOC_PHU:
+        if not _thanh_pham_goc_cho_phu(products):
+            raise HTTPException(409, "Video đã được dọn khỏi Kho (giữ link): không còn video dài để cắt lại." if item.get("archived") else
+                                "Bản dài của video không còn file (đã xoá hoặc đã dọn): không còn gì để cắt lại. Không đặt lại cả video.")
+        if not (xong or da_dang):
+            raise HTTPException(409, "Video gốc đang chờ xử lý lại, chưa có bản dài mới để cắt: bản phụ sẽ được cắt ngay sau khi xử lý xong.")
+        _nang_chu_ky_cua_muc(item)
+        dropped = quy_trinh_chuan.invalidate(item_id, key)
+        lib.bu_buoc_xoa(item_id, [key])
+        return {"dropped": dropped, "tai_cho": True}
     if key in BUOC_CUOI_BU_TAI_CHO:
-        products = _product_map().get(item_id) or []
         chua_dang = _thanh_pham_chua_dang(products)
-        if key in BUOC_PHU:
-            # thành phẩm phụ (Shorts, bản Facebook) cắt lại được kể cả khi thành phẩm chính đã đăng: bản phụ CHƯA đăng cũ bị thay ở lần chạy tới.
-            # KHÔNG BAO GIỜ rơi xuống nhánh chung (đặt video gốc về "chưa xử lý" = lồng tiếng lại cả video, có thể đăng trùng): lỗi thật 28/11/2026, bấm làm lại
-            # Shorts của video đã dọn khỏi Kho thì dấu quy trình của nó bị xoá.
-            if not (_thanh_pham_goc_cho_phu(products) and (item.get("flow") or {}).get("status") == "done"):
-                raise HTTPException(409, "Không còn video dài (thành phẩm chính còn file) để cắt lại: video có thể đã được dọn khỏi Kho. Không đặt lại cả video.")
-            dropped = quy_trinh_chuan.invalidate(item_id, key)
-            lib.bu_buoc_xoa(item_id, [key])
-            return {"dropped": dropped, "tai_cho": True}
         if products and not chua_dang:
             raise HTTPException(409, "Mọi thành phẩm của video này đã đăng hoặc đã Hoàn thành nên làm lại ảnh bìa không còn tác dụng. Muốn ảnh khác cho một "
                                      "thành phẩm, dùng nút Tạo ảnh bìa mới ở Kho.")
-        if chua_dang and (item.get("flow") or {}).get("status") == "done":
+        if chua_dang and xong:
+            _nang_chu_ky_cua_muc(item)                           # TRƯỚC khi xoá bản ghi: ảnh bìa đã làm (chữ ký cũ) còn kiểm được để giữ lại
             dropped = quy_trinh_chuan.invalidate(item_id, key)
             lib.bu_buoc_xoa(item_id, [key])
             return {"dropped": dropped, "tai_cho": True}
+    if da_dang:
+        raise HTTPException(409, _loi_da_dang(products))
+    _nang_chu_ky_cua_muc(item)
     dropped = quy_trinh_chuan.invalidate(item_id, key)
     lib.set_flow(item_id, None)
     return {"dropped": dropped, "tai_cho": False}
@@ -515,8 +564,8 @@ def _ung_vien_dat_lai(snap: list, pm: dict, sources: list, profiles: list, opts:
     for item, pub in snap:
         if not (_xong_xu_ly(pub) and _matches(item, sources, profiles, wf_id)):
             continue
-        if not _thanh_pham_chua_dang(pm.get(item["id"]) or []):
-            continue
+        if not _thanh_pham_chua_dang(pm.get(item["id"]) or []) or _ban_dai_da_dang(pm.get(item["id"]) or []):
+            continue                                             # bản dài đã đăng: không bao giờ dựng lại (bài trùng), xem `_ban_dai_da_dang`
         try:
             thieu = _buoc_thieu(item, opts, pm.get(item["id"]) or [])
         except Exception:
@@ -532,6 +581,61 @@ def _ung_vien_dat_lai(snap: list, pm: dict, sources: list, profiles: list, opts:
             continue
         ra.append((item, dau))
     return ra
+
+
+def khoi_phuc_video_da_dang() -> list:
+    """Video gốc có bản dài ĐÃ ĐĂNG mà bị đặt về "chưa xử lý" (hoặc lỗi ở lần làm lại): đưa dấu quy trình về "xong" và ghi các công đoạn còn thiếu là xong,
+    không dựng lại (29/11/2026, người dùng duyệt "khôi phục về đã xong"; quy tắc `_ban_dai_da_dang`). Bản ghi công đoạn còn kết quả (chỉ lệch chữ ký vì đổi
+    tuỳ chọn) được giữ nguyên chi tiết và ký lại; công đoạn không còn bản ghi thì ghi một bước con "Khôi phục". Công đoạn phụ (Shorts, bản Facebook) chỉ được
+    ghi khi đã có thành phẩm phụ loại đó. Thành phẩm phụ trỏ tới bản dài không còn trong Kho (`product.cha`) được trỏ lại bản dài đã đăng. Chạy lặp an toàn:
+    lúc khởi động và đầu mỗi lần chạy quy trình. Trả mã các video gốc đã khôi phục."""
+    pm = _product_map()
+    ma_con = {p["id"] for ps in pm.values() for p in ps}
+    da: list = []
+    for item, pub in _snapshot():
+        products = pm.get(item["id"]) or []
+        dai = _ban_dai_da_dang(products)
+        if not dai:
+            continue
+        for p in products:                                       # Shorts cắt từ bản dài dựng lại (đã xoá) thì trỏ về bản dài đã đăng
+            cha = (p.get("product") or {}).get("cha")
+            if lib.kieu_phu(p) and cha and cha not in ma_con:
+                lib.danh_dau_phu(p["id"], lib.kieu_phu(p), dai[0]["id"])
+        f = pub["flow"]
+        if f is not None and f.get("status") != "error":
+            continue
+        ten = (dai[0].get("product") or {}).get("workflow")
+        found = (lookup(name=ten) if ten else None) or (lookup(wf_id=item["workflow_id"]) if item.get("workflow_id") else None)
+        if found is None:
+            continue
+        try:
+            opts = WorkflowOptions(**found["options"])
+            so = signature_options(item, opts)
+            sigs = quy_trinh_chuan.signatures(item, so)
+            mo_ta = quy_trinh_chuan.describe(item, so)
+        except Exception:
+            continue
+        loai_phu = {lib.kieu_phu(p) for p in products if lib.kieu_phu(p)}
+        cu = item.get("stages") if isinstance(item.get("stages"), dict) else {}
+        ghi = {}
+        for b in mo_ta:
+            k = b["key"]
+            if k == "publish" or k not in sigs or b["state"] not in (quy_trinh_chuan.PENDING, quy_trinh_chuan.STALE, quy_trinh_chuan.FAILED):
+                continue
+            if k in KIEU_CUA_BUOC_PHU and KIEU_CUA_BUOC_PHU[k] not in loai_phu:
+                continue
+            rec = cu.get(k) if isinstance(cu.get(k), dict) else {}
+            if rec.get("status") == "success":
+                ghi[k] = {**rec, "sig": sigs[k]}
+            else:
+                ghi[k] = quy_trinh_chuan.make_record("success", sigs[k], steps=[_buoc(
+                    "Khôi phục", "done", f"Bản dài {dai[0]['id']} đã đăng: video không dựng lại, ghi nhận bước này là xong", 0)])
+        lib.set_flow(item["id"], "done", by=found["name"])
+        if ghi:
+            quy_trinh_chuan.record(item["id"], ghi)
+        lib.bu_buoc_xoa(item["id"])
+        da.append(item["id"])
+    return da
 
 
 def _can_lam_not(sources: list, profiles: list, opts: WorkflowOptions, wf_id: str | None = None) -> list:
@@ -2710,6 +2814,12 @@ def _run(wf: dict, run: dict) -> None:
     try:
         opts = WorkflowOptions(**wf["options"])
         sources, profiles = wf.get("sources") or [], _crawl_profiles(wf)
+        try:                                                     # video đã đăng mà bị đặt về "chưa xử lý": về "xong", không dựng lại (`khoi_phuc_video_da_dang`)
+            kp = khoi_phuc_video_da_dang()
+            if kp:
+                run["note"] = f"Khôi phục {len(kp)} video đã đăng bị đặt về chưa xử lý (không dựng lại)."
+        except Exception:
+            pass
         # Quy trình CHỈ lấy video có sẵn trong Kho (lấy video từ kênh là việc của tầng Lưu trữ). Video đã dựng xong mà chưa có thành phẩm được lưu
         # thành phẩm TRƯỚC (không dựng lại), rồi mới tới video mới; cả hai chung một giới hạn `limit` video mỗi lần.
         limit = int(wf.get("limit") or 5)
@@ -2727,7 +2837,8 @@ def _run(wf: dict, run: dict) -> None:
                 try:
                     da_dat = _dat_lai_buoc_thieu(sources, profiles, opts, wf["id"], limit)
                     if da_dat:
-                        run["note"] = f"Đã đặt lại {len(da_dat)} video có thành phẩm chưa đăng mà thiếu công đoạn, sẽ làm lại từ công đoạn thiếu."
+                        run["note"] = " ".join(x for x in (run.get("note"), f"Đã đặt lại {len(da_dat)} video có thành phẩm chưa đăng mà thiếu công đoạn, "
+                                                                            "sẽ làm lại từ công đoạn thiếu.") if x)
                 except Exception as e:                           # chỉ là bù thêm: lỗi không được chặn việc xử lý video bình thường
                     run["note"] = f"Không kiểm được công đoạn thiếu của thành phẩm: {_error_text(e)[:100]}"
             tat_ca = [] if run["cancel"] else _can_lam_not(sources, profiles, opts, wf["id"])

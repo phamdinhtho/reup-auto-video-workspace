@@ -58,7 +58,7 @@ from backend.tai_ve.services.dang_nhap_nen_tang import start_auto_refresh as sta
 from backend.tu_dong_hoa.services.lich import start_scheduler
 from backend.tu_dong_hoa.services.gui_studio import start_auto_sync as start_studio_sync
 from backend.tu_dong_hoa.services.dang_trinh_duyet import start_thuc_day as start_dang_thuc_day
-from backend.tu_dong_hoa.services.quy_trinh import start_scheduler as start_workflows
+from backend.tu_dong_hoa.services.quy_trinh import khoi_phuc_video_da_dang, start_scheduler as start_workflows
 from backend.ai.services.don_dep_phien import start_cleanup_scheduler as start_ai_cleaner
 from backend.shared.tac_vu import co_so_tac_vu
 from backend.noi_dung.services.lich import start_scheduler as start_noi_dung
@@ -75,6 +75,7 @@ def _buoc_khoi_dong_kho() -> bool:
             bo_sung_cong_doan.bo_sung_meta_che_do_dich()   # một lần: bước Viết lại tên và mô tả của chế độ dịch (ghi nhận từ 16/11/2026)
             chuyen_quy_trinh.chuyen()   # một lần: cấu hình lấy video / đăng cũ của quy trình thành việc lịch TẮT ở tầng Lưu trữ / Studio (xem chuyen_quy_trinh.py)
             chuyen_lich_quy_trinh.chuyen()   # một lần: lịch riêng đang bật của quy trình thành việc «Chạy quy trình» BẬT ở tầng Xử lý (xem chuyen_lich_quy_trinh.py)
+            khoi_phuc_video_da_dang()   # mỗi lần: video có bản dài đã đăng mà bị đặt về "chưa xử lý" thì về "xong", không dựng lại (quy_trinh.khoi_phuc_video_da_dang)
         except HTTPException:
             raise
         except Exception:           # việc phụ: lỗi bất ngờ không được chặn app khởi động (lần sau thử lại vì chưa đặt dấu "đã chuyển")

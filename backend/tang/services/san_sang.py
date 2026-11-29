@@ -18,6 +18,7 @@ from backend.kho_video.services import kho
 BO_QUA = ("publish", "shorts", "fbngan")              # đăng không phải điều kiện để vào hàng chờ đăng; cắt Shorts lỗi không được chặn video dài (bản Shorts chỉ có khi đã cắt xong)
 TEXT_TRANG_THAI = {chuan.DONE: "xong", chuan.STALE: "cần làm lại (tuỳ chọn hoặc bước trước đã đổi)", chuan.PENDING: "chưa làm", chuan.RUNNING: "đang chạy",
                    chuan.FAILED: "lỗi", chuan.OFF: "không dùng"}
+PHU_CUA_BUOC = {"shorts": "shorts", "fbngan": "fb_ngan"}   # công đoạn cắt bản phụ -> loại thành phẩm phụ nó tạo (= quy_trinh.KIEU_CUA_BUOC_PHU)
 TEXT_FLOW = {None: "chưa xử lý", "running": "đang xử lý", "paused": "đang tạm dừng", "error": "lỗi", "done": "xong"}
 GIOI_HAN_DANH_SACH = 300
 
@@ -313,14 +314,35 @@ def gop_hien_thi(ap_dung: list, nguon: dict | None = None) -> list:
         if g["nhom"] == "nhan_video" and nguon:                    # step 1 luôn có dòng thông tin video (thời lượng, độ phân giải, ngôn ngữ nói...)
             m["steps"] = [{"key": "thong-tin", "name": "Thông tin video", "status": "done", "detail": _thong_tin_video(nguon)}] + m["steps"]
         out.append(m)
+    for m in out:                                                  # bản dài đã đăng (`danh_gia_nguon`): nhóm chỉ còn bước không làm lại nữa thì ghi "Đã đăng", bỏ nút làm lại
+        con = [x for x in m["thanh_vien"] if x["state"] not in (chuan.DONE, chuan.OFF)]
+        if con and all(x.get("da_dang") for x in con):
+            m["da_dang"], m["lam_lai"] = True, []
     return out
 
 
-def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None, nho: dict | None = None, chi_tiet: bool = True) -> dict:
+def _bo_lam_lai_da_dang(nhom: list) -> list:
+    """Video có bản dài đã đăng: chỉ còn làm lại được bản phụ (Shorts, bản Facebook); nút làm lại các bước khác bỏ đi (server cũng từ chối, `quy_trinh._loi_da_dang`)."""
+    return [{**g, "lam_lai": [x for x in g.get("lam_lai") or [] if x.get("key") in PHU_CUA_BUOC]} for g in nhom]
+
+
+def ban_dai_da_dang(nguon: dict | None, san_pham: list | None) -> dict | None:
+    """Bản dài đã đăng của video gốc (`quy_trinh.ban_dai_da_dang`: {id, link, nen_tang, da_hoan_thanh}) hoặc None. `san_pham` = thành phẩm thô của video;
+    None = không biết (không xét)."""
+    if not nguon or san_pham is None:
+        return None
+    from backend.tu_dong_hoa.services import quy_trinh           # nhập muộn: quy_trinh nhập san_sang
+    return quy_trinh.ban_dai_da_dang(nguon["id"], san_pham)
+
+
+def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None, nho: dict | None = None, chi_tiet: bool = True, san_pham: list | None = None) -> dict:
     """Các bước của video gốc và lý do chưa đủ: {buoc, quy_trinh, ly_do, tong, xong, loi, thieu, tong_giay}. `ly_do` rỗng = đủ mọi bước.
     `tong_giay` = tổng thời gian các bước đã chạy (None khi chưa có số liệu). Video đang chạy thì các bước phản ánh tiến độ trực tiếp (`_ap_truc_tiep`).
     `nho`: xem `_nho_hoac_tra`. `chi_tiet` = False khi người gọi chỉ cần số đếm và lý do (danh sách, cổng Studio): bỏ dòng "Thông tin video" của step đầu, vì nó
-    đọc file lời gốc và file tiếng riêng trên đĩa cho TỪNG video (đo 25/11/2026: 1,3 giây cho 236 video) mà chỉ trang chi tiết hiện."""
+    đọc file lời gốc và file tiếng riêng trên đĩa cho TỪNG video (đo 25/11/2026: 1,3 giây cho 236 video) mà chỉ trang chi tiết hiện.
+    `san_pham` (thành phẩm thô của video): có bản dài ĐÃ ĐĂNG (29/11/2026, người dùng chốt) thì video không bao giờ làm lại nữa, nên bước chưa xong / cần làm
+    lại (thường vì đổi tuỳ chọn SAU khi đăng) và dấu quy trình không còn chặn thành phẩm phụ: các bước đó mang `da_dang` = True (giao diện ghi "Đã đăng"
+    thay cho "Cần làm lại", không có nút làm lại) và được đếm như xong; kết quả có `ban_dai_da_dang`."""
     opts, ten = _tuy_chon(nguon, ten_quy_trinh, nho)
     buoc = chuan.describe(nguon, opts)
     if (nguon.get("flow") or {}).get("status") == "running":
@@ -331,34 +353,50 @@ def danh_gia_nguon(nguon: dict, ten_quy_trinh: str | None = None, nho: dict | No
                 buoc = _ap_truc_tiep(buoc, live, time.time())
         except Exception:
             pass                                                  # tiến độ trực tiếp chỉ để xem: lỗi thì vẫn hiện trạng thái đã ghi
+    bd = ban_dai_da_dang(nguon, san_pham)
+    if bd:
+        co_phu = {kho.kieu_phu(p) for p in san_pham or [] if kho.kieu_phu(p)}
+        buoc = [{**b, "da_dang": True} if b["state"] in (chuan.STALE, chuan.PENDING, chuan.FAILED) and b["key"] not in BO_QUA
+                # bản phụ đã có, chỉ "cần làm lại" vì bước trước của bản dài đã đăng: nó vẫn đúng (cắt từ chính bản đã đăng)
+                else {**b, "state": chuan.DONE, "stale_why": None, "stale_by": None} if b["state"] == chuan.STALE and b.get("stale_why") == "buoc_truoc"
+                and PHU_CUA_BUOC.get(b["key"]) in co_phu else b for b in buoc]
     ap_dung = [b for b in buoc if b["state"] != chuan.OFF and b["key"] not in BO_QUA]
     flow = (nguon.get("flow") or {}).get("status")
     ly_do = []
-    if flow != "done":
+    if bd:
+        if flow in ("running", "paused"):
+            ly_do.append(f"Video gốc {TEXT_FLOW.get(flow, flow)}")
+    elif flow != "done":
         ly_do.append(f"Video gốc {TEXT_FLOW.get(flow, flow)}" + (f": {(nguon.get('flow') or {}).get('error')}" if flow == "error" and (nguon.get("flow") or {}).get("error") else ""))
-    if opts is None:
+    if opts is None and not bd:
         ly_do.append("Không xác định được quy trình đã xử lý video này (quy trình đã bị xoá hoặc video chạy tay) nên không kiểm được đủ bước")
-    else:
+    elif not bd:
         for b in ap_dung:
             if b["state"] != chuan.DONE:
                 ly_do.append(f"Bước «{b['label']}»: {_chu_trang_thai(b)}" + (f" ({b['error']})" if b.get("error") else ""))
-    nhom = gop_hien_thi(ap_dung, None)                            # để ĐẾM (theo cổng Studio); không cần dòng "Thông tin video" (đọc đĩa)
+    dem = [{**b, "state": chuan.DONE} if b.get("da_dang") else b for b in ap_dung]   # bản dài đã đăng: bước không còn làm lại được tính là xong
+    nhom = gop_hien_thi(dem, None)                                # để ĐẾM (theo cổng Studio); không cần dòng "Thông tin video" (đọc đĩa)
     hien = [b for b in buoc if b["state"] != chuan.OFF and (b["key"] not in BO_QUA or b["key"] in HIEN_DU_BO_QUA)]
-    return {"buoc": buoc, "quy_trinh": ten, "ly_do": ly_do, "tong": len(ap_dung), "xong": sum(1 for b in ap_dung if b["state"] == chuan.DONE),
-            "tong_giay": _tong_giay(ap_dung),
+    return {"buoc": buoc, "quy_trinh": ten, "ly_do": ly_do, "tong": len(ap_dung), "xong": sum(1 for b in dem if b["state"] == chuan.DONE),
+            "tong_giay": _tong_giay(ap_dung), "ban_dai_da_dang": bd,
             # trang chi tiết hiện cả bước cắt thành phẩm phụ; số đếm vẫn theo cổng Studio
-            "nhom": gop_hien_thi(hien, nguon) if chi_tiet else nhom, "nhom_tong": len(nhom), "nhom_xong": sum(1 for g in nhom if g["state"] == chuan.DONE),
-            "nhom_loi": sum(1 for g in nhom if g["state"] == chuan.FAILED) + (1 if flow == "error" else 0),
+            "nhom": _bo_lam_lai_da_dang(gop_hien_thi(hien, nguon)) if chi_tiet and bd else gop_hien_thi(hien, nguon) if chi_tiet else nhom, "nhom_tong": len(nhom), "nhom_xong": sum(1 for g in nhom if g["state"] == chuan.DONE),
+            "nhom_loi": sum(1 for g in nhom if g["state"] == chuan.FAILED) + (1 if flow == "error" and not bd else 0),
             "nhom_thieu": sum(1 for g in nhom if g["state"] in (chuan.STALE, chuan.PENDING, chuan.RUNNING)),
-            "loi": sum(1 for b in ap_dung if b["state"] == chuan.FAILED) + (1 if flow == "error" else 0),
-            "thieu": sum(1 for b in ap_dung if b["state"] in (chuan.STALE, chuan.PENDING, chuan.RUNNING)), "biet_quy_trinh": opts is not None}
+            "loi": sum(1 for b in dem if b["state"] == chuan.FAILED) + (1 if flow == "error" and not bd else 0),
+            "thieu": sum(1 for b in dem if b["state"] in (chuan.STALE, chuan.PENDING, chuan.RUNNING)), "biet_quy_trinh": opts is not None}
 
 
-def _thanh_pham(p: dict, ly_do_nguon: list) -> dict:
-    """Một thành phẩm: {id, tieu_de, mat_file, da_hoan_thanh, duyet_tay, san_sang, ly_do}."""
+def _thanh_pham(p: dict, ly_do_nguon: list, bd: dict | None = None) -> dict:
+    """Một thành phẩm: {id, tieu_de, mat_file, da_hoan_thanh, duyet_tay, san_sang, ly_do}. `bd`: bản dài đã đăng của video gốc (`ban_dai_da_dang`): một bản dài
+    KHÁC chưa đăng là bản dựng lại, đăng nó sẽ thành bài trùng nên bị chặn (29/11/2026); duyệt tay vẫn mở được."""
     mat_file = bool(kho.public_item(p)["missing"])
     duyet = p.get("studio_duyet") if isinstance(p.get("studio_duyet"), dict) else None
     ly_do = ([] if duyet else list(ly_do_nguon))
+    pub = p.get("publish") if isinstance(p.get("publish"), dict) else {}
+    if bd and not duyet and not kho.kieu_phu(p) and p["id"] != bd["id"] and not (p.get("completed") or pub.get("dang") or pub.get("status") in ("published", "partial")):
+        ly_do.insert(0, "Video này đã có bản dài khác đã đăng" + (f" ({bd['link']})" if bd.get("link") else "") + ": bản này là bản dựng lại, đăng sẽ thành "
+                        "bài TRÙNG. Xoá bản này, hoặc duyệt tay nếu thật sự muốn đăng thêm")
     if mat_file:
         ly_do.insert(0, "Thành phẩm không còn file video trong Kho")
     if p.get("excluded") or p.get("archived"):
@@ -374,11 +412,14 @@ def danh_gia(ma: str) -> dict | None:
     if not nguon:
         return None
     muc = kho.get_item(ma) or {}
-    dg = danh_gia_nguon(nguon, (muc.get("product") or {}).get("workflow") if muc.get("product") else None)   # mở từ một thành phẩm thì theo quy trình đã làm ra nó
+    tat_ca = sp if not muc.get("product") else _nguon_va_thanh_pham(nguon["id"])[1]
+    dg = danh_gia_nguon(nguon, (muc.get("product") or {}).get("workflow") if muc.get("product") else None,   # mở từ một thành phẩm thì theo quy trình đã làm ra nó
+                        san_pham=tat_ca)
     return {"ma": nguon["id"], "tieu_de": nguon.get("title") or "", "nen_tang": nguon.get("platform") or "", "kenh": nguon.get("channel") or "",
             "thoi_luong": nguon.get("duration"), "flow": (nguon.get("flow") or {}).get("status"), "flow_loi": (nguon.get("flow") or {}).get("error"),
             "flow_luc": (nguon.get("flow") or {}).get("at"), **dg,
-            "thanh_pham": [_thanh_pham(p, dg["ly_do"]) for p in sorted(sp, key=lambda x: x.get("added_at") or "", reverse=True)]}
+            "da_don": nguon.get("archived") if isinstance(nguon.get("archived"), dict) else None,
+            "thanh_pham": [_thanh_pham(p, dg["ly_do"], dg["ban_dai_da_dang"]) for p in sorted(sp, key=lambda x: x.get("added_at") or "", reverse=True)]}
 
 
 def kiem_tra(ma_thanh_pham: str) -> tuple[bool, list]:
@@ -389,8 +430,11 @@ def kiem_tra(ma_thanh_pham: str) -> tuple[bool, list]:
     if not muc.get("product"):
         return False, ["Chỉ thành phẩm (video đã xử lý xong) mới vào hàng chờ Studio"]
     nguon, _ = _nguon_va_thanh_pham(ma_thanh_pham)
-    ly_do_nguon = danh_gia_nguon(nguon, (muc.get("product") or {}).get("workflow"), chi_tiet=False)["ly_do"] if nguon else ["Không còn video gốc của thành phẩm này trong Kho"]
-    tp = _thanh_pham(muc, ly_do_nguon)
+    if not nguon:
+        tp = _thanh_pham(muc, ["Không còn video gốc của thành phẩm này trong Kho"])
+        return tp["san_sang"], tp["ly_do"]
+    dg = danh_gia_nguon(nguon, (muc.get("product") or {}).get("workflow"), chi_tiet=False, san_pham=_nguon_va_thanh_pham(nguon["id"])[1])
+    tp = _thanh_pham(muc, dg["ly_do"], dg["ban_dai_da_dang"])
     return tp["san_sang"], tp["ly_do"]
 
 
@@ -405,7 +449,7 @@ def buoc_chan(ma_thanh_pham: str) -> dict:
     if not nguon:
         return {"nguon": None, "buoc": []}
     opts, _ten = _tuy_chon(nguon, (muc.get("product") or {}).get("workflow"), None)
-    if opts is None:
+    if opts is None or ban_dai_da_dang(nguon, _nguon_va_thanh_pham(nguon["id"])[1]):   # bản dài đã đăng: bước của video không còn chặn
         return {"nguon": nguon["id"], "buoc": []}
     return {"nguon": nguon["id"], "buoc": [{"key": b["key"], "label": b["label"], "state": b["state"], "error": b.get("error"), "at": b.get("at")}
                                            for b in chuan.describe(nguon, opts) if b["state"] not in (chuan.OFF, chuan.DONE) and b["key"] not in BO_QUA]}
@@ -480,8 +524,8 @@ def tom_tat() -> list:
     for n in muc:
         if n.get("product") or not n.get("flow") or n.get("excluded"):
             continue
-        dg = danh_gia_nguon(n, nho=nho, chi_tiet=False)
-        sp = [_thanh_pham(p, dg["ly_do"]) for p in theo_nguon.get(n["id"], [])]
+        dg = danh_gia_nguon(n, nho=nho, chi_tiet=False, san_pham=theo_nguon.get(n["id"], []))
+        sp = [_thanh_pham(p, dg["ly_do"], dg["ban_dai_da_dang"]) for p in theo_nguon.get(n["id"], [])]
         flow = (n.get("flow") or {}).get("status")
         con_cho = [t for t in sp if t["san_sang"] and not t["da_hoan_thanh"]]
         if n.get("completed") or (n.get("archived") and not sp):

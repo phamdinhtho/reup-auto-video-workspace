@@ -551,6 +551,9 @@ async def api_library_flow_reset(item_id: str):
         raise HTTPException(404, "Không tìm thấy mục trong kho")
     if (item.get("flow") or {}).get("status") == "running":
         raise HTTPException(409, "Video đang trong quy trình, hãy tạm dừng hoặc huỷ trước.")
+    san_pham = quy_trinh._product_map().get(item_id) or []
+    if quy_trinh._ban_dai_da_dang(san_pham):                          # video đã đăng không đặt lại (dựng lại = bài trùng), 29/11/2026
+        raise HTTPException(409, quy_trinh._loi_da_dang(san_pham))
     lib.set_flow(item_id, None)
     # KHÔNG xoá lời gốc đã lưu (cả bản đã hiệu đính lẫn bản chữ OCR thô): chúng là ĐẦU VÀO của lần chạy lại chứ không phải kết quả của nó, lấy lại mất cả chục phút
     # (đọc chữ trên hình qua Grok/DeepSeek) và có thể tốn lượt AI. Muốn lấy lại lời gốc từ đầu: "Làm lại từ bước này" ở bước Lời gốc (trang Kết quả video).

@@ -138,7 +138,7 @@ Các endpoint dưới đây đều có thật trong app (đối chiếu với da
 | `DELETE /api/tang/{tang}/viec/{id}/cho` | Bỏ một việc khỏi hàng đợi chạy tay của tầng (404 nếu nó không còn chờ) |
 | `GET /api/tang/{tang}/lich-su` | Lịch sử chạy của tầng |
 | `GET /api/tang/ket-qua` | Trang Kết quả video: mỗi video gốc đã/đang xử lý một dòng (tiến độ bước, lỗi, nhóm để lọc) |
-| `GET /api/tang/ket-qua/{mã}` | Chi tiết một video (mã video gốc hoặc thành phẩm): các bước, trạng thái, lỗi, thành phẩm nào được vào hàng chờ Studio |
+| `GET /api/tang/ket-qua/{mã}` | Chi tiết một video (mã video gốc hoặc thành phẩm): các bước, trạng thái, lỗi, thành phẩm nào được vào hàng chờ Studio; `ban_dai_da_dang` (bản dài đã đăng: video không làm lại nữa, bước mang `da_dang`), `da_don` (video gốc đã dọn, giữ link) |
 | `PUT /api/tang/ket-qua/{mã}/duyet` | Duyệt thủ công một thành phẩm vào hàng chờ Studio (ghi dấu), hoặc bỏ dấu |
 | `POST /api/tang/studio/dang` | Trang Reels: đăng các thành phẩm đã chọn lên các nơi đã chọn, tự Hoàn thành khi đăng đủ mọi nơi |
 | `GET /api/series` | Danh sách phát theo kênh nguồn: mỗi kênh có các series, mỗi series có các phần xếp theo số phần |
