@@ -333,6 +333,8 @@ export interface Buoc {
   overlap: number | null;
   stale_why: "tuy_chon" | "buoc_truoc" | null;
   stale_by: string | null;
+  /** bản dài của video đã đăng: bước chưa xong / cần làm lại này không làm lại nữa (server từ 29/11/2026), hiện "Đã đăng" và không có nút làm lại */
+  da_dang?: boolean;
   tien_do?: string;
   phan_tram?: number;
 }
@@ -380,6 +382,10 @@ export interface KetQuaChiTiet {
   loi: number;
   thieu: number;
   biet_quy_trinh: boolean;
+  /** bản dài đã đăng của video (server từ 29/11/2026): video không bao giờ làm lại nữa */
+  ban_dai_da_dang?: { id: string; link: string | null; nen_tang: string | null; da_hoan_thanh: boolean } | null;
+  /** video gốc đã dọn khỏi Kho (xoá file, giữ link) */
+  da_don?: { at: string; reason?: string; freed?: number } | null;
   thanh_pham: ThanhPhamKetQua[];
 }
 

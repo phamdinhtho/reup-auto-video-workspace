@@ -143,7 +143,8 @@ type XemBuoc = { key: string; label: string };
 function BuocO({ b, ma, chay, onXem }: { b: NhomBuoc; ma: string; chay: boolean; onXem: (x: XemBuoc) => void }) {
   const tt = useThaoTac();
   const [mo, setMo] = useState(b.state === "running" || b.state === "failed");
-  const tone = toneBuoc(b.state);
+  const daDang = !!b.da_dang;                                    // bản dài đã đăng: bước này không làm lại nữa
+  const tone = daDang ? "ok" : toneBuoc(b.state);
   const con = b.thanh_vien.flatMap((t) => t.steps.map((s) => ({ ...s, cha: t.label })));
   const thoiGian = b.work ?? b.seconds;
   // Mọi công đoạn trong nhóm đều xem được kết quả đã lưu, kể cả khi đang ghi "Chờ" (ví dụ bản dịch đã có nhưng công đoạn chưa được ghi nhận)
@@ -156,16 +157,17 @@ function BuocO({ b, ma, chay, onXem }: { b: NhomBuoc; ma: string; chay: boolean;
       <div className="rounded-lg border border-line bg-surface-2/50 px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[13px] font-medium text-fg">{b.label}</span>
-          <Badge tone={tone}>{NHAN_BUOC[b.state] ?? b.state}</Badge>
+          <Badge tone={tone}>{daDang ? "Đã đăng" : (NHAN_BUOC[b.state] ?? b.state)}</Badge>
           {b.state === "running" && b.phan_tram != null && <span className="so text-[12px] text-run">{Math.round(b.phan_tram)}%</span>}
           <span className="so ml-auto text-[12px] text-muted">{thoiGian ? thoiLuong(thoiGian, true) : ""}</span>
         </div>
         {b.state === "running" && b.tien_do && <p className="mt-1 text-[12px] text-run">{b.tien_do}</p>}
-        {b.state === "stale" && (
+        {daDang && <p className="mt-1 text-[12px] text-muted">Bản dài đã đăng nên bước này không làm lại (tuỳ chọn quy trình đổi sau khi đăng)</p>}
+        {b.state === "stale" && !daDang && (
           <p className="mt-1 text-[12px] text-warn">{b.stale_why === "buoc_truoc" ? `Bước đứng trước (${b.stale_by ?? "?"}) cần làm lại` : "Tuỳ chọn của quy trình đã đổi sau lần chạy này"}</p>
         )}
         {b.error && <p className="mt-1 rounded-md bg-err/8 px-2 py-1.5 text-[12px] leading-5 text-err">{b.error}</p>}
-        {(b.state === "pending" || b.state === "stale") && b.can?.length ? <p className="mt-1 text-[11.5px] text-subtle">Cần xong trước: {b.can.join(", ")}</p> : null}
+        {(b.state === "pending" || b.state === "stale") && !daDang && b.can?.length ? <p className="mt-1 text-[11.5px] text-subtle">Cần xong trước: {b.can.join(", ")}</p> : null}
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {con.length > 0 && (
             <button type="button" onClick={() => setMo((x) => !x)} className="inline-flex items-center gap-1 text-[12px] text-muted hover:text-fg">
@@ -215,6 +217,7 @@ function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
   const noiTiep = d.nhom.filter((n) => n.doan !== "doc_lap");
   const docLap = d.nhom.filter((n) => n.doan === "doc_lap");
   const [xem, setXem] = useState<XemBuoc | null>(null);
+  const [hienBuoc, setHienBuoc] = useState(false);              // video đã dọn: các bước ẩn, bấm mới xem
   return (
     <div className="space-y-4 p-4">
       <HopKetQuaBuoc ma={d.ma} buoc={xem} onClose={() => setXem(null)} />
@@ -227,10 +230,20 @@ function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
             <Tag>{d.kenh}</Tag>
             {d.thoi_luong ? <Tag>{dongHo(d.thoi_luong)}</Tag> : null}
             {d.quy_trinh && <Tag>{d.quy_trinh}</Tag>}
-            {d.flow && (
-              <Badge tone={toneBuoc(d.flow === "done" ? "done" : d.flow === "error" ? "failed" : d.flow)} dot spin={chay}>
-                {NHAN_BUOC[d.flow === "error" ? "failed" : d.flow] ?? d.flow}
+            {d.da_don ? (
+              <Badge tone="idle" dot>
+                Đã dọn
               </Badge>
+            ) : d.ban_dai_da_dang && !chay ? (
+              <Badge tone="ok" dot>
+                Đã đăng
+              </Badge>
+            ) : (
+              d.flow && (
+                <Badge tone={toneBuoc(d.flow === "done" ? "done" : d.flow === "error" ? "failed" : d.flow)} dot spin={chay}>
+                  {NHAN_BUOC[d.flow === "error" ? "failed" : d.flow] ?? d.flow}
+                </Badge>
+              )
             )}
             <div className="ml-auto flex gap-1.5">
               <Link to={`/kho?mo=${encodeURIComponent(d.ma)}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[12.5px] font-medium hover:border-line-strong">
@@ -266,7 +279,27 @@ function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
           <span>{d.flow_loi}</span>
         </div>
       )}
-      {d.ly_do.length > 0 && (
+      {(d.da_don || d.ban_dai_da_dang) && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-ok/25 bg-ok/6 px-3.5 py-2.5 text-[12.5px] leading-5">
+          <CheckCircle2 className="size-4 shrink-0 text-ok" />
+          <span className="text-fg">
+            {d.da_don
+              ? `Đã dọn khỏi Kho lúc ${ngayGio(d.da_don.at)} (xoá file, giữ link để không tải lại).`
+              : "Bản dài đã đăng: video không làm lại nữa, các bước bên dưới chỉ để xem."}
+          </span>
+          {d.ban_dai_da_dang?.link && (
+            <a href={d.ban_dai_da_dang.link} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
+              Mở bài đã đăng
+            </a>
+          )}
+          {d.da_don && (
+            <button type="button" onClick={() => setHienBuoc(!hienBuoc)} className="ml-auto text-[12px] font-medium text-muted hover:text-fg">
+              {hienBuoc ? "Ẩn các bước" : "Xem các bước đã chạy"}
+            </button>
+          )}
+        </div>
+      )}
+      {d.ly_do.length > 0 && !d.da_don && (
         <div className="rounded-lg border border-warn/25 bg-warn/6 px-3.5 py-2.5">
           <div className="mb-1 text-[12px] font-medium text-warn">Vì sao chưa vào hàng chờ Studio</div>
           <ul className="space-y-0.5 text-[12.5px] leading-5 text-fg">
@@ -276,6 +309,7 @@ function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
           </ul>
         </div>
       )}
+      {(!d.da_don || hienBuoc) && (
       <div className={cn("grid gap-4", docLap.length ? "xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]" : "")}>
         <section>
           <div className="nhan-nho mb-2">Các bước nối tiếp nhau</div>
@@ -296,6 +330,7 @@ function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
           </section>
         )}
       </div>
+      )}
       {d.thanh_pham.length > 0 && (
         <section>
           <div className="nhan-nho mb-2">Thành phẩm</div>
