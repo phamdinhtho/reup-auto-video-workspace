@@ -86,11 +86,43 @@ class LuuMotPhanTest(_LibraryCase):
     def test_luu_tay_mot_phan_thi_xep_hang_cac_phan_con_thieu(self):
         lan = []
         with mock.patch.object(save, "_run_job", lambda job_id, *a, **k: lib._jobs[job_id].update(status="done", phan_khac=[{"url": f"https://www.bilibili.com/video/{BV}?p=2", "title": "x"}])), \
-                mock.patch.object(save, "start_batch", side_effect=lambda urls: lan.append(urls)):
+                mock.patch.object(save, "start_batch", side_effect=lambda urls, workflow_id=None: lan.append((urls, workflow_id))):
             platform, key = save._check_link(f"https://www.bilibili.com/video/{BV}")
-            job_id, _ = save._new_job(f"https://www.bilibili.com/video/{BV}", platform, key)
+            job_id, _ = save._new_job(f"https://www.bilibili.com/video/{BV}", platform, key, extra={"gan_quy_trinh": "wf1"})
             save._luu_roi_xep_phan(job_id, f"https://www.bilibili.com/video/{BV}", platform, key)
-        self.assertEqual(lan, [[f"https://www.bilibili.com/video/{BV}?p=2"]])
+        self.assertEqual(lan, [([f"https://www.bilibili.com/video/{BV}?p=2"], "wf1")])     # các phần còn thiếu vào cùng quy trình đã chọn
+
+
+class ChonQuyTrinhKhiThemLinkTest(LuuMotPhanTest):
+    """Hộp "Thêm video vào Kho bằng link" có chọn quy trình (29/11/2026, người dùng: "chỗ này thêm chọn Quy trình")."""
+
+    def test_video_luu_moi_mang_quy_trinh_da_chon_ngay_luc_tao_muc(self):
+        url = f"https://www.bilibili.com/video/{BV}"
+        with mock.patch.object(save.threading, "Thread") as luong:
+            kq = save.start_batch([url, "https://youtu.be/dang-co"], workflow_id="wf1")
+        self.assertEqual([r["status"] for r in kq], ["started", "started"])
+        self.assertEqual(luong.call_args.kwargs["args"][1], "wf1")                          # lô chạy nền mang quy trình đã chọn
+        job_id = kq[0]["job_id"]
+        self.assertEqual(lib._jobs[job_id]["gan_quy_trinh"], "wf1")
+        platform, key = save._check_link(url)
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("Bilibili", _data(channel="K"))), \
+                mock.patch.object(save, "_download_stream", side_effect=_fake_download), \
+                mock.patch.object(save, "_fetch_thumb", return_value=False), \
+                mock.patch.object(lib, "probe_duration", return_value=None):
+            save._run_job(job_id, url, platform, key)
+        self.assertEqual(lib.find_by_key(key)["workflow_id"], "wf1")
+
+    def test_khong_chon_thi_khong_gan_va_video_da_co_giu_nguyen(self):
+        self._save_item("i1", "youtube:have")
+        with mock.patch.object(save.threading, "Thread"):
+            kq = save.start_batch(["https://youtu.be/have", "https://youtu.be/moi"], workflow_id="wf1")
+            kq2 = save.start_batch(["https://youtu.be/khac"])
+        self.assertEqual(kq[0]["status"], "exists")
+        self.assertNotIn("workflow_id", lib.get_item("i1"))                                   # video đã có: không tự chuyển quy trình
+        self.assertNotIn("gan_quy_trinh", lib._jobs[kq2[0]["job_id"]])
+        with mock.patch.object(save.threading, "Thread"):                                    # link đang lưu dở: lần dán sau có chọn quy trình thì theo quy trình đó
+            save.start_batch(["https://youtu.be/khac"], workflow_id="wf2")
+        self.assertEqual(lib._jobs[kq2[0]["job_id"]]["gan_quy_trinh"], "wf2")
 
 
 class FileCutTest(_LibraryCase):

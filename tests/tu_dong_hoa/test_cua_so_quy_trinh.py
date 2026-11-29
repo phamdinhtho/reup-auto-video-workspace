@@ -115,26 +115,35 @@ class ApiRoundTripTest(unittest.TestCase):
 
 
 class TickTest(unittest.TestCase):
+    """Lịch riêng của quy trình KHÔNG còn chạy (29/11/2026): lịch tự chạy duy nhất là việc «Chạy quy trình» của tầng Xử lý (xem
+    `tang/services/chuyen_lich_quy_trinh.py`), nên dấu `enabled` còn sót (khôi phục bản sao lưu cũ...) không làm quy trình chạy hai lịch."""
+
     def _wf(self, window):
         return {"id": "w1", "name": "A", "schedule": {"enabled": True, "mode": "interval", "every_hours": 6, "next_run": ts(10), **window}}
 
     def _tick(self, now, wf):
-        with mock.patch.object(wfs.time, "time", return_value=now), mock.patch.object(wfs, "_load", return_value=[wf]), \
-                mock.patch.object(wfs, "_save"), mock.patch.object(wfs, "run_now") as run:
+        with mock.patch.object(wfs.time, "time", return_value=now), mock.patch.object(wfs, "_load", return_value=[wf]),                 mock.patch.object(wfs, "_doc_hang_cho", return_value=[]), mock.patch.object(wfs, "_save"), mock.patch.object(wfs, "run_now") as run:
             wfs._tick()
         return run
 
-    def test_due_workflow_waits_for_its_window(self):
-        run = self._tick(ts(12), self._wf(NIGHT))
-        run.assert_not_called()
+    def test_lich_rieng_den_han_khong_tu_chay(self):
+        for now, window in ((ts(23), NIGHT), (ts(12), {})):
+            self._tick(now, self._wf(window)).assert_not_called()
 
-    def test_due_workflow_runs_inside_its_window(self):
-        run = self._tick(ts(23), self._wf(NIGHT))
-        run.assert_called_once_with("w1", "auto")
+    def test_api_khong_bat_duoc_lich_rieng(self):
+        s = wfs._apply_schedule({}, {"enabled": True, "mode": "daily", "at": "08:00"})
+        self.assertEqual((s["enabled"], s["next_run"], s["mode"], s["at"]), (False, None, "daily", "08:00"))
 
-    def test_without_window_behaves_as_before(self):
-        run = self._tick(ts(12), self._wf({}))
-        run.assert_called_once_with("w1", "auto")
+
+class DanhSachNheTest(unittest.TestCase):
+    """GET /api/workflows/nhe (29/11/2026): ô chọn quy trình ở hộp "Thêm bằng link" chỉ cần mã / tên / loại / nguồn, không thống kê Kho."""
+
+    def test_chi_doc_cau_hinh(self):
+        ds = [{"id": "a", "name": "A", "options": {"mode": "original"}, "sources": ["YouTube"], "history": [{"x": 1}]}, {"id": "b", "options": {}}]
+        with mock.patch.object(wfs, "_load", return_value=ds), mock.patch.object(wfs, "get_overview") as nang:
+            ra = wfs.danh_sach_nhe()
+        nang.assert_not_called()
+        self.assertEqual(ra, [{"id": "a", "name": "A", "mode": "original", "sources": ["YouTube"]}, {"id": "b", "name": "", "mode": "dub", "sources": []}])
 
 
 class RunTest(unittest.TestCase):

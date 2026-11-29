@@ -1,5 +1,5 @@
-"""Cần chú ý (28/11/2026): quy trình bị hai lịch cùng chạy (`dieu_phoi.lich_trung`), Claude sắp hết / đang nghỉ vì hạn mức gói (`claude_code.canh_bao_han_muc`)
-và quy trình sắp hết / đã hết video để xử lý (`dieu_phoi.doi_video`)."""
+"""Cần chú ý (28/11/2026): Claude sắp hết / đang nghỉ vì hạn mức gói (`claude_code.canh_bao_han_muc`) và quy trình sắp hết / đã hết video để xử lý
+(`dieu_phoi.doi_video`). Cảnh báo "quy trình có hai lịch cùng bật" đã gỡ 29/11/2026: lịch riêng của quy trình không còn chạy, chỉ còn việc lịch tầng Xử lý."""
 
 import json
 import tempfile
@@ -11,54 +11,6 @@ from unittest import mock
 from backend.ai.services import claude_code
 from backend.he_thong.services import chu_y
 from backend.tang.services import dieu_phoi
-
-
-def _wf(bat=True, mode="daily", at="03:00", every=4):
-    return {"id": "w1", "name": "Trẻ em", "schedule": {"enabled": bat, "mode": mode, "at": at, "every_hours": every}}
-
-
-def _viec(bat=True, wf="w1", loai="chay_quy_trinh", che_do="hang_ngay", luc="10:00", moi_gio=2.0):
-    return {"id": "v1", "ten": "AI Short Film - Xử lý", "loai": loai, "bat": bat, "che_do": che_do, "luc": luc, "moi_gio": moi_gio, "tham_so": {"workflow_id": wf}}
-
-
-class LichTrungTest(unittest.TestCase):
-    def test_trung_khi_ca_hai_cung_bat(self):
-        self.assertEqual([v["id"] for v in dieu_phoi.lich_trung(_wf(), [_viec()])], ["v1"])
-        cau = dieu_phoi.cau_lich_trung(_wf(), [_viec()])
-        self.assertIn("lịch riêng (hằng ngày 03:00)", cau)
-        self.assertIn("«AI Short Film - Xử lý» (hằng ngày 10:00)", cau)
-
-    def test_khong_trung(self):
-        self.assertEqual(dieu_phoi.lich_trung(_wf(bat=False), [_viec()]), [])           # lịch riêng tắt: dùng việc lịch tầng là đúng cách
-        self.assertEqual(dieu_phoi.lich_trung(_wf(), [_viec(bat=False)]), [])           # việc lịch tắt
-        self.assertEqual(dieu_phoi.lich_trung(_wf(), [_viec(wf="w2")]), [])             # việc của quy trình khác
-        self.assertEqual(dieu_phoi.lich_trung(_wf(), [_viec(loai="kiem_phien_ai")]), [])
-
-    def test_mo_ta_lich(self):
-        self.assertEqual(dieu_phoi.mo_ta_lich_rieng({"mode": "interval", "every_hours": 5}), "mỗi 5 giờ")
-        self.assertEqual(dieu_phoi.mo_ta_lich_rieng({"mode": "after_crawl"}), "sau mỗi lần lấy video xong")
-        self.assertEqual(dieu_phoi.mo_ta_viec(_viec(che_do="khoang", moi_gio=2.5)), "mỗi 2.5 giờ")
-
-    def test_khau_xu_ly_bao_va_goi_y_sua_viec(self):
-        w = {**_wf(), "stats": {"pending": 2}, "history": []}
-        k = dieu_phoi._khau_xu_ly(w, None, [_viec()])
-        self.assertEqual(k["trang_thai"], "cho")
-        self.assertTrue(any("Hai lịch cùng chạy" in x for x in k["ly_do"]))
-        self.assertIn({"kieu": "sua_viec", "tang": "xu_ly", "id": "v1", "nhan": "Sửa việc lịch trùng"}, k["hanh_dong"])
-        k2 = dieu_phoi._khau_xu_ly({**w, "schedule": {**w["schedule"], "enabled": False}}, None, [_viec()])
-        self.assertFalse(any("Hai lịch" in x for x in k2["ly_do"]))
-
-    def test_cac_lich_trung_doc_cau_hinh_nhe(self):
-        with mock.patch("backend.tu_dong_hoa.services.quy_trinh.lich_cac_quy_trinh", return_value=[_wf(), {**_wf(), "id": "w2"}]), \
-                mock.patch.object(dieu_phoi.lich_tang, "danh_sach", return_value=[_viec()]):
-            ds = dieu_phoi.cac_lich_trung()
-        self.assertEqual([(x["id"], x["ten"], x["viec_id"]) for x in ds], [("w1", "Trẻ em", "v1")])
-
-    def test_dong_can_chu_y(self):
-        ds = [{"id": "w1", "ten": "Trẻ em", "chi_tiet": "Hai lịch cùng chạy quy trình này: ...", "viec_id": "v1"}]
-        ra = chu_y.gom_chu_y([], {"platforms": []}, [], 50 * 1024 ** 3, 1000.0, lich_trung=ds)
-        self.assertEqual([(m["key"], m["level"], m["href"]) for m in ra], [("lich-trung:w1", chu_y.CANH_BAO, "tang.html")])
-        self.assertIn("Trẻ em", ra[0]["title"])
 
 
 class HanMucClaudeTest(unittest.TestCase):
@@ -114,14 +66,16 @@ class DoiVideoTest(unittest.TestCase):
 
     def q(self, con, lay_luu=0, lich_bat=True, tu_bo_sung=True, het=False, sources=("Bilibili/Kênh A",)):
         w = {"id": "w1", "name": "Trẻ em", "sources": list(sources), "crawl": {"profiles": []}, "limit": 1,
-             "schedule": {"enabled": lich_bat, "mode": "daily", "at": "03:00", "next_run": 2_000_000_000},
+             "schedule": {"enabled": False, "mode": "daily", "at": "03:00"},
              "stats": {"pending": con, "failed": 0}, "history": [], "run": None}
         kq = {"luu": lay_luu, **({"bo_sung": {"het": True, "luu": 0}} if het else {})}
         lay = {"id": "c1", "ten": "Lấy video: Trẻ em", "loai": "crawl_mot_kenh", "bat": True, "che_do": "khoang", "moi_gio": 6, "luc": "08:00",
                "tham_so": {"profile_id": "pa", "tu_bo_sung": tu_bo_sung}, "lan_toi": 2_000_000_100,
                "lan_cuoi": {"trang_thai": "xong", "bat_dau": 1_900_000_000, "ket_qua": json.dumps(kq), "loi": ""}}
         with mock.patch.object(dieu_phoi, "_phan_loai_thanh_pham", return_value={"loi_dang": [], "dang_dang": [], "cho_dang": [], "chua_du": []}):
-            return dieu_phoi.danh_gia_quy_trinh(w, None, [self.KENH], [], {"luu_tru": [lay], "xu_ly": [], "studio": []})
+            xu_ly = [{"id": "x1", "ten": "Xử lý: Trẻ em", "loai": "chay_quy_trinh", "bat": lich_bat, "che_do": "hang_ngay", "moi_gio": 6, "luc": "03:00",
+                      "tham_so": {"workflow_id": "w1"}, "lan_toi": 2_000_000_000 if lich_bat else None, "lan_cuoi": None}]
+            return dieu_phoi.danh_gia_quy_trinh(w, None, [self.KENH], [], {"luu_tru": [lay], "xu_ly": xu_ly, "studio": []})
 
     def test_het_video_va_kenh_da_quet_het(self):
         x = dieu_phoi.doi_video(self.q(0, het=True))
@@ -131,7 +85,7 @@ class DoiVideoTest(unittest.TestCase):
         self.assertEqual([(m["key"], m["level"]) for m in muc], [("het-video:w1", chu_y.CANH_BAO)])
         self.assertEqual(muc[0]["title"], "Quy trình «Trẻ em» đã hết video để xử lý")
         self.assertIn("Khâu Lấy video: Kênh không còn video mới hay cũ", muc[0]["detail"])
-        self.assertEqual((muc[0]["href"], muc[0]["action"]), ("schedule.html?wf=Tr%E1%BA%BB%20em", "Mở trang Quy trình"))
+        self.assertEqual((muc[0]["href"], muc[0]["action"]), ("schedule.html?wf=Tr%E1%BA%BB%20em", "Mở quy trình"))
 
     def test_kenh_chua_luu_va_sap_het(self):
         x = dieu_phoi.doi_video(self.q(0, sources=("Bilibili/Chưa lưu",)))

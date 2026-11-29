@@ -282,7 +282,12 @@ class TuLamLucNaoTest(unittest.TestCase):
 
 
 class HangTuChayTest(unittest.TestCase):
-    """`quy_trinh.hang_tu_chay` / `loi_lan_cuoi`: cùng thứ tự với lần chạy thật (video làm lại trước video mới), lỗi mới nhất trong lịch sử."""
+    """`quy_trinh.hang_tu_chay` / `loi_lan_cuoi`: cùng thứ tự với lần chạy thật (video làm lại trước video mới), lỗi mới nhất trong lịch sử. Lịch tự chạy là
+    việc «Chạy quy trình» ĐANG BẬT ở tầng Xử lý (29/11/2026); lịch riêng `schedule` của quy trình còn bật cũng không tính."""
+
+    VIEC = [{"loai": "chay_quy_trinh", "bat": True, "tham_so": {"workflow_id": "w1"}, "lan_toi": 2_000_000_000.0},
+            {"loai": "chay_quy_trinh", "bat": False, "tham_so": {"workflow_id": "w1"}, "lan_toi": None},
+            {"loai": "kiem_phien_ai", "bat": True, "tham_so": {}, "lan_toi": 1.0}]
 
     def test_thu_tu_va_loi_lan_cuoi(self):
         from backend.tu_dong_hoa.services import quy_trinh
@@ -294,10 +299,14 @@ class HangTuChayTest(unittest.TestCase):
         pm = {"lai": [{"id": "tp", "product": {"source_id": "lai"}}]}
         with mock.patch.object(quy_trinh, "_load", return_value=[wf]), mock.patch.object(quy_trinh, "_snapshot", return_value=snap), \
                 mock.patch.object(quy_trinh, "_product_map", return_value=pm), mock.patch.object(quy_trinh, "_matches", return_value=True):
-            hang = quy_trinh.hang_tu_chay()
+            with mock.patch("backend.he_thong.services.lich_tang.danh_sach", return_value=self.VIEC):
+                hang = quy_trinh.hang_tu_chay()
+            with mock.patch("backend.he_thong.services.lich_tang.danh_sach", return_value=self.VIEC[1:]):
+                hang_tat = quy_trinh.hang_tu_chay()
             loi = quy_trinh.loi_lan_cuoi()
         self.assertEqual({k: v["vi_tri"] for k, v in hang.items()}, {"lai": 0, "moi": 1})
         self.assertEqual((hang["lai"]["wf"], hang["lai"]["limit"], hang["lai"]["lich"], hang["lai"]["next_run"]), ("QT", 1, True, 2_000_000_000.0))
+        self.assertEqual((hang_tat["lai"]["lich"], hang_tat["lai"]["next_run"]), (False, None))     # chỉ còn việc lịch TẮT: không tự chạy
         self.assertEqual(loi, {"lai": ("Lỗi ảnh bìa mới hơn", 20)})
 
     def test_video_se_duoc_dat_lai_lam_lai_cung_vao_hang(self):

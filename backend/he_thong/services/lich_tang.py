@@ -228,7 +228,8 @@ def lay(tang: str, viec_id: str) -> dict:
 
 
 def tao(tang: str, loai: str, ten: str, bat: bool = False, che_do: str = "khoang", moi_gio: float = 6, luc: str = "08:00", tham_so: dict | None = None,
-        khung_bat: bool = False, khung_tu: str = "07:00", khung_den: str = "22:00") -> dict:
+        khung_bat: bool = False, khung_tu: str = "07:00", khung_den: str = "22:00", lan_toi_dau: float | None = None) -> dict:
+    """`lan_toi_dau`: lần chạy đầu đã hẹn sẵn (chuyển lịch từ chỗ khác sang, giữ đúng giờ đã hẹn); chỉ dùng khi việc bật và mốc còn ở tương lai."""
     _kiem_tang(tang)
     ten = (ten or "").strip()[:80]
     if not ten:
@@ -242,8 +243,11 @@ def tao(tang: str, loai: str, ten: str, bat: bool = False, che_do: str = "khoang
         if s.exec(select(func.count()).select_from(Viec).where(Viec.tang == tang)).one() >= VIEC_TOI_DA_MOI_TANG:
             raise HTTPException(422, f"Mỗi tầng tối đa {VIEC_TOI_DA_MOI_TANG} việc lịch.")
         ma = tao_ma_moi()
+        lan_toi = None
+        if bat:
+            lan_toi = vao_khung(khung, lan_toi_dau) if lan_toi_dau and lan_toi_dau > bay_gio else _lan_toi(che_do, moi_gio, luc, khung, bay_gio)
         s.add(Viec(id=ma, tang=tang, loai=loai, ten=ten, bat=bool(bat), che_do=che_do, moi_gio=moi_gio, luc=luc, tham_so=tham_so,
-                   lan_toi=_lan_toi(che_do, moi_gio, luc, khung, bay_gio) if bat else None, tao_luc=bay_gio, sua_luc=bay_gio, **khung))
+                   lan_toi=lan_toi, tao_luc=bay_gio, sua_luc=bay_gio, **khung))
     return lay(tang, ma)
 
 

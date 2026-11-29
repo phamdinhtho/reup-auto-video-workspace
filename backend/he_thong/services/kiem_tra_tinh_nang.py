@@ -438,7 +438,8 @@ def _kt_loi_gan_day(_):
 def _kt_lich(_):
     trang_thai_lich = lich._load_state()
     cac_quy_trinh = quy_trinh._load()
-    bat = [w for w in cac_quy_trinh if (w.get("schedule") or {}).get("enabled")]
+    tu_chay = quy_trinh.lich_viec_tu_chay()                     # lịch tự chạy = việc «Chạy quy trình» đang bật ở tầng Xử lý (29/11/2026)
+    bat = [w for w in cac_quy_trinh if w.get("id") in tu_chay]
     so_kenh = sum(1 for c in (trang_thai_lich.get("channels") or {}).values() if isinstance(c, dict) and c.get("enabled"))
     return OK, (f"Lịch lấy video: {'bật' if trang_thai_lich['auto'].get('enabled') else 'tắt'}, {so_kenh} kênh được bật; "
                 f"{len(cac_quy_trinh)} quy trình ({len(bat)} tự chạy theo lịch).")

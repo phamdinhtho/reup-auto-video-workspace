@@ -44,9 +44,11 @@ class Nen(unittest.TestCase):
         return dp.danh_gia_quy_trinh(w, active, list(profiles), list(items), {"luu_tru": list(luu_tru), "xu_ly": list(xu_ly), "studio": list(studio)})
 
     def du(self):
-        """Đủ ba khâu tự động và đang có việc: lấy video bật, lịch quy trình bật, việc đăng bật và có thành phẩm chờ."""
+        """Đủ ba khâu tự động và đang có việc: lấy video bật, việc «Chạy quy trình» bật (lịch tự chạy duy nhất của quy trình từ 29/11/2026), việc đăng bật
+        và có thành phẩm chờ."""
         self.tp = {**TP_RONG, "cho_dang": [{"id": "t1"}]}
         return dict(luu_tru=[viec("c1", "crawl_mot_kenh", {"profile_id": "pa"}, lan=lan(ket_qua={"luu": 2, "bo_qua": 0}))],
+                    xu_ly=[viec("x1", "chay_quy_trinh", {"workflow_id": "w1"})],
                     studio=[viec("d1", "dang_thanh_pham", {"quy_trinh": "QT 1", "dich_ids": ["x"]}, lan=lan(ket_qua={"xep": 1, "loi": []}))])
 
 
@@ -118,8 +120,17 @@ class KhauXuLyTest(Nen):
         self.assertEqual(k["trang_thai"], "loi")
         self.assertIn("AI dịch lỗi", k["ly_do"][0])
 
-    def test_lich_tat_thi_cho_het_video_thi_nghi(self):
-        self.assertEqual(self.khau(qt(schedule={"enabled": False}))["trang_thai"], "cho")
+    def test_viec_lich_tat_hoac_chua_co_thi_cho_het_video_thi_nghi(self):
+        d = self.du()
+        d["xu_ly"] = [viec("x1", "chay_quy_trinh", {"workflow_id": "w1"}, bat=False)]
+        k = self.danh_gia(qt(), **d)["khau"][1]
+        self.assertEqual(k["trang_thai"], "cho")
+        self.assertTrue(any("đang tắt" in x for x in k["ly_do"]))
+        self.assertEqual((k["hanh_dong"][0]["kieu"], k["hanh_dong"][0]["id"]), ("sua_viec", "x1"))         # bật đúng việc lịch đó
+        d["xu_ly"] = []
+        k = self.danh_gia(qt(), **d)["khau"][1]
+        self.assertEqual(k["trang_thai"], "cho")
+        self.assertTrue(any("chưa có việc lịch" in x for x in k["ly_do"]))
         k = self.khau(qt(stats={"pending": 0, "failed": 0}))
         self.assertEqual(k["trang_thai"], "nghi")
         self.assertIn("đang chờ khâu Lấy video", k["ly_do"][0])
@@ -138,9 +149,15 @@ class KhauXuLyTest(Nen):
         k = self.khau(qt(run={"status": "running", "items": []}))
         self.assertTrue(k["so"]["dang_chay"])
 
-    def test_viec_chay_quy_trinh_bat_cung_tinh_la_tu_chay(self):
-        k = self.danh_gia(qt(schedule={"enabled": False}), xu_ly=[viec("x1", "chay_quy_trinh", {"workflow_id": "w1"})], **self.du())["khau"][1]
+    def test_chi_viec_chay_quy_trinh_moi_tinh_la_tu_chay(self):
+        # Lịch riêng của quy trình không còn chạy (29/11/2026, `quy_trinh._tick`): còn bật mà không có việc lịch thì vẫn là KHÔNG tự chạy
+        d = self.du()
+        k = self.danh_gia(qt(schedule={"enabled": True, "every_hours": 4, "next_run": 2_000_000_000}), **{**d, "xu_ly": []})["khau"][1]
+        self.assertEqual((k["trang_thai"], k["tu_dong"]), ("cho", False))
+        k = self.danh_gia(qt(schedule={"enabled": False}), **d)["khau"][1]
         self.assertEqual((k["trang_thai"], k["tu_dong"]), ("tot", True))
+        self.assertIn("chạy kế tiếp", k["tom_tat"])                                             # giờ chạy kế tiếp lấy từ việc lịch
+        self.assertEqual([v["id"] for v in k["viec"]], ["x1"])                                   # không còn dòng "lịch riêng của quy trình"
 
 
 class KhauDangTest(Nen):
@@ -183,12 +200,12 @@ class QuyTrinhLonTest(Nen):
     def test_nghi_khong_keo_ca_quy_trinh_va_khau_te_nhat_thang(self):
         d = self.du()
         self.tp = dict(TP_RONG)                        # khâu Đăng nghỉ vì chưa có thành phẩm, nhưng khâu Xử lý còn 3 video
-        q = self.danh_gia(qt(), luu_tru=d["luu_tru"], studio=d["studio"])
+        q = self.danh_gia(qt(), luu_tru=d["luu_tru"], xu_ly=d["xu_ly"], studio=d["studio"])
         self.assertEqual([k["trang_thai"] for k in q["khau"]], ["tot", "tot", "nghi"])
         self.assertEqual(q["trang_thai"], "tot")
         self.assertTrue(q["ly_do"].startswith("Đang chạy tốt"))
         self.assertEqual(q["tu_dong"], {"du": True, "thieu": []})
-        q = self.danh_gia(qt(), studio=d["studio"])  # không có việc lấy video
+        q = self.danh_gia(qt(), xu_ly=d["xu_ly"], studio=d["studio"])  # không có việc lấy video
         self.assertEqual(q["trang_thai"], "cho")
         self.assertTrue(q["ly_do"].startswith("Lấy video vào Kho: Chưa có việc lấy video"))
         self.assertEqual(q["tu_dong"]["thieu"], ["Lấy video vào Kho"])
@@ -198,7 +215,7 @@ class QuyTrinhLonTest(Nen):
         w_tot = qt(id="w1", name="A tốt")
         tat_ca = {"luu_tru": [viec("c1", "crawl_mot_kenh", {"profile_id": "pa"}, lan=lan(ket_qua={"luu": 1})),
                               viec("c9", "crawl_mot_kenh", {"profile_id": "py"})],         # kênh Y không thuộc quy trình nào
-                  "xu_ly": [], "studio": [viec("d1", "dang_thanh_pham", {"quy_trinh": ""})]}
+                  "xu_ly": [viec("x1", "chay_quy_trinh", {"workflow_id": "w1"})], "studio": [viec("d1", "dang_thanh_pham", {"quy_trinh": ""})]}
         self.tp = {**TP_RONG, "cho_dang": [{"id": "t"}]}
         with mock.patch("backend.tu_dong_hoa.services.quy_trinh.get_overview", return_value={"workflows": [w_tot, w_loi], "active": None}), \
                 mock.patch.object(dp.lich_tang, "danh_sach", side_effect=lambda t: [dict(v) for v in tat_ca[t]]), \

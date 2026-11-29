@@ -12,16 +12,17 @@ def _dang(qt=None, moi=4.1, limit=1, bat=True, khung=True):
 
 class NhipTest(unittest.TestCase):
     def test_tho_pham_xu_ly_nhanh_hon_dang(self):
-        w = {"id": "w1", "name": "Thơ Phạm", "limit": 1, "schedule": {"enabled": True, "mode": "interval", "every_hours": 3}}
-        n = dieu_phoi.nhip(w, [], [_dang("Thơ Phạm", moi=3.1), _dang("Quy trình khác")])
+        w = {"id": "w1", "name": "Thơ Phạm", "limit": 1}
+        xu_ly = [{"loai": "chay_quy_trinh", "bat": True, "che_do": "khoang", "moi_gio": 3, "tham_so": {"workflow_id": "w1"}}]
+        n = dieu_phoi.nhip(w, xu_ly, [_dang("Thơ Phạm", moi=3.1), _dang("Quy trình khác")])
         self.assertEqual(n, {"xu_ly": 8.0, "dang": 4.8, "dang_chung": False})
 
-    def test_lich_hang_ngay_viec_tang_xu_ly_va_viec_dang_chung(self):
+    def test_lich_rieng_khong_tinh_viec_tang_xu_ly_va_viec_dang_chung(self):
         w = {"id": "w2", "name": "Ăn gì", "limit": 3, "schedule": {"enabled": True, "mode": "daily", "at": "22:00"}}
         xu_ly = [{"loai": "chay_quy_trinh", "bat": True, "che_do": "hang_ngay", "tham_so": {"workflow_id": "w2"}},
                  {"loai": "chay_quy_trinh", "bat": True, "che_do": "hang_ngay", "tham_so": {"workflow_id": "khac"}}]
         n = dieu_phoi.nhip(w, xu_ly, [_dang(None, moi=6, limit=2, khung=False), _dang("Ăn gì", bat=False)])
-        self.assertEqual(n, {"xu_ly": 6.0, "dang": 8.0, "dang_chung": True})
+        self.assertEqual(n, {"xu_ly": 3.0, "dang": 8.0, "dang_chung": True})       # lịch riêng không còn chạy (29/11/2026): chỉ tính việc lịch
 
     def test_lich_tat_va_khung_qua_nua_dem(self):
         w = {"id": "w3", "name": "X", "limit": 2, "schedule": {"enabled": False, "mode": "interval", "every_hours": 1}}

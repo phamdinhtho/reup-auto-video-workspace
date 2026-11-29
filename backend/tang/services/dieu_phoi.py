@@ -144,7 +144,7 @@ def _khau_lay(w: dict, kenh: list, viec_luu_tru: list) -> dict:
             hd.append({"kieu": "sua_viec", "tang": "luu_tru", "id": chua_bat[0]["id"], "nhan": "Bật tự lấy thêm video cũ"})
         elif het:
             cho.append("Kênh không còn video mới hay cũ nào chưa lấy: đã quét hết kênh. Thêm kênh nguồn khác cho quy trình")
-            hd.append({"kieu": "lien_ket", "nhan": "Mở trang Quy trình", "href": f"schedule.html?wf={quote(w.get('name') or '')}"})
+            hd.append({"kieu": "lien_ket", "nhan": "Mở quy trình", "href": f"schedule.html?wf={quote(w.get('name') or '')}"})
         else:
             cho.append("Kênh không có video mới: lần lấy gần nhất lưu 0 video và Kho đã hết video chờ xử lý")
     tom = f"Kho còn {con} video chờ xử lý" + (f" · lần lấy gần nhất lưu {luu_gan} video" if da_chay else "")
@@ -154,54 +154,13 @@ def _khau_lay(w: dict, kenh: list, viec_luu_tru: list) -> dict:
 
 
 # ---------------------------------------------------------------- khâu 2: xử lý video
-def mo_ta_lich_rieng(lich: dict) -> str:
-    """Lịch riêng của quy trình (tab Quy trình) bằng chữ ngắn."""
-    if lich.get("mode") == "daily":
-        return f"hằng ngày {lich.get('at') or '?'}"
-    if lich.get("mode") == "after_crawl":
-        return "sau mỗi lần lấy video xong"
-    return f"mỗi {lich.get('every_hours') or '?'} giờ"
-
-
-def mo_ta_viec(v: dict) -> str:
-    """Lịch của một việc lịch tầng bằng chữ ngắn."""
-    if v.get("che_do") == "hang_ngay":
-        return f"hằng ngày {v.get('luc') or '?'}"
-    return f"mỗi {float(v.get('moi_gio') or 0):g} giờ"
-
-
-def lich_trung(w: dict, viec_xu_ly: list) -> list:
-    """Việc lịch «Chạy quy trình» đang BẬT cho quy trình `w` mà lịch riêng của nó cũng đang bật (28/11/2026: "Trẻ em" có lịch riêng 03:00 và việc
-    lịch 10:00 cùng bật nên bị xử lý gấp đôi số video đăng được, không chỗ nào báo). Rỗng = không trùng."""
-    if not (w.get("schedule") or {}).get("enabled"):
-        return []
-    return [v for v in viec_xu_ly if v["loai"] == "chay_quy_trinh" and v.get("bat") and (v.get("tham_so") or {}).get("workflow_id") == w["id"]]
-
-
-def cau_lich_trung(w: dict, trung: list) -> str:
-    ds = "; ".join(f"«{v['ten']}» ({mo_ta_viec(v)})" for v in trung)
-    return (f"Hai lịch cùng chạy quy trình này: lịch riêng ({mo_ta_lich_rieng(w.get('schedule') or {})}) và việc lịch {ds}, nên số lần xử lý mỗi ngày "
-            "cộng dồn. Tắt một trong hai (lịch riêng ở Cấu hình quy trình, hoặc việc lịch ở Việc lịch)")
-
-
-def cac_lich_trung() -> list:
-    """Mọi quy trình bị hai lịch cùng chạy: [{id, ten, chi_tiet}] cho Cần chú ý. Chỉ đọc cấu hình (nhẹ)."""
-    from backend.tu_dong_hoa.services import quy_trinh
-    viec = lich_tang.danh_sach("xu_ly")
-    ra = []
-    for w in quy_trinh.lich_cac_quy_trinh():
-        trung = lich_trung(w, viec)
-        if trung:
-            ra.append({"id": w["id"], "ten": w["name"], "chi_tiet": cau_lich_trung(w, trung), "viec_id": trung[0]["id"]})
-    return ra
-
-
 def _khau_xu_ly(w: dict, active: str | None, viec_xu_ly: list) -> dict:
     loi, cho, hd, nghi = [], [], [], []
     st = w.get("stats") or {}
-    lich = w.get("schedule") or {}
     vs = [v for v in viec_xu_ly if v["loai"] == "chay_quy_trinh" and (v.get("tham_so") or {}).get("workflow_id") == w["id"]]
-    tu_chay = bool(lich.get("enabled")) or any(v["bat"] for v in vs)
+    # Từ 29/11/2026 lịch tự chạy của quy trình CHỈ là việc «Chạy quy trình» (lịch riêng đã chuyển sang và không còn chạy, `quy_trinh._tick`)
+    tu_chay = any(v["bat"] for v in vs)
+    ke_tiep = min((v["lan_toi"] for v in vs if v["bat"] and v.get("lan_toi")), default=None)
     # `run` là lần chạy GẦN NHẤT kể cả đã xong (status done / cancelled...), nên chỉ tính khi nó còn "running"; trước 26/11/2026 có `run` là coi
     # đang chạy, nên một lần chạy tự động vừa kết thúc ngay (đủ thành phẩm chờ đăng) vẫn hiện "Đang xử lý" ở Dây chuyền mãi.
     dang_chay = active == w["id"] or (w.get("run") or {}).get("status") == "running"
@@ -216,15 +175,15 @@ def _khau_xu_ly(w: dict, active: str | None, viec_xu_ly: list) -> dict:
         loi.append(f"Lần chạy {_gio(h.get('started_at'))} lỗi {h['failed']} video" + (f": {e[:200]}" if e else ""))
         hd.append({"kieu": "lien_ket", "nhan": "Xem video lỗi", "href": "ket-qua.html#loi"})
     if w.get("tam_dung"):
-        cho.append("Quy trình đang tạm dừng: lịch tự chạy dừng cho tới khi bấm Chạy tiếp ở Cấu hình quy trình")
-        hd.append({"kieu": "lien_ket", "nhan": "Mở Cấu hình quy trình", "href": f"schedule.html?wf={quote(w.get('name') or '')}"})
-    trung = lich_trung(w, viec_xu_ly)
-    if trung:
-        cho.append(cau_lich_trung(w, trung))
-        hd.append({"kieu": "sua_viec", "tang": "xu_ly", "id": trung[0]["id"], "nhan": "Sửa việc lịch trùng"})
+        cho.append("Quy trình đang tạm dừng: lịch tự chạy dừng cho tới khi bấm Chạy tiếp (Việc lịch › Xử lý video)")
+        hd.append({"kieu": "lien_ket", "nhan": "Mở quy trình", "href": f"schedule.html?wf={quote(w.get('name') or '')}"})
     if not tu_chay:
-        cho.append("Lịch tự chạy của quy trình đang tắt")
-        hd.append({"kieu": "lien_ket", "nhan": "Mở trang Quy trình", "href": f"schedule.html?wf={quote(w.get('name') or '')}"})
+        if vs:
+            cho.append("Việc lịch «Chạy quy trình» của quy trình này đang tắt")
+            hd.append({"kieu": "sua_viec", "tang": "xu_ly", "id": vs[0]["id"], "nhan": "Bật việc lịch"})
+        else:
+            cho.append("Quy trình chưa có việc lịch «Chạy quy trình» nên không tự chạy")
+            hd.append({"kieu": "lien_ket", "nhan": "Mở quy trình", "href": f"schedule.html?wf={quote(w.get('name') or '')}"})
     if not dang_chay and not (st.get("pending") or 0):
         nghi.append("Không có video chờ xử lý: đang chờ khâu Lấy video đưa video mới vào Kho")
     if dang_chay:
@@ -232,16 +191,12 @@ def _khau_xu_ly(w: dict, active: str | None, viec_xu_ly: list) -> dict:
         tom = "Đang xử lý" + (f": {(it.get('title') or '')[:60]}" + (f" · {it['stage'][:60]}" if it.get("stage") else "") if it else "")
     else:
         bits = [f"Còn {st.get('pending') or 0} video chờ"]
-        if tu_chay and lich.get("next_run"):
-            bits.append(f"chạy kế tiếp {_gio(lich['next_run'])}")
+        if tu_chay and ke_tiep:
+            bits.append(f"chạy kế tiếp {_gio(ke_tiep)}")
         if h:
             bits.append(f"lần trước {_gio(h.get('started_at'))} xong {h.get('ok') or 0} video")
         tom = " · ".join(bits)
-    lich_viec = {"id": w["id"], "ten": w.get("name") or "", "loai": "lich_quy_trinh", "bat": bool(lich.get("enabled")),
-                 "every_hours": lich.get("every_hours"), "mode": lich.get("mode"), "at": lich.get("at"), "lan_toi": lich.get("next_run"),
-                 "dang_chay": dang_chay, "lan_cuoi": {"trang_thai": "loi" if h and (h.get("status") == "error" or (h.get("failed") or 0) > 0) else "xong",
-                                                      "bat_dau": h.get("started_at"), "ket_qua": {"ok": h.get("ok") or 0, "failed": h.get("failed") or 0}} if h else None}
-    k = _khau("xu_ly", "Xử lý video", loi, cho, tom, [lich_viec] + vs, hd,
+    k = _khau("xu_ly", "Xử lý video", loi, cho, tom, vs, hd,
               {"cho": st.get("pending") or 0, "loi": st.get("failed") or 0, "thu_lai": st.get("retry") or 0, "xong": st.get("done") or 0, "dang_chay": dang_chay}, nghi)
     k["tu_dong"] = tu_chay
     return k
@@ -337,18 +292,11 @@ def _lan_moi_ngay_viec(v: dict) -> float:
 
 def nhip(w: dict, viec_xu_ly: list, viec_studio: list) -> dict:
     """Nhịp TỐI ĐA theo lịch (27/11/2026, người dùng muốn thấy cân bằng xử lý / đăng): {xu_ly, dang} video mỗi ngày, `dang_chung` = có việc đăng không lọc
-    quy trình (đăng cho mọi quy trình, nên số đăng là chia chung). Xử lý = (lịch riêng của quy trình + việc "Chạy quy trình" của tầng Xử lý) x `limit`;
-    đăng = các việc "Đăng thành phẩm" đang bật của quy trình x số thành phẩm mỗi lần. Là trần theo lịch: máy chạy một quy trình một lúc, giới hạn tồn Kho
-    và ổ đĩa có thể làm thấp hơn."""
-    lich = w.get("schedule") or {}
+    quy trình (đăng cho mọi quy trình, nên số đăng là chia chung). Xử lý = các việc "Chạy quy trình" của tầng Xử lý x `limit` (lịch riêng của quy trình không
+    còn chạy từ 29/11/2026, `quy_trinh._tick`); đăng = các việc "Đăng thành phẩm" đang bật của quy trình x số thành phẩm mỗi lần. Là trần theo lịch: máy chạy
+    một quy trình một lúc, giới hạn tồn Kho và ổ đĩa có thể làm thấp hơn."""
     limit = int(w.get("limit") or 5)
-    lan = 0.0
-    if lich.get("enabled"):
-        if lich.get("mode") == "daily":
-            lan += 1.0
-        elif lich.get("mode") == "interval" and float(lich.get("every_hours") or 0) > 0:
-            lan += max(1.0, _gio_khung(lich.get("window_on"), lich.get("window_from"), lich.get("window_to")) / float(lich["every_hours"]))
-    lan += sum(_lan_moi_ngay_viec(v) for v in viec_xu_ly if v["loai"] == "chay_quy_trinh" and (v.get("tham_so") or {}).get("workflow_id") == w["id"])
+    lan = sum(_lan_moi_ngay_viec(v) for v in viec_xu_ly if v["loai"] == "chay_quy_trinh" and (v.get("tham_so") or {}).get("workflow_id") == w["id"])
     ten = w.get("name") or ""
     dang, chung = 0.0, False
     for v in viec_studio:

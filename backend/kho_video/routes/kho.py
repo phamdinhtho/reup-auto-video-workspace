@@ -91,8 +91,12 @@ async def api_library_save(req: LibrarySave):
 
 @router.post("/api/library/batch")
 async def api_library_batch(req: LibraryBatch):
-    """Dán nhiều link video, lưu lần lượt vào kho. Chỉ nhận link trang video của nền tảng được hỗ trợ."""
-    return {"results": save.start_batch(req.urls)}
+    """Dán nhiều link video, lưu lần lượt vào kho. Chỉ nhận link trang video của nền tảng được hỗ trợ. `workflow_id` (tuỳ chọn): video lưu mới được gán
+    vào quy trình đó (chỉ quy trình đó xử lý chúng, như "Chuyển vào quy trình")."""
+    wf = (req.workflow_id or "").strip() or None
+    if wf and not await run_in_threadpool(quy_trinh.lookup, wf):
+        raise HTTPException(422, "Quy trình đã chọn không còn (đã xoá?). Chọn lại quy trình rồi lưu.")
+    return {"results": save.start_batch(req.urls, workflow_id=wf), "workflow_id": wf}
 
 
 @router.post("/api/library/split")

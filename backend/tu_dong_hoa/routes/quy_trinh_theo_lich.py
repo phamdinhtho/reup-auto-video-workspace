@@ -16,6 +16,12 @@ async def liet_ke_quy_trinh():
     return await run_in_threadpool(dich_vu_quy_trinh.get_overview)
 
 
+@bo_dinh_tuyen.get("/api/workflows/nhe")
+async def liet_ke_quy_trinh_nhe():
+    """Danh sách quy trình bản NHẸ (mã, tên, loại, nguồn) cho ô chọn quy trình: chỉ đọc cấu hình, không thống kê như GET /api/workflows."""
+    return {"workflows": await run_in_threadpool(dich_vu_quy_trinh.danh_sach_nhe)}
+
+
 @bo_dinh_tuyen.post("/api/workflows")
 async def tao_quy_trinh(yeu_cau: TaoQuyTrinh):
     lich = yeu_cau.schedule.model_dump(exclude_none=True) if yeu_cau.schedule else None
@@ -76,7 +82,7 @@ async def chay_quy_trinh(ma_quy_trinh: str, yeu_cau: ChayQuyTrinh | None = None)
 
 @bo_dinh_tuyen.put("/api/workflows/{ma_quy_trinh}/thu-tu")
 async def xep_thu_tu_video(ma_quy_trinh: str, yeu_cau: XepThuTuVideo):
-    """Thứ tự xử lý video chờ (kéo thả ở Cấu hình quy trình); `ids` rỗng = về thứ tự mặc định (làm lại trước, rồi cũ nhất trước)."""
+    """Thứ tự xử lý video chờ (kéo thả ở danh sách quy trình, Việc lịch › Xử lý video); `ids` rỗng = về thứ tự mặc định (làm lại trước, rồi cũ nhất trước)."""
     return await run_in_threadpool(dich_vu_quy_trinh.dat_thu_tu, ma_quy_trinh, yeu_cau.ids)
 
 

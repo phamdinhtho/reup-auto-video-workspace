@@ -37,7 +37,6 @@ from backend.ai.services import anh_bia_viet, gemini_web, lam_moi_thumbnail
 from backend.giong_noi.services.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
 from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
 from backend.kho_video.services.kenh import _load_profiles
-from backend.tu_dong_hoa.services.lich import _next_run
 from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _detect_language, _stt_api_configured, _transcribe, _whisper_model_path
 from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.phu_de.services.phu_de_youtube import lay_phu_de_youtube
@@ -183,11 +182,11 @@ def _public_schedule(w: dict) -> dict:
 
 
 def _apply_schedule(cur: dict, patch: dict | None) -> dict:
+    """Lịch riêng luôn TẮT (29/11/2026): lịch tự chạy là việc «Chạy quy trình» của tầng Xử lý (xem `_tick`); các trường còn lại giữ để đọc dữ liệu cũ."""
     s = {**_default_schedule(), **(cur or {})}
     if patch:
         s.update({k: v for k, v in patch.items() if v is not None})
-        # đổi lịch thì tính lại lần chạy tới; kiểu after_crawl chỉ đến hạn khi tab Lịch lấy video xong (notify_crawl_done)
-        s["next_run"] = _next_run(s, time.time()) if s["enabled"] and s["mode"] in ("interval", "daily") else None
+    s["enabled"], s["next_run"] = False, None
     return s
 
 
@@ -2899,7 +2898,7 @@ def run_now(wf_id: str, trigger: str = "manual", item_ids: list | None = None, _
         wfs = _load()
         wf = _find(wfs, wf_id)
     if trigger == "auto" and wf.get("tam_dung"):
-        raise HTTPException(409, f"Quy trình «{wf.get('name') or ''}» đang tạm dừng: bấm Chạy tiếp ở Cấu hình quy trình.")
+        raise HTTPException(409, f"Quy trình «{wf.get('name') or ''}» đang tạm dừng: bấm Chạy tiếp ở Việc lịch › Xử lý video.")
     wf_opts = wf.get("options") or {}
     if wf_opts.get("mode") != "original":                        # giữ video gốc thì không cần ffmpeg/giọng đọc (trừ khi chỉnh sửa tự động)
         _yeu_cau_bien_tap()
@@ -3314,6 +3313,32 @@ def _public(w: dict, snap: list) -> dict:
     }
 
 
+def danh_sach_nhe() -> list:
+    """[{id, name, mode, sources}] của mọi quy trình: chỉ đọc cấu hình (không thống kê Kho, không lịch sử như `get_overview` ~1,2 giây). Dùng cho ô chọn
+    quy trình ở giao diện (hộp "Thêm video vào Kho bằng link", 29/11/2026)."""
+    with _lock:
+        return [{"id": w["id"], "name": w.get("name") or "", "mode": (w.get("options") or {}).get("mode") or "dub", "sources": list(w.get("sources") or [])}
+                for w in _load()]
+
+
+def lich_viec_tu_chay() -> dict:
+    """{mã quy trình: lần chạy kế tiếp sớm nhất (None nếu chưa hẹn)} của các việc «Chạy quy trình» ĐANG BẬT ở tầng Xử lý: từ 29/11/2026 đó là lịch tự chạy
+    DUY NHẤT của quy trình (lịch riêng `schedule` không còn chạy, xem `_tick`). Quy trình không có trong kết quả = không tự chạy. Lỗi đọc thì {} (chỉ để xem)."""
+    from backend.he_thong.services import lich_tang
+    out: dict = {}
+    try:
+        viec = lich_tang.danh_sach("xu_ly")
+    except Exception:
+        return out
+    for v in viec:
+        ma = (v.get("tham_so") or {}).get("workflow_id")
+        if v.get("loai") != "chay_quy_trinh" or not v.get("bat") or not ma:
+            continue
+        cac = [x for x in (out.get(ma), v.get("lan_toi")) if x]
+        out[ma] = min(cac) if cac else None
+    return out
+
+
 def hang_tu_chay() -> dict:
     """Video gốc nào sẽ được LẦN TỰ CHẠY của quy trình nào nhặt và đứng thứ mấy trong hàng: {mã video gốc: {wf_id, wf, vi_tri (0 = đầu hàng), limit, lich,
     kieu_lich, next_run}}. Cùng thứ tự với `_run`: làm nốt (`_ke_hoach_lam_not`) trước, rồi video chờ xử lý theo `_xep_cho_xu_ly` (thứ tự người dùng xếp,
@@ -3323,6 +3348,7 @@ def hang_tu_chay() -> dict:
     with _lock:
         wfs = [dict(w) for w in _load()]
     snap, pm, out = _snapshot(), _product_map(), {}
+    viec = lich_viec_tu_chay()
     for w in wfs:
         try:
             opts = WorkflowOptions(**(w.get("options") or {}))
@@ -3336,14 +3362,13 @@ def hang_tu_chay() -> dict:
         except Exception:
             dat_lai = set()
         hang += _xep_cho_xu_ly(w, [i for i, pub in matched if _eligible(pub["flow"]) or i["id"] in dat_lai], pm)
-        s = _public_schedule(w)
-        lich = bool(s.get("enabled")) and s.get("mode") in ("interval", "daily", "after_crawl") and not w.get("tam_dung")
+        lich = w["id"] in viec and not w.get("tam_dung")        # lịch tự chạy = việc «Chạy quy trình» đang bật (lịch riêng không còn chạy)
         for k, i in enumerate(hang):
             if i["id"] in out and out[i["id"]]["vi_tri"] <= k:
                 continue
             out[i["id"]] = {"wf_id": w["id"], "wf": w.get("name") or "", "vi_tri": k, "limit": int(w.get("limit") or 5), "lich": lich,
-                            "tam_dung": bool(w.get("tam_dung")),
-                            "kieu_lich": s.get("mode"), "next_run": s.get("next_run") if lich and s.get("mode") != "after_crawl" else None}
+                            "tam_dung": bool(w.get("tam_dung")), "kieu_lich": "viec_lich" if lich else None,
+                            "next_run": viec.get(w["id"]) if lich else None}
     return out
 
 
@@ -3463,7 +3488,7 @@ def update(wf_id: str, patch: dict) -> dict:
 
 
 def dat_thu_tu(wf_id: str, ids: list) -> dict:
-    """Lưu thứ tự xử lý video chờ do người dùng xếp (kéo thả ở Cấu hình quy trình): `_xep_cho_xu_ly` dùng nó ở mọi lần chạy. Chỉ giữ mã video ĐANG chờ xử lý
+    """Lưu thứ tự xử lý video chờ do người dùng xếp (kéo thả ở danh sách quy trình, Việc lịch › Xử lý video): `_xep_cho_xu_ly` dùng nó ở mọi lần chạy. Chỉ giữ mã video ĐANG chờ xử lý
     của chính quy trình này (máy chủ tự kiểm, không tin danh sách của trình duyệt); rỗng = về thứ tự mặc định. Nằm ở gốc quy trình, KHÔNG trong `options`,
     nên không đổi chữ ký công đoạn nào."""
     lib.require_library()
@@ -3518,31 +3543,15 @@ def notify_crawl_done() -> None:
 
 
 def _tick() -> None:
-    now = time.time()
+    """Chỉ còn chạy HÀNG ĐỢI (lần người dùng bấm Chạy khi máy bận). Lịch tự chạy riêng của quy trình đã gộp vào việc lịch «Chạy quy trình» của tầng Xử lý
+    (29/11/2026, người dùng: "chuyển auto run job ở quy trình vào bên màn hình [Việc lịch] luôn cho đồng bộ"; trước đó hai bộ hẹn giờ song song từng chạy
+    "Trẻ em" gấp đôi, xem `tang/services/chuyen_lich_quy_trinh.py`), nên dấu `schedule.enabled` còn sót (khôi phục bản sao lưu cũ...) cũng không chạy gì."""
     with _lock:
         if _active:
-            return                                               # máy đang bận: quy trình đến hạn chờ tới lượt
+            return                                               # máy đang bận: lần chờ đợi tới lượt
         con_cho = bool(_doc_hang_cho())
-        wfs = _load()
-    if con_cho and chay_hang_cho():
-        return                                                   # lần chờ trong hàng đợi (người dùng bấm khi máy bận) đi trước quy trình đến hạn theo lịch
-    due = [w for w in wfs if (w.get("schedule") or {}).get("enabled") and (w["schedule"].get("next_run") or 0) and w["schedule"]["next_run"] <= now
-           and in_window(w["schedule"], now) and not w.get("tam_dung")]   # ngoài khung giờ thì giữ nguyên "đến hạn", mở khung là chạy; đang tạm dừng thì không
-    if not due:
-        return
-    wf = min(due, key=lambda w: w["schedule"]["next_run"])
-    try:
-        run_now(wf["id"], "auto")
-    except HTTPException as e:
-        if e.status_code == 409:
-            return                                               # vừa có quy trình khác chạy: thử lại tick sau
-    with _lock:                                                  # lỗi khác (chưa cài giọng đọc...) thì bỏ qua lần này, tính lại lần tới
-        wfs = _load()
-        w = next((x for x in wfs if x.get("id") == wf["id"]), None)
-        if w is not None:
-            s = w["schedule"]
-            s["next_run"] = _next_run(s, now) if s.get("mode") in ("interval", "daily") else None
-            _save(wfs)
+    if con_cho:
+        chay_hang_cho()
 
 
 def _loop() -> None:

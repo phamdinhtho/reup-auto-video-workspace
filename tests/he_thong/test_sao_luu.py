@@ -88,7 +88,8 @@ class KhoiPhucTest(CaSaoLuu):
         self.assertEqual([(kenh["id"], kenh["url"], kenh.get("crawled_to")) for kenh in cac_kenh], [("pr1", "https://www.youtube.com/@amthuc", 30), ("pr2", "https://www.tiktok.com/@nguoidung", None)])
         quy_trinh = wf_mod._load()[0]
         self.assertEqual((quy_trinh["id"], quy_trinh["name"], quy_trinh["crawl"]["profiles"], quy_trinh["schedule"]["window_on"], quy_trinh["options"]["langs"]), ("w1", "Quy trình A", ["pr1"], True, ["vi", "en"]))
-        self.assertTrue(quy_trinh["schedule"]["next_run"])
+        # lịch riêng trong bản sao cũ KHÔNG bật lại (29/11/2026): lịch tự chạy là việc lịch tầng Xử lý, bật lịch riêng sẽ thành hai lịch
+        self.assertEqual((quy_trinh["schedule"]["enabled"], quy_trinh["schedule"]["next_run"], quy_trinh["schedule"]["at"]), (False, None, "09:30"))
         trang_thai_lich = schedule_mod._load_state()
         self.assertEqual(trang_thai_lich["channels"], {"pr1": {"enabled": True, "limit": 7}})
         self.assertEqual(trang_thai_lich["auto"]["at"], "07:15")

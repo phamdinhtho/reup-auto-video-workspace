@@ -754,6 +754,7 @@ def _run_link_job(job_id: str, url: str, platform: str, key: str, profile_id: st
             }
             if profile_id:
                 item["profile_id"] = profile_id
+            _gan_quy_trinh_da_chon(item, job)
             with _index_lock:
                 items = _load_index()
                 items.append(item)
@@ -820,6 +821,7 @@ def _run_cdn_job(job_id: str, url: str, key: str, profile_id: str | None = None)
             }
             if profile_id:
                 item["profile_id"] = profile_id
+            _gan_quy_trinh_da_chon(item, job)
             with _index_lock:
                 items = _load_index()
                 items.append(item)
@@ -1096,6 +1098,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             }
             if profile_id:
                 item["profile_id"] = profile_id            # kênh đã lưu mà video được lấy về từ đó (crawl)
+            _gan_quy_trinh_da_chon(item, job)
             if nhieu_phan:
                 item["nhieu_phan"] = {k: nhieu_phan[k] for k in ("bvid", "p", "tong")}
             with _index_lock:
@@ -1189,6 +1192,13 @@ def _check_link(url: str) -> tuple:
     return platform, video_key(url)
 
 
+def _gan_quy_trinh_da_chon(item: dict, job: dict) -> None:
+    """Video lưu bằng hộp "Thêm bằng link" có chọn quy trình (29/11/2026, người dùng: "chỗ này thêm chọn Quy trình"): ghi `workflow_id` NGAY lúc tạo mục
+    (cùng trường với "Chuyển vào quy trình", `kho.set_workflow`), để không quy trình nào khác kịp nhặt video theo nguồn trước khi gán."""
+    if job.get("gan_quy_trinh"):
+        item["workflow_id"] = str(job["gan_quy_trinh"])[:64]
+
+
 def _new_job(url: str, platform: str, key: str, title: str = "", extra: dict | None = None) -> tuple:
     """Đăng ký tác vụ lưu; trả (mã, đã_có_sẵn). Cùng video đang lưu thì dùng lại tác vụ đó. `title`: tiêu đề gợi ý
     (chỉ dùng cho link tải trực tiếp vì link đó không mang thông tin video)."""
@@ -1234,17 +1244,19 @@ def start_save(url: str, download_url: str | None = None, meta: dict | None = No
 
 def _luu_roi_xep_phan(job_id: str, url: str, platform: str, key: str) -> None:
     """Lưu một link dán tay; là một phần của video Bilibili nhiều phần thì xếp hàng lưu luôn các phần còn thiếu (người dùng 27/11/2026: "tự lấy
-    đủ mọi phần"), lần lượt như dán nhiều link."""
+    đủ mọi phần"), lần lượt như dán nhiều link (cùng quy trình đã chọn, nếu có)."""
     _run_job(job_id, url, platform, key)
-    phan = (_jobs.get(job_id) or {}).get("phan_khac") or []
+    j = _jobs.get(job_id) or {}
+    phan = j.get("phan_khac") or []
     if phan:
-        start_batch([p["url"] for p in phan])
+        start_batch([p["url"] for p in phan], workflow_id=j.get("gan_quy_trinh"))
 
 BATCH_MAX = 50                # tối đa link mỗi lần dán
 
 
-def _run_batch(todo: list) -> None:
-    """Lưu lần lượt từng video của một lô (không song song, nghỉ giữa các video) để nền tảng không chặn."""
+def _run_batch(todo: list, workflow_id: str | None = None) -> None:
+    """Lưu lần lượt từng video của một lô (không song song, nghỉ giữa các video) để nền tảng không chặn. `workflow_id`: quy trình đã chọn cho lô
+    (các phần còn thiếu của video Bilibili nhiều phần cũng vào quy trình đó)."""
     ahead = Lookahead()
     phan: list = []
     for n, (job_id, url, platform, key) in enumerate(todo):
@@ -1256,12 +1268,14 @@ def _run_batch(todo: list) -> None:
         phan += [p["url"] for p in (_jobs.get(job_id) or {}).get("phan_khac") or [] if p["url"] not in phan]
     if phan:                                              # phần còn thiếu của video Bilibili nhiều phần: lô kế tiếp (start_batch bỏ link đã có / đang lưu)
         time.sleep(CRAWL_PAUSE)
-        start_batch(phan)
+        start_batch(phan, workflow_id=workflow_id)
 
 
-def start_batch(urls: list) -> list:
+def start_batch(urls: list, workflow_id: str | None = None) -> list:
     """Nhận nhiều link trang video, lưu vào kho. Trả kết quả từng link: exists / started / error.
-    Link đã có trong kho hoặc đang lưu thì không tải lại; link lỗi không chặn các link còn lại."""
+    Link đã có trong kho hoặc đang lưu thì không tải lại; link lỗi không chặn các link còn lại.
+    `workflow_id` (đã kiểm ở route): video lưu MỚI được gán vào quy trình đó (`_gan_quy_trinh_da_chon`); video đã có trong Kho giữ nguyên (có thể đã
+    được xử lý hay gán quy trình khác: chuyển bằng "Chuyển vào quy trình" ở Kho, nơi có cảnh báo)."""
     require_library()
     results, todo, seen = [], [], set()
     for raw in urls[:BATCH_MAX]:
@@ -1283,10 +1297,14 @@ def start_batch(urls: list) -> list:
         if existing:
             results.append({"url": url, "status": "exists", "title": existing.get("title"), "item_id": existing["id"], "excluded": bool(existing.get("excluded"))})
             continue
-        job_id, reused = _new_job(url, platform, key, title)
+        job_id, reused = _new_job(url, platform, key, title, {"gan_quy_trinh": workflow_id} if workflow_id else None)
+        if reused and workflow_id:
+            with _jobs_lock:                               # link đang lưu dở (tác vụ cũ): mục tạo ra khi xong cũng vào quy trình vừa chọn
+                if job_id in _jobs:
+                    _jobs[job_id]["gan_quy_trinh"] = workflow_id
         if not reused:
             todo.append((job_id, url, platform, key))
         results.append({"url": url, "status": "started", "job_id": job_id, "platform": platform})
     if todo:
-        threading.Thread(target=_run_batch, args=(todo,), daemon=True).start()
+        threading.Thread(target=_run_batch, args=(todo, workflow_id), daemon=True).start()
     return results

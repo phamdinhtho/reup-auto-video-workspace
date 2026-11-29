@@ -87,7 +87,7 @@ def _chay_quy_trinh(tham_so: dict) -> dict:
     from backend.tu_dong_hoa.services import quy_trinh
     ma = tham_so["workflow_id"]
     if quy_trinh.dang_tam_dung(ma):
-        return {"trang_thai": "tam_dung", "ghi_chu": "Quy trình đang tạm dừng: bấm Chạy tiếp ở Cấu hình quy trình."}
+        return {"trang_thai": "tam_dung", "ghi_chu": "Quy trình đang tạm dừng: bấm Chạy tiếp ở Việc lịch › Xử lý video."}
     lan = quy_trinh.run_now(ma, "auto")
     mat = {**lan, "status": "khong_ro", "finished_at": time.time()}
     cuoi = cho_xong.cho(lambda: quy_trinh.lan_chay(ma, lan["id"]) or mat,

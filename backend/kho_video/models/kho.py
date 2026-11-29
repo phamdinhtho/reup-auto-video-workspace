@@ -22,6 +22,7 @@ class LibrarySave(BaseModel):
 
 class LibraryBatch(BaseModel):
     urls: list[str] = Field(min_length=1, max_length=50)
+    workflow_id: str | None = Field(None, max_length=64)      # gán video lưu mới vào quy trình này (hộp "Thêm bằng link", 29/11/2026)
 
 
 class LibraryCrawl(BaseModel):
