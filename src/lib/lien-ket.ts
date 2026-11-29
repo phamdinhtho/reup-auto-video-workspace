@@ -13,7 +13,11 @@ export function chuyenLienKet(href: string | null | undefined): { to?: string; h
   if (trang === "tang.html") return { to: "/day-chuyen" };
   if (trang === "" || trang === "index.html") return { to: "/" };
   if (trang === "noi-dang.html") return { to: "/dang" };
-  if (trang === "schedule.html") return { to: "/quy-trinh" };
+  if (trang === "schedule.html") {
+    // trang "Cấu hình quy trình" cũ đã vào tab Xử lý video của Việc lịch (29/11/2026); `?wf=<tên>` mở sẵn quy trình đó
+    const wf = u.searchParams.get("wf");
+    return { to: wf ? `/lich?tang=xu_ly&mo=${encodeURIComponent(wf)}` : "/lich?tang=xu_ly" };
+  }
   if (trang === "saved.html") return { to: "/kenh" };
   if (trang === "log.html") return { to: "/nhat-ky" };
   if (trang === "health.html") return { to: "/kiem-tra" };

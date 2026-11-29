@@ -225,3 +225,14 @@ Người dùng: "sort theo các quy trình chưa xoá hiện tại, còn các qu
 
 - **Why lấy từ server:** biết quy trình nào còn phải có danh sách quy trình; `/api/workflows` nặng (~1,2 giây, 400 KB, đo 29/11/2026) nên không tải ở trang này. AutoReup trả `quy_trinh_hien_co` trên từng dòng `/api/tang/ket-qua` (so ĐÚNG tên, không đoán theo tên gần giống: tên cũ của quy trình đã đổi tên như "Ăn gì hôm nay" cũng tính là đã xoá).
 - **How to apply:** chỉ `=== false` mới làm mờ (`tenDaXoa` ở `KetQua.tsx`); server cũ chưa có trường thì không mờ gì. Đã kiểm bằng phản hồi giả đánh dấu theo danh sách quy trình thật (preview CHỈ ĐỌC + Edge ẩn) và `kiem-giao-dien TRANG=/ket-qua` (sáng / tối, 0 lỗi).
+
+## Cấu hình quy trình dời vào Việc lịch › Xử lý video; lịch tự chạy = việc lịch (29/11/2026)
+
+Người dùng: "chuyển auto run job ở quy trình vào bên màn hình này luôn cho đồng bộ", "chuyển luôn cấu hình quy trình qua luôn" (chọn chuyển cả trang). Trang "Cấu hình quy trình" (`/quy-trinh`) và mục của nó ở thanh bên đã gỡ: `DanhSachQuyTrinh` (`pages/quy-trinh/QuyTrinh.tsx`) nằm trong tab Xử lý video của `ViecLich.tsx`; `/quy-trinh` (component `QuyTrinh`) chỉ chuyển tiếp sang `/lich?tang=xu_ly` giữ `sua` / `ten` / `mo` (và `wf` của link server cũ thành `mo`, nhận cả mã lẫn tên). Cột "Lịch tự chạy" (`OLich`) đọc việc `chay_quy_trinh` của quy trình từ `useTang()`: công tắc bật / tắt đúng việc đó, bấm chữ mở `HopThoaiViec` sửa việc, chưa có việc thì mở hộp tạo việc điền sẵn ("Xử lý: <tên>", bật). Hộp sửa quy trình bỏ phần lịch, không gửi `schedule` nữa (server luôn tắt lịch riêng).
+
+- **Why:** hai bộ hẹn giờ song song từng chạy một quy trình gấp đôi; server nay chỉ còn việc lịch (xem `autoreup/docs/memory/quan-ly-quy-trinh.md`).
+- **How to apply:** link tới quy trình dùng `/lich?tang=xu_ly&sua=<mã>` (hoặc `ten=`, `mo=`). `datSua` giữ các tham số khác của URL (đừng `setSp({sua})` trơn: mất `tang`). `kiem-giao-dien` có hộp "Quy trình: sửa" và "Quy trình: lịch tự chạy".
+
+## Hộp "Thêm video vào Kho bằng link" chọn được quy trình (29/11/2026)
+
+Người dùng: "chỗ này thêm chọn Quy trình". `ThemLink.tsx` có ô "Quy trình xử lý" (mặc định "Theo nguồn của quy trình (không gán)"), gửi `workflow_id` kèm `POST /api/library/batch`; nhớ lựa chọn ở localStorage `autoreup-web-them-link-quy-trinh` (quy trình đã xoá thì về mặc định). Danh sách lấy bằng `useQuyTrinhNhe` (`GET /api/workflows/nhe`, chỉ hỏi khi hộp mở) chứ không `useQuyTrinh` (`/api/workflows` ~1,2 giây). Video đã có trong Kho không bị đổi quy trình (ghi chú sau khi lưu nhắc dùng "Chuyển vào quy trình").

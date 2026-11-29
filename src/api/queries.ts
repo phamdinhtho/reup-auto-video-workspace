@@ -3,7 +3,7 @@
 // và ô người dùng đang gõ (state cục bộ) không bị mất như kiểu "xoá rồi dựng lại cả khung" của giao diện cũ.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { enc, get } from "@/lib/api";
-import type { BanTin, BinhLuanFb, ChuYPhanHoi, Csdl, DangPhanHoi, DieuPhoi, HangChoDang, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, QuanTri, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrinhDuyet } from "./types";
+import type { BanTin, BinhLuanFb, ChuYPhanHoi, Csdl, DangPhanHoi, DieuPhoi, HangChoDang, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrinhDuyet } from "./types";
 
 export const khoa = {
   quanTri: (n: number) => ["quan-tri", n] as const,
@@ -30,6 +30,15 @@ export const khoa = {
   binhLuanFb: ["binh-luan-fb"] as const,
   hangChoDang: (viec: string) => ["hang-cho-dang", viec] as const,
 };
+
+/** Danh sách quy trình bản nhẹ (mã, tên, loại, nguồn) cho ô chọn quy trình; chỉ hỏi khi `bat` (hộp thoại đang mở). */
+export const useQuyTrinhNhe = (bat = true) =>
+  useQuery({
+    queryKey: khoa.quyTrinhNhe,
+    enabled: bat,
+    queryFn: async ({ signal }) => (await get<{ workflows: QuyTrinhNhe[] }>("/api/workflows/nhe", signal)).workflows,
+    staleTime: 30_000,
+  });
 
 /** Tác vụ lưu vào Kho gần đây (tải tay, dán link, quét kênh, các phần của video nhiều phần): hỏi dày khi còn tác vụ đang chạy. */
 export const useLuuGanDay = (soLuong = 30) =>

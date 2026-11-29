@@ -180,8 +180,8 @@ function ChiTiet({ q, onTao, onSua, onKhepKin }: { q: QuyTrinhLon; onTao: (tang:
           <Link to={`/ket-qua?qt=${encodeURIComponent(q.ten)}`} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 text-[12.5px] font-medium hover:border-line-strong">
             Kết quả video
           </Link>
-          <Link to={`/quy-trinh?sua=${encodeURIComponent(q.id)}`} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 text-[12.5px] font-medium hover:border-line-strong">
-            Cấu hình quy trình
+          <Link to={`/lich?tang=xu_ly&sua=${encodeURIComponent(q.id)}`} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 text-[12.5px] font-medium hover:border-line-strong">
+            Sửa quy trình
           </Link>
         </div>
       </div>
@@ -332,8 +332,8 @@ export function DayChuyen() {
           ) : !loc_.length ? (
             <Empty icon={<Workflow className="size-8" />} title={ds.length ? "Không có quy trình nào ở trạng thái này" : "Chưa có quy trình nào"}>
               {!ds.length && (
-                <Link className="text-accent hover:underline" to="/quy-trinh">
-                  Tạo quy trình ở trang Cấu hình quy trình
+                <Link className="text-accent hover:underline" to="/lich?tang=xu_ly">
+                  Tạo quy trình ở Việc lịch › Xử lý video
                 </Link>
               )}
             </Empty>

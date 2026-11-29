@@ -277,6 +277,13 @@ export interface KetQuaDong {
   buoc?: BuocKet | null;
 }
 /** GET /api/library/jobs: một tác vụ lưu vào Kho gần đây (chỉ trong bộ nhớ server, mất khi khởi động lại) */
+/** GET /api/workflows/nhe: quy trình bản nhẹ cho ô chọn (không thống kê) */
+export interface QuyTrinhNhe {
+  id: string;
+  name: string;
+  mode: "dub" | "original" | string;
+  sources: string[];
+}
 export interface TacVuLuuKho {
   id: string;
   status: string;

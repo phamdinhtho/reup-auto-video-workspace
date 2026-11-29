@@ -426,7 +426,7 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
                 </Link>
               )}
               {tenQt && (
-                <Link to={`/quy-trinh?ten=${enc(tenQt)}`} className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border border-line px-2 text-[12px] text-muted hover:text-fg" title={`Mở quy trình "${tenQt}"`}>
+                <Link to={`/lich?tang=xu_ly&ten=${enc(tenQt)}`} className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border border-line px-2 text-[12px] text-muted hover:text-fg" title={`Mở quy trình "${tenQt}"`}>
                   <Workflow className="size-3.5 shrink-0" /> <span className="truncate">{tenQt}</span>
                 </Link>
               )}

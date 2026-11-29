@@ -9,7 +9,7 @@ import { Badge, Button, Field, Seg, Switch } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/feedback";
 import { KhungDemo } from "@/features/KhungDemo";
-import { AUTO_EDIT_MAC_DINH, SUB_STYLE_MAC_DINH, type LichQt, type Options, type QuyTrinh, type Vi } from "./kieu";
+import { AUTO_EDIT_MAC_DINH, SUB_STYLE_MAC_DINH, type Options, type QuyTrinh, type Vi } from "./kieu";
 
 const FONT = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];
 const GOC: { v: Vi; nhan: string }[] = [
@@ -54,7 +54,6 @@ function NoiDungSua({ w, onClose }: { w: QuyTrinh; onClose: () => void }) {
   const [ten, setTen] = useState(w.name);
   const [limit, setLimit] = useState(w.limit);
   const [sources, setSources] = useState<string[]>(w.sources);
-  const [lich, setLich] = useState<LichQt>(() => ({ ...({ enabled: false, mode: "interval", every_hours: 6, at: "03:00", window_on: false, window_from: "22:00", window_to: "06:00" } as LichQt), ...w.schedule }));
   const [o, setO] = useState<Options>(() => structuredClone(w.options));
   const [jsonLoi, setJsonLoi] = useState("");
   const [dangLuu, setDangLuu] = useState(false);
@@ -73,7 +72,7 @@ function NoiDungSua({ w, onClose }: { w: QuyTrinh; onClose: () => void }) {
   const luu = async () => {
     setDangLuu(true);
     try {
-      await put(`/api/workflows/${enc(w.id)}`, { name: ten.trim(), options: { ...o, dang: null }, sources, limit, schedule: lich });
+      await put(`/api/workflows/${enc(w.id)}`, { name: ten.trim(), options: { ...o, dang: null }, sources, limit });
       toast(`Đã lưu «${ten}»`, "ok");
       qc.invalidateQueries({ queryKey: ["quy-trinh"] });
       qc.invalidateQueries({ queryKey: ["dieu-phoi"] });
@@ -101,7 +100,7 @@ function NoiDungSua({ w, onClose }: { w: QuyTrinh; onClose: () => void }) {
         />
       </div>
 
-      <Muc ten="Nguồn video và lịch" tom={`${sources.length ? sources.join(", ") : "cả Kho"} · ${limit} video/lần`} mo>
+      <Muc ten="Nguồn video" tom={`${sources.length ? sources.join(", ") : "cả Kho"} · ${limit} video/lần`} mo>
         <Field label="Nguồn (video gốc trong Kho)" className="col-span-2" hint="Không chọn gì = mọi video chưa xử lý trong Kho">
           <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-line p-2">
             {cacNguon.map((s) => {
@@ -117,33 +116,9 @@ function NoiDungSua({ w, onClose }: { w: QuyTrinh; onClose: () => void }) {
         <Field label="Số video mỗi lần chạy">
           <So v={limit} set={setLimit} min={1} max={50} />
         </Field>
-        <Field label="Lịch tự chạy">
-          <select className="o-nhap" value={lich.mode} onChange={(e) => setLich({ ...lich, mode: e.target.value as LichQt["mode"] })}>
-            <option value="interval">Theo khoảng (mỗi N giờ)</option>
-            <option value="daily">Hằng ngày lúc</option>
-            <option value="after_crawl">Sau mỗi lần lấy video xong</option>
-          </select>
-        </Field>
-        {lich.mode === "interval" && (
-          <Field label="Mỗi (giờ)">
-            <So v={lich.every_hours} set={(n) => setLich({ ...lich, every_hours: n })} min={1} max={168} />
-          </Field>
-        )}
-        {lich.mode === "daily" && (
-          <Field label="Lúc">
-            <input type="time" className="o-nhap so" value={lich.at} onChange={(e) => setLich({ ...lich, at: e.target.value })} />
-          </Field>
-        )}
-        <CongTac nhan="Chỉ tự chạy trong khung giờ" goiY="Ngoài khung giờ thì dời tới lúc khung mở; «Chạy ngay» không bị giới hạn" on={lich.window_on} set={(v) => setLich({ ...lich, window_on: v })} full={false} />
-        {lich.window_on && (
-          <Field label="Từ – đến">
-            <div className="flex gap-2">
-              <input type="time" className="o-nhap so" value={lich.window_from} onChange={(e) => setLich({ ...lich, window_from: e.target.value })} />
-              <input type="time" className="o-nhap so" value={lich.window_to} onChange={(e) => setLich({ ...lich, window_to: e.target.value })} />
-            </div>
-          </Field>
-        )}
-        <CongTac nhan="Bật lịch tự chạy" on={lich.enabled} set={(v) => setLich({ ...lich, enabled: v })} />
+        <p className="self-end pb-1.5 text-[12px] text-muted">
+          Lịch tự chạy (giờ chạy, khung giờ, số thành phẩm cần giữ) đặt ở cột «Lịch tự chạy» của danh sách quy trình: đó là việc lịch «Chạy quy trình» của tầng Xử lý.
+        </p>
         <CongTac nhan="Tự chia video dài thành nhiều phần" goiY="Video dài hơn ngưỡng được chia đều theo chỗ lặng rồi xử lý từng phần" on={o.split_over_min != null} set={(v) => set("split_over_min", v ? 110 : null)} />
         {o.split_over_min != null && (
           <>

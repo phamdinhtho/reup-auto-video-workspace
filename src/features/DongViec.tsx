@@ -57,7 +57,7 @@ export function DongViec({ v, onSua, hienTang, gon }: { v: ViecBatKy; onSua?: (v
           <Button size="xs" icon={<Play className="size-3.5" />} onClick={() => tt.chayQuyTrinh(v.id, v.ten)}>
             Chạy
           </Button>
-          <Link to={`/quy-trinh?sua=${encodeURIComponent(v.id)}`} title="Bật / tắt lịch và sửa quy trình" className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-fg">
+          <Link to={`/lich?tang=xu_ly&sua=${encodeURIComponent(v.id)}`} title="Sửa quy trình" className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-fg">
             <Pencil className="size-3.5" />
           </Link>
         </div>

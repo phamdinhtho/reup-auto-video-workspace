@@ -77,6 +77,7 @@ export interface Options {
   cover_ai: boolean;
   cover_style: "nhan_vat" | null;
 }
+/** Lịch riêng của quy trình: chỉ còn để đọc dữ liệu cũ. Từ 29/11/2026 server luôn để tắt và không chạy nó; lịch tự chạy là việc «Chạy quy trình». */
 export interface LichQt {
   enabled: boolean;
   mode: "interval" | "daily" | "after_crawl";
@@ -224,12 +225,4 @@ export function tuyChonMoi(loai: "dub" | "original"): Options {
     cover_style: null,
   };
   return loai === "original" ? { ...goc, mode: "original", rewrite_meta: true, new_cover: true } : goc;
-}
-
-export function moTaLichQt(s: LichQt | null | undefined): string {
-  if (!s) return "Chưa đặt lịch";
-  const khung = s.window_on ? ` · chỉ ${s.window_from}–${s.window_to}` : "";
-  if (s.mode === "daily") return `Hằng ngày lúc ${s.at}${khung}`;
-  if (s.mode === "after_crawl") return `Sau mỗi lần lấy video xong${khung}`;
-  return `Mỗi ${s.every_hours} giờ${khung}`;
 }

@@ -1,4 +1,5 @@
-// Việc lịch theo ba tầng: Lưu trữ → Xử lý video → Studio. Mỗi tầng một danh sách việc (bật / chạy / sửa / xoá) và lịch sử chạy.
+// Việc lịch theo ba tầng: Lưu trữ → Xử lý video → Studio. Mỗi tầng một danh sách việc (bật / chạy / sửa / xoá) và lịch sử chạy. Tab Xử lý video có
+// thêm danh sách QUY TRÌNH (29/11/2026, chuyển từ trang "Cấu hình quy trình" cũ): lịch tự chạy của quy trình chính là việc «Chạy quy trình» của tầng này.
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { CalendarClock, History, Plus } from "lucide-react";
@@ -11,6 +12,7 @@ import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, PageHeader, Skel
 import { DongViec } from "@/features/DongViec";
 import { HopThoaiViec } from "@/features/HopThoaiViec";
 import { GioiHanKho } from "@/features/GioiHanKho";
+import { DanhSachQuyTrinh } from "@/pages/quy-trinh/QuyTrinh";
 
 const NHAN_TK: Record<string, string> = {
   video_goc: "video gốc",
@@ -126,6 +128,7 @@ export function ViecLichTrang() {
       </div>
 
       {(tang === "luu_tru" || tang === "xu_ly") && <GioiHanKho tang={tang} />}
+      {tang === "xu_ly" && <DanhSachQuyTrinh />}
       <div className="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1.6fr)_minmax(360px,1fr)]">
         <Card>
           <CardHeader

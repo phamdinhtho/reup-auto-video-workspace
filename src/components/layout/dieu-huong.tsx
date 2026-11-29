@@ -16,7 +16,6 @@ import {
   Scissors,
   ScrollText,
   Send,
-  SlidersHorizontal,
   Star,
   Stethoscope,
   Workflow,
@@ -44,7 +43,7 @@ export const NAV: NhomNav[] = [
     muc: [
       { to: "/", nhan: "Trung tâm điều hành", icon: <LayoutDashboard />, tu: "tong quan dashboard" },
       { to: "/day-chuyen", nhan: "Dây chuyền khép kín", icon: <Workflow />, tu: "dieu phoi khep kin" },
-      { to: "/lich", nhan: "Việc lịch", icon: <CalendarClock />, tu: "lich hen gio" },
+      { to: "/lich", nhan: "Việc lịch", icon: <CalendarClock />, tu: "lich hen gio quy trinh cau hinh workflow" },
     ],
   },
   {
@@ -64,7 +63,6 @@ export const NAV: NhomNav[] = [
     buoc: 2,
     muc: [
       { to: "/ket-qua", nhan: "Kết quả video", icon: <ListChecks />, tu: "buoc loi" },
-      { to: "/quy-trinh", nhan: "Cấu hình quy trình", icon: <SlidersHorizontal />, tu: "workflow" },
       { to: "/chay-thu-cong", nhan: "Chạy thủ công", icon: <PlayCircle />, tu: "flow long tieng dich" },
       { to: "/chinh-sua", nhan: "Chỉnh sửa video", icon: <Scissors />, tu: "editor cat che logo" },
     ],

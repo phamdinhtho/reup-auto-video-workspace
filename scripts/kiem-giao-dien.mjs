@@ -184,7 +184,12 @@ async function cacHopThoai() {
     ds.push({ ma: "kho-them-link", ten: "Kho: thêm link bài đã đăng", duong: `/kho?mo=${encodeURIComponent(chuaLink.id)}`, goc: "dialog[open] ~ dialog[open]",
       js: `(() => { const b = [...document.querySelectorAll("dialog[open] button")].find((x) => x.textContent.trim() === "Thêm link"); b && b.click(); return !!b; })()` });
   const qt = (await doc("/api/workflows"))?.workflows?.[0];
-  if (qt) ds.push({ ma: "quy-trinh-sua", ten: "Quy trình: sửa", duong: `/quy-trinh?sua=${encodeURIComponent(qt.id)}`, goc: "dialog[open]" });
+  // danh sách quy trình nằm ở tab Xử lý video của Việc lịch (29/11/2026); cột Lịch tự chạy mở hộp tạo / sửa việc lịch của quy trình
+  if (qt) {
+    ds.push({ ma: "quy-trinh-sua", ten: "Quy trình: sửa", duong: `/lich?tang=xu_ly&sua=${encodeURIComponent(qt.id)}`, goc: "dialog[open]" });
+    ds.push({ ma: "quy-trinh-lich", ten: "Quy trình: lịch tự chạy", duong: "/lich?tang=xu_ly", goc: "dialog[open]",
+      js: `(() => { const b = document.querySelector("main button[title^='Sửa việc lịch'], main button[title^='Đặt lịch tự chạy']"); b && b.click(); return !!b; })()` });
+  }
   ds.push({ ma: "lich-tao-viec", ten: "Việc lịch: tạo việc", duong: "/lich", goc: "dialog[open]",
     js: `(() => { const b = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim().startsWith("Thêm việc")); b && b.click(); return !!b; })()` });
   const kq = (await doc("/api/tang/ket-qua")) || [];

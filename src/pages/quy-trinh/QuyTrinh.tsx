@@ -1,18 +1,24 @@
-// Cấu hình quy trình (tầng Xử lý): danh sách quy trình theo lịch (GET /api/workflows), bật lịch, chạy ngay / huỷ, lần chạy hiện tại
-// với từng bước của từng video, hàng chờ xử lý (HangChoQt: ảnh bìa, xếp thứ tự video chạy), lịch sử chạy; tạo quy trình theo loại, sửa (SuaQuyTrinh), xoá.
+// Danh sách quy trình (tầng Xử lý), nằm trong tab "Xử lý video" của trang Việc lịch (29/11/2026, người dùng: "chuyển auto run job ở quy trình vào bên
+// màn hình này luôn cho đồng bộ", "chuyển luôn cấu hình quy trình qua luôn"; trước đó là trang riêng "Cấu hình quy trình" ở /quy-trinh, nay chỉ còn chuyển
+// tiếp). Mỗi quy trình: lịch tự chạy = việc lịch «Chạy quy trình» của chính nó (cột Lịch đọc / bật / sửa việc đó; lịch riêng của quy trình không còn chạy),
+// chạy ngay / tạm dừng / huỷ, lần chạy hiện tại với từng bước của từng video, hàng chờ xử lý (HangChoQt), lịch sử chạy; tạo theo loại, sửa (SuaQuyTrinh), xoá.
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, Navigate, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Pause, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
-import { del, enc, post, put } from "@/lib/api";
+import { ChevronDown, Pause, Pencil, Play, Plus, Square, Trash2, Workflow } from "lucide-react";
+import { del, enc, post } from "@/lib/api";
 import { useTang } from "@/api/queries";
+import { useThaoTac } from "@/api/thao-tac";
+import { keTiep, moTaLich } from "@/api/viec";
+import type { ViecLich } from "@/api/types";
 import { gio, ngayGio, rutGon, thoiLuong } from "@/lib/format";
 import { cn } from "@/lib/cn";
-import { Badge, Button, Card, Dot, Empty, ErrorBox, Field, PageHeader, Seg, SkeletonRows, Switch, Tag } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Field, Seg, SkeletonRows, Switch, Tag } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { toneBuoc, NHAN_BUOC } from "@/components/ui/tone";
-import { moTaLichQt, tuyChonMoi, useQuyTrinh, type LanChayQt, type QuyTrinh as Qt } from "./kieu";
+import { HopThoaiViec, type MauViec } from "@/features/HopThoaiViec";
+import { tuyChonMoi, useQuyTrinh, type LanChayQt, type QuyTrinh as Qt } from "./kieu";
 import { SuaQuyTrinh } from "./SuaQuyTrinh";
 import { HangChoQt } from "./HangChoQt";
 
@@ -61,7 +67,43 @@ export function KhoiChay({ r }: { r: LanChayQt }) {
   );
 }
 
-function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; onSua: () => void }) {
+/** Cột Lịch: việc «Chạy quy trình» của quy trình (`viec`, đã lọc theo mã). Công tắc bật / tắt chính việc đó; chưa có việc thì bật = mở hộp tạo việc. */
+function OLich({ w, viec, onLich }: { w: Qt; viec: ViecLich[]; onLich: (v: ViecLich | null) => void }) {
+  const tt = useThaoTac();
+  const bat = viec.filter((v) => v.bat);
+  const chinh = bat[0] ?? viec[0];
+  return (
+    <div className="flex min-w-0 items-center gap-2.5" onClick={(e) => e.stopPropagation()}>
+      <Switch
+        checked={bat.length > 0}
+        label={bat.length ? `Tắt lịch tự chạy của «${w.name}»` : `Bật lịch tự chạy của «${w.name}»`}
+        onChange={(on) => {
+          if (!on) bat.forEach((v) => tt.batTatViec(v, false));
+          else if (chinh) tt.batTatViec(chinh, true);
+          else onLich(null);
+        }}
+      />
+      <button type="button" className="min-w-0 text-left text-[12px] hover:text-fg" onClick={() => onLich(chinh ?? null)} title={chinh ? `Sửa việc lịch «${chinh.ten}»` : "Đặt lịch tự chạy (tạo việc lịch «Chạy quy trình»)"}>
+        {chinh ? (
+          <>
+            <div className="truncate text-muted">{moTaLich(chinh)}</div>
+            <div className="truncate text-subtle">
+              {keTiep(chinh)}
+              {viec.length > 1 ? ` · ${viec.length} việc lịch` : ""}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="text-muted">Chưa có lịch tự chạy</div>
+            <div className="text-accent">Đặt lịch</div>
+          </>
+        )}
+      </button>
+    </div>
+  );
+}
+
+function HangQt({ w, mo, onMo, onSua, viec, onLich }: { w: Qt; mo: boolean; onMo: () => void; onSua: () => void; viec: ViecLich[]; onLich: (v: ViecLich | null) => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
@@ -85,11 +127,11 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
       title: `Xoá quy trình «${w.name}»?`,
       body: (
         <>
-          <p>Xoá hẳn cấu hình và lịch tự chạy của quy trình, không khôi phục được. Video và thành phẩm trong Kho giữ nguyên; video đã gán vào quy trình này sẽ được chọn lại theo nguồn của các quy trình khác.</p>
+          <p>Xoá hẳn cấu hình của quy trình, không khôi phục được. Video và thành phẩm trong Kho giữ nguyên; video đã gán vào quy trình này sẽ được chọn lại theo nguồn của các quy trình khác.</p>
           {w.cho && <p>Lần chạy đang chờ trong hàng đợi của quy trình này sẽ bị bỏ.</p>}
           {lienQuan.length > 0 && (
             <p className="text-warn">
-              {lienQuan.length} việc lịch đang dùng quy trình này sẽ không chạy được nữa: {lienQuan.map((v) => `«${v.ten}»`).join(", ")}. Xoá hoặc sửa chúng ở trang Việc lịch.
+              {lienQuan.length} việc lịch đang dùng quy trình này (kể cả lịch tự chạy của nó) sẽ không chạy được nữa: {lienQuan.map((v) => `«${v.ten}»`).join(", ")}. Xoá hoặc sửa chúng ở danh sách việc bên dưới.
             </p>
           )}
         </>
@@ -112,10 +154,7 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
             Nguồn: {w.sources.length ? w.sources.join(", ") : "cả Kho"} · {w.limit} video/lần
           </p>
         </div>
-        <div className="min-w-0 text-[12px]">
-          <div className="text-muted">{moTaLichQt(w.schedule)}</div>
-          <div className="text-subtle">{w.schedule.enabled ? (w.schedule.next_run ? `Kế tiếp ${gio(w.schedule.next_run)}` : "Chờ lịch") : "Lịch đang tắt"}</div>
-        </div>
+        <OLich w={w} viec={viec} onLich={onLich} />
         <div className="flex flex-wrap gap-x-3 text-[12px] text-muted">
           <span><b className="so text-fg">{w.stats.pending}</b> chờ</span>
           <span><b className="so text-fg">{w.stats.done}</b> xong</span>
@@ -137,7 +176,7 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
           ) : chay ? (
             <Badge tone="run" dot pulse>Đang chạy {w.run!.items.filter((i) => i.status === "done").length}/{w.run!.items.length}</Badge>
           ) : w.tam_dung ? (
-            <Badge tone="warn" dot title="Lịch tự chạy và việc lịch tầng Xử lý không chạy quy trình này cho tới khi bấm Chạy tiếp">
+            <Badge tone="warn" dot title="Lịch tự chạy (việc lịch tầng Xử lý) không chạy quy trình này cho tới khi bấm Chạy tiếp">
               Tạm dừng từ {gio(w.tam_dung.luc)}
             </Badge>
           ) : w.cho ? (
@@ -152,7 +191,6 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
         </div>
         {/* cột thao tác rộng cố định (không `auto`) để hàng tiêu đề và các hàng chia cột giống nhau */}
         <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-          <Switch checked={!!w.schedule.enabled} label={w.schedule.enabled ? "Tắt lịch tự chạy" : "Bật lịch tự chạy"} onChange={(on) => lam(() => put(`/api/workflows/${enc(w.id)}`, { schedule: { ...w.schedule, enabled: on } }), on ? "Đã bật lịch tự chạy" : "Đã tắt lịch tự chạy")} />
           {chay && (
             <Button
               size="xs"
@@ -174,7 +212,7 @@ function HangQt({ w, mo, onMo, onSua }: { w: Qt; mo: boolean; onMo: () => void; 
               size="xs"
               variant="primary"
               icon={<Play className="size-3" />}
-              title="Chạy tiếp video đang dở bằng chính tác vụ cũ (giữ phần đã dịch, đã đọc giọng) và bật lại lịch tự chạy"
+              title="Chạy tiếp video đang dở bằng chính tác vụ cũ (giữ phần đã dịch, đã đọc giọng); lịch tự chạy hoạt động lại"
               onClick={() => lam(() => post(`/api/workflows/${enc(w.id)}/resume`), "Đã chạy tiếp (máy bận thì vào hàng đợi)")}
             >
               Chạy tiếp
@@ -277,7 +315,7 @@ function HopTao({ open, onClose, onTao }: { open: boolean; onClose: () => void; 
               setDang(true);
               try {
                 const w = await post<{ id: string }>("/api/workflows", { name: ten.trim(), options: tuyChonMoi(loai), sources: [], limit: 2, schedule: { enabled: false, mode: "interval", every_hours: 6 } });
-                toast("Đã tạo quy trình (lịch đang tắt)", "ok");
+                toast("Đã tạo quy trình; muốn tự chạy thì bật công tắc ở cột Lịch", "ok");
                 qc.invalidateQueries({ queryKey: ["quy-trinh"] });
                 setTen("");
                 onClose();
@@ -314,55 +352,92 @@ function HopTao({ open, onClose, onTao }: { open: boolean; onClose: () => void; 
   );
 }
 
-export function QuyTrinh() {
+/** Danh sách quy trình trong tab "Xử lý video" của trang Việc lịch. Tham số URL (giữ nguyên `tang` của trang): `sua=<mã>` hoặc `ten=<tên>` mở hộp sửa
+ * (Kho chỉ biết tên quy trình đã làm ra video: flow.by / product), `mo=<mã hoặc tên>` mở sẵn hàng của một quy trình (hàng chờ, lịch sử). */
+export function DanhSachQuyTrinh() {
   const q = useQuyTrinh();
+  const tangQ = useTang();
   const [sp, setSp] = useSearchParams();
-  const [mo, setMo] = useState<string | null>(() => sp.get("mo"));     // ?mo=<mã>: mở sẵn hàng của một quy trình (hàng chờ, lịch sử)
+  const [mo, setMo] = useState<string | null>(() => sp.get("mo"));
   const [tao, setTao] = useState(false);
+  const [hopLich, setHopLich] = useState<{ viec?: ViecLich | null; mau?: MauViec } | null>(null);
   const ds = q.data?.workflows ?? [];
-  // ?sua=<mã> hoặc ?ten=<tên quy trình> (Kho chỉ biết tên quy trình đã làm ra video: flow.by / product)
   const sua = ds.find((w) => w.id === sp.get("sua")) ?? (sp.get("ten") ? ds.find((w) => w.name === sp.get("ten")) : null) ?? null;
-  const datSua = (id: string | null) => setSp(id ? { sua: id } : {}, { replace: true });
+  const datSua = (id: string | null) =>
+    setSp(
+      (cu) => {
+        const s = new URLSearchParams(cu);
+        s.delete("ten");
+        if (id) s.set("sua", id);
+        else s.delete("sua");
+        return s;
+      },
+      { replace: true },
+    );
+  // lịch tự chạy của từng quy trình = việc «Chạy quy trình» của tầng Xử lý trỏ tới nó
+  const viecXuLy = (tangQ.data?.find((t) => t.tang === "xu_ly")?.viec ?? []).map((v) => ({ ...v, tang: "xu_ly" as const }));
+  const viecCua = (w: Qt) => viecXuLy.filter((v) => v.loai === "chay_quy_trinh" && v.tham_so?.workflow_id === w.id);
+  const datLich = (w: Qt, v: ViecLich | null) =>
+    setHopLich(v ? { viec: v } : { mau: { loai: "chay_quy_trinh", ten: `Xử lý: ${w.name}`, bat: true, tham_so: { workflow_id: w.id, giu_thanh_pham: 0 } } });
+  const moHang = (w: Qt) => mo === w.id || mo === w.name;
   return (
-    <>
-      <PageHeader
-        title="Cấu hình quy trình"
-        sub="Mỗi quy trình xử lý video chưa xử lý trong Kho theo bộ tuỳ chọn riêng (dịch, lồng tiếng, dựng, chỉnh sửa tự động, ảnh bìa) và lưu thành phẩm. Máy chạy một quy trình một lúc, còn lại xếp hàng."
+    <Card className="mb-5">
+      <CardHeader
+        icon={<Workflow className="size-4" />}
+        title="Quy trình"
+        sub="Mỗi quy trình xử lý video chưa xử lý trong Kho theo bộ tuỳ chọn riêng và lưu thành phẩm; lịch tự chạy là việc lịch «Chạy quy trình» của nó. Máy chạy một quy trình một lúc, còn lại xếp hàng."
         actions={
-          <>
-            <Button variant="primary" size="md" icon={<Plus className="size-3.5" />} onClick={() => setTao(true)}>
-              Tạo quy trình
-            </Button>
-          </>
+          <Button variant="secondary" size="sm" icon={<Plus className="size-3.5" />} onClick={() => setTao(true)}>
+            Tạo quy trình
+          </Button>
         }
       />
-      {q.data && (!q.data.ready.editor || !q.data.ready.tts) && <ErrorBox className="mb-4" error={`Máy chưa sẵn sàng xử lý: ${!q.data.ready.editor ? "chưa có ffmpeg" : ""}${!q.data.ready.tts ? " chưa cài giọng đọc edge-tts" : ""}`} />}
-      {q.isPending ? (
-        <Card>
-          <SkeletonRows n={6} />
-        </Card>
-      ) : q.isError && !q.data ? (
-        <ErrorBox error={q.error} onRetry={() => q.refetch()} />
-      ) : !ds.length ? (
-        <Card>
+      <div className="p-4">
+        {q.data && (!q.data.ready.editor || !q.data.ready.tts) && <ErrorBox className="mb-4" error={`Máy chưa sẵn sàng xử lý: ${!q.data.ready.editor ? "chưa có ffmpeg" : ""}${!q.data.ready.tts ? " chưa cài giọng đọc edge-tts" : ""}`} />}
+        {q.isPending ? (
+          <SkeletonRows n={5} />
+        ) : q.isError && !q.data ? (
+          <ErrorBox error={q.error} onRetry={() => q.refetch()} />
+        ) : !ds.length ? (
           <Empty title="Chưa có quy trình nào">Bấm «Tạo quy trình» để bắt đầu.</Empty>
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          <div className="grid grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_150px_300px] gap-4 px-4">
-            {["Quy trình", "Lịch", "Video", "Lần chạy", ""].map((h) => (
-              <span key={h} className="nhan-nho">
-                {h}
-              </span>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_150px_300px] gap-4 px-4">
+              {["Quy trình", "Lịch tự chạy", "Video", "Lần chạy", ""].map((h) => (
+                <span key={h} className="nhan-nho">
+                  {h}
+                </span>
+              ))}
+            </div>
+            {ds.map((w) => (
+              <HangQt
+                key={w.id}
+                w={w}
+                mo={moHang(w)}
+                onMo={() => setMo(moHang(w) ? null : w.id)}
+                onSua={() => datSua(w.id)}
+                viec={viecCua(w)}
+                onLich={(v) => datLich(w, v)}
+              />
             ))}
           </div>
-          {ds.map((w) => (
-            <HangQt key={w.id} w={w} mo={mo === w.id} onMo={() => setMo(mo === w.id ? null : w.id)} onSua={() => datSua(w.id)} />
-          ))}
-        </div>
-      )}
+        )}
+      </div>
       <HopTao open={tao} onClose={() => setTao(false)} onTao={(id) => datSua(id)} />
       <SuaQuyTrinh w={sua} onClose={() => datSua(null)} />
-    </>
+      <HopThoaiViec open={!!hopLich} onClose={() => setHopLich(null)} tang="xu_ly" viec={hopLich?.viec} mau={hopLich?.mau} />
+    </Card>
   );
+}
+
+/** /quy-trinh (trang "Cấu hình quy trình" cũ, link cũ và link do server gợi ý `schedule.html?wf=`): chuyển sang tab Xử lý video của Việc lịch. */
+export function QuyTrinh() {
+  const [sp] = useSearchParams();
+  const s = new URLSearchParams({ tang: "xu_ly" });
+  for (const k of ["sua", "ten", "mo"]) {
+    const v = sp.get(k);
+    if (v) s.set(k, v);
+  }
+  if (sp.get("wf") && !s.get("mo")) s.set("mo", sp.get("wf")!);
+  return <Navigate to={`/lich?${s}`} replace />;
 }
