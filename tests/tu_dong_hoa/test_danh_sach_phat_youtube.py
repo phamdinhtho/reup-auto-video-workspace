@@ -24,6 +24,7 @@ class CuaSoDsPhat(CuaSoGia):
         # (`an_den_khi_tim`: tên chỉ hiện sau khi gõ vào ô tìm của hộp)
         self.tai_con, self.an = tai_sau, set(an_den_khi_tim)
         self.tim = None
+        self.da_tim = False                                  # đã gõ vào ô tìm trong lần mở hộp này: như YouTube thật (dò 29/11/2026), nút "Danh sách phát mới" không mở menu nữa
         self.mo, self.khong_co_muc, self.khong_nut_moi, self.tu_chon_khi_tao = False, khong_co_muc, khong_nut_moi, tu_chon_khi_tao
         self.da_bam_moi, self.ten_go = False, None
         self.tao_mo = False                                  # hộp thoại TẠO danh sách phát (ytcp-playlist-creation-dialog) đang mở
@@ -50,7 +51,7 @@ class CuaSoDsPhat(CuaSoGia):
         if bieu_thuc == dang.YT_DS_JS_MO:
             if self.khong_co_muc:
                 return "khong_thay_muc"
-            self.mo = True
+            self.mo, self.da_tim, self.tim = True, False, None   # mở lại hộp: ô tìm trống, nút tạo dùng lại được
             self.nhat_ky.append(("ds", "mo"))
             return "ok"
         if bieu_thuc == dang.YT_DS_JS_HIEN:
@@ -67,6 +68,8 @@ class CuaSoDsPhat(CuaSoGia):
             self.da_bam_moi = not self.khong_nut_moi
             return self.da_bam_moi
         if bieu_thuc == dang.YT_DS_JS_MUC_MOI:
+            if self.da_tim:
+                return False                                 # menu không mở (đã gõ ô tìm trong lần mở hộp này)
             self.tao_mo = True                               # chọn "Danh sách phát mới" ở menu mở hộp thoại tạo
             return True
         if bieu_thuc == dang.YT_DS_JS_HOP_TAO_MO:
@@ -115,7 +118,7 @@ class CuaSoDsPhat(CuaSoGia):
         if bo_chon == dang.YT_DS_O_TEN:
             self.ten_go = chu
         if bo_chon == dang.YT_DS_O_TIM:
-            self.tim = chu
+            self.tim, self.da_tim = chu, True
 
 
 class DangYoutubeDsPhatTest(unittest.TestCase):
@@ -123,7 +126,7 @@ class DangYoutubeDsPhatTest(unittest.TestCase):
 
     def chay(self, cs, ds, chay_thu=False, tai_cho=0):
         buoc = []
-        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), mock.patch.object(dang, "YT_DS_TAI_CHO", tai_cho), \
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), mock.patch.object(dang, "YT_DS_TAO_CHO", 0), mock.patch.object(dang, "YT_DS_TAI_CHO", tai_cho), \
                 mock.patch.object(dang, "YT_DS_SAU_TAO_CHO", 0):
             link = dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append, chay_thu, False, None, ds)
         return link, buoc
@@ -187,6 +190,19 @@ class DangYoutubeDsPhatTest(unittest.TestCase):
         self.assertEqual(ds["ket_qua"], "co")
         self.assertNotIn("tao", [o[1] for o in cs.nhat_ky if o[0] == "ds"])
 
+    def test_danh_sach_dai_chua_co_thi_mo_lai_hop_roi_moi_tao(self):
+        """Lỗi thật 28/11/2026 "không thấy ô nhập tên danh sách phát mới", dò lại 29/11/2026: kênh ≥ `YT_DS_DONG_LOC` danh sách phát thì tên chưa có được tìm bằng ô tìm
+        của hộp, và sau đó nút "Danh sách phát mới" không mở menu nữa. Phải đóng hộp, mở lại (ô tìm trống) rồi mới tạo."""
+        khac = {f"Danh sách {i}": False for i in range(12)}
+        cs = CuaSoDsPhat(khac, next_truoc_khi_thay=3)
+        ds = self.ds_mau()
+        self.chay(cs, ds)
+        self.assertEqual(ds["ket_qua"], "moi")
+        self.assertIn(("nhap", dang.YT_DS_O_TIM, "Hành trình X"), cs.nhat_ky)
+        self.assertEqual(self.ops(cs), [("mo",), ("xong",), ("mo",), ("nut_moi",), ("tao", "Hành trình X"), ("xong",)])
+        self.assertTrue(cs.ds["Hành trình X"])
+        self.assertNotIn("loi", ds)
+
     def test_chua_co_thi_tao_moi_dien_ten_va_chon(self):
         cs = CuaSoDsPhat({"Series khác": False}, next_truoc_khi_thay=3)
         ds = self.ds_mau()
@@ -210,7 +226,7 @@ class DangYoutubeDsPhatTest(unittest.TestCase):
         cs = CuaSoDsPhat({}, next_truoc_khi_thay=0)
         ds = self.ds_mau()
         buoc = []
-        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), self.assertRaises(dang.DangChayThu):
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), mock.patch.object(dang, "YT_DS_TAO_CHO", 0), mock.patch.object(dang, "YT_DS_TAI_CHO", 0), self.assertRaises(dang.DangChayThu):
             dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", buoc.append, True, False, None, ds)
         self.assertEqual(ds["ket_qua"], "se_tao")
         self.assertEqual(self.ops(cs), [("mo",), ("nut_moi",), ("dong_tao",), ("xong",)])        # gõ tên, thấy nút Tạo bật, đóng hộp tạo bằng Escape: KHÔNG có "tao"
@@ -223,7 +239,7 @@ class DangYoutubeDsPhatTest(unittest.TestCase):
             escape_dong_duoc = False
 
         cs = EscapeKhongDong({}, next_truoc_khi_thay=0)
-        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), self.assertRaises(dang.DangChayThu):
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), mock.patch.object(dang, "YT_DS_TAO_CHO", 0), mock.patch.object(dang, "YT_DS_TAI_CHO", 0), self.assertRaises(dang.DangChayThu):
             dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True, False, None, self.ds_mau())
         self.assertIn(("ds", "dong_tao_bang_nut"), cs.nhat_ky)                                   # Escape không được thì dùng nút đóng
         self.assertFalse(cs.tao_mo)
@@ -232,7 +248,7 @@ class DangYoutubeDsPhatTest(unittest.TestCase):
             nut_dong_dong_duoc = False
 
         cs = ChiClose({}, next_truoc_khi_thay=0)
-        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), self.assertRaises(dang.DangChayThu):
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), mock.patch.object(dang, "YT_DS_TAO_CHO", 0), mock.patch.object(dang, "YT_DS_TAI_CHO", 0), self.assertRaises(dang.DangChayThu):
             dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True, False, None, self.ds_mau())
         self.assertIn(("ds", "dong_tao_bang_close"), cs.nhat_ky)                                 # không có nút thì close() của hộp thoại
         self.assertFalse(cs.tao_mo)
@@ -240,7 +256,7 @@ class DangYoutubeDsPhatTest(unittest.TestCase):
     def test_chay_thu_ghi_lai_giao_dien_thay_duoc_vao_ket_qua(self):
         cs = CuaSoDsPhat({}, next_truoc_khi_thay=0)
         ds = self.ds_mau()
-        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), self.assertRaises(dang.DangChayThu) as ctx:
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), mock.patch.object(dang, "YT_DS_TAO_CHO", 0), mock.patch.object(dang, "YT_DS_TAI_CHO", 0), self.assertRaises(dang.DangChayThu) as ctx:
             dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True, False, None, ds)
         nhan = [c.split("]")[0].lstrip("[") for c in ds["chan_doan"]]
         self.assertEqual(nhan, ["sau_khi_mo", "da_tai_danh_sach", "form_tao_moi", "nut_tao_san_sang"])              # từng bước đều có ảnh chụp cấu trúc
@@ -261,11 +277,13 @@ class DangYoutubeDsPhatTest(unittest.TestCase):
         self.assertNotIn("tao", [o[1] for o in cs.nhat_ky if o[0] == "ds"])                       # nút Tạo không bật thì không bấm
         self.assertFalse(cs.tao_mo)                                                              # hộp tạo không bị bỏ mở
         self.assertTrue([b for b in buoc if b.startswith("Lưu ý")])
+        self.assertIn("nút Tạo", ds["loi"])                                                      # lỗi giữ lại cho người gọi lưu vào dấu đăng (29/11/2026)
+        self.assertIn("chan_doan_loi", ds)
 
     def test_chay_thu_co_san_thi_van_chon_nhu_that(self):
         cs = CuaSoDsPhat({"Hành trình X": False}, next_truoc_khi_thay=0)
         ds = self.ds_mau()
-        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), self.assertRaises(dang.DangChayThu):
+        with mock.patch.object(dang.time, "sleep"), mock.patch.object(dang, "YT_DS_PHAT_CHO", 0), mock.patch.object(dang, "YT_DS_TAO_CHO", 0), mock.patch.object(dang, "YT_DS_TAI_CHO", 0), self.assertRaises(dang.DangChayThu):
             dang._dang_youtube(cs, self.dich, Path("v.mp4"), "T", "M", "PUBLIC", lambda s: None, True, False, None, ds)
         self.assertEqual(ds["ket_qua"], "co")
 
@@ -320,7 +338,7 @@ class DsPhatChayViecTest(unittest.TestCase):
     ghi_dau = td.HangDoiTest.ghi_dau
     lay_viec = td.HangDoiTest.lay_viec
 
-    def chay(self, bat=True, tra_cd=None, loi_tra=None, ket_qua="moi", hong=False, chay_thu=False):
+    def chay(self, bat=True, tra_cd=None, loi_tra=None, ket_qua="moi", hong=False, chay_thu=False, loi_ds=None):
         """Xếp một việc YouTube rồi chạy với bộ đăng giả; trả (kwargs bộ đăng nhận được, mock ghi_ds_phat, mock ten_danh_sach_phat)."""
         dang.xep_hang("m1", [self.dich["id"]], chay_thu=chay_thu)
         job = self.lay_viec()
@@ -330,6 +348,8 @@ class DsPhatChayViecTest(unittest.TestCase):
             goi.append(kw)
             if "danh_sach_phat" in kw:
                 kw["danh_sach_phat"]["ket_qua"] = ket_qua
+                if loi_ds:
+                    kw["danh_sach_phat"].update(loi=loi_ds, chan_doan_loi='{"hop":"..."}')
             if hong:
                 raise dang.DangLoi("YouTube từ chối")
             return "https://youtu.be/xyz"
@@ -385,6 +405,24 @@ class DsPhatChayViecTest(unittest.TestCase):
             goi, _, _, _ = self.chay(tra_cd={"chuoi_id": "c1", "ten": "Hành trình X"})
         co.assert_called_once_with("c1", self.dich["id"])
         self.assertTrue(goi[0]["danh_sach_phat"]["da_tao"])
+
+    def test_ket_qua_danh_sach_phat_luu_vao_dau_dang(self):
+        """29/11/2026: Lưu ý của việc đăng chỉ nằm trong bộ nhớ (server nạp lại là mất), nên lỗi 28/11/2026 không còn gì để đối chiếu. Nay kết quả bước
+        danh sách phát nằm ở `publish.dang.youtube.ds_phat`."""
+        self.chay(tra_cd={"chuoi_id": "c1", "ten": "Hành trình X"}, ket_qua="co")
+        self.assertEqual(self.item["publish"]["dang"]["youtube"]["ds_phat"], {"ten": "Hành trình X", "ket_qua": "co"})
+
+    def test_loi_danh_sach_phat_luu_kem_chan_doan_va_bai_van_dang(self):
+        _, ghi, _, job = self.chay(tra_cd={"chuoi_id": "c1", "ten": "Hành trình X"}, ket_qua=None, loi_ds="không thấy ô nhập tên danh sách phát mới")
+        ds = self.item["publish"]["dang"]["youtube"]["ds_phat"]
+        self.assertEqual((ds["ten"], ds["ket_qua"], ds["loi"]), ("Hành trình X", None, "không thấy ô nhập tên danh sách phát mới"))
+        self.assertIn("hop", ds["chan_doan"])
+        self.assertEqual(self.item["publish"]["dang"]["youtube"]["link"], "https://youtu.be/xyz")
+        ghi.assert_not_called()
+
+    def test_khong_thuoc_series_thi_dau_dang_khong_co_ds_phat(self):
+        self.chay(tra_cd=None)
+        self.assertNotIn("ds_phat", self.item["publish"]["dang"]["youtube"])
 
     def test_khong_lam_duoc_danh_sach_phat_thi_khong_ghi_nho(self):
         _, ghi, _, job = self.chay(tra_cd={"chuoi_id": "c1", "ten": "Hành trình X"}, ket_qua=None)
