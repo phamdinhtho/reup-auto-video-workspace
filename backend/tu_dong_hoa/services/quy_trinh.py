@@ -3633,8 +3633,14 @@ def update(wf_id: str, patch: dict) -> dict:
         if patch.get("schedule") is not None:
             wf["schedule"] = _apply_schedule(wf.get("schedule"), patch["schedule"])
         _save(wfs)
-        if ten_cu and wf.get("name") != ten_cu:
-            lib.doi_ten_quy_trinh(ten_cu, wf["name"])               # video và thành phẩm cũ vẫn trỏ đúng quy trình (cần cho trang Kết quả video và cổng Studio)
+        doi_ten = (ten_cu, wf["name"]) if ten_cu and wf.get("name") != ten_cu else None
+        if doi_ten:
+            lib.doi_ten_quy_trinh(*doi_ten)                         # video và thành phẩm cũ vẫn trỏ đúng quy trình (cần cho trang Kết quả video và cổng Studio)
+    if doi_ten:
+        # Việc lịch của 3 tầng (ngoài `_lock`): việc đăng lọc thành phẩm theo TÊN quy trình, không đổi theo thì âm thầm hết thành phẩm để đăng;
+        # tên việc đặt theo quy ước "<quy trình> · ..." cũng đổi theo. Không bao giờ ném lỗi.
+        from backend.tang.services import ten_viec
+        ten_viec.doi_ten_quy_trinh(*doi_ten)
     return get_overview()
 
 

@@ -18,6 +18,7 @@ import time
 from urllib.parse import quote
 
 from backend.he_thong.services import lich_tang
+from backend.tang.services import ten_viec
 
 MUC = {"tot": 0, "cho": 1, "loi": 2}
 MUC_KHAU = {"tot": 0, "nghi": 0, "cho": 1, "loi": 2}
@@ -110,7 +111,8 @@ def _khau_lay(w: dict, kenh: list, viec_luu_tru: list) -> dict:
             tu_dong = False
         if not vs and not any(v["bat"] for v in quet):
             cho.append(f"Chưa có việc lấy video cho kênh {ten}")
-            hd.append({"kieu": "tao_viec", "tang": "luu_tru", "loai": "crawl_mot_kenh", "ten": f"Lấy video: {ten}"[:80],
+            hd.append({"kieu": "tao_viec", "tang": "luu_tru", "loai": "crawl_mot_kenh",
+                       "ten": ten_viec.ten_viec(w.get("name") or "", f"{p.get('platform') or ''} {ten}"),
                        "tham_so": {"profile_id": p["id"], "limit": LAY_MAC_DINH, "tu_bo_sung": True, "nguong": 2, "bo_qua_khi_du": True},
                        "nhan": f"Tạo việc lấy video cho {ten}"})
         elif vs and not any(v["bat"] for v in vs) and not any(v["bat"] for v in quet):
@@ -244,7 +246,7 @@ def _khau_dang(w: dict, viec_studio: list, items: list) -> dict:
         hd.append({"kieu": "lien_ket", "nhan": "Mở thành phẩm ở Kho", "href": f"library.html?open={pl['loi_dang'][0]['id']}#product"})
     if not vs:
         cho.append(f"Chưa có việc đăng cho quy trình này" + (f": {len(pl['cho_dang'])} thành phẩm đang chờ mà không ai đăng" if pl["cho_dang"] else ""))
-        hd.append({"kieu": "tao_viec", "tang": "studio", "loai": "dang_thanh_pham", "ten": f"Đăng thành phẩm: {ten_qt}"[:80],
+        hd.append({"kieu": "tao_viec", "tang": "studio", "loai": "dang_thanh_pham", "ten": ten_viec.ten_viec(ten_qt) or "Đăng thành phẩm",
                    "tham_so": {"quy_trinh": ten_qt, "limit": 1, "dich_ids": [], "nhan_ai": False}, "nhan": "Tạo việc đăng"})
     elif not bat:
         cho.append("Việc đăng của quy trình này đang tắt")
@@ -315,7 +317,8 @@ def danh_gia_quy_trinh(w: dict, active, profiles: list, items: list, viec: dict)
     te = max(khau, key=lambda k: MUC_KHAU[k["trang_thai"]])
     muc = "tot" if te["trang_thai"] == "nghi" else te["trang_thai"]
     return {
-        "id": w["id"], "ten": w.get("name") or "", "nguon": w.get("sources") or [], "kenh": [k["nguon"] for k in kenh],
+        "id": w["id"], "ten": w.get("name") or "", "mode": (w.get("options") or {}).get("mode") or "dub",
+        "nguon": w.get("sources") or [], "kenh": [k["nguon"] for k in kenh],
         "trang_thai": muc,
         "ly_do": f"{te['ten']}: {te['ly_do'][0]}" if muc != "tot" else f"Đang chạy tốt: {khau[1]['tom_tat']}",
         "tu_dong": {"du": all(k["tu_dong"] for k in khau), "thieu": [k["ten"] for k in khau if not k["tu_dong"]]},

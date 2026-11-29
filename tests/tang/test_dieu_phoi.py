@@ -71,6 +71,7 @@ class KhauLayVideoTest(Nen):
         self.assertIn("Chưa có việc lấy video cho kênh Kênh A", k["ly_do"][0])
         tao = [h for h in k["hanh_dong"] if h["kieu"] == "tao_viec"][0]
         self.assertEqual((tao["tang"], tao["loai"], tao["tham_so"]["profile_id"]), ("luu_tru", "crawl_mot_kenh", "pa"))
+        self.assertEqual(tao["ten"], "QT 1 · Bilibili Kênh A")          # quy ước tên "<quy trình> · <chi tiết>" (tang/services/ten_viec.py)
         self.assertFalse(k["tu_dong"])
 
     def test_viec_tat_thi_cho_kenh_chua_luu_thi_cho_va_khong_tu_dong(self):
@@ -172,6 +173,7 @@ class KhauDangTest(Nen):
         self.assertIn("1 thành phẩm đang chờ mà không ai đăng", k["ly_do"][0])
         tao = k["hanh_dong"][0]
         self.assertEqual((tao["tang"], tao["loai"], tao["tham_so"]["quy_trinh"], tao["tham_so"]["dich_ids"]), ("studio", "dang_thanh_pham", "QT 1", []))
+        self.assertEqual(tao["ten"], "QT 1")
 
     def test_viec_loc_quy_trinh_khac_khong_tinh_viec_khong_loc_thi_tinh(self):
         khac = viec("d1", "dang_thanh_pham", {"quy_trinh": "QT khác"})
