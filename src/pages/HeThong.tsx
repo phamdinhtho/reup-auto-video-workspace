@@ -12,6 +12,7 @@ import { dungLuong, gio, ngayGio, rutGon, so, tuongDoi } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Dot, Empty, GoiY, PageHeader, Seg, SkeletonRows, Switch, Tag } from "@/components/ui/core";
 import { NHAN_AI, toneAi, toneHeThong } from "@/components/ui/tone";
 import { CAC_TAB_AI, laTabAi, NoiDungAi, type TabAi } from "@/pages/AiDich";
+import { LoiAiWeb, LoiXuLy } from "@/pages/NhatKy";
 
 /** Link do server gợi ý (href kiểu "ai.html#..."): có trang React thì chuyển sang, không thì mở giao diện cũ. */
 function LienKetServer({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
@@ -59,14 +60,17 @@ function CaiDatBanTin() {
   );
 }
 
-type TabHt = "tong_quan" | TabAi;
+type TabHt = "tong_quan" | "loi" | "loi_ai" | TabAi;
+const laTabLoi = (x: string | null): x is "loi" | "loi_ai" => x === "loi" || x === "loi_ai";
 
 /** Trang quản lý chung: tab Tổng quan (sức khoẻ AI, máy, trình duyệt, CSDL, thông báo, lỗi) và các tab cài đặt AI của trang "AI dịch" cũ (gộp 29/11/2026,
- * người dùng: "gộp /ai vào quản lý chung luôn"); `?tab=` = thu_tu | web | key | loi_goc, không có = Tổng quan. */
+ * người dùng: "gộp /ai vào quản lý chung luôn") và hai tab của trang "Nhật ký lỗi" cũ (gộp cùng ngày);
+ * `?tab=` = loi | loi_ai | thu_tu | web | key | loi_goc, không có = Tổng quan. */
 export function HeThong() {
   const [sp, setSp] = useSearchParams();
   const tabUrl = sp.get("tab");
-  const tab: TabHt = laTabAi(tabUrl) ? tabUrl : "tong_quan";
+  const tab: TabHt = laTabAi(tabUrl) || laTabLoi(tabUrl) ? tabUrl : "tong_quan";
+  const loiAiMoi = useLoiAiTomTat().data?.moi ?? 0;
   const doiTab = (t: TabHt) =>
     setSp(
       (cu) => {
@@ -88,8 +92,14 @@ export function HeThong() {
           </Link>
         }
       />
-      <Seg className="mb-4" size="md" value={tab} onChange={doiTab} items={[{ value: "tong_quan" as TabHt, label: "Tổng quan" }, ...CAC_TAB_AI]} />
-      {tab === "tong_quan" ? <TongQuanHeThong /> : <NoiDungAi tab={tab} />}
+      <Seg className="mb-4" size="md" value={tab} onChange={doiTab} items={[
+          { value: "tong_quan" as TabHt, label: "Tổng quan" },
+          { value: "loi", label: "Lỗi xử lý" },
+          { value: "loi_ai", label: "Lỗi AI web", count: loiAiMoi || undefined, tone: loiAiMoi ? "warn" : undefined },
+          ...CAC_TAB_AI,
+        ]}
+      />
+      {tab === "tong_quan" ? <TongQuanHeThong /> : tab === "loi" ? <LoiXuLy /> : tab === "loi_ai" ? <LoiAiWeb /> : <NoiDungAi tab={tab} />}
     </>
   );
 }
@@ -193,7 +203,7 @@ function TongQuanHeThong() {
                       {h.chi_tiet}
                     </span>
                     {h.href && (
-                      <LienKetServer href={h.href} className="text-[12px] text-accent hover:underline">
+                      <LienKetServer href={h.ma === "loi_ai" ? "log.html?tab=ai" : h.href} className="text-[12px] text-accent hover:underline">
                         Mở
                       </LienKetServer>
                     )}
@@ -289,7 +299,7 @@ function TongQuanHeThong() {
             title="Lỗi gần đây"
             goiY="Nhật ký lỗi của quy trình, tải video, đăng bài"
             actions={
-              <Link to="/nhat-ky" className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 text-[12px] font-medium hover:border-line-strong">
+              <Link to="/he-thong?tab=loi" className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 text-[12px] font-medium hover:border-line-strong">
                 Nhật ký đầy đủ
               </Link>
             }

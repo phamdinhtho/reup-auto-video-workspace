@@ -283,3 +283,8 @@ Người dùng gửi link `/he-thong` (cùng loạt "nhiều chữ quá"). 1787 
 ## Trang "AI dịch" gộp vào AI & hệ thống (29/11/2026)
 
 Người dùng: "gộp /ai vào quản lý chung luôn". `HeThong.tsx` có hàng tab "Tổng quan | Thứ tự dịch | AI web chat | API key | Lấy lời từ video" (`?tab=` thu_tu | web | key | loi_goc, không có = Tổng quan); nội dung các tab AI là `NoiDungAi` của `pages/AiDich.tsx` (tách khỏi trang cũ, `CAC_TAB_AI`, `laTabAi`). `/ai` (component `AiDich`) chỉ còn chuyển tiếp sang `/he-thong?tab=<tab cũ hoặc thu_tu>`; link server `ai.html` → `/he-thong?tab=thu_tu` (trước là tab mặc định của trang cũ). Mục "AI dịch" ở thanh bên đã gỡ; tìm trang (Ctrl K) bằng "ai dich", "key", "web chat" ra AI & hệ thống.
+
+## Trang "Nhật ký lỗi" gộp vào AI & hệ thống (29/11/2026)
+
+Người dùng gửi link `/nhat-ky` ngay sau "gộp /ai vào quản lý chung luôn" (hiểu là gộp tương tự). AI & hệ thống thêm hai tab "Lỗi xử lý" (`?tab=loi`) và "Lỗi AI web" (`?tab=loi_ai`, có số lỗi mới màu vàng trên tab), nội dung là `LoiXuLy` / `LoiAiWeb` của `pages/NhatKy.tsx`; `/nhat-ky` (component `NhatKy`) chỉ còn chuyển tiếp (`?tab=ai` → loi_ai, còn lại → loi), link server `log.html` (`?tab=ai` / `#ai` → loi_ai). Mục "Nhật ký lỗi" ở thanh bên đã gỡ, số lỗi AI web mới chuyển sang mục AI & hệ thống; dòng "Lỗi AI web chưa xem" của Máy và công cụ (server trỏ `log.html` trơn) mở thẳng tab Lỗi AI web. Mỗi lỗi xử lý gọn còn hai dòng (giờ + loại một hàng, nguồn nối sau tiêu đề, lý do 2 dòng, bấm lý do để xem đủ).
+- **Bẫy khi kiểm:** `TRANG` của `kiem-giao-dien` tách bằng DẤU CÁCH (`TRANG="/a /b"`), dấu phẩy làm cả chuỗi thành một trang và chỉ kiểm trang đầu.

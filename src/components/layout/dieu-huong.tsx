@@ -13,7 +13,6 @@ import {
   PenLine,
   PlayCircle,
   Scissors,
-  ScrollText,
   Send,
   Star,
   Stethoscope,
@@ -80,9 +79,8 @@ export const NAV: NhomNav[] = [
     ma: "he-thong",
     ten: "Hệ thống",
     muc: [
-      { to: "/he-thong", nhan: "AI & hệ thống", icon: <Bot />, tu: "may trinh duyet csdl ai dich translate key api web chat loi goc" },
+      { to: "/he-thong", nhan: "AI & hệ thống", icon: <Bot />, tu: "may trinh duyet csdl ai dich translate key api web chat loi goc nhat ky loi log" },
       { to: "/kiem-tra", nhan: "Kiểm tra tính năng", icon: <Stethoscope />, tu: "health" },
-      { to: "/nhat-ky", nhan: "Nhật ký lỗi", icon: <ScrollText />, tu: "log loi" },
     ],
   },
 ];

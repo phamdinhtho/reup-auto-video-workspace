@@ -1,7 +1,8 @@
-// Nhật ký lỗi: (1) lỗi xử lý gom từ Kho, quy trình, lịch, lưu kênh, Studio (GET /api/errors) kèm khối chẩn đoán để sao chép;
-// (2) lỗi AI web chat (DeepSeek, ChatGPT, Claude, Gemini, Grok, Qwen, Meta AI): sao chép gửi Claude sửa, đánh dấu đã sửa, xoá.
+// Nhật ký lỗi, nay là hai tab của trang AI & hệ thống (gộp 29/11/2026, người dùng gửi link /nhat-ky ngay sau "gộp /ai vào quản lý chung luôn"):
+// (1) `LoiXuLy`: lỗi xử lý gom từ Kho, quy trình, lịch, lưu kênh, Studio (GET /api/errors) kèm khối chẩn đoán để sao chép;
+// (2) `LoiAiWeb`: lỗi AI web chat (DeepSeek, ChatGPT, Claude, Gemini, Grok, Qwen, Meta AI): sao chép gửi Claude sửa, đánh dấu đã sửa, xoá.
+// Mỗi lỗi xử lý hai dòng (giờ + loại cùng một hàng, nguồn nối sau tiêu đề, lý do 2 dòng), bấm lý do để xem đủ.
 import { useDeferredValue, useMemo, useState } from "react";
-import { useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, CheckCheck, ClipboardCopy, RefreshCw, ScrollText, Search, Trash2 } from "lucide-react";
 import { del, get, post } from "@/lib/api";
@@ -9,9 +10,10 @@ import { saoChep } from "@/lib/clipboard";
 import { ngayGio, so } from "@/lib/format";
 import { chuyenLienKet } from "@/lib/lien-ket";
 import type { SuKienLoi } from "@/api/types";
-import { Badge, Button, Card, CardHeader, Empty, ErrorBox, PageHeader, Seg, SkeletonRows, Tag } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Empty, ErrorBox, Seg, SkeletonRows, Tag } from "@/components/ui/core";
 import { useConfirm, useToast } from "@/components/ui/feedback";
-import { Link } from "react-router";
+import { Link, Navigate, useSearchParams } from "react-router";
+import { cn } from "@/lib/cn";
 
 interface NhatKyPh {
   events: SuKienLoi[];
@@ -33,8 +35,9 @@ interface LoiAi {
 const NGUON: Record<string, string> = { deepseek: "DeepSeek", chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini", grok: "Grok", qwen: "Qwen", meta: "Meta AI" };
 const LOAI: Record<string, string> = { giao_dien: "nghi giao diện đổi", tra_loi: "câu trả lời", khac: "khác" };
 
-function LoiXuLy() {
+export function LoiXuLy() {
   const toast = useToast();
+  const [moRong, setMoRong] = useState<number | null>(null);
   const q = useQuery({ queryKey: ["nhat-ky"], queryFn: ({ signal }) => get<NhatKyPh>("/api/errors", signal), refetchInterval: 30_000 });
   const [loai, setLoai] = useState("");
   const [tim, setTim] = useState("");
@@ -95,25 +98,34 @@ function LoiXuLy() {
           {ds.map((e, i) => {
             const l = chuyenLienKet(e.href);
             return (
-              <li key={i} className="grid grid-cols-[130px_minmax(0,1fr)] gap-4 px-4 py-3">
-                <div className="space-y-1">
-                  <div className="so text-[12px] text-muted">{ngayGio(e.at)}</div>
+              <li key={i} className="grid grid-cols-[170px_minmax(0,1fr)] items-start gap-3 px-4 py-2">
+                <div className="flex items-center gap-1.5 pt-0.5 text-[11.5px] text-subtle">
+                  <span className="so">{ngayGio(e.at)}</span>
                   <Tag>{d!.kinds[e.kind] ?? e.kind}</Tag>
                 </div>
                 <div className="min-w-0">
-                  {l.to ? (
-                    <Link to={l.to} className="text-[13px] font-medium text-fg hover:text-accent-fg">
-                      {e.title || "(không có tiêu đề)"}
-                    </Link>
-                  ) : l.href ? (
-                    <a href={l.href} target="_blank" rel="noreferrer" className="text-[13px] font-medium text-fg hover:text-accent-fg">
-                      {e.title || "(không có tiêu đề)"}
-                    </a>
-                  ) : (
-                    <span className="text-[13px] font-medium">{e.title || "(không có tiêu đề)"}</span>
-                  )}
-                  <p className="mt-1 text-[12.5px] leading-5 whitespace-pre-wrap text-muted">{e.detail}</p>
-                  {e.by && <p className="mt-0.5 text-[11.5px] text-subtle">{e.by}</p>}
+                  <div className="truncate" title={e.title}>
+                    {l.to ? (
+                      <Link to={l.to} className="text-[13px] font-medium text-fg hover:text-accent-fg">
+                        {e.title || "(không có tiêu đề)"}
+                      </Link>
+                    ) : l.href ? (
+                      <a href={l.href} target="_blank" rel="noreferrer" className="text-[13px] font-medium text-fg hover:text-accent-fg">
+                        {e.title || "(không có tiêu đề)"}
+                      </a>
+                    ) : (
+                      <span className="text-[13px] font-medium">{e.title || "(không có tiêu đề)"}</span>
+                    )}
+                    {e.by && <span className="text-[12px] text-subtle"> · {e.by}</span>}
+                  </div>
+                  {/* lý do dài (vài lỗi AI nối nhau) chỉ 2 dòng, bấm để xem đủ */}
+                  <p
+                    className={cn("mt-0.5 cursor-pointer text-[12px] leading-5 text-muted hover:text-fg", moRong === i ? "whitespace-pre-wrap" : "line-clamp-2")}
+                    title={moRong === i ? "Bấm để thu gọn" : "Bấm để xem đủ"}
+                    onClick={() => setMoRong(moRong === i ? null : i)}
+                  >
+                    {e.detail}
+                  </p>
                 </div>
               </li>
             );
@@ -124,7 +136,7 @@ function LoiXuLy() {
   );
 }
 
-function LoiAiWeb() {
+export function LoiAiWeb() {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
@@ -236,26 +248,8 @@ function LoiAiWeb() {
   );
 }
 
+/** /nhat-ky (trang "Nhật ký lỗi" cũ, link server `log.html`): chuyển sang tab lỗi của trang AI & hệ thống (gộp 29/11/2026). */
 export function NhatKy() {
-  const [sp, setSp] = useSearchParams();
-  const tab = sp.get("tab") === "ai" ? "ai" : "xu_ly";
-  return (
-    <>
-      <PageHeader
-        title="Nhật ký lỗi"
-        goiY="Mọi lỗi ở một chỗ: lỗi khi xử lý video và lỗi của các AI web chat."
-      />
-      <Seg
-        className="mb-4"
-        size="md"
-        value={tab}
-        onChange={(v) => setSp(v === "ai" ? { tab: "ai" } : {}, { replace: true })}
-        items={[
-          { value: "xu_ly", label: "Lỗi xử lý" },
-          { value: "ai", label: "Lỗi AI web" },
-        ]}
-      />
-      {tab === "ai" ? <LoiAiWeb /> : <LoiXuLy />}
-    </>
-  );
+  const [sp] = useSearchParams();
+  return <Navigate to={`/he-thong?tab=${sp.get("tab") === "ai" ? "loi_ai" : "loi"}`} replace />;
 }

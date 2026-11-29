@@ -88,7 +88,7 @@ function Sidebar({ onTim }: { onTim: () => void }) {
   const dem: Record<string, Dem> = {
     "/day-chuyen": loiDp ? { n: loiDp, tone: "err" } : choDp ? { n: choDp, tone: "warn" } : null,
     "/ket-qua": loiKq ? { n: loiKq, tone: "err" } : null,
-    "/nhat-ky": loiAi ? { n: loiAi, tone: "warn" } : null,
+    "/he-thong": loiAi ? { n: loiAi, tone: "warn" } : null,
   };
   // số liệu từng trạm ngay trên tiêu đề nhóm: nhìn thanh bên là biết dây chuyền đang dồn ở đâu
   const tk = (t: string) => tang.data?.find((x) => x.tang === t)?.thong_ke;
