@@ -275,3 +275,7 @@ Người dùng xin gợi ý "cho chuyên nghiệp", rồi "làm nhóm 1 cho tran
 Người dùng gửi `/lich` ngay sau khi làm nhóm 1 cho Dây chuyền (hiểu là làm tương tự). Thẻ 3 tầng bỏ dòng mô tả (thành `title` của thẻ); "Giới hạn để đỡ tốn ổ cứng" đưa đoạn giải thích vào ⓘ; "Việc của tầng" đưa "Vào / Ra" vào ⓘ; `DongViec` (dùng cả ở Dây chuyền, Đăng) chỉ hiện câu kết quả phụ khi kết quả vàng / đỏ, còn lại là chú thích; Lịch sử chạy gộp các lần của CÙNG việc + cùng kết quả (kể cả xen kẽ với việc khác) thành "×N · từ HH:MM" ở vị trí lần gần nhất (25 dòng → 7 dòng trên dữ liệu thật).
 
 - **Lỗi đã sửa:** kết quả việc `chay_quy_trinh` (`tang_xu_ly._tong_ket`: `trang_thai, xong, loi, bo_qua`) không có nhánh trong `ketQuaViec` nên hiện "Xong · {"trang_thai": ...}" (danh sách việc + lịch sử, cả ngăn chi tiết Dây chuyền); nay "Xử lý xong N video" / "Xử lý xong N, lỗi M video" / "Không có video để xử lý", thêm `khong_ro`. Nhận theo khoá (`xong` + `bo_qua`) chứ không theo loại việc, để lịch sử của việc đã xoá cũng đọc được.
+
+## AI & hệ thống: gọn chữ (29/11/2026)
+
+Người dùng gửi link `/he-thong` (cùng loạt "nhiều chữ quá"). 1787 px → 1250 px: AI đang dùng thành bảng một dòng mỗi AI (giờ đăng nhập ở `title`; lý do không sẵn sàng, đang nghỉ, lỗi lần gọi vẫn hiện), AI đang tắt gộp một dòng mở được; Máy và công cụ một dòng mỗi mục (chi tiết đỏ / vàng khi có vấn đề); Cơ sở dữ liệu bỏ dòng lặp (chi tiết lên `sub`); câu giải thích của Thông báo Windows và Bản tin sáng vào ⓘ; Lỗi gần đây hai dòng (nguồn nối sau tiêu đề, chi tiết một dòng, đủ chữ ở `title`).

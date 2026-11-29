@@ -1,13 +1,15 @@
 // AI & hệ thống: từng AI làm việc gì và có sẵn sàng không, máy và công cụ, trình duyệt dùng chung, cơ sở dữ liệu, lỗi gần đây.
+// Gọn chữ (29/11/2026, người dùng gửi link trang này sau các đợt "nhiều chữ quá đọc bị lú"): AI là bảng một dòng mỗi AI (giờ đăng nhập ở chú thích; lý do, lỗi,
+// đang nghỉ vẫn hiện), AI đang tắt gộp một dòng; máy và công cụ một dòng mỗi mục; câu giải thích nằm sau ⓘ; lỗi gần đây hai dòng.
 import { useEffect, useState, type ReactNode } from "react";
-import { Bell, Bot, Database, Globe, HardDriveDownload, ScrollText, ServerCog } from "lucide-react";
+import { Bell, Bot, ChevronDown, Database, Globe, HardDriveDownload, ScrollText, ServerCog } from "lucide-react";
 import { Link } from "react-router";
 import { chuyenLienKet } from "@/lib/lien-ket";
 import { useBanTin, useCsdl, useLoiAiTomTat, useNhatKyLoi, useQuanTri, useThongBao, useTrinhDuyet } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import { cn } from "@/lib/cn";
 import { dungLuong, gio, ngayGio, rutGon, so, tuongDoi } from "@/lib/format";
-import { Badge, Button, Card, CardHeader, Dot, Empty, PageHeader, SkeletonRows, Switch, Tag } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, Empty, GoiY, PageHeader, SkeletonRows, Switch, Tag } from "@/components/ui/core";
 import { NHAN_AI, toneAi, toneHeThong } from "@/components/ui/tone";
 
 /** Link do server gợi ý (href kiểu "ai.html#..."): có trang React thì chuyển sang, không thì mở giao diện cũ. */
@@ -38,7 +40,10 @@ function CaiDatBanTin() {
   };
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
-      <span className="text-fg">Bản tin buổi sáng lúc</span>
+      <span className="inline-flex items-center gap-1 text-fg">
+        Bản tin buổi sáng lúc
+        <GoiY>Tóm tắt những gì dây chuyền làm được từ bản tin trước; xem ở Trung tâm điều hành, kèm một thông báo Windows nếu đang bật.</GoiY>
+      </span>
       <input
         type="time"
         aria-label="Giờ tạo bản tin buổi sáng"
@@ -49,7 +54,6 @@ function CaiDatBanTin() {
         onKeyDown={(e) => e.key === "Enter" && luuGio()}
       />
       <Switch checked={bt.data.bat} label="Bật bản tin buổi sáng" size="sm" onChange={(v) => tt.caiDatBanTin({ bat: v })} />
-      <span className="basis-full text-[11.5px]">Tóm tắt những gì dây chuyền làm được từ bản tin trước; xem ở Tổng quan, kèm một thông báo Windows nếu đang bật.</span>
     </div>
   );
 }
@@ -63,6 +67,9 @@ export function HeThong() {
   const tb = useThongBao();
   const tt = useThaoTac();
   const ai = qt.data?.ai ?? [];
+  const [moTat, setMoTat] = useState(false);
+  const aiTat = ai.filter((a) => a.trang_thai === "tat");
+  const aiHien = moTat ? ai : ai.filter((a) => a.trang_thai !== "tat");
 
   return (
     <>
@@ -86,33 +93,63 @@ export function HeThong() {
           {qt.isPending ? (
             <SkeletonRows n={4} />
           ) : (
-            <div className="grid grid-cols-1 gap-px bg-line md:grid-cols-2 2xl:grid-cols-3">
-              {ai.map((a) => {
-                const tone = toneAi(a.trang_thai);
-                return (
-                  <div key={a.ma} className={cn("bg-surface p-4", !a.bat && "opacity-70")}>
-                    <div className="flex items-center gap-2">
-                      <Dot tone={tone} />
-                      <span className="text-[13.5px] font-semibold">{a.ten}</span>
-                      <Badge tone={tone} className="ml-auto">
-                        {NHAN_AI[a.trang_thai] ?? a.trang_thai}
-                      </Badge>
-                    </div>
-                    {a.trang_thai !== "san_sang" && <p className={cn("mt-1.5 text-[12px] leading-5", tone === "err" ? "text-err" : "text-muted")}>{a.ly_do}</p>}
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {a.vai_tro.length ? a.vai_tro.map((v) => <Tag key={v}>{v}</Tag>) : <span className="text-[12px] text-subtle">Không dùng cho việc nào</span>}
-                    </div>
-                    <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11.5px] text-subtle">
-                      <span>Đăng nhập: {a.dang_nhap ? (a.dang_nhap_luc === "CLI" ? "qua CLI" : gio(a.dang_nhap_luc)) : "chưa"}</span>
-                      <span className="text-right">
-                        Lần gọi: {a.lan_cuoi.luc ? `${tuongDoi(a.lan_cuoi.luc)} · ${a.lan_cuoi.ok ? "tốt" : "lỗi"}` : "chưa có"}
-                      </span>
-                    </div>
-                    {a.nghi_giay > 0 && <p className="mt-1.5 text-[11.5px] text-warn">Đang nghỉ vì hết lượt thêm {Math.ceil(a.nghi_giay / 60)} phút</p>}
-                    {a.lan_cuoi.loi && <p className="mt-1.5 line-clamp-2 text-[11.5px] text-err/90">{a.lan_cuoi.loi}</p>}
-                  </div>
-                );
-              })}
+            <div>
+              <div className="grid grid-cols-[minmax(170px,1fr)_minmax(0,2.2fr)_150px_110px] gap-3 border-b border-line bg-surface-2 px-4 py-2">
+                {["AI", "Làm việc gì", "Lần gọi", "Trạng thái"].map((h, i) => (
+                  <span key={h} className={cn("nhan-nho", i === 3 && "text-right")}>
+                    {h}
+                  </span>
+                ))}
+              </div>
+              <ul className="divide-y divide-line">
+                {aiHien.map((a) => {
+                  const tone = toneAi(a.trang_thai);
+                  const dangNhap = `Đăng nhập: ${a.dang_nhap ? (a.dang_nhap_luc === "CLI" ? "qua CLI" : gio(a.dang_nhap_luc)) : "chưa"}`;
+                  return (
+                    <li key={a.ma} className={cn("px-4 py-2.5", a.trang_thai === "tat" && "opacity-70")}>
+                      <div className="grid grid-cols-[minmax(170px,1fr)_minmax(0,2.2fr)_150px_110px] items-center gap-3">
+                        <div className="flex min-w-0 items-center gap-2" title={dangNhap}>
+                          <Dot tone={tone} />
+                          <span className="truncate text-[13px] font-semibold">{a.ten}</span>
+                        </div>
+                        <div className="flex min-w-0 flex-wrap gap-1">
+                          {a.vai_tro.length ? a.vai_tro.map((v) => <Tag key={v}>{v}</Tag>) : <span className="text-[12px] text-subtle">Không dùng cho việc nào</span>}
+                        </div>
+                        <span className={cn("text-[12px]", a.lan_cuoi.luc && !a.lan_cuoi.ok ? "text-err" : "text-muted")}>
+                          {a.lan_cuoi.luc ? `${tuongDoi(a.lan_cuoi.luc)} · ${a.lan_cuoi.ok ? "tốt" : "lỗi"}` : "chưa gọi"}
+                        </span>
+                        <div className="flex justify-end">
+                          <Badge tone={tone}>{NHAN_AI[a.trang_thai] ?? a.trang_thai}</Badge>
+                        </div>
+                      </div>
+                      {/* chỉ hiện khi có vấn đề: lý do không sẵn sàng (trừ AI đang tắt, đã nói ở cột Trạng thái), đang nghỉ, lỗi lần gọi gần nhất */}
+                      {a.trang_thai !== "san_sang" && a.trang_thai !== "tat" && a.ly_do && (
+                        <p className={cn("mt-1 pl-4 text-[12px] leading-5", tone === "err" ? "text-err" : "text-warn")}>{a.ly_do}</p>
+                      )}
+                      {a.nghi_giay > 0 && <p className="mt-1 pl-4 text-[11.5px] text-warn">Đang nghỉ vì hết lượt thêm {Math.ceil(a.nghi_giay / 60)} phút</p>}
+                      {a.lan_cuoi.loi && (
+                        <p className="mt-1 truncate pl-4 text-[11.5px] text-err/90" title={a.lan_cuoi.loi}>
+                          {a.lan_cuoi.loi}
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {aiTat.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setMoTat(!moTat)}
+                  aria-expanded={moTat}
+                  className="flex w-full items-center gap-2 border-t border-line px-4 py-2 text-left text-[12px] text-muted hover:bg-surface-2/60 hover:text-fg"
+                >
+                  <Dot tone="idle" />
+                  <span className="min-w-0 flex-1 truncate">
+                    {moTat ? "Thu gọn AI đang tắt" : `${aiTat.length} AI đang tắt: ${aiTat.map((a) => a.ten).join(", ")}`}
+                  </span>
+                  <ChevronDown className={cn("size-3.5 transition-transform", moTat && "rotate-180")} />
+                </button>
+              )}
             </div>
           )}
         </Card>
@@ -125,12 +162,14 @@ export function HeThong() {
             ) : (
               <ul className="divide-y divide-line">
                 {(qt.data?.he_thong ?? []).map((h) => (
-                  <li key={h.ma} className="flex items-start gap-3 px-4 py-2.5">
-                    <Dot tone={toneHeThong(h.trang_thai)} className="mt-1.5" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[13px] font-medium">{h.ten}</div>
-                      <div className="text-[12px] text-muted">{h.chi_tiet}</div>
-                    </div>
+                  <li key={h.ma} className="flex items-center gap-3 px-4 py-2">
+                    <Dot tone={toneHeThong(h.trang_thai)} />
+                    <span className="w-44 shrink-0 truncate text-[13px] font-medium" title={h.ten}>
+                      {h.ten}
+                    </span>
+                    <span className={cn("min-w-0 flex-1 truncate text-[12px]", h.trang_thai === "ok" ? "text-muted" : toneHeThong(h.trang_thai) === "err" ? "text-err" : "text-warn")} title={h.chi_tiet}>
+                      {h.chi_tiet}
+                    </span>
                     {h.href && (
                       <LienKetServer href={h.href} className="text-[12px] text-accent hover:underline">
                         Mở
@@ -170,22 +209,20 @@ export function HeThong() {
               <CardHeader
                 icon={<Database className="size-4" />}
                 title="Cơ sở dữ liệu"
-                sub={csdl.data ? `${csdl.data.file} · ${dungLuong(csdl.data.bytes)}` : undefined}
+                sub={qt.data?.he_thong.find((h) => h.ma === "csdl")?.chi_tiet ?? (csdl.data ? `${csdl.data.file} · ${dungLuong(csdl.data.bytes)}` : undefined)}
+                goiY="Sao lưu tự động mỗi ngày, giữ 7 bản; «Sao lưu ngay» tạo thêm một bản."
                 actions={
                   <Button size="sm" icon={<HardDriveDownload className="size-3.5" />} onClick={() => tt.saoLuuCsdl()}>
                     Sao lưu ngay
                   </Button>
                 }
               />
-              <p className="px-4 py-3 text-[12px] text-muted">
-                {qt.data?.he_thong.find((h) => h.ma === "csdl")?.chi_tiet ?? "Sao lưu tự động mỗi ngày, giữ 7 bản."}
-              </p>
             </Card>
             <Card>
               <CardHeader
                 icon={<Bell className="size-4" />}
                 title="Thông báo của Windows"
-                goiY="Báo ngay trên máy khi «Cần chú ý» có lỗi hoặc cảnh báo mới; bấm vào thông báo để mở giao diện"
+                goiY={`Báo ngay trên máy khi «Cần chú ý» có lỗi hoặc cảnh báo mới; bấm vào thông báo để mở giao diện. Xem «Cần chú ý» mỗi ${tb.data ? Math.round(tb.data.nhip / 60) : 2} phút; mục đã báo không báo lại khi còn đó. Thông báo hiện tên nguồn «Windows PowerShell».`}
                 actions={
                   tb.data ? (
                     <Switch
@@ -203,11 +240,7 @@ export function HeThong() {
                     <p>Máy chạy AutoReup không phải Windows nên không có thông báo.</p>
                   ) : tb.data.tat_bang_bien ? (
                     <p>Đang tắt bằng biến môi trường THONG_BAO_WINDOWS=0 khi khởi động server.</p>
-                  ) : (
-                    <p>
-                      Xem «Cần chú ý» mỗi {Math.round(tb.data.nhip / 60)} phút; mục đã báo không báo lại khi còn đó. Thông báo hiện tên nguồn «Windows PowerShell».
-                    </p>
-                  )}
+                  ) : null}
                   {tb.data.lan_cuoi && (
                     <p className={cn(!tb.data.lan_cuoi.ok && "text-err")}>
                       Lần báo gần nhất {tuongDoi(tb.data.lan_cuoi.luc)}: {tb.data.lan_cuoi.tieu_de}
@@ -246,19 +279,19 @@ export function HeThong() {
           ) : (
             <ul className="divide-y divide-line">
               {loi.data.slice(0, 12).map((e, i) => (
-                <li key={i} className="grid grid-cols-[120px_minmax(0,1fr)] gap-3 px-4 py-2.5">
-                  <div className="text-[11.5px] text-subtle">
-                    <div className="so">{ngayGio(e.at)}</div>
-                    <Tag className="mt-1">{e.kind}</Tag>
+                <li key={i} className="grid grid-cols-[150px_minmax(0,1fr)] items-start gap-3 px-4 py-2">
+                  <div className="flex items-center gap-1.5 pt-0.5 text-[11.5px] text-subtle">
+                    <span className="so">{ngayGio(e.at)}</span>
+                    <Tag>{e.kind}</Tag>
                   </div>
                   <div className="min-w-0">
                     <div className="truncate text-[13px] font-medium" title={e.title}>
                       {e.title}
+                      {e.by && <span className="font-normal text-subtle"> · {e.by}</span>}
                     </div>
-                    <p className="mt-0.5 line-clamp-2 text-[12px] leading-5 text-muted" title={e.detail}>
+                    <p className="mt-0.5 truncate text-[12px] text-muted" title={e.detail}>
                       {rutGon(e.detail, 400)}
                     </p>
-                    {e.by && <p className="text-[11.5px] text-subtle">{e.by}</p>}
                   </div>
                 </li>
               ))}
