@@ -123,6 +123,13 @@ export function useThaoTac() {
     [chay, confirm],
   );
 
+  /** Lưu NGAY vài tuỳ chọn của quy trình từ dòng quy trình (công tắc đăng ngoài hộp Sửa, 29/11/2026): gửi nguyên `options` đã gộp như hộp Sửa (`dang` luôn null). */
+  const suaTuyChonQuyTrinh = useCallback(
+    (id: string, options: object, ok: string) =>
+      chay(() => put(`/api/workflows/${enc(id)}`, { options: { ...options, dang: null } }), ok, ["quy-trinh", "dieu-phoi", "chu-y"]),
+    [chay],
+  );
+
   /** Chạy ngay một quy trình (máy bận thì server xếp vào hàng đợi). */
   const chayQuyTrinh = useCallback(
     (id: string, ten: string) =>
@@ -286,5 +293,5 @@ export function useThaoTac() {
     return chay(() => post("/api/binh-luan-fb/tu-cach/da-sua"), "Đã bỏ chặn đăng tài khoản cá nhân", ["binh-luan-fb", "dang"]);
   }, [chay, confirm]);
 
-  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, lamMoi, chay };
+  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, lamMoi, chay };
 }

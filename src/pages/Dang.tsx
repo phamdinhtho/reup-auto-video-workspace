@@ -62,7 +62,8 @@ const TT_BL: Record<string, { nhan: string; tone: Tone }> = {
   bo_qua: { nhan: "Bỏ qua", tone: "idle" },
 };
 
-/** Bình luận link YouTube vào bài Facebook (Page) của bản rút gọn (28/11/2026): luồng nền 5 phút một lần, chỉ bài của quy trình bật "Facebook chỉ đăng bản rút gọn". */
+/** Bình luận link YouTube vào bài Facebook (Page) (28/11/2026): luồng nền 5 phút một lần. Từ 29/11/2026 là công tắc riêng của quy trình («Bình luận link YouTube dưới
+ * bài Facebook»), cho mọi bài Facebook lên trong lúc bật: bản rút gọn → link video dài, video đầy đủ → link của chính nó. */
 function BinhLuanFbThe() {
   const q = useBinhLuanFb();
   const tt = useThaoTac();
@@ -73,7 +74,7 @@ function BinhLuanFbThe() {
       <CardHeader
         icon={<MessageSquare className="size-4" />}
         title="Bình luận link YouTube trên Facebook"
-        sub={d ? (d.bat ? `Bản rút gọn đã lên Facebook được bình luận dưới tên Page, ${Math.round(d.nhip / 60)} phút quét một lần` : "Luồng nền đang tắt (BINH_LUAN_FB=0)") : undefined}
+        sub={d ? (d.bat ? `Bài Facebook (Page) của quy trình bật «Bình luận link YouTube» được bình luận dưới tên Page, ${Math.round(d.nhip / 60)} phút quét một lần` : "Luồng nền đang tắt (BINH_LUAN_FB=0)") : undefined}
         actions={
           d ? (
             <Button size="xs" variant="subtle" loading={d.dang_chay} onClick={() => tt.binhLuanFbChay()} title="Quét ngay các bài đã tới hạn">

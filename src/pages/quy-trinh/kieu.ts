@@ -68,15 +68,19 @@ export interface Options {
   /** cắt thêm một bản Shorts dọc 9:16 từ thành phẩm dài, đăng riêng lên YouTube (server từ 28/11/2026) */
   shorts?: boolean;
   shorts_giay?: number;
-  /** Facebook chỉ đăng N phút đầu (cắt ở chỗ lặng), video dài chỉ lên YouTube, bài Facebook được bình luận link YouTube dưới tên Page */
+  /** Facebook chỉ đăng N phút đầu (cắt ở chỗ lặng), video dài chỉ lên YouTube */
   fb_ngan?: boolean;
   fb_ngan_phut?: number;
+  /** bình luận link YouTube dưới mọi bài Facebook (Page) của quy trình, công tắc riêng từ 29/11/2026; null = quy trình cũ chưa đặt: theo `fb_ngan` (`binhLuanBat`) */
+  fb_binh_luan_bat?: boolean | null;
   /** mẫu bình luận, mỗi mẫu phải có {link} */
   fb_binh_luan?: string[];
   fb_binh_luan_cho?: number;
   cover_ai: boolean;
   cover_style: "nhan_vat" | null;
 }
+/** Công tắc bình luận link YouTube đang có hiệu lực: giống `binh_luan_fb.binh_luan_bat` của server (chưa đặt thì theo `fb_ngan`). */
+export const binhLuanBat = (o: Pick<Options, "fb_binh_luan_bat" | "fb_ngan">): boolean => (o.fb_binh_luan_bat ?? null) === null ? !!o.fb_ngan : !!o.fb_binh_luan_bat;
 /** Lịch riêng của quy trình: chỉ còn để đọc dữ liệu cũ. Từ 29/11/2026 server luôn để tắt và không chạy nó; lịch tự chạy là việc «Chạy quy trình». */
 export interface LichQt {
   enabled: boolean;
@@ -219,6 +223,7 @@ export function tuyChonMoi(loai: "dub" | "original"): Options {
     shorts_giay: 50,
     fb_ngan: false,
     fb_ngan_phut: 15,
+    fb_binh_luan_bat: false,
     fb_binh_luan: ["Xem full ở YouTube nè các đồng đạo: {link}"],
     fb_binh_luan_cho: 15,
     cover_ai: false,

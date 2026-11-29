@@ -240,3 +240,9 @@ Người dùng: "chỗ này thêm chọn Quy trình". `ThemLink.tsx` có ô "Quy
 ## Trang Kho lọc theo quy trình (29/11/2026)
 
 Người dùng: "/kho cho lọc theo quy trình", "cái nào không có trong quy trình thì ở mục khác". Ô "Mọi quy trình" cạnh ô kênh, tham số URL `quy_trinh` (mã quy trình, hoặc `khac` = "Khác (không thuộc quy trình nào)"), gửi sang `GET /api/library` cùng tên; danh sách từ `useQuyTrinhNhe`. Mã trên URL không còn trong danh sách thì hiện "Quy trình đã xoá" thay vì mất lựa chọn. Server quyết định video thuộc quy trình nào (xem `autoreup/docs/memory/tai-video-va-kho.md`). Đã kiểm `kiem-giao-dien` với `/kho?quy_trinh=khac` và `/kho?tab=product&quy_trinh=<mã>` (sáng / tối, 0 lỗi).
+
+## Công tắc đăng ngay trên dòng quy trình; bình luận link YouTube tách riêng (29/11/2026)
+
+Người dùng: "Bình luận link youtube tách ra thành chức năng riêng", rồi "đưa ra bên ngoài luôn cho dễ thấy, mỗi lần tìm và thao tác phải vào edit quy trình (phiền)". Dòng quy trình mở rộng (`TuyChonDang` trong `pages/quy-trinh/QuyTrinh.tsx`) có khối "Đăng thành phẩm": Shorts (giây), Facebook chỉ đăng bản rút gọn (phút đầu), Bình luận link YouTube dưới bài Facebook (phút chờ, mẫu bình luận sửa tại chỗ); đổi là lưu ngay qua `useThaoTac().suaTuyChonQuyTrinh` (PUT nguyên `options` đã gộp, như hộp Sửa); ô số lưu khi rời ô / Enter (`SoLuu`), bật bình luận phải xác nhận vì là công khai. Dòng thu gọn có một dòng tóm tắt các tuỳ chọn đăng đang bật. Hộp Sửa tách hai công tắc; `binhLuanBat` (`kieu.ts`) = `fb_binh_luan_bat`, chưa đặt thì theo `fb_ngan` (giống server).
+
+- **Bẫy:** đừng chạy `npx prettier --write` trên file của repo này: không có cấu hình prettier và code không theo một độ rộng dòng cố định, prettier mặc định (80 cột) viết lại cả file (đã gặp 29/11/2026: +695 dòng, phải dựng lại từ HEAD).

@@ -9,7 +9,7 @@ import { Badge, Button, Field, Seg, Switch } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/feedback";
 import { KhungDemo } from "@/features/KhungDemo";
-import { AUTO_EDIT_MAC_DINH, SUB_STYLE_MAC_DINH, type Options, type QuyTrinh, type Vi } from "./kieu";
+import { AUTO_EDIT_MAC_DINH, SUB_STYLE_MAC_DINH, binhLuanBat, type Options, type QuyTrinh, type Vi } from "./kieu";
 
 const FONT = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];
 const GOC: { v: Vi; nhan: string }[] = [
@@ -477,7 +477,7 @@ export function FormTuyChon({
           )}
         </Muc>
   
-        <Muc ten="Thành phẩm" tom={[o.save_product ? "lưu vào Kho" : "không lưu", o.rewrite_meta && goc ? "viết lại tên" : "", o.hashtags ? "hashtag" : "không hashtag", o.new_cover ? (o.cover_style === "nhan_vat" ? "ảnh bìa ghép nhân vật" : "ảnh bìa mới") : "", o.thumb_vi ? "ảnh bìa Việt" : "", o.shorts ? `bản Shorts ${o.shorts_giay ?? 50} giây` : "", o.fb_ngan ? `Facebook ${o.fb_ngan_phut ?? 15} phút đầu + bình luận link YouTube` : ""].filter(Boolean).join(" · ")}>
+        <Muc ten="Thành phẩm" tom={[o.save_product ? "lưu vào Kho" : "không lưu", o.rewrite_meta && goc ? "viết lại tên" : "", o.hashtags ? "hashtag" : "không hashtag", o.new_cover ? (o.cover_style === "nhan_vat" ? "ảnh bìa ghép nhân vật" : "ảnh bìa mới") : "", o.thumb_vi ? "ảnh bìa Việt" : "", o.shorts ? `bản Shorts ${o.shorts_giay ?? 50} giây` : "", o.fb_ngan ? `Facebook ${o.fb_ngan_phut ?? 15} phút đầu` : "", binhLuanBat(o) ? "bình luận link YouTube" : ""].filter(Boolean).join(" · ")}>
           <CongTac nhan="Lưu thành phẩm vào Kho" goiY="Cần để tầng Studio đăng được" on={o.save_product} set={(v) => set("save_product", v)} />
           {goc && o.save_product && <CongTac nhan="Viết lại tên và mô tả bằng AI" on={o.rewrite_meta} set={(v) => set("rewrite_meta", v)} />}
           {o.save_product && (!goc || o.rewrite_meta) && <CongTac nhan="Gợi ý hashtag bằng AI và gắn vào bài đăng" on={o.hashtags} set={(v) => set("hashtags", v)} />}
@@ -505,17 +505,27 @@ export function FormTuyChon({
           )}
           {o.save_product && (
             <CongTac
-              nhan="Facebook chỉ đăng bản rút gọn, bình luận link YouTube"
-              goiY="Cắt N phút đầu (kết thúc ở chỗ lặng gần mốc) để đăng Facebook; video dài chỉ lên YouTube. Sau khi bài Facebook đã hiện, bình luận link YouTube dưới tên Page"
+              nhan="Facebook chỉ đăng bản rút gọn"
+              goiY="Cắt N phút đầu (kết thúc ở chỗ lặng gần mốc) để đăng Facebook; video dài chỉ lên YouTube"
               on={!!o.fb_ngan}
               set={(v) => set("fb_ngan", v)}
             />
           )}
           {o.save_product && o.fb_ngan && (
+            <Field label="Số phút đầu đăng Facebook (1–120)">
+              <So v={o.fb_ngan_phut ?? 15} min={1} max={120} set={(n) => set("fb_ngan_phut", Math.max(1, Math.min(120, Math.round(n) || 15)))} />
+            </Field>
+          )}
+          {o.save_product && (
+            <CongTac
+              nhan="Bình luận link YouTube dưới bài Facebook"
+              goiY="Bài lên Page Facebook trong lúc bật: chờ N phút rồi bình luận link YouTube dưới tên Page (bản rút gọn → link video dài, video đầy đủ → link của chính nó). Không bình luận bài đã lên trước đó"
+              on={binhLuanBat(o)}
+              set={(v) => set("fb_binh_luan_bat", v)}
+            />
+          )}
+          {o.save_product && binhLuanBat(o) && (
             <>
-              <Field label="Số phút đầu đăng Facebook (1–120)">
-                <So v={o.fb_ngan_phut ?? 15} min={1} max={120} set={(n) => set("fb_ngan_phut", Math.max(1, Math.min(120, Math.round(n) || 15)))} />
-              </Field>
               <Field label="Chờ bao nhiêu phút rồi mới bình luận (5–180)">
                 <So v={o.fb_binh_luan_cho ?? 15} min={5} max={180} set={(n) => set("fb_binh_luan_cho", Math.max(5, Math.min(180, Math.round(n) || 15)))} />
               </Field>

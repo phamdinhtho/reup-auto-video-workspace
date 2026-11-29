@@ -18,7 +18,7 @@ import { Dialog } from "@/components/ui/Dialog";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { toneBuoc, NHAN_BUOC } from "@/components/ui/tone";
 import { HopThoaiViec, type MauViec } from "@/features/HopThoaiViec";
-import { tuyChonMoi, useQuyTrinh, type LanChayQt, type QuyTrinh as Qt } from "./kieu";
+import { binhLuanBat, tuyChonMoi, useQuyTrinh, type LanChayQt, type Options, type QuyTrinh as Qt } from "./kieu";
 import { SuaQuyTrinh } from "./SuaQuyTrinh";
 import { HangChoQt } from "./HangChoQt";
 
@@ -64,6 +64,145 @@ export function KhoiChay({ r }: { r: LanChayQt }) {
         );
       })}
     </ul>
+  );
+}
+
+/** Ô số lưu khi rời ô hoặc Enter (không lưu theo từng phím: mỗi lần lưu là một PUT cả tuỳ chọn). */
+function SoLuu({ v, min, max, onLuu, nhan }: { v: number; min: number; max: number; onLuu: (n: number) => void; nhan: string }) {
+  const [s, setS] = useState(String(v));
+  const [cu, setCu] = useState(v);
+  if (cu !== v) {
+    setCu(v);
+    setS(String(v));
+  }
+  const xong = () => {
+    const n = Math.max(min, Math.min(max, Math.round(Number(s)) || v));
+    setS(String(n));
+    if (n !== v) onLuu(n);
+  };
+  return (
+    <input
+      className="o-nhap-nho so w-16 text-center"
+      inputMode="numeric"
+      aria-label={nhan}
+      value={s}
+      onChange={(e) => setS(e.target.value.replace(/[^\d]/g, "").slice(0, 3))}
+      onBlur={xong}
+      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+    />
+  );
+}
+
+/** Công tắc đăng hay đổi, ngay trên dòng quy trình mở rộng (29/11/2026, người dùng: "có thể thiết kế đưa ra bên ngoài luôn cho dễ thấy, mỗi lần tìm và thao tác
+ * phải vào edit quy trình (phiền)"): bản Shorts, Facebook chỉ đăng bản rút gọn, bình luận link YouTube (công tắc riêng từ cùng ngày). Đổi là lưu ngay, cùng các
+ * khoá với mục "Thành phẩm" của hộp Sửa. Bật bình luận (công khai dưới tên Page) phải xác nhận. */
+function TuyChonDang({ w }: { w: Qt }) {
+  const tt = useThaoTac();
+  const confirm = useConfirm();
+  const o = w.options;
+  const [moMau, setMoMau] = useState(false);
+  const [mau, setMau] = useState("");
+  const luu = (patch: Partial<Options>, ok: string) => tt.suaTuyChonQuyTrinh(w.id, { ...o, ...patch }, ok);
+  const bl = binhLuanBat(o);
+  if (!o.save_product) return <p className="text-[12px] text-subtle">Quy trình không lưu thành phẩm vào Kho nên không có tuỳ chọn đăng (bật ở «Sửa» → Thành phẩm).</p>;
+  const o3 = "flex min-w-0 flex-col gap-1.5 px-3 py-2.5";
+  const hang = "flex items-center gap-2.5";
+  const phu = "flex flex-wrap items-center gap-1.5 pl-12 text-[12px] text-muted";
+  return (
+    <div className="rounded-lg border border-line">
+      <div className="nhan-nho px-3 pt-2.5">Đăng thành phẩm</div>
+      <div className="grid grid-cols-1 md:grid-cols-3">
+        <div className={o3}>
+          <div className={hang}>
+            <Switch checked={!!o.shorts} label="Cắt thêm bản Shorts cho YouTube" onChange={(v) => luu({ shorts: v }, v ? "Đã bật bản Shorts" : "Đã tắt bản Shorts")} />
+            <span className="text-[12.5px] font-medium">Bản Shorts cho YouTube</span>
+          </div>
+          {o.shorts && (
+            <span className={phu}>
+              Dài <SoLuu v={o.shorts_giay ?? 50} min={15} max={60} nhan="Độ dài bản Shorts (giây)" onLuu={(n) => luu({ shorts_giay: n }, `Bản Shorts dài ${n} giây`)} /> giây
+            </span>
+          )}
+        </div>
+        <div className={o3}>
+          <div className={hang}>
+            <Switch checked={!!o.fb_ngan} label="Facebook chỉ đăng bản rút gọn" onChange={(v) => luu({ fb_ngan: v }, v ? "Facebook chỉ đăng bản rút gọn" : "Facebook đăng video đầy đủ")} />
+            <span className="text-[12.5px] font-medium">Facebook chỉ đăng bản rút gọn</span>
+          </div>
+          {o.fb_ngan && (
+            <span className={phu}>
+              <SoLuu v={o.fb_ngan_phut ?? 15} min={1} max={120} nhan="Số phút đầu đăng Facebook" onLuu={(n) => luu({ fb_ngan_phut: n }, `Facebook đăng ${n} phút đầu`)} /> phút đầu
+            </span>
+          )}
+        </div>
+        <div className={o3}>
+          <div className={hang}>
+            <Switch
+              checked={bl}
+              label="Bình luận link YouTube dưới bài Facebook"
+              onChange={async (v) => {
+                if (
+                  v &&
+                  !(await confirm({
+                    title: `Bật bình luận link YouTube cho «${w.name}»?`,
+                    body: "Bài Facebook (Page) lên TỪ GIỜ được bình luận link YouTube công khai dưới tên Page, sau số phút chờ. Bài đã lên trước đó không bị bình luận.",
+                    confirm: "Bật bình luận",
+                  }))
+                )
+                  return;
+                luu({ fb_binh_luan_bat: v }, v ? "Đã bật bình luận link YouTube" : "Đã tắt bình luận link YouTube");
+              }}
+            />
+            <span className="text-[12.5px] font-medium">Bình luận link YouTube dưới bài Facebook</span>
+          </div>
+          {bl && (
+            <span className={phu}>
+              Chờ <SoLuu v={o.fb_binh_luan_cho ?? 15} min={5} max={180} nhan="Số phút chờ rồi mới bình luận" onLuu={(n) => luu({ fb_binh_luan_cho: n }, `Chờ ${n} phút rồi bình luận`)} /> phút ·
+              <button
+                type="button"
+                className="text-accent hover:underline"
+                onClick={() => {
+                  setMau((o.fb_binh_luan ?? []).join("\n"));
+                  setMoMau((x) => !x);
+                }}
+              >
+                Mẫu bình luận ({(o.fb_binh_luan ?? []).length})
+              </button>
+            </span>
+          )}
+        </div>
+      </div>
+      {bl && moMau && (
+        <div className="space-y-2 border-t border-line px-3 py-2.5">
+          <textarea
+            className="o-nhap h-20 w-full py-2 text-[12.5px]"
+            value={mau}
+            onChange={(e) => setMau(e.target.value)}
+            placeholder="Xem full ở YouTube nè các đồng đạo: {link}"
+            aria-label="Mẫu bình luận"
+          />
+          <div className="flex items-center gap-2">
+            <span className="mr-auto text-[11.5px] text-subtle">Mỗi dòng một mẫu (tối đa 5), xoay vòng giữa các bài; mỗi mẫu phải có {"{link}"}.</span>
+            <Button size="xs" variant="ghost" onClick={() => setMoMau(false)}>
+              Huỷ
+            </Button>
+            <Button
+              size="xs"
+              variant="primary"
+              onClick={async () => {
+                const ds = mau
+                  .split(/\r?\n/)
+                  .map((x) => x.trim())
+                  .filter(Boolean)
+                  .slice(0, 5);
+                if (await luu({ fb_binh_luan: ds }, "Đã lưu mẫu bình luận")) setMoMau(false);
+              }}
+            >
+              Lưu mẫu
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -153,6 +292,13 @@ function HangQt({ w, mo, onMo, onSua, viec, onLich }: { w: Qt; mo: boolean; onMo
           <p className="truncate pl-4 text-[11.5px] text-subtle" title={w.sources.join(", ")}>
             Nguồn: {w.sources.length ? w.sources.join(", ") : "cả Kho"} · {w.limit} video/lần
           </p>
+          {w.options.save_product && (w.options.shorts || w.options.fb_ngan || binhLuanBat(w.options)) && (
+            <p className="truncate pl-4 text-[11.5px] text-muted" title="Tuỳ chọn đăng: bấm dòng để bật / tắt nhanh">
+              {[w.options.shorts ? "Shorts" : "", w.options.fb_ngan ? `Facebook ${w.options.fb_ngan_phut ?? 15} phút đầu` : "", binhLuanBat(w.options) ? "bình luận link YouTube" : ""]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          )}
         </div>
         <OLich w={w} viec={viec} onLich={onLich} />
         <div className="flex flex-wrap gap-x-3 text-[12px] text-muted">
@@ -239,7 +385,12 @@ function HangQt({ w, mo, onMo, onSua, viec, onLich }: { w: Qt; mo: boolean; onMo
         </div>
       </div>
       {mo && (
-        <div className="grid grid-cols-1 gap-4 border-t border-line px-4 py-4 xl:grid-cols-2">
+        <div className="border-t border-line px-4 pt-4">
+          <TuyChonDang w={w} />
+        </div>
+      )}
+      {mo && (
+        <div className="grid grid-cols-1 gap-4 px-4 py-4 xl:grid-cols-2">
           <div className="space-y-3">
             {w.run && (
               <div>
