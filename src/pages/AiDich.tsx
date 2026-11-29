@@ -1,14 +1,14 @@
 // AI dịch: (1) thứ tự dịch (GET /api/translate/status `chain`: Claude CLI → ChatGPT → DeepSeek → Meta → Grok → Qwen → API key), bật/tắt, dịch thử;
 // (2) các AI web chat: đăng nhập (mở cửa sổ trình duyệt thật trên máy), kiểm tra, dọn chat cũ, công tắc riêng;
 // (3) API key dịch (không bao giờ hiện lại key); (4) nguồn lấy lời gốc từ video (Meta AI / Grok / Qwen nghe, OCR...).
-import { useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router";
+import { useState } from "react";
+import { Navigate, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Bot, KeyRound, LogIn, Mic, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { del, enc, get, post, put } from "@/lib/api";
 import { ngayGio, tuongDoi } from "@/lib/format";
 import { cn } from "@/lib/cn";
-import { Badge, Button, Card, CardHeader, Dot, ErrorBox, Field, PageHeader, Seg, SkeletonRows, Switch, Tag } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, ErrorBox, Field, SkeletonRows, Switch, Tag } from "@/components/ui/core";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import type { Tone } from "@/components/ui/tone";
 
@@ -574,42 +574,33 @@ function NguonLoiGoc() {
 }
 
 // ---------------------------------------------------------------- trang
-type TabAi = "thu_tu" | "web" | "key" | "loi_goc";
-export function AiDich() {
-  const [sp, setSp] = useSearchParams();
-  const tab = (["thu_tu", "web", "key", "loi_goc"].includes(sp.get("tab") ?? "") ? sp.get("tab") : "thu_tu") as TabAi;
-  const noiDung: Record<TabAi, ReactNode> = {
-    thu_tu: <ThuTuDich />,
-    web: (
+export type TabAi = "thu_tu" | "web" | "key" | "loi_goc";
+export const CAC_TAB_AI: { value: TabAi; label: string }[] = [
+  { value: "thu_tu", label: "Thứ tự dịch" },
+  { value: "web", label: "AI web chat" },
+  { value: "key", label: "API key" },
+  { value: "loi_goc", label: "Lấy lời từ video" },
+];
+export const laTabAi = (x: string | null): x is TabAi => CAC_TAB_AI.some((t) => t.value === x);
+
+/** Nội dung từng tab cài đặt AI, nhúng vào trang AI & hệ thống (29/11/2026, người dùng: "gộp /ai vào quản lý chung luôn"). */
+export function NoiDungAi({ tab }: { tab: TabAi }) {
+  if (tab === "web")
+    return (
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         {AI_WEB.map((c) => (
           <TheAiWeb key={c.id} c={c} />
         ))}
       </div>
-    ),
-    key: <ApiKey />,
-    loi_goc: <NguonLoiGoc />,
-  };
-  return (
-    <>
-      <PageHeader
-        title="AI dịch"
-        goiY="Các AI mà dây chuyền dùng để nghe lời gốc, dịch, viết tên/mô tả, tạo ảnh bìa. AI web chat chạy trong trình duyệt thật trên máy, đăng nhập một lần bằng tài khoản phụ."
-      />
-      <Seg
-        className="mb-4"
-        size="md"
-        value={tab}
-        onChange={(v) => setSp(v === "thu_tu" ? {} : { tab: v }, { replace: true })}
-        items={[
-          { value: "thu_tu", label: "Thứ tự dịch" },
-          { value: "web", label: "AI web chat" },
-          { value: "key", label: "API key" },
-          { value: "loi_goc", label: "Lấy lời từ video" },
-        ]}
-      />
-      {noiDung[tab]}
-    </>
-  );
+    );
+  if (tab === "key") return <ApiKey />;
+  if (tab === "loi_goc") return <NguonLoiGoc />;
+  return <ThuTuDich />;
 }
 
+/** /ai (trang "AI dịch" cũ, link cũ và link server `ai.html`): chuyển sang đúng tab của trang AI & hệ thống. */
+export function AiDich() {
+  const [sp] = useSearchParams();
+  const tab = sp.get("tab");
+  return <Navigate to={`/he-thong?tab=${laTabAi(tab) ? tab : "thu_tu"}`} replace />;
+}

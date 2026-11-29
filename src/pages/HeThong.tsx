@@ -3,14 +3,15 @@
 // đang nghỉ vẫn hiện), AI đang tắt gộp một dòng; máy và công cụ một dòng mỗi mục; câu giải thích nằm sau ⓘ; lỗi gần đây hai dòng.
 import { useEffect, useState, type ReactNode } from "react";
 import { Bell, Bot, ChevronDown, Database, Globe, HardDriveDownload, ScrollText, ServerCog } from "lucide-react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { chuyenLienKet } from "@/lib/lien-ket";
 import { useBanTin, useCsdl, useLoiAiTomTat, useNhatKyLoi, useQuanTri, useThongBao, useTrinhDuyet } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import { cn } from "@/lib/cn";
 import { dungLuong, gio, ngayGio, rutGon, so, tuongDoi } from "@/lib/format";
-import { Badge, Button, Card, CardHeader, Dot, Empty, GoiY, PageHeader, SkeletonRows, Switch, Tag } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, Empty, GoiY, PageHeader, Seg, SkeletonRows, Switch, Tag } from "@/components/ui/core";
 import { NHAN_AI, toneAi, toneHeThong } from "@/components/ui/tone";
+import { CAC_TAB_AI, laTabAi, NoiDungAi, type TabAi } from "@/pages/AiDich";
 
 /** Link do server gợi ý (href kiểu "ai.html#..."): có trang React thì chuyển sang, không thì mở giao diện cũ. */
 function LienKetServer({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
@@ -58,7 +59,42 @@ function CaiDatBanTin() {
   );
 }
 
+type TabHt = "tong_quan" | TabAi;
+
+/** Trang quản lý chung: tab Tổng quan (sức khoẻ AI, máy, trình duyệt, CSDL, thông báo, lỗi) và các tab cài đặt AI của trang "AI dịch" cũ (gộp 29/11/2026,
+ * người dùng: "gộp /ai vào quản lý chung luôn"); `?tab=` = thu_tu | web | key | loi_goc, không có = Tổng quan. */
 export function HeThong() {
+  const [sp, setSp] = useSearchParams();
+  const tabUrl = sp.get("tab");
+  const tab: TabHt = laTabAi(tabUrl) ? tabUrl : "tong_quan";
+  const doiTab = (t: TabHt) =>
+    setSp(
+      (cu) => {
+        const s = new URLSearchParams(cu);
+        if (t === "tong_quan") s.delete("tab");
+        else s.set("tab", t);
+        return s;
+      },
+      { replace: true },
+    );
+  return (
+    <>
+      <PageHeader
+        title="AI & hệ thống"
+        goiY="Dây chuyền chỉ chạy trơn khi các AI đang dùng đã đăng nhập và máy đủ chỗ. Đỏ = việc cần AI đó sẽ lỗi. Các tab AI: AI nghe lời gốc, dịch, viết tên / mô tả, tạo ảnh bìa; AI web chat chạy trong trình duyệt thật trên máy, đăng nhập một lần bằng tài khoản phụ."
+        actions={
+          <Link to="/kiem-tra" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong">
+            Kiểm tra tính năng
+          </Link>
+        }
+      />
+      <Seg className="mb-4" size="md" value={tab} onChange={doiTab} items={[{ value: "tong_quan" as TabHt, label: "Tổng quan" }, ...CAC_TAB_AI]} />
+      {tab === "tong_quan" ? <TongQuanHeThong /> : <NoiDungAi tab={tab} />}
+    </>
+  );
+}
+
+function TongQuanHeThong() {
   const qt = useQuanTri();
   const td = useTrinhDuyet();
   const csdl = useCsdl();
@@ -73,20 +109,6 @@ export function HeThong() {
 
   return (
     <>
-      <PageHeader
-        title="AI & hệ thống"
-        goiY="Dây chuyền chỉ chạy trơn khi các AI đang dùng đã đăng nhập và máy đủ chỗ. Đỏ = việc cần AI đó sẽ lỗi."
-        actions={
-          <>
-            <Link to="/ai" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong">
-              Cài đặt AI
-            </Link>
-            <Link to="/kiem-tra" className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong">
-              Kiểm tra tính năng
-            </Link>
-          </>
-        }
-      />
       <div className="space-y-5">
         <Card>
           <CardHeader icon={<Bot className="size-4" />} title="AI đang dùng" goiY="Vai trò theo công tắc thật; «Lần gọi» chỉ tính từ lúc server khởi động" actions={loiAi.data?.moi ? <Badge tone="warn">{loiAi.data.moi} lỗi AI web chưa xem</Badge> : null} />

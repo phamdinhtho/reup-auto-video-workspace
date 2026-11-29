@@ -21,7 +21,7 @@ export function chuyenLienKet(href: string | null | undefined): { to?: string; h
   if (trang === "saved.html") return { to: "/kenh" };
   if (trang === "log.html") return { to: "/nhat-ky" };
   if (trang === "health.html") return { to: "/kiem-tra" };
-  if (trang === "ai.html") return { to: "/ai" };
+  if (trang === "ai.html") return { to: "/he-thong?tab=thu_tu" };   // trang "AI dịch" đã gộp vào AI & hệ thống (29/11/2026)
   if (trang === "reels.html") return { to: "/reels" };
   if (trang === "noi-dung.html") return { to: "/noi-dung" };
   if (trang === "flow.html") return { to: "/chay-thu-cong" };

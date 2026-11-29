@@ -279,3 +279,7 @@ Người dùng gửi `/lich` ngay sau khi làm nhóm 1 cho Dây chuyền (hiểu
 ## AI & hệ thống: gọn chữ (29/11/2026)
 
 Người dùng gửi link `/he-thong` (cùng loạt "nhiều chữ quá"). 1787 px → 1250 px: AI đang dùng thành bảng một dòng mỗi AI (giờ đăng nhập ở `title`; lý do không sẵn sàng, đang nghỉ, lỗi lần gọi vẫn hiện), AI đang tắt gộp một dòng mở được; Máy và công cụ một dòng mỗi mục (chi tiết đỏ / vàng khi có vấn đề); Cơ sở dữ liệu bỏ dòng lặp (chi tiết lên `sub`); câu giải thích của Thông báo Windows và Bản tin sáng vào ⓘ; Lỗi gần đây hai dòng (nguồn nối sau tiêu đề, chi tiết một dòng, đủ chữ ở `title`).
+
+## Trang "AI dịch" gộp vào AI & hệ thống (29/11/2026)
+
+Người dùng: "gộp /ai vào quản lý chung luôn". `HeThong.tsx` có hàng tab "Tổng quan | Thứ tự dịch | AI web chat | API key | Lấy lời từ video" (`?tab=` thu_tu | web | key | loi_goc, không có = Tổng quan); nội dung các tab AI là `NoiDungAi` của `pages/AiDich.tsx` (tách khỏi trang cũ, `CAC_TAB_AI`, `laTabAi`). `/ai` (component `AiDich`) chỉ còn chuyển tiếp sang `/he-thong?tab=<tab cũ hoặc thu_tu>`; link server `ai.html` → `/he-thong?tab=thu_tu` (trước là tab mặc định của trang cũ). Mục "AI dịch" ở thanh bên đã gỡ; tìm trang (Ctrl K) bằng "ai dich", "key", "web chat" ra AI & hệ thống.
