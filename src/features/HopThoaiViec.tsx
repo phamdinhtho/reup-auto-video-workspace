@@ -6,7 +6,8 @@ import { useDang, useDieuPhoi, useKenh, useTang } from "@/api/queries";
 import { useThaoTac, type ViecMoi } from "@/api/thao-tac";
 import { KHUNG_GOI_Y, LOAI_CONG_KHAI, NHAN_LOAI, NHAN_TANG } from "@/api/viec";
 import { LichChay } from "@/features/LichChay";
-import type { Tang, ViecLich } from "@/api/types";
+import type { NoiDang, Tang, ViecLich } from "@/api/types";
+import { AnhNoiDang } from "@/features/AnhNoiDang";
 import { cn } from "@/lib/cn";
 import { Button, Field, Switch } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
@@ -27,6 +28,7 @@ interface Props {
 }
 
 const NEN_TANG_TEN: Record<string, string> = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
+const THU_TU_NEN_TANG = ["youtube", "facebook", "tiktok"];
 
 function Toggle({ label, hint, checked, onChange, danger }: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void; danger?: boolean }) {
   return (
@@ -80,6 +82,13 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
 
   const quyTrinh = dp.data?.quy_trinh ?? [];
   const noiDang = dang.data?.dich ?? [];
+  const nhomNoi = useMemo(() => {
+    const thu = (nt: string) => (THU_TU_NEN_TANG.includes(nt) ? THU_TU_NEN_TANG.indexOf(nt) : THU_TU_NEN_TANG.length);
+    const m = new Map<string, NoiDang[]>();
+    for (const d of [...noiDang].sort((a, b) => thu(a.nen_tang) - thu(b.nen_tang) || a.nen_tang.localeCompare(b.nen_tang) || a.ten.localeCompare(b.ten, "vi")))
+      m.set(d.nen_tang, [...(m.get(d.nen_tang) ?? []), d]);
+    return [...m.entries()];
+  }, [noiDang]);
 
   // Để trống tên thì dùng tên gợi ý theo đúng thứ vừa chọn (cùng kiểu tên trình Khép kín đặt): 27/11/2026 bấm thử thấy ô tên chỉ có chữ mờ
   // "Lấy video một kênh" trông như đã có tên, mà nút "Tạo việc" vẫn khoá vì "Nhập tên việc".
@@ -225,21 +234,31 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
         {loai === "dang_thanh_pham" && (
           <div className="space-y-3">
             <Field label="Nơi đăng (mỗi nền tảng một nơi)">
-              <div className="grid grid-cols-2 gap-1.5">
-                {noiDang.map((d) => {
-                  const on = dichIds.includes(d.id);
-                  return (
-                    <label
-                      key={d.id}
-                      className={cn("flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-2 text-[12.5px]", on ? "border-accent/50 bg-accent-soft" : "border-line bg-surface-2 hover:border-line-strong")}
-                    >
-                      <input type="checkbox" className="accent-[var(--btn)]" checked={on} onChange={(e) => chonNoi(d.id, e.target.checked)} />
-                      <span className="text-subtle">{NEN_TANG_TEN[d.nen_tang] ?? d.nen_tang}</span>
-                      <span className="truncate text-fg">{d.ten}</span>
-                    </label>
-                  );
-                })}
-                {!noiDang.length && <p className="col-span-2 text-[12px] text-subtle">Chưa có nơi đăng nào. Thêm ở trang Nơi đăng (giao diện cũ).</p>}
+              {/* gom theo nền tảng (YouTube → Facebook → TikTok), trong nhóm theo tên, kèm ảnh đại diện (29/11/2026, người dùng: "sort theo nền tảng và hiển thị
+                  thêm avatar hình như đã có lưu") */}
+              <div className="space-y-2.5">
+                {nhomNoi.map(([nt, ds]) => (
+                  <div key={nt}>
+                    <div className="mb-1 text-[11.5px] font-medium text-muted">{NEN_TANG_TEN[nt] ?? nt}</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {ds.map((d) => {
+                        const on = dichIds.includes(d.id);
+                        return (
+                          <label
+                            key={d.id}
+                            title={d.ten_kenh && d.ten_kenh !== d.ten ? `${d.ten} (${d.ten_kenh})` : d.ten}
+                            className={cn("flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-[12.5px]", on ? "border-accent/50 bg-accent-soft" : "border-line bg-surface-2 hover:border-line-strong")}
+                          >
+                            <input type="checkbox" className="accent-[var(--btn)]" checked={on} onChange={(e) => chonNoi(d.id, e.target.checked)} />
+                            <AnhNoiDang id={d.id} ten={d.ten} anhLuc={d.anh_luc} className="size-6" />
+                            <span className="truncate text-fg">{d.ten}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                {!noiDang.length && <p className="text-[12px] text-subtle">Chưa có nơi đăng nào. Thêm ở trang Đăng &amp; nơi đăng.</p>}
               </div>
             </Field>
             <div className="grid grid-cols-2 gap-3">

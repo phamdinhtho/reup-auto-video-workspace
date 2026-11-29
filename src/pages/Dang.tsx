@@ -12,6 +12,7 @@ import { ngayGio, so, tuongDoi } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Dot, Empty, IconButton, LinkButton, PageHeader, SkeletonRows, Switch } from "@/components/ui/core";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import type { Tone } from "@/components/ui/tone";
+import { AnhNoiDang } from "@/features/AnhNoiDang";
 import { DongViec } from "@/features/DongViec";
 import { HopThoaiViec } from "@/features/HopThoaiViec";
 
@@ -24,11 +25,6 @@ const TT: Record<string, { nhan: string; tone: Tone }> = {
   huy: { nhan: "Đã huỷ", tone: "idle" },
 };
 
-function AnhNoi({ id, ten }: { id: string; ten: string }) {
-  const [loi, setLoi] = useState(false);
-  if (loi) return <span className="flex size-8 items-center justify-center rounded-full bg-surface-3 text-[12px] font-semibold text-muted">{ten.slice(0, 1).toUpperCase()}</span>;
-  return <img src={`/api/dang/anh/${encodeURIComponent(id)}`} alt="" className="size-8 rounded-full border border-line object-cover" onError={() => setLoi(true)} />;
-}
 
 /** Kết quả ảnh bìa của lần đăng gần nhất lên nơi này (28/11/2026): kênh YouTube chưa xác minh số điện thoại thì không cho đặt ảnh bìa riêng. */
 function AnhBiaGanNhat({ n }: { n: NoiDang }) {
@@ -359,7 +355,7 @@ export function Dang() {
                   <ul className="space-y-2">
                     {ds.map((n) => (
                       <li key={n.id} className="flex items-center gap-2.5">
-                        <AnhNoi id={n.id} ten={n.ten} />
+                        <AnhNoiDang id={n.id} ten={n.ten} anhLuc={n.anh_luc} />
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-[13px] font-medium">{n.ten}</div>
                           {n.ten_kenh && n.ten_kenh !== n.ten && <div className="truncate text-[11.5px] text-subtle">{n.ten_kenh}</div>}
