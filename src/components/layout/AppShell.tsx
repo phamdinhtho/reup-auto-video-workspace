@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { ArrowRight, Bot, Moon, PanelLeftClose, PanelLeftOpen, RefreshCcw, Search, ShieldAlert, Sun, WifiOff } from "lucide-react";
-import { useChuY, useDieuPhoi, useHoatDong, useKetQua, useLoiAiTomTat, useQuanTri, useTang } from "@/api/queries";
+import { useChuY, useCookie, useDieuPhoi, useHoatDong, useKetQua, useLoiAiTomTat, useQuanTri, useTang } from "@/api/queries";
 import { AUTOREUP_URL, CHI_DOC } from "@/lib/env";
 import { docLuu, ghiLuu } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
@@ -85,10 +85,15 @@ function Sidebar({ onTim }: { onTim: () => void }) {
   const choDp = dp.data?.dem.cho ?? 0;
   const loiKq = kq.data?.filter((x) => x.nhom === "loi").length ?? 0;
   const loiAi = useLoiAiTomTat().data?.moi ?? 0;
+  // cookie để tải video đã / sắp hết hạn: tải video cần đăng nhập của nền tảng đó sẽ lỗi
+  const cookie = useCookie().data?.platforms.filter((p) => p.file) ?? [];
+  const cookieHet = cookie.filter((p) => p.expired).length;
+  const cookieSapHet = cookie.filter((p) => !p.expired && p.expiring_soon).length;
   const dem: Record<string, Dem> = {
     "/day-chuyen": loiDp ? { n: loiDp, tone: "err" } : choDp ? { n: choDp, tone: "warn" } : null,
     "/ket-qua": loiKq ? { n: loiKq, tone: "err" } : null,
     "/he-thong": loiAi ? { n: loiAi, tone: "warn" } : null,
+    "/cai-dat": cookieHet ? { n: cookieHet, tone: "err" } : cookieSapHet ? { n: cookieSapHet, tone: "warn" } : null,
   };
   // số liệu từng trạm ngay trên tiêu đề nhóm: nhìn thanh bên là biết dây chuyền đang dồn ở đâu
   const tk = (t: string) => tang.data?.find((x) => x.tang === t)?.thong_ke;

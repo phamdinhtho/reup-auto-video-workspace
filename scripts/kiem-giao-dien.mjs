@@ -192,6 +192,11 @@ async function cacHopThoai() {
   }
   ds.push({ ma: "lich-tao-viec", ten: "Việc lịch: tạo việc", duong: "/lich", goc: "dialog[open]",
     js: `(() => { const b = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim().startsWith("Thêm việc")); b && b.click(); return !!b; })()` });
+  // Cài đặt (30/11/2026): hộp xác nhận xoá cookie; bấm "Xoá" chỉ MỞ hộp hỏi, không bấm xác nhận (proxy chỉ đọc cũng chặn lệnh xoá)
+  const ck = await doc("/api/cookies");
+  if ((ck?.platforms || []).some((p) => p.file))
+    ds.push({ ma: "cai-dat-xoa-cookie", ten: "Cài đặt: xác nhận xoá cookie", duong: "/cai-dat", goc: "dialog[open]",
+      js: `(() => { const b = document.querySelector("main button[aria-label^='Xoá cookie']"); b && b.click(); return !!b; })()` });
   const kq = (await doc("/api/tang/ket-qua")) || [];
   if (Array.isArray(kq) && kq[0]) ds.push({ ma: "ket-qua-chi-tiet", ten: "Kết quả video: chi tiết", duong: `/ket-qua?id=${encodeURIComponent(kq[0].ma)}`, goc: "main" });
   return ds;

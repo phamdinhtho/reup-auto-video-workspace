@@ -202,7 +202,8 @@ export interface ChuY {
   detail: string;
   href: string | null;
   action: string | null;
-  do: { kieu: "lam_lai_buoc"; buoc: string; nhan_buoc: string; nguon: string[]; nhan: string } | null;
+  /** lệnh cho giao diện: làm lại một bước, hoặc "settings" = mở trang Cài đặt (cookie sắp / đã hết hạn) */
+  do: { kieu: "lam_lai_buoc"; buoc: string; nhan_buoc: string; nguon: string[]; nhan: string } | "settings" | null;
 }
 export interface ChuYPhanHoi {
   entries: ChuY[];
@@ -723,4 +724,50 @@ export interface HangChoDang {
   tong: number;
   thu_tu_rieng: boolean;
   ds: MucHangChoDang[];
+}
+
+// ---------------------------------------------------------------- Cài đặt (30/11/2026)
+/** Cookie đăng nhập dùng để TẢI / phân tích video (yt-dlp) của một nền tảng. Server không bao giờ trả giá trị cookie. */
+export interface CookieNenTang {
+  platform: string;
+  /** nguồn đang dùng: biến môi trường > file đã nhập > đọc từ trình duyệt; null = chưa có */
+  source: "file" | "env" | "browser" | null;
+  count: number | null;
+  updated_at: string | null;
+  file: boolean;
+  /** hạn của cookie đăng nhập trong file (không ghi hạn thì null) */
+  expires_at: string | null;
+  expired: boolean;
+  expiring_soon: boolean;
+}
+export interface TrangThaiCookie {
+  platforms: CookieNenTang[];
+  /** COOKIES_FROM_BROWSER của server (tên trình duyệt), null = không dùng */
+  browser: string | null;
+}
+/** Cửa sổ đăng nhập riêng để lấy cookie (mỗi lúc một cửa sổ). */
+export interface DangNhapCookie {
+  platform: string | null;
+  state: "idle" | "waiting" | "done" | "failed";
+  message: string;
+  count: number;
+  /** giây (epoch) */
+  started_at: number;
+  /** nền tảng đăng nhập được bằng cửa sổ riêng; nền tảng khác chỉ nhập bằng file cookies.txt */
+  supported: string[];
+}
+export interface TrangThaiSnapwc {
+  enabled: boolean;
+  /** false = tắt bằng biến môi trường SNAPWC=0 */
+  env_enabled: boolean;
+  /** có Edge / Chrome trên máy */
+  browser: boolean;
+  cooldown_seconds: number;
+  last_error: string | null;
+  last_ok_at: number | null;
+}
+export interface KetQuaKhoiPhuc {
+  restored: Record<string, number>;
+  skipped: Record<string, number>;
+  notes: string[];
 }

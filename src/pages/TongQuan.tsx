@@ -122,16 +122,26 @@ function DongChuY({ e }: { e: ChuY }) {
   const tt = useThaoTac();
   const [mo, setMo] = useState(false);
   const tone: Tone = e.level === "error" ? "err" : e.level === "warn" ? "warn" : e.level === "info" ? "run" : "accent";   // info: đã có lần tự chạy sẽ làm tiếp
+  const lamLai = e.do && typeof e.do === "object" && e.do.kieu === "lam_lai_buoc" ? e.do : null;
   return (
     <li className="px-4 py-2.5">
       <div className="flex items-start gap-3">
         <Dot tone={tone} className="mt-1.5" />
         <div className="min-w-0 flex-1 text-[13px] leading-5 font-medium text-fg">{e.title}</div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-          {e.do?.kieu === "lam_lai_buoc" && (
-            <Button size="xs" variant="subtle" icon={<RotateCcw className="size-3.5" />} onClick={() => tt.lamLaiNhom(e.do!.nguon, e.do!.buoc, e.do!.nhan_buoc)}>
-              {e.do.nhan}
+          {lamLai && (
+            <Button size="xs" variant="subtle" icon={<RotateCcw className="size-3.5" />} onClick={() => tt.lamLaiNhom(lamLai.nguon, lamLai.buoc, lamLai.nhan_buoc)}>
+              {lamLai.nhan}
             </Button>
+          )}
+          {/* cookie sắp / đã hết hạn: server gửi lệnh "settings" (không có href) */}
+          {e.do === "settings" && (
+            <Link
+              to="/cai-dat"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface-2 px-2 text-[12px] font-medium text-fg hover:border-line-strong"
+            >
+              {e.action || "Mở Cài đặt"} <ArrowUpRight className="size-3.5 text-subtle" />
+            </Link>
           )}
           {e.href && (
             <LinkLienKet

@@ -3,7 +3,7 @@
 // và ô người dùng đang gõ (state cục bộ) không bị mất như kiểu "xoá rồi dựng lại cả khung" của giao diện cũ.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { enc, get } from "@/lib/api";
-import type { BanTin, BinhLuanFb, ChuYPhanHoi, Csdl, DangPhanHoi, DieuPhoi, HangChoDang, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrinhDuyet } from "./types";
+import type { BanTin, BinhLuanFb, ChuYPhanHoi, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, HangChoDang, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiSnapwc, TrinhDuyet } from "./types";
 
 export const khoa = {
   quanTri: (n: number) => ["quan-tri", n] as const,
@@ -29,7 +29,25 @@ export const khoa = {
   luotXem: ["luot-xem"] as const,
   binhLuanFb: ["binh-luan-fb"] as const,
   hangChoDang: (viec: string) => ["hang-cho-dang", viec] as const,
+  cookie: ["cookie"] as const,
+  dangNhapCookie: ["cookie-dang-nhap"] as const,
+  snapwc: ["snapwc"] as const,
 };
+
+/** Cookie đăng nhập để tải video của từng nền tảng (số lượng, hạn; không có giá trị). Thanh bên cũng đọc để báo cookie hết hạn. */
+export const useCookie = () =>
+  useQuery({ queryKey: khoa.cookie, queryFn: ({ signal }) => get<TrangThaiCookie>("/api/cookies", signal), refetchInterval: 5 * 60_000 });
+
+/** Cửa sổ đăng nhập lấy cookie: đang chờ người dùng đăng nhập thì hỏi 2 giây một lần. */
+export const useDangNhapCookie = () =>
+  useQuery({
+    queryKey: khoa.dangNhapCookie,
+    queryFn: ({ signal }) => get<DangNhapCookie>("/api/cookies/login", signal),
+    refetchInterval: (q) => (q.state.data?.state === "waiting" ? 2_000 : 30_000),
+  });
+
+export const useSnapwc = () =>
+  useQuery({ queryKey: khoa.snapwc, queryFn: ({ signal }) => get<TrangThaiSnapwc>("/api/snapwc", signal), refetchInterval: 60_000 });
 
 /** Danh sách quy trình bản nhẹ (mã, tên, loại, nguồn) cho ô chọn quy trình; chỉ hỏi khi `bat` (hộp thoại đang mở). */
 export const useQuyTrinhNhe = (bat = true) =>

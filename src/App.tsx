@@ -32,6 +32,7 @@ const TRANG = {
   Reels: trang(() => import("@/pages/Reels"), "Reels"),
   KiemTra: trang(() => import("@/pages/KiemTra"), "KiemTra"),
   NhatKy: trang(() => import("@/pages/NhatKy"), "NhatKy"),
+  CaiDat: trang(() => import("@/pages/CaiDat"), "CaiDat"),
   KhongThay: trang(() => import("@/pages/KhongThay"), "KhongThay"),
 };
 
@@ -71,6 +72,7 @@ export function App() {
         <Route path="reels" element={<T.Reels />} />
         <Route path="kiem-tra" element={<T.KiemTra />} />
         <Route path="nhat-ky" element={<T.NhatKy />} />
+        <Route path="cai-dat" element={<T.CaiDat />} />
         <Route path="*" element={<T.KhongThay />} />
       </Route>
     </Routes>

@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { del, enc, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { LOAI_CONG_KHAI, NHAN_TANG } from "./viec";
-import type { Tang, ViecLich } from "./types";
+import type { DangNhapCookie, KetQuaKhoiPhuc, Tang, TrangThaiCookie, ViecLich } from "./types";
 
 export interface ViecMoi {
   loai: string;
@@ -293,5 +293,88 @@ export function useThaoTac() {
     return chay(() => post("/api/binh-luan-fb/tu-cach/da-sua"), "Đã bỏ chặn đăng tài khoản cá nhân", ["binh-luan-fb", "dang"]);
   }, [chay, confirm]);
 
-  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, lamMoi, chay };
+  // ---- Cài đặt (30/11/2026): cookie để TẢI video, snapwc, sao lưu cấu hình. Không công khai gì; giá trị cookie không bao giờ về trình duyệt.
+  /** Nhập MỘT file cookies.txt (Netscape): server tự tách theo nền tảng và ghi đè cookie của các nền tảng có trong file. */
+  const nhapCookie = useCallback(
+    (text: string) =>
+      chay(
+        () => post<TrangThaiCookie & { imported: Record<string, number>; ignored: number }>("/api/cookies", { text }),
+        (r) => {
+          const ds = Object.entries(r.imported ?? {}).map(([p, n]) => `${p} (${n})`);
+          return (ds.length ? `Đã nhập cookie: ${ds.join(", ")}` : "File không có cookie của nền tảng nào AutoReup hỗ trợ") + (r.ignored ? `. Bỏ qua ${r.ignored} cookie của trang khác` : "");
+        },
+        ["cookie", "chu-y"],
+      ),
+    [chay],
+  );
+
+  const xoaCookie = useCallback(
+    async (nenTang: string) => {
+      const ok = await confirm({
+        title: `Xoá cookie ${nenTang}?`,
+        body: `Video cần đăng nhập của ${nenTang} sẽ không tải được cho tới khi đăng nhập hoặc nhập cookie lại.`,
+        confirm: "Xoá cookie",
+        danger: true,
+      });
+      if (!ok) return;
+      return chay(() => del(`/api/cookies/${enc(nenTang)}`), `Đã xoá cookie ${nenTang}`, ["cookie", "chu-y"]);
+    },
+    [chay, confirm],
+  );
+
+  /** Mở cửa sổ trình duyệt riêng của AutoReup để đăng nhập; cookie được lấy và lưu tự động (theo dõi qua useDangNhapCookie). */
+  const dangNhapCookie = useCallback(
+    (nenTang: string) => chay(() => post<DangNhapCookie>(`/api/cookies/login/${enc(nenTang)}`), (r) => r.message || `Đang mở cửa sổ đăng nhập ${nenTang}`, ["cookie-dang-nhap"]),
+    [chay],
+  );
+
+  const huyDangNhapCookie = useCallback(() => chay(() => del("/api/cookies/login"), "Đã huỷ cửa sổ đăng nhập", ["cookie-dang-nhap"]), [chay]);
+
+  /** Làm mới êm cookie bằng hồ sơ đã đăng nhập (trình duyệt ẩn, ~10 giây). Server trả `refreshed: false` kèm lý do thay vì ném lỗi. */
+  const lamMoiCookie = useCallback(
+    async (nenTang: string) => {
+      try {
+        const r = await post<{ refreshed: boolean; message: string }>(`/api/cookies/refresh/${enc(nenTang)}`);
+        toast(r.message || (r.refreshed ? `Đã làm mới cookie ${nenTang}` : `Không làm mới được cookie ${nenTang}`), r.refreshed ? "ok" : "err");
+        lamMoi("cookie", "chu-y");
+      } catch (e) {
+        toast(e instanceof Error ? e.message : String(e), "err");
+      }
+    },
+    [toast, lamMoi],
+  );
+
+  const batTatSnapwc = useCallback(
+    (bat: boolean) => chay(() => put("/api/snapwc", { enabled: bat }), bat ? "Đã bật tải Bilibili qua snapwc.com" : "Đã tắt tải Bilibili qua snapwc.com", ["snapwc"]),
+    [chay],
+  );
+
+  /** Khôi phục cấu hình từ file sao lưu: THAY kênh đã lưu, quy trình, lịch lấy video cũ, cấu hình Studio (server giữ bản cũ `.bak` và chụp CSDL trước). */
+  const khoiPhucCauHinh = useCallback(
+    async (bundle: Record<string, unknown>) => {
+      const dem = (k: string) => (Array.isArray(bundle[k]) ? (bundle[k] as unknown[]).length : 0);
+      const tao = typeof bundle.created === "string" ? `, tạo lúc ${bundle.created.replace("T", " ")}` : "";
+      const ok = await confirm({
+        title: "Khôi phục cấu hình từ file?",
+        body: `File có ${dem("profiles")} kênh, ${dem("workflows")} quy trình${tao}. Khôi phục sẽ THAY kênh đã lưu, quy trình, lịch lấy video cũ và cấu hình gửi Studio hiện có (bản cũ được giữ lại). Video, cookie, việc lịch và lịch sử chạy không bị đụng tới.`,
+        confirm: "Khôi phục",
+        danger: true,
+      });
+      if (!ok) return;
+      const r = await chay(
+        () => post<KetQuaKhoiPhuc>("/api/backup/restore", { bundle }),
+        (r) => {
+          const TEN: Record<string, string> = { profiles: "kênh", workflows: "quy trình", schedule: "kênh trong lịch cũ", studio: "cấu hình Studio" };
+          const phan = Object.entries(r.restored).map(([k, n]) => `${TEN[k] ?? k}: ${n}`).join(", ");
+          const boQua = Object.values(r.skipped ?? {}).reduce((a, b) => a + b, 0);
+          return `Đã khôi phục (${phan})${boQua ? `, bỏ qua ${boQua} mục không hợp lệ` : ""}. ${(r.notes ?? []).join(" ")}`.trim();
+        },
+      );
+      if (r) qc.invalidateQueries();   // kênh, quy trình, Studio đều đổi: làm mới mọi truy vấn
+      return r;
+    },
+    [chay, confirm, qc],
+  );
+
+  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, khoiPhucCauHinh, lamMoi, chay };
 }
