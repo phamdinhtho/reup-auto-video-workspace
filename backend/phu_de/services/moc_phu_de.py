@@ -6,12 +6,18 @@ Người dùng: "máy cắt sẵn các phụ đề trên video gốc ở các mi
 Vì sao: Meta AI nghe được chữ nhưng mốc giờ không tin được (video 71 phút: một lần trôi tới +6,5 phút, lần sau ghi kiểu phút+giây dính liền), còn lớp độ phủ đo bằng sóng
 âm tính nhạc nền là lời. Video có phụ đề cứng thì chính phụ đề cho biết CHÍNH XÁC lúc nào có câu nói.
 
-1. `tim_dai`: tìm dải phụ đề trên các khung then chốt (~10-20 giây cho video 71 phút). Điểm chữ = trắng có viền tối (`mat_na_chu`); điểm sáng ở hơn nửa số khung là chữ
-   CỐ ĐỊNH (logo, "内容纯属虚构") nên bỏ; dải = các hàng có chữ thường xuyên nhất; bề ngang = vùng chữ liền quanh giữa khung (phụ đề canh giữa, logo ở góc). Quá ít khung
-   có chữ trong dải thì video không có phụ đề cứng (None).
+1. `tim_dai`: tìm dải phụ đề trên các khung then chốt (~10-20 giây cho video 71 phút, học cặp màu thêm ~0,1 giây mỗi khung, tối đa 300 khung). Điểm chữ = trắng có viền tối, CỘNG các cặp (màu chữ, màu viền) học được của
+   chính video (`mau_chu`, 30/11/2026: chữ trắng viền hồng, chữ vàng viền đen...; trước đó câu khác màu bị bỏ sót, video thật thiếu 68/282 câu); điểm sáng ở hơn nửa
+   số khung là chữ CỐ ĐỊNH (logo, "内容纯属虚构") nên bỏ; dải = các hàng có chữ thường xuyên nhất (theo quy tắc cũ trước, để video bộ dò cũ đã nhận giữ đúng dải đó);
+   bề ngang = vùng chữ liền quanh giữa khung (phụ đề canh giữa, logo ở góc). Quá ít khung có chữ trong dải thì video không có phụ đề cứng (None).
 2. `cat_moc`: giải mã MỘT lượt chỉ dải đó, `FPS` khung/giây, đọc từng khung qua ống (không giữ cả video trong RAM). Có chữ khi đủ điểm chữ (trừ điểm cố định và điểm sáng
    liên tục quá `TINH_KHUNG` khung), đổi câu khi mặt nạ chữ đổi nhiều (`DOI_CAU`). Mỗi câu lưu MỘT ảnh (khung nhiều chữ nhất) để OCR khi cần. Đã đo bằng bản thử
    (video 1920x1080, 10 phút đầu, máy i3-10100): giải mã 22x thời gian thực, 247 câu, mốc 0,1 giây, 6 câu gộp nhầm hai câu, 1 cặp cắt thừa.
+   KIỂM CHỖ TRỐNG (`bu_cho_trong`, 30/11/2026): lúc không có câu nào, cứ `BUOC_BU` khung lấy một mẫu dải (bỏ mẫu không có nét tương phản mạnh nào); chỗ trống từ
+   `KHOANG_TRONG` giây trở lên thì đọc mẫu bằng OCR đầy đủ (dò vùng chữ + nhận dạng, KHÔNG phụ thuộc màu hay kiểu chữ), thấy chữ thì bù câu. Lưới an toàn cho kiểu chữ
+   mà cả quy tắc cũ lẫn cặp học được đều không nhận (chữ không viền, cặp màu quá hiếm để học), mốc chính xác tới `BUOC_BU` / `FPS` giây. Chỉ nhận chữ canh giữa
+   khung, video tiếng Trung phải có chữ Hán, chi phí có trần (`MAU_MOI_GIAY`). Đo 30/11/2026: video chữ vàng viền mờ bù 12 câu thật; video đồ ăn bù 1 câu rác
+   (biển hiệu) trong 22 giây; video trẻ em không có phụ đề 24 giây, bù 0.
 3. Lấy CHỮ theo mốc (`run`), hai cách. `CACH_OCR` (MẶC ĐỊNH từ 20/11/2026, công tắc `moc_ocr` ở `nguon_loi_goc`): máy tự đọc chữ mọi câu, không cần AI. `doc_nhieu`
    cắt dòng chữ bằng mặt nạ chữ rồi chỉ chạy bộ nhận dạng theo lô, khoảng 0,08 giây/câu. `CACH_META`: Meta AI điền. Gửi bản nhẹ (hình đen + giọng) cùng danh sách
    mốc, mỗi tin `LO_MOC` mốc, các lô sau gửi tiếp trong CÙNG đoạn chat; Meta trả `số | câu` hoặc `số | (không xác định)`. Số thiếu / không xác định thì OCR ảnh của câu
@@ -32,7 +38,7 @@ import numpy as np
 from backend.ai.services import meta_web
 from backend.database.luu_tru import tao_ma_moi
 from backend.kho_video.services import kho as lib
-from backend.phu_de.services import chinh_gio_ocr
+from backend.phu_de.services import chinh_gio_ocr, mau_chu
 from backend.shared.constants.cau_hinh import FFMPEG, THU_MUC_BIEN_TAP
 from backend.shared.tac_vu.co_so_tac_vu import _do_file, _kiem_tra_huy
 
@@ -40,14 +46,11 @@ CACH_META = "meta"
 CACH_OCR = "ocr"
 DIEM_DUNG = "moc_phu_de"
 DIEM_DUNG_THO = "moc_meta_tho"  # câu trả lời thô của Meta từng lô: KHÔNG xoá khi xong (người dùng từng hỏi "Meta AI trả về đúng rồi, bạn có lưu câu trả lời không")
-PHIEN_BAN = "v1"              # đổi khi cách cắt mốc đổi: mốc đã lưu theo cách cũ không dùng lại
+PHIEN_BAN = "v2"              # đổi khi cách cắt mốc đổi: mốc đã lưu theo cách cũ không dùng lại (v2, 30/11/2026: cặp màu học được + kiểm chỗ trống)
 
 FPS = 10                      # khung mỗi giây khi cắt mốc: mốc chính xác 0,1 giây
 RONG_DO = 480                 # bề rộng khung khi tìm dải
 RONG_DAI = 640                # bề rộng dải khi cắt mốc (và ảnh đem OCR)
-SANG = 200                    # điểm chữ: cả ba kênh màu từ mức này (chữ trắng)...
-TOI = 60                      # ...và có điểm tối (cả ba kênh tới mức này: viền chữ)...
-VIEN = 2                      # ...trong vòng chừng này điểm ảnh
 CO_DINH_TI_LE = 0.5           # điểm chữ có mặt ở hơn tỉ lệ này các khung then chốt là chữ CỐ ĐỊNH (logo, khẩu hiệu)
 HANG_CO_CHU = 0.01            # một hàng có chữ khi số điểm chữ >= tỉ lệ này bề rộng khung
 CAO_DAI_TOI_DA = 0.16         # dải phụ đề không cao hơn tỉ lệ này chiều cao khung (đủ cho hai dòng)
@@ -66,9 +69,21 @@ LAP_TOI_DA = 5                # cùng một chữ OCR ở nhiều hơn chừng n
 KHE_DONG = 3                  # hai hàng có điểm chữ cách nhau hơn chừng này điểm ảnh là hai dòng chữ khác nhau (phụ đề hai dòng)
 CAO_DONG_MIN = 6              # cụm hàng thấp hơn chừng này điểm ảnh là vệt mỏng, không phải dòng chữ
 LO_DOC = 50                   # số câu mỗi lần gom ảnh đem nhận dạng (giữa hai lần báo tiến độ / kiểm nút Huỷ)
+KHOANG_TRONG = 1.5            # kiểm chỗ trống: chỗ không có câu nào dài từ chừng này giây mới đem mẫu đi đọc
+BUOC_BU = 5                   # kiểm chỗ trống: cứ chừng này khung (0,5 giây) lấy một mẫu dải lúc không có câu
+CACH_CAU = 0.3                # kiểm chỗ trống: chỉ đọc mẫu cách câu đã cắt ít nhất chừng này giây (mép câu chữ còn mờ dần)
+NET_MANH = 80                 # mẫu có "nét": hai điểm cách nhau 2 điểm ảnh chênh độ sáng từ mức này (chữ kiểu gì cũng có); mẫu không đủ nét thì khỏi đọc
+GIONG_KE = 0.6                # câu bù giống câu liền kề từ mức này là cùng câu (mép câu), bỏ; hai mẫu liền nhau giống nhau từ mức này là cùng một câu
+CO_DINH_O_CHU = 0.03          # ô chữ OCR có điểm chữ cố định chiếm hơn tỉ lệ này là logo trong dải, bỏ
+LECH_GIUA = 0.12              # kiểm chỗ trống: tâm ô chữ lệch khỏi tâm khung hình quá tỉ lệ này bề rộng khung thì không phải phụ đề (phụ đề canh giữa)
+GIONG_HET = 4.0               # kiểm chỗ trống: hai mẫu liền nhau chênh trung bình dưới mức này (thang xám 0..255, ảnh thu nhỏ) là cùng một hình, dùng lại kết quả đọc
+MAU_MOI_GIAY = 0.4            # kiểm chỗ trống: đọc tối đa chừng này mẫu mỗi giây video (~0,1 giây một mẫu: tối đa ~4% thời lượng); nhiều hơn thì giãn bước lấy mẫu
+MAU_TOI_THIEU = 120           # ...nhưng luôn được đọc ít nhất chừng này mẫu (đo: video trẻ em 12 phút KHÔNG có phụ đề có 1013 mẫu, đọc hết mất 126 giây)
 KHONG_XAC_DINH = "(không xác định)"
 _KXD_RE = re.compile(r"không\s*xác\s*định|unclear|inaudible|unknown|不确定|听不清|无法识别|不清楚|^[?？.…\s-]*$", re.IGNORECASE)
 _DONG_RE = re.compile(r"^\s*[#＃]?\s*(\d{1,5})\s*[.)、]?\s*[|｜]\s*(.*?)\s*$")
+# chú thích trên hình mở đầu bằng dấu sao (video thật 30/11/2026: chữ vàng "*被女生拒绝了", "*主动", "*抢" tả hành động, không ai nói): câu bù ở chỗ trống bỏ qua
+_CHU_THICH = re.compile(r"^\s*[*＊※]")
 
 
 class KhongCoPhuDe(RuntimeError):
@@ -111,33 +126,17 @@ def _chan(x: float) -> int:
     return max(2, int(round(x / 2.0)) * 2)
 
 
-def mat_na_chu(anh: np.ndarray) -> np.ndarray:
-    """Điểm chữ của một khung RGB: TRẮNG (cả ba kênh >= `SANG`) và có điểm TỐI (viền, <= `TOI`) trong vòng `VIEN` điểm ảnh."""
-    sang = (anh >= SANG).all(axis=2)
-    toi = (anh <= TOI).all(axis=2)
-    gan = toi.copy()
-    for d in range(1, VIEN + 1):
-        for truc in (0, 1):
-            gan |= np.roll(toi, d, axis=truc)
-            gan |= np.roll(toi, -d, axis=truc)
-    return sang & gan
+def mat_na_chu(anh: np.ndarray, cap=()) -> np.ndarray:
+    """Điểm chữ của một khung RGB: TRẮNG có viền TỐI (quy tắc cũ), cộng các cặp (màu chữ, màu viền) đã học của video `cap` (`mau_chu`)."""
+    return mau_chu.mat_na(anh, cap)
 
 
 # ---------------------------------------------------------------- 1. tìm dải phụ đề
 
 
-def tim_dai(video: str, rong: int, cao: int, tong: float | None = None, dung=None) -> dict | None:
-    """{"x0", "x1", "y0", "y1" (tỉ lệ khung), "co_chu" (tỉ lệ khung then chốt có chữ), "co_dinh" (mặt nạ chữ cố định của dải, numpy)} hoặc None khi không có phụ đề cứng."""
-    h = _chan(cao * RONG_DO / rong)
-    khoang = max(1.0, float(tong or 0) / 300.0)              # tối đa ~300 khung: video dọc 1080x1920 thu về 480x854, 300 mặt nạ ~120 MB
-    loc = f"select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,{khoang:g})',scale={RONG_DO}:{h},format=rgb24"
-    lenh = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-skip_frame", "nokey", "-i", str(video), "-vf", loc, "-fps_mode", "vfr", "-f", "rawvideo", "-"]
-    mn = [mat_na_chu(k) for k in _cac_khung(lenh, RONG_DO, h, dung)]
-    if len(mn) < 5:
-        return None
-    m = np.stack(mn)
-    co_dinh = m.mean(axis=0) > CO_DINH_TI_LE
-    m &= ~co_dinh
+def _tim_hang(m: np.ndarray, h: int) -> tuple | None:
+    """(y0, y1, r0, r1, co_chu): dải hàng có chữ thường xuyên nhất của chồng mặt nạ `m` (đã bỏ chữ cố định), theo tỉ lệ (y) và theo hàng (r), kèm cờ từng khung có
+    chữ trong dải; None khi không có hoặc dải có chữ ở quá ít khung (không phải phụ đề)."""
     dem_hang = (m.sum(axis=2) >= HANG_CO_CHU * RONG_DO).sum(axis=0).astype(np.float64)
     cua = max(4, int(CAO_DAI_TOI_DA * h))
     if dem_hang.max() <= 0 or len(dem_hang) < cua:
@@ -151,6 +150,33 @@ def tim_dai(video: str, rong: int, cao: int, tong: float | None = None, dung=Non
     co_chu = dai.sum(axis=(1, 2)) >= CO_CHU_TI_LE * dai.shape[1] * dai.shape[2]
     if co_chu.mean() < CO_PHU_DE_TI_LE:
         return None
+    return y0, y1, r0, r1, co_chu
+
+
+def tim_dai(video: str, rong: int, cao: int, tong: float | None = None, dung=None) -> dict | None:
+    """{"x0", "x1", "y0", "y1" (tỉ lệ khung), "co_chu" (tỉ lệ khung then chốt có chữ), "co_dinh" (mặt nạ chữ cố định của dải, numpy), "cap" (các cặp màu học được
+    của dải phụ đề: [[ô chữ, ô viền]], `mau_chu`)} hoặc None khi không có phụ đề cứng."""
+    h = _chan(cao * RONG_DO / rong)
+    hoc = mau_chu.HocCap(h, RONG_DO)                         # tối đa ~300 khung (`mau_chu.KHUNG_TOI_DA`): video dọc 1080x1920 thu về 480x854, ~130 MB
+    for k in mau_chu.khung_then_chot(video, RONG_DO, h, tong, dung):
+        hoc.them(k)
+    if len(hoc) < 5:
+        return None
+    uv = hoc.ung_vien()
+
+    def chong(cap) -> np.ndarray:
+        return np.stack([hoc.mat_na(i, cap) for i in range(len(hoc))])
+    m = chong(uv)
+    co_dinh = m.mean(axis=0) > CO_DINH_TI_LE
+    # Dải theo quy tắc cũ TRƯỚC: video bộ dò cũ đã nhận thì giữ đúng dải đó (cặp lạ tập trung ở chỗ khác như chú thích giữa khung không kéo lệch dải). Không có thì
+    # dải theo mọi cặp ứng viên (video không có chữ trắng viền tối nào).
+    kq = (_tim_hang(chong(()) & ~co_dinh, h) if uv else None) or _tim_hang(m & ~co_dinh, h)
+    if kq is None:
+        return None
+    cap = hoc.loc(uv, kq[2], kq[3])                           # chỉ giữ cặp màu của dải phụ đề
+    m = chong(cap) & ~co_dinh
+    y0, y1, r0, r1, co_chu = _tim_hang(m, h) or kq            # dải theo quy tắc cũ cộng cặp đã lọc (câu khác màu có thể lệch dải cũ một chút)
+    dai = m[:, r0:r1, :]
     cot = dai[co_chu].any(axis=1).sum(axis=0).astype(np.float64)        # mỗi cột: số khung có chữ ở cột đó
     nguong, giua = 0.03 * cot.max(), RONG_DO // 2
     tam = giua if cot[giua] >= nguong else int(cot.argmax())
@@ -162,7 +188,7 @@ def tim_dai(video: str, rong: int, cao: int, tong: float | None = None, dung=Non
         c1 += 1
     x0, x1 = max(0.0, c0 / RONG_DO - LE_NGANG), min(1.0, (c1 + 1) / RONG_DO + LE_NGANG)
     return {"x0": round(float(x0), 4), "x1": round(float(x1), 4), "y0": round(float(y0), 4), "y1": round(float(y1), 4), "co_chu": round(float(co_chu.mean()), 3),
-            "co_dinh": co_dinh[r0:r1, int(x0 * RONG_DO):int(np.ceil(x1 * RONG_DO))]}
+            "co_dinh": co_dinh[r0:r1, int(x0 * RONG_DO):int(np.ceil(x1 * RONG_DO))], "cap": [[int(a), int(b)] for a, b in cap]}
 
 
 def _kich_thuoc_dai(dai: dict, rong: int, cao: int) -> tuple:
@@ -188,11 +214,19 @@ def _co_dinh_theo_dai(dai: dict, w: int, h: int) -> np.ndarray:
 # ---------------------------------------------------------------- 2. cắt mốc từng câu
 
 
-def cat_moc(video: str, rong: int, cao: int, dai: dict, thu_muc, tong: float | None = None, job: dict | None = None) -> list:
-    """[{"tu", "den", "anh"}] các câu phụ đề theo thời gian (giây, 1/`FPS` giây một bước), `anh` = ảnh dải lúc câu hiện nhiều chữ nhất (jpg trong `thu_muc`)."""
+def _co_net(anh: np.ndarray, nguong: float) -> bool:
+    """Ảnh dải có đủ nét tương phản mạnh (hai điểm cách nhau 2 điểm ảnh chênh độ sáng >= `NET_MANH`) để có thể có chữ, kiểu chữ gì cũng vậy."""
+    L = mau_chu.do_sang(anh)
+    return int((np.abs(L[:, 2:] - L[:, :-2]) >= NET_MANH).sum() + (np.abs(L[2:] - L[:-2]) >= NET_MANH).sum()) >= nguong
+
+
+def cat_moc(video: str, rong: int, cao: int, dai: dict, thu_muc, tong: float | None = None, job: dict | None = None, mau_trong: list | None = None) -> list:
+    """[{"tu", "den", "anh"}] các câu phụ đề theo thời gian (giây, 1/`FPS` giây một bước), `anh` = ảnh dải lúc câu hiện nhiều chữ nhất (jpg trong `thu_muc`).
+    `mau_trong` (danh sách): thêm (giây, ảnh dải) mỗi `BUOC_BU` khung lúc KHÔNG có câu nào và dải có nét, cho bước kiểm chỗ trống (`bu_cho_trong`)."""
     from PIL import Image
     w, h = _kich_thuoc_dai(dai, rong, cao)
     lenh = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(video), "-vf", f"fps={FPS}," + _loc_dai(dai, w, h), "-f", "rawvideo", "-"]
+    cap = dai.get("cap") or ()
     co_dinh = _co_dinh_theo_dai(dai, w, h)
     nguong = CO_CHU_TI_LE * w * h
     thu_muc = Path(thu_muc)
@@ -211,7 +245,7 @@ def cat_moc(video: str, rong: int, cao: int, dai: dict, thu_muc, tong: float | N
     tong_khung = int((tong or 0) * FPS)
     i = -1
     for i, k in enumerate(_cac_khung(lenh, w, h, dung=(lambda: bool(job and job.get("cancel"))))):
-        m = mat_na_chu(k) & ~co_dinh
+        m = mat_na_chu(k, cap) & ~co_dinh
         lien = (lien + 1) * m
         m &= lien <= TINH_KHUNG
         n = int(m.sum())
@@ -229,6 +263,10 @@ def cat_moc(video: str, rong: int, cao: int, dai: dict, thu_muc, tong: float | N
                 dang = [i, i, n, k.copy()]
             elif n > dang[2]:
                 dang[2], dang[3] = n, k.copy()
+        elif mau_trong is not None and i % BUOC_BU == 0 and _co_net(k, nguong):
+            duong = thu_muc / f"trong-{i:06d}.jpg"
+            Image.fromarray(k).save(duong, quality=92)
+            mau_trong.append((round(i / FPS, 2), str(duong)))
         truoc = m
         if job is not None and i % 200 == 0:
             _kiem_tra_huy(job)
@@ -304,11 +342,12 @@ def doc_anh(duong) -> str:
         return ""
 
 
-def cat_dong(anh: np.ndarray, co_dinh: np.ndarray | None = None) -> list:
-    """Ảnh từng DÒNG chữ (RGB, trên xuống dưới) trong một ảnh dải phụ đề. Các hàng có điểm chữ (`mat_na_chu`, trừ chữ cố định `co_dinh` cùng cỡ) gom thành cụm, khe
-    hơn `KHE_DONG` hàng thì sang dòng khác; cụm thấp hơn `CAO_DONG_MIN` là vệt mỏng nên bỏ. Mỗi dòng cắt sát các cột có chữ, chừa lề để bộ nhận dạng thấy đủ nét."""
+def cat_dong(anh: np.ndarray, co_dinh: np.ndarray | None = None, cap=()) -> list:
+    """Ảnh từng DÒNG chữ (RGB, trên xuống dưới) trong một ảnh dải phụ đề. Các hàng có điểm chữ (`mat_na_chu` với các cặp màu `cap` của video, trừ chữ cố định
+    `co_dinh` cùng cỡ) gom thành cụm, khe hơn `KHE_DONG` hàng thì sang dòng khác; cụm thấp hơn `CAO_DONG_MIN` là vệt mỏng nên bỏ. Mỗi dòng cắt sát các cột có chữ,
+    chừa lề để bộ nhận dạng thấy đủ nét."""
     hh, ww = anh.shape[:2]
-    m = mat_na_chu(anh)
+    m = mat_na_chu(anh, cap)
     if co_dinh is not None and co_dinh.shape == m.shape:
         m &= ~co_dinh
     co = np.nonzero(m.sum(axis=1) >= 2)[0]
@@ -325,7 +364,7 @@ def cat_dong(anh: np.ndarray, co_dinh: np.ndarray | None = None) -> list:
     return ra
 
 
-def doc_nhieu(cac_duong: list, co_dinh: np.ndarray | None = None) -> list:
+def doc_nhieu(cac_duong: list, co_dinh: np.ndarray | None = None, cap=()) -> list:
     """Chữ của nhiều ảnh dải phụ đề, cùng thứ tự (rỗng nếu không đọc được; đường dẫn None thì rỗng). Cách nhanh (20/11/2026): cắt dòng chữ bằng mặt nạ chữ
     (`cat_dong`), rồi CHỈ chạy bộ nhận dạng của RapidOCR theo lô, bỏ bước dò vùng chữ và xoay của `doc_anh`. Đo trên video thật (219 câu, máy đang bận việc khác):
     0,08 giây/câu, `doc_anh` mất 0,81. Chữ khớp `doc_anh` ở 203/219 câu; phần khác phần lớn cách này đúng hơn (`doc_anh` bỏ sót câu ngắn như "走！", đọc "饿死鬼" thành
@@ -340,7 +379,7 @@ def doc_nhieu(cac_duong: list, co_dinh: np.ndarray | None = None) -> list:
                 arr = np.asarray(anh.convert("RGB"))
         except Exception:
             continue
-        for d in cat_dong(arr, co_dinh):
+        for d in cat_dong(arr, co_dinh, cap):
             dong.append(d)
             cua.append(k)
     chu = [""] * len(cac_duong)
@@ -357,6 +396,124 @@ def doc_nhieu(cac_duong: list, co_dinh: np.ndarray | None = None) -> list:
     for k, duong in enumerate(cac_duong):
         c = lam_sach_ocr(chu[k])
         ra.append(c if c or not duong else doc_anh(duong))
+    return ra
+
+
+# ---------------------------------------------------------------- kiểm chỗ trống (30/11/2026)
+
+
+def cho_trong(cau: list, tong: float) -> list:
+    """[(từ giây, tới giây)] các khoảng không có câu nào, dài từ `KHOANG_TRONG` giây (kể cả đầu và cuối video)."""
+    ra, moc = [], 0.0
+    for c in sorted(cau, key=lambda c: c["tu"]):
+        if c["tu"] - moc >= KHOANG_TRONG:
+            ra.append((moc, float(c["tu"])))
+        moc = max(moc, float(c["den"]))
+    if tong and float(tong) - moc >= KHOANG_TRONG:
+        ra.append((moc, float(tong)))
+    return ra
+
+
+def _doc_mau(duong, co_dinh: np.ndarray | None = None, giua: tuple | None = None) -> str:
+    """Chữ của một ảnh dải bằng OCR ĐẦY ĐỦ: dò vùng chữ + nhận dạng, bỏ bước xoay (~80 ms ảnh 640x96, đo trên video thật), KHÔNG phụ thuộc màu hay kiểu chữ. Ô chữ
+    có độ tin thấp, ô chữ ngắn không có chữ Hán (rác của nền), ô chữ nằm trên chữ cố định (`co_dinh` cùng cỡ ảnh: logo trong dải) và, khi có `giua` = (cột tâm
+    khung hình, độ lệch tối đa) theo điểm ảnh của ảnh dải, ô chữ có tâm lệch khỏi tâm khung hơn mức đó (phụ đề canh giữa; chữ biển hiệu, chữ cảnh nền thì ở đâu
+    cũng có, đo trên video đồ ăn thật 30/11/2026) bị bỏ."""
+    from PIL import Image
+    try:
+        with Image.open(duong) as anh:
+            arr = np.asarray(anh.convert("RGB"))
+        kq = chinh_gio_ocr._ocr()(arr, use_cls=False)
+    except Exception:
+        return ""
+    cac = []
+    hop_ds = kq.boxes if getattr(kq, "boxes", None) is not None else [None] * len(kq.txts or ())
+    for hop, t, d in zip(hop_ds, kq.txts or (), kq.scores or ()):
+        t = (t or "").strip()
+        if not t or d < chinh_gio_ocr.DIEM_TOI_THIEU or not (chinh_gio_ocr.chu_han(t) or len(t) > 3):
+            continue
+        if hop is not None:
+            xs, ys = np.asarray(hop)[:, 0], np.asarray(hop)[:, 1]
+            if giua is not None and abs(float(xs.mean()) - giua[0]) > giua[1]:
+                continue
+            x0, x1 = max(0, int(xs.min())), min(arr.shape[1], int(np.ceil(xs.max())))
+            y0, y1 = max(0, int(ys.min())), min(arr.shape[0], int(np.ceil(ys.max())))
+            if co_dinh is not None and co_dinh.shape == arr.shape[:2] and x1 > x0 and y1 > y0 and co_dinh[y0:y1, x0:x1].mean() > CO_DINH_O_CHU:
+                continue
+        cac.append(t)
+    return lam_sach_ocr("".join(cac))
+
+
+def _giua_dai(dai: dict, w: int) -> tuple:
+    """(cột tâm khung hình, độ lệch tối đa) theo điểm ảnh của ảnh dải rộng `w` (dải cắt từ x0 tới x1 của khung), cho `_doc_mau`."""
+    rong = max(1e-6, float(dai["x1"]) - float(dai["x0"]))
+    return (0.5 - float(dai["x0"])) / rong * w, LECH_GIUA / rong * w
+
+
+def _anh_nho(duong):
+    """Ảnh thu nhỏ xám của một mẫu (so hai mẫu liền nhau có giống hệt không); None nếu không đọc được."""
+    from PIL import Image
+    try:
+        with Image.open(duong) as anh:
+            return np.asarray(anh.convert("L").resize((64, 12)), np.int16)
+    except Exception:
+        return None
+
+
+def _giong_chu(a: str, b: str) -> float:
+    """Độ giống của hai câu: theo chữ Hán (`_giong`); câu không có chữ Hán thì so cả chuỗi."""
+    if chinh_gio_ocr.chu_han(a) or chinh_gio_ocr.chu_han(b):
+        return _giong(a, b)
+    return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+
+
+def bu_cho_trong(cau: list, mau: list, tong: float, co_dinh: np.ndarray | None = None, job: dict | None = None, giua: tuple | None = None,
+                 can_chu_han: bool = False) -> list:
+    """Câu BÙ ở chỗ trống: [{"tu", "den", "chu"}]. `mau` = [(giây, ảnh dải)] lấy lúc không có câu (`cat_moc(mau_trong=)`). Chỉ đọc (`_doc_mau`, chữ canh giữa theo
+    `giua`) mẫu nằm trong chỗ trống dài từ `KHOANG_TRONG` giây và cách câu đã cắt ít nhất `CACH_CAU` giây; mẫu gần như giống hệt mẫu liền trước thì dùng lại kết quả
+    đọc (cảnh tĩnh); `can_chu_han` (video tiếng Trung) thì câu không có chữ Hán nào là chữ cảnh nền ("EASY TO BUILD", đồng hồ đếm ngược), bỏ. Các mẫu liền nhau cùng
+    chữ gộp thành một câu (lấy lần đọc dài nhất), mốc lệch tối đa nửa bước lấy mẫu và không vượt ra ngoài chỗ trống."""
+    khoang = cho_trong(cau, tong)
+    buoc = BUOC_BU / FPS
+    chon = []
+    for t, duong in mau:
+        o = next(((a, b) for a, b in khoang if a + CACH_CAU <= t <= b - CACH_CAU), None)
+        if o:
+            chon.append((t, duong, o))
+    toi_da = max(MAU_TOI_THIEU, int(MAU_MOI_GIAY * float(tong or 0)))
+    if len(chon) > toi_da:                                # quá nhiều mẫu (video không có phụ đề, cảnh nhiều màu): giãn bước lấy mẫu cho chi phí có trần
+        gian = -(-len(chon) // toi_da)
+        chon, buoc = chon[::gian], buoc * gian
+    ra: list = []
+    nhom = None                                           # {"o": chỗ trống, "t0", "t1", "cac": các lần đọc}
+
+    def dong_nhom():
+        if nhom:
+            a, b = nhom["o"]
+            ra.append({"tu": round(max(a, nhom["t0"] - buoc / 2), 2), "den": round(min(b, nhom["t1"] + buoc / 2), 2), "chu": max(nhom["cac"], key=len)})
+    truoc = None                                          # (giây, ảnh thu nhỏ, chữ) của mẫu vừa đọc
+    for k, (t, duong, o) in enumerate(chon):
+        if job is not None and k % 20 == 0:
+            _kiem_tra_huy(job)
+            job["stage"] = f"Đang kiểm chỗ trống giữa các câu (phụ đề kiểu chữ khác): {k}/{len(chon)} khung"
+        nho = _anh_nho(duong)
+        if truoc is not None and nho is not None and truoc[1] is not None and t - truoc[0] <= buoc + 0.05 and float(np.abs(nho - truoc[1]).mean()) < GIONG_HET:
+            chu = truoc[2]                                # cảnh tĩnh, mẫu giống hệt mẫu trước: khỏi đọc lại
+        else:
+            chu = _doc_mau(duong, co_dinh, giua)
+            if _CHU_THICH.match(chu) or (can_chu_han and not chinh_gio_ocr.chu_han(chu)):
+                chu = ""                                  # chú thích trên hình ("*抢", "*主动") / chữ cảnh nền không có chữ Hán: không phải lời nói
+        truoc = (t, nho, chu)
+        if chu and nhom and nhom["o"] == o and t - nhom["t1"] <= buoc + 0.05 and _giong_chu(chu, nhom["cac"][-1]) >= GIONG_KE:
+            nhom["t1"] = t
+            nhom["cac"].append(chu)
+            continue
+        dong_nhom()
+        nhom = {"o": o, "t0": t, "t1": t, "cac": [chu]} if chu else None
+    dong_nhom()
+    if job is not None and chon:
+        _kiem_tra_huy(job)
+        job["stage"] = f"Đang kiểm chỗ trống giữa các câu (phụ đề kiểu chữ khác): {len(chon)}/{len(chon)} khung, bù {len(ra)} câu"
     return ra
 
 
@@ -447,6 +604,12 @@ def _khoa(item: dict, tong: float) -> str:
     return f"{item.get('size')}|{round(float(tong or 0))}|{PHIEN_BAN}|{hashlib.sha1(prompt_moc([], 'x', '', True).encode()).hexdigest()[:8]}"
 
 
+def _khoa_dai(item: dict, tong: float, dai: dict) -> str:
+    """Khoá điểm dừng của một lần cắt mốc: video, phiên bản cách cắt, dải phụ đề và các cặp màu học được (đổi một thứ là mốc cũ không dùng lại)."""
+    cap = ",".join(f"{a}:{b}" for a, b in dai.get("cap") or ())
+    return _khoa(item, tong) + f"|{dai['x0']}|{dai['x1']}|{dai['y0']}|{dai['y1']}|{cap}"
+
+
 def run(job: dict, item: dict, lang: str | None, cach: str = CACH_META) -> dict:
     """Lời gốc theo mốc phụ đề in trên hình: {lang, cues, by ("moc:meta" | "moc:ocr"), ghi_chu}. LƯU lời gốc khi xong. Ném `KhongCoPhuDe` khi video không có phụ đề cứng."""
     ma = item["id"]
@@ -462,26 +625,32 @@ def run(job: dict, item: dict, lang: str | None, cach: str = CACH_META) -> dict:
         dai = tim_dai(video, rong, cao, tong, dung=lambda: bool(job.get("cancel")))
         _kiem_tra_huy(job)
         if dai is None:
-            raise KhongCoPhuDe("Không thấy phụ đề in trên hình (chữ trắng viền tối) đủ thường xuyên")
-        khoa = _khoa(item, tong) + f"|{dai['x0']}|{dai['x1']}|{dai['y0']}|{dai['y1']}"
+            raise KhongCoPhuDe("Không thấy phụ đề in trên hình (chữ có viền) đủ thường xuyên")
+        khoa = _khoa_dai(item, tong, dai)
         ck = lib.get_checkpoint(ma, DIEM_DUNG, khoa)
-        if ck.get("moc"):
+        co_dinh = _co_dinh_theo_dai(dai, *_kich_thuoc_dai(dai, rong, cao))       # cùng cỡ ảnh dải lưu lúc cắt mốc (và ảnh cắt lại bằng `anh_moc`)
+        cap = dai.get("cap") or []
+        if ck.get("moc") and "bu" in ck:
             cau = [{"tu": a, "den": b, "anh": None} for a, b in ck["moc"]]
+            bu = [{"tu": a, "den": b, "chu": c} for a, b, c in ck["bu"]]
             job["stage"] = f"Dùng {len(cau)} mốc phụ đề đã cắt ở lần chạy trước"
         else:
-            cau = cat_moc(video, rong, cao, dai, work / "anh", tong, job)
-            lib.save_checkpoint(ma, DIEM_DUNG, khoa, {"moc": [[c["tu"], c["den"]] for c in cau]})
+            mau: list = []
+            cau = cat_moc(video, rong, cao, dai, work / "anh", tong, job, mau_trong=mau)
+            bu = (bu_cho_trong(cau, mau, tong, co_dinh, job, _giua_dai(dai, _kich_thuoc_dai(dai, rong, cao)[0]),
+                               can_chu_han=(lang or "").split("-")[0] in ("zh", "yue")) if cau else [])   # cắt mốc + kiểm chỗ trống là MỘT đơn vị lưu (ảnh mẫu không giữ)
+            ck = {"moc": [[c["tu"], c["den"]] for c in cau], "bu": [[c["tu"], c["den"], c["chu"]] for c in bu]}
+            lib.save_checkpoint(ma, DIEM_DUNG, khoa, ck)
         if not cau:
             raise KhongCoPhuDe("Có dải chữ nhưng không cắt được câu phụ đề nào")
         ocr_cache: dict = {}
-        co_dinh = _co_dinh_theo_dai(dai, *_kich_thuoc_dai(dai, rong, cao))       # cùng cỡ ảnh dải lưu lúc cắt mốc (và ảnh cắt lại bằng `anh_moc`)
 
         def ocr_lo(cac: list) -> dict:
             """{chỉ số câu: chữ máy tự đọc} cho các câu `cac`, đọc MỘT lượt theo lô (`doc_nhieu`) những câu chưa đọc."""
             moi = [i for i in dict.fromkeys(cac) if i not in ocr_cache]
             if moi:
                 duong = [cau[i].get("anh") or anh_moc(video, rong, cao, dai, (cau[i]["tu"] + cau[i]["den"]) / 2, work / f"lai-{i:05d}.jpg") for i in moi]
-                ocr_cache.update(zip(moi, doc_nhieu(duong, co_dinh)))
+                ocr_cache.update(zip(moi, doc_nhieu(duong, co_dinh, cap)))
             return {i: ocr_cache[i] for i in cac}
         ghi_chu: list = []
         if cach == CACH_META:
@@ -495,16 +664,29 @@ def run(job: dict, item: dict, lang: str | None, cach: str = CACH_META) -> dict:
             _kiem_tra_huy(job)
             job["stage"] = f"Đang đọc chữ phụ đề tại máy: {len(cau)}/{len(cau)} câu"
         job["stage"] = "Đang bỏ chữ đọc nhầm lặp lại và lưu lời gốc..."
-        chu = {**chu, **_bo_chu_lap({i: c for i, c in chu.items() if i in ocr_cache and c == ocr_cache[i]}, len(cau))}
+        chu_bu = {("bu", k): c["chu"] for k, c in enumerate(bu)}             # câu bù ở chỗ trống cũng là chữ máy đọc: cùng lọc chữ lặp / phồn thể
+        chu = {**chu, **chu_bu}
+        chu = {**chu, **_bo_chu_lap({**{i: c for i, c in chu.items() if i in ocr_cache and c == ocr_cache[i]}, **chu_bu}, len(cau) + len(bu))}
         chu = _ve_gian_the(chu)
         cues = [[c["tu"], round(max(0.3, c["den"] - c["tu"]), 3), chu[i]] for i, c in enumerate(cau) if chu.get(i)]
+        so_chinh, chinh = len(cues), list(cues)
+        for k, c in enumerate(bu):
+            t = chu.get(("bu", k))
+            if not t or any(_giong_chu(t, x[2]) >= GIONG_KE for x in chinh if x[0] + x[1] >= c["tu"] - 1.0 and x[0] <= c["den"] + 1.0):
+                continue                                                      # mép của câu liền kề (chữ còn mờ dần) chứ không phải câu mới
+            cues.append([c["tu"], round(max(0.3, c["den"] - c["tu"]), 3), t])
+        cues.sort(key=lambda x: x[0])
         if not cues:
             raise RuntimeError("Cắt được mốc phụ đề nhưng không lấy được chữ của câu nào.")
         by = f"moc:{cach}"
         lib.save_cues(ma, lang, cues, by=by)
         lib.clear_checkpoint(ma, DIEM_DUNG)
-        bo = len(cau) - len(cues)
+        bo, them = len(cau) - so_chinh, len(cues) - so_chinh
         ghi_chu.insert(0, f"{len(cau)} câu phụ đề" + (f", bỏ {bo} câu không có chữ" if bo else ""))
+        if cap:
+            ghi_chu.append(f"nhận thêm {len(cap)} cặp màu chữ/viền ngoài chữ trắng viền đen")
+        if them:
+            ghi_chu.append(f"bù {them} câu ở chỗ trống giữa các câu (phụ đề kiểu chữ khác, máy tự đọc)")
         job["ghi_chu_moc"] = "; ".join(ghi_chu)                   # đường chạy tay (`_run_transcript_job`) không ghi bước con: đưa ghi chú vào kết quả tác vụ
         return {"lang": lang, "cues": cues, "by": by, "ghi_chu": job["ghi_chu_moc"]}
     finally:

@@ -50,6 +50,35 @@ class PhatHien(unittest.TestCase):
         self.assertLess(vi_tri_chu.tam(dai[1]) if vi_tri_chu.tam(dai[0]) > 0.5 else vi_tri_chu.tam(dai[0]), 0.3)
 
 
+class CapMauHocDuoc(unittest.TestCase):
+    """30/11/2026: phụ đề chữ trắng viền HỒNG (lời cô gái ở video thật) không được che vì bộ dò chỉ nhận viền tối; `quet` học cặp màu của video trước rồi dò thêm."""
+
+    def test_do_hang_nhan_chu_trang_vien_hong_khi_co_cap(self):
+        from backend.phu_de.services import mau_chu
+        f = khung_co_chu()
+        f[(f == 0).all(axis=2)] = (235, 100, 150)                # viền hồng thay viền đen
+        self.assertEqual(vi_tri_chu.phat_hien(f), [], "bộ dò cũ không thấy")
+        o = lambda rgb: int(mau_chu.o_mau(np.array([[rgb]], np.uint8))[0, 0])
+        dai = vi_tri_chu.phat_hien(f, [(o((255, 255, 255)), o((235, 100, 150)))])
+        self.assertTrue(dai)
+        self.assertAlmostEqual(vi_tri_chu.tam(dai[0]), 0.72, delta=0.03)
+
+    @unittest.skipUnless(FFMPEG, "cần ffmpeg")
+    def test_quet_tu_hoc_cap_mau_va_thay_ca_cau_khac_mau(self):
+        from tests.phu_de.test_moc_phu_de import CAU_KIEU, tao_video_kieu
+        with tempfile.TemporaryDirectory() as td:
+            video = Path(td) / "kieu.mp4"
+            tao_video_kieu(video)
+            kq = vi_tri_chu.quet(str(video), 640, 360, 0.5, {}, Path(td) / "q", luu_anh=False)
+            cu = vi_tri_chu.quet(str(video), 640, 360, 0.5, {}, Path(td) / "c", luu_anh=False, cap=[])
+        self.assertTrue(kq["cap"], "học được cặp màu ngoài trắng viền đen")
+        for a, b, _chu, kieu in CAU_KIEU:
+            i = int((a + b) / 2 / 0.5)                           # khung i của fps=1/bước là hình ở giây (i + 0,5) x bước
+            self.assertTrue(kq["khung"][i], f"thấy câu {kieu} để che")
+            if kieu == "trang_hong":                             # bộ dò cũ của bước che vốn nhận chữ trắng VÀ vàng viền tối, chỉ thiếu viền màu
+                self.assertEqual(cu["khung"][i], [], f"lỗi cũ: không thấy câu {kieu}")
+
+
 class VungPhuDe(unittest.TestCase):
     def test_vung_la_noi_phu_de_tap_trung_va_loai_chu_le(self):
         phu_de = [[[0.68 + (i % 5) * 0.02, 0.73 + (i % 5) * 0.02, 0.1]] for i in range(100)]      # nhảy trong 68..80%

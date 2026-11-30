@@ -266,7 +266,7 @@ class RunTest(unittest.TestCase):
         self.lo_goi: list = []
         self.ocr_chu = {0: "大家好朋友", 1: "这是第二句话", 2: "第三句话来了", 3: "最后一句话了"}
 
-    def _doc_nhieu(self, cac_duong, co_dinh=None):
+    def _doc_nhieu(self, cac_duong, co_dinh=None, cap=()):
         self.lo_goi.append(len(cac_duong))
         if co_dinh is not None:
             self.assertEqual(co_dinh.ndim, 2, "mặt nạ chữ cố định theo cỡ ảnh dải")
@@ -311,8 +311,7 @@ class RunTest(unittest.TestCase):
         self.assertIn("2 câu Meta không xác định", res["ghi_chu"])
         self.assertIn("Meta AI điền 2/4 câu", res["ghi_chu"], "đo được Meta đóng góp bao nhiêu (lần chạy thật đầu tiên không biết được)")
         self.assertEqual(lib.cues_by("a1"), "moc:meta")
-        tho = lib.get_checkpoint("a1", mp.DIEM_DUNG_THO, mp._khoa(lib.get_item("a1"), DAI) + "|" + "|".join(str(x) for x in (
-            lambda d: (d["x0"], d["x1"], d["y0"], d["y1"]))(mp.tim_dai(str(self.root / "Bilibili/K/v.mp4"), W, H, DAI))))
+        tho = lib.get_checkpoint("a1", mp.DIEM_DUNG_THO, mp._khoa_dai(lib.get_item("a1"), DAI, mp.tim_dai(str(self.root / "Bilibili/K/v.mp4"), W, H, DAI)))
         self.assertEqual(sorted(tho["lo"]), ["0", "1"], "câu trả lời thô của từng lô được GIỮ sau khi xong")
         self.assertIn("1 | 你好啊朋友", tho["lo"]["0"])
         self.assertNotIn("trang cũ", tho["lo"]["0"], "chỉ phần sau mã ref của đúng tin đó")
@@ -402,6 +401,190 @@ class RunTest(unittest.TestCase):
         tao_video(self.root / "Bilibili/K/v.mp4", co_phu_de=False)
         with self.assertRaises(mp.KhongCoPhuDe):
             self.chay(lambda *a, **k: self.fail("không có phụ đề thì không hỏi Meta"))
+
+    def test_cau_bu_o_cho_trong_gop_vao_loi_goc_va_luu_cung_diem_dung(self):
+        """30/11/2026: câu bù ở chỗ trống (kiểu chữ bộ dò không nhận) vào lời gốc đúng thứ tự; câu bù trùng câu liền kề (mép câu còn mờ) và chú thích bị bỏ."""
+        bu = [{"tu": 4.1, "den": 4.9, "chu": "补上的一句"}, {"tu": 6.3, "den": 6.8, "chu": "第三句话来了"}]
+        goi: list = []
+
+        def bu_gia(cau, mau, tong, co_dinh=None, job=None, giua=None, can_chu_han=False):
+            goi.append((len(cau), can_chu_han, giua is not None))
+            return bu
+        with mock.patch.object(mp, "bu_cho_trong", side_effect=bu_gia):
+            res = self.chay(lambda *a, **k: self.fail("cách OCR không hỏi Meta AI"), cach=mp.CACH_OCR)
+        self.assertEqual(goi, [(4, True, True)], "kiểm chỗ trống ngay sau khi cắt mốc, với các câu đã cắt; video tiếng Trung đòi chữ Hán, chữ phải canh giữa")
+        self.assertEqual([c[2] for c in res["cues"]], ["大家好朋友", "这是第二句话", "补上的一句", "第三句话来了", "最后一句话了"])
+        self.assertAlmostEqual(res["cues"][2][0], 4.1)
+        self.assertIn("bù 1 câu ở chỗ trống", res["ghi_chu"], "câu bù giống câu liền kề (第三句话来了) là mép câu đó, không thêm")
+
+    def test_chay_lai_dung_cau_bu_da_luu_khong_kiem_lai(self):
+        def ask(path, prompt, job, do_dai=None):
+            raise RuntimeError("Đã huỷ")
+        with mock.patch.object(mp, "bu_cho_trong", return_value=[{"tu": 4.1, "den": 4.9, "chu": "补上的一句"}]), self.assertRaises(RuntimeError):
+            self.chay(ask)
+        with mock.patch.object(mp, "cat_moc", side_effect=AssertionError("đã có mốc lưu ở điểm dừng, không cắt lại")), \
+                mock.patch.object(mp, "bu_cho_trong", side_effect=AssertionError("câu bù đã lưu cùng mốc, không kiểm lại")):
+            res = self.chay(lambda *a, **k: self.fail("cách OCR không hỏi Meta AI"), cach=mp.CACH_OCR)
+        self.assertIn("补上的一句", [c[2] for c in res["cues"]])
+
+
+KIEU_VIDEO = {"trang_den": ("white", "black"), "trang_hong": ("white", (235, 100, 150)), "vang_den": ((255, 230, 0), "black")}
+# (từ giây, tới giây, chữ, kiểu): lời hai người hai kiểu chữ như video thật (chữ trắng viền đen / trắng viền hồng) và một câu vàng viền đen, cùng một dải
+CAU_KIEU = [(1.0, 2.5, "HELLO THERE FRIEND", "trang_den"), (2.5, 4.0, "PINK OUTLINE LINE", "trang_hong"), (5.0, 6.2, "YELLOW WORDS", "vang_den"),
+            (7.0, 9.0, "THE FOURTH SENTENCE", "trang_den")]
+
+
+def tao_video_kieu(duong: Path, cac_cau=CAU_KIEU) -> None:
+    """Như `tao_video` nhưng mỗi câu một kiểu chữ (`KIEU_VIDEO`), không có logo."""
+    from PIL import Image, ImageDraw
+    rng = np.random.default_rng(11)
+    nen = np.zeros((H, W, 3), np.uint8)
+    nen[..., 2] = np.linspace(40, 120, W, dtype=np.uint8)[None, :]
+    nen[..., 1] = np.linspace(20, 60, H, dtype=np.uint8)[:, None]
+    f = _font(26)
+    p = subprocess.Popen([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS_VIDEO), "-i", "-",
+                          "-c:v", "libx264", "-g", "5", "-crf", "18", "-pix_fmt", "yuv420p", str(duong)], stdin=subprocess.PIPE)
+    for i in range(int(DAI * FPS_VIDEO)):
+        t = i / FPS_VIDEO
+        anh = Image.fromarray(np.clip(nen.astype(np.int16) + rng.integers(-12, 12, nen.shape), 0, 255).astype(np.uint8))
+        for a, b, chu, kieu in cac_cau:
+            if a <= t < b:
+                fill, vien = KIEU_VIDEO[kieu]
+                ImageDraw.Draw(anh).text((W // 2, 322), chu, font=f, fill=fill, stroke_width=3, stroke_fill=vien, anchor="mm")
+        p.stdin.write(np.asarray(anh).tobytes())
+    p.stdin.close()
+    p.wait()
+
+
+@unittest.skipUnless(FFMPEG, "cần ffmpeg")
+class NhieuKieuChuTest(unittest.TestCase):
+    """30/11/2026, người dùng: "nếu khác dạng ví dụ màu khác hoặc font chữ khác thì máy không cut được dẫn đến thiếu phụ đề". ffmpeg + numpy THẬT."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.thu_muc = Path(cls._tmp.name)
+        cls.video = cls.thu_muc / "kieu.mp4"
+        tao_video_kieu(cls.video)
+        cls.dai = mp.tim_dai(str(cls.video), W, H, DAI)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_hoc_cap_mau_va_cat_du_cau_khac_mau(self):
+        self.assertIsNotNone(self.dai)
+        self.assertTrue(self.dai["cap"], "học được cặp màu ngoài trắng viền đen")
+        cau = mp.cat_moc(str(self.video), W, H, self.dai, self.thu_muc / "moi", DAI, {})
+        self.assertEqual(len(cau), len(CAU_KIEU), cau)
+        for (a, b, _chu, _k), c in zip(CAU_KIEU, cau):
+            self.assertAlmostEqual(c["tu"], a, delta=0.15)
+            self.assertAlmostEqual(c["den"], b, delta=0.15)
+
+    def test_khong_co_cap_hoc_duoc_thi_mat_cau_khac_mau_nhu_loi_cu(self):
+        """Bộ dò cũ (chỉ trắng viền đen): câu trắng viền hồng và câu vàng bị bỏ sót, đúng lỗi người dùng gặp."""
+        cau = mp.cat_moc(str(self.video), W, H, dict(self.dai, cap=[]), self.thu_muc / "cu", DAI, {})
+        self.assertEqual(len(cau), 2, cau)
+
+    def test_cat_dong_doc_duoc_dong_chu_trang_vien_hong(self):
+        cau = mp.cat_moc(str(self.video), W, H, self.dai, self.thu_muc / "dong", DAI, {})
+        from PIL import Image
+        anh = np.asarray(Image.open(cau[1]["anh"]).convert("RGB"))
+        self.assertEqual(mp.cat_dong(anh), [], "không có cặp màu thì không cắt được dòng (rơi xuống doc_anh chậm)")
+        self.assertEqual(len(mp.cat_dong(anh, None, self.dai["cap"])), 1)
+
+    def test_kiem_cho_trong_bu_cau_kieu_chu_khong_nhan_ra(self):
+        """Lưới an toàn: bộ dò KHÔNG nhận câu vàng (không có cặp học được), chỗ trống 4,0-7,0 giây có mẫu; OCR (giả: thấy điểm vàng là đọc ra chữ) bù đúng mốc."""
+        mau: list = []
+        cau = mp.cat_moc(str(self.video), W, H, dict(self.dai, cap=[]), self.thu_muc / "trong", DAI, {}, mau_trong=mau)
+        self.assertTrue(any(5.0 < t < 6.2 for t, _d in mau), "có mẫu lúc câu vàng hiện")
+        self.assertTrue(all(not (c["tu"] < t < c["den"]) for t, _d in mau for c in cau), "mẫu chỉ lấy lúc không có câu nào")
+
+        def doc_gia(duong, co_dinh=None, giua=None):
+            from PIL import Image
+            a = np.asarray(Image.open(duong).convert("RGB")).astype(int)
+            vang = ((a[..., 0] > 200) & (a[..., 1] > 180) & (a[..., 2] < 90)).sum()
+            return "黄色的字" if vang > 50 else ""
+        with mock.patch.object(mp, "_doc_mau", side_effect=doc_gia):
+            bu = mp.bu_cho_trong(cau, mau, DAI, None, {})
+        self.assertEqual([c["chu"] for c in bu], ["黄色的字"])
+        self.assertAlmostEqual(bu[0]["tu"], 5.0, delta=mp.BUOC_BU / mp.FPS)
+        self.assertAlmostEqual(bu[0]["den"], 6.2, delta=mp.BUOC_BU / mp.FPS)
+
+
+class ChoTrongTest(unittest.TestCase):
+    """Kiểm chỗ trống (`cho_trong`, `bu_cho_trong`, `_co_net`, `_doc_mau`) bằng mẫu và OCR giả."""
+
+    def test_cho_trong_tu_khoang_trong_tro_len_ke_ca_dau_cuoi(self):
+        cau = [{"tu": 2.0, "den": 3.0}, {"tu": 3.5, "den": 5.0}, {"tu": 8.0, "den": 9.0}]
+        self.assertEqual(mp.cho_trong(cau, 12.0), [(0.0, 2.0), (5.0, 8.0), (9.0, 12.0)], "khoảng 3,0-3,5 ngắn hơn KHOANG_TRONG")
+
+    def _bu(self, doc: dict, mau_t: list, cau=None, tong=10.0, can_chu_han=False):
+        mau = [(t, f"m-{t}") for t in mau_t]
+        with mock.patch.object(mp, "_doc_mau", side_effect=lambda d, co_dinh=None, giua=None: doc.get(float(d.split("-")[1]), "")):
+            return mp.bu_cho_trong(cau or [], mau, tong, None, {}, can_chu_han=can_chu_han)
+
+    def test_mau_lien_nhau_cung_chu_gop_mot_cau(self):
+        bu = self._bu({2.0: "你好啊", 2.5: "你好啊！", 3.0: "你好", 3.5: "", 4.0: "再见了朋友"}, [2.0, 2.5, 3.0, 3.5, 4.0])
+        self.assertEqual([(c["tu"], c["den"], c["chu"]) for c in bu], [(1.75, 3.25, "你好啊！"), (3.75, 4.25, "再见了朋友")], "lấy lần đọc dài nhất")
+
+    def test_mau_sat_cau_da_cat_va_chu_thich_bi_bo(self):
+        cau = [{"tu": 0.0, "den": 2.0}, {"tu": 6.0, "den": 7.0}]
+        bu = self._bu({2.1: "边缘", 4.0: "*抢", 5.0: "真的话"}, [2.1, 4.0, 5.0], cau)
+        self.assertEqual([c["chu"] for c in bu], ["真的话"], "mẫu cách câu đã cắt dưới CACH_CAU bỏ; chú thích '*抢' không phải lời nói")
+
+    def test_mau_khong_lien_nhau_thi_hai_cau(self):
+        bu = self._bu({2.0: "一样的话", 3.0: "一样的话"}, [2.0, 3.0])
+        self.assertEqual(len(bu), 2, "giữa hai mẫu thiếu một mẫu (không có nét / đọc rỗng): hai câu")
+
+    def test_video_tieng_trung_bo_chu_canh_nen_khong_co_chu_han(self):
+        bu = self._bu({2.0: "EASY TO BUILD", 3.0: "00:00:19 3..2..1", 5.0: "开不了"}, [2.0, 3.0, 5.0], can_chu_han=True)
+        self.assertEqual([c["chu"] for c in bu], ["开不了"])
+
+    def test_mau_giong_het_mau_truoc_thi_dung_lai_ket_qua_doc(self):
+        """Cảnh tĩnh: video trẻ em thật có 1013 mẫu chỗ trống, đọc hết mất 112 giây."""
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as td:
+            mau = []
+            for k, t in enumerate([2.0, 2.5, 3.0, 4.0]):
+                duong = Path(td) / f"m-{t}.png"
+                Image.fromarray(anh_dai(["SAME"] if k < 3 else ["OTHER TEXT HERE"])).save(duong)
+                mau.append((t, str(duong)))
+            doc = mock.Mock(side_effect=["一样的话", "别的话呢"])
+            with mock.patch.object(mp, "_doc_mau", doc):
+                bu = mp.bu_cho_trong([], mau, 10.0, None, {})
+        self.assertEqual(doc.call_count, 2, "ba mẫu đầu giống hệt nhau: chỉ đọc một lần; mẫu 4,0 cách quá một bước nên đọc")
+        self.assertEqual([(c["tu"], c["den"], c["chu"]) for c in bu], [(1.75, 3.25, "一样的话"), (3.75, 4.25, "别的话呢")])
+
+    def test_qua_nhieu_mau_thi_gian_buoc_lay_mau_van_gop_cau(self):
+        """Chi phí có trần (video không có phụ đề, cảnh nhiều màu): 40 mẫu, trần 10 thì đọc 1/4 số mẫu, các mẫu cách 2 giây vẫn gộp thành một câu."""
+        mau = [(round(2.0 + 0.5 * k, 2), f"m-{round(2.0 + 0.5 * k, 2)}") for k in range(40)]
+        doc = mock.Mock(return_value="一样的话")
+        with mock.patch.object(mp, "MAU_TOI_THIEU", 10), mock.patch.object(mp, "MAU_MOI_GIAY", 0.0), mock.patch.object(mp, "_doc_mau", doc):
+            bu = mp.bu_cho_trong([], mau, 30.0, None, {})
+        self.assertEqual(doc.call_count, 10)
+        self.assertEqual([(c["tu"], c["den"]) for c in bu], [(1.0, 21.0)], "đọc mẫu 2,0 / 4,0 / ... / 20,0; mốc lệch tối đa nửa bước đã giãn (1 giây)")
+
+    def test_mau_khong_co_net_thi_khoi_doc(self):
+        phang = np.full((96, 640, 3), 120, np.uint8)
+        self.assertFalse(mp._co_net(phang, 0.004 * 640 * 96))
+        self.assertTrue(mp._co_net(anh_dai(["HELLO"]), 0.004 * 640 * 96))
+
+    def test_doc_mau_bo_o_chu_tren_chu_co_dinh_va_diem_thap(self):
+        anh = anh_dai(["HELLO"], logo=True)
+        co_dinh = mp.mat_na_chu(anh_dai([], chi_logo=True))
+        kq = SimpleNamespace(boxes=np.array([[[250, 55], [390, 55], [390, 85], [250, 85]], [[575, 60], [605, 60], [605, 80], [575, 80]],
+                                             [[100, 10], [200, 10], [200, 30], [100, 30]]], float),
+                             txts=("你好你好", "电视台标", "噪声噪声"), scores=(0.95, 0.95, 0.2))
+        with tempfile.TemporaryDirectory() as td:
+            from PIL import Image
+            duong = Path(td) / "m.jpg"
+            Image.fromarray(anh).save(duong)
+            with mock.patch.object(mp.chinh_gio_ocr, "_ocr", return_value=lambda arr, **kw: kq):
+                self.assertEqual(mp._doc_mau(str(duong), co_dinh), "你好你好", "ô chữ trên logo cố định và ô độ tin thấp bị bỏ")
+                self.assertEqual(mp._doc_mau(str(duong)), "你好你好电视台标")
+                self.assertEqual(mp._doc_mau(str(duong), None, (320, 80)), "你好你好", "chữ lệch xa tâm khung (biển hiệu, logo ở góc) không phải phụ đề")
+                self.assertEqual(mp._giua_dai({"x0": 0.25, "x1": 0.75}, 640), (320.0, mp.LECH_GIUA / 0.5 * 640))
 
 
 class GatherCuesMocTest(unittest.TestCase):

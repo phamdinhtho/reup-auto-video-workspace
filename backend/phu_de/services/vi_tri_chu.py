@@ -6,9 +6,14 @@ numpy (không mô hình, không mạng), đo trên video thật: đúng vị tr�
 
 Không nhận ra: chữ không có viền tối (chữ trên nền hộp, chữ màu đậm), nên khi một video có quá ít khung dò được thì người gọi phải
 quay về dải cố định do người dùng chọn (`phu_hop`). Vị trí luôn là tỉ lệ 0..1 theo chiều cao khung hình.
+
+Cặp màu học được (30/11/2026, `mau_chu`): `quet` học trước các cặp (màu chữ, màu viền) của chính video trên khung then chốt (chữ trắng viền HỒNG, chữ hồng viền
+đen...) và dò thêm theo các cặp đó, nên câu phụ đề khác màu cũng được che (trước đó video thật còn nguyên các câu chữ trắng viền hồng sau khi che).
 """
 
 import numpy as np
+
+from backend.phu_de.services import mau_chu
 
 CHIEU_RONG_DO = 480            # bề rộng khung dùng để dò (ảnh nhỏ cho nhanh, đủ rõ viền chữ)
 SANG_TOI_THIEU = 215           # điểm "sáng": cả ba kênh màu từ mức này (trắng), hoặc vàng (xem _sang)
@@ -35,8 +40,9 @@ def _gian(m: np.ndarray, r: int) -> np.ndarray:
     return out
 
 
-def do_hang(khung: np.ndarray) -> np.ndarray:
-    """Số điểm "sáng cạnh tối" ở từng hàng của khung (H, W, 3, uint8), chia cho bề rộng: 0..1, hàng có chữ viền đen thì cao."""
+def do_hang(khung: np.ndarray, cap=()) -> np.ndarray:
+    """Số điểm "sáng cạnh tối" ở từng hàng của khung (H, W, 3, uint8), chia cho bề rộng: 0..1, hàng có chữ viền đen thì cao. `cap`: các cặp (màu chữ, màu viền)
+    học được của video (`mau_chu`), điểm chữ theo các cặp đó cũng được đếm."""
     r = khung[..., 0].astype(np.int16)
     g = khung[..., 1].astype(np.int16)
     b = khung[..., 2].astype(np.int16)
@@ -44,7 +50,10 @@ def do_hang(khung: np.ndarray) -> np.ndarray:
     sang = (thap >= SANG_TOI_THIEU) | ((r >= SANG_TOI_THIEU) & (g >= 190) & (b <= 150))       # trắng hoặc vàng
     toi = cao <= TOI_TOI_DA
     ban_kinh = max(1, round(khung.shape[1] / 180))
-    return (sang & _gian(toi, ban_kinh)).sum(axis=1) / float(khung.shape[1])
+    m = sang & _gian(toi, ban_kinh)
+    if cap:
+        m |= mau_chu.mat_na_cap(mau_chu.o_mau(khung), cap, ban_kinh)
+    return m.sum(axis=1) / float(khung.shape[1])
 
 
 def _lam_min(p: np.ndarray, cua_so: int) -> np.ndarray:
@@ -74,11 +83,11 @@ def _mo_rong(p: np.ndarray, dinh: int, nguong: float, khe: int, gian: int) -> tu
     return dau, cuoi
 
 
-def phat_hien(khung: np.ndarray) -> list:
+def phat_hien(khung: np.ndarray, cap=()) -> list:
     """Các dải chữ của một khung hình: [(trên, dưới, điểm)], trên/dưới là tỉ lệ 0..1 theo chiều cao, điểm là độ dày chữ lớn nhất
     (mạnh nhất đứng đầu). Rỗng khi khung không có chữ viền tối."""
     cao = khung.shape[0]
-    p = do_hang(khung)
+    p = do_hang(khung, cap)
     mem = _lam_min(p, max(3, round(CUA_SO_LAM_MIN * cao)))
     khe, gian = max(1, round(KHE_TOI_DA * cao)), round(GIAN_TOI_DA * cao)
     che = np.zeros(cao, bool)                    # hàng đã thuộc một dải
@@ -164,7 +173,7 @@ CANH_NGAN_QUET = 720           # cạnh ngắn của khung quét (không phóng 
 LE_ANH = 0.025                 # chừa thêm quanh dải khi cắt ảnh gửi đi đọc chữ (tỉ lệ chiều cao)
 CAO_ANH_TOI_THIEU = 0.09       # ảnh cắt không thấp hơn mức này (tỉ lệ chiều cao): chừa ngữ cảnh quanh dòng chữ
 DO_PHU_TOI_THIEU = 0.05        # tỉ lệ khung dò được dải trong vùng phụ đề thấp hơn mức này thì coi là bộ dò không nhận ra kiểu chữ
-QUET_QUY_DINH = "v1"           # đổi khi thuật toán dò đổi (khoá kết quả lưu)
+QUET_QUY_DINH = "v2"           # đổi khi thuật toán dò đổi (khoá kết quả lưu; v2, 30/11/2026: thêm cặp màu học được)
 
 
 def kich_thuoc_quet(rong: int, cao: int) -> tuple:
@@ -183,17 +192,28 @@ def _doc_du(luong, n: int) -> bytes:
     return buf
 
 
-def quet(video: str, rong: int, cao: int, buoc: float, job: dict, thu_muc, tong_khung: int = 0, tien_do=None, luu_anh: bool = True) -> dict:
+def hoc_cap(video: str, rong: int, cao: int, job: dict | None = None, tong: float | None = None) -> list:
+    """Các cặp (màu chữ, màu viền) của phụ đề video này ngoài trắng/đen (`mau_chu.hoc_video`, khung then chốt). Lỗi thì rỗng: chỉ dò theo quy tắc cũ."""
+    try:
+        return mau_chu.hoc_video(video, rong, cao, tong, dung=(lambda: bool(job and job.get("cancel"))))
+    except Exception:
+        return []
+
+
+def quet(video: str, rong: int, cao: int, buoc: float, job: dict, thu_muc, tong_khung: int = 0, tien_do=None, luu_anh: bool = True, cap=None) -> dict:
     """Quét video MỘT lượt giải mã: mỗi `buoc` giây lấy một khung (cạnh ngắn CANH_NGAN_QUET), dò dải chữ (`phat_hien` trên bản thu
     nhỏ một nửa) và lưu ảnh cắt quanh từng dải (tối đa 2 dải mỗi khung) để gửi đi đọc chữ. Trả
-    {"khung": [dải của từng khung], "anh": {(khung, dải): đường dẫn JPEG}} (`luu_anh` = False thì không cắt ảnh, chỉ dò vị trí).
-    Huỷ qua job["cancel"]."""
+    {"khung": [dải của từng khung], "anh": {(khung, dải): đường dẫn JPEG}, "cap": các cặp màu đã dùng} (`luu_anh` = False thì không cắt ảnh, chỉ dò vị trí).
+    `cap` None thì tự học cặp màu của video trước (`hoc_cap`). Huỷ qua job["cancel"]."""
     import subprocess
     from PIL import Image
 
     from backend.shared.tac_vu.co_so_tac_vu import _chay_tien_trinh, _kiem_tra_huy
     from backend.shared.constants.cau_hinh import FFMPEG
 
+    if cap is None:
+        cap = hoc_cap(video, rong, cao, job, tong_khung * buoc if tong_khung else None)
+        _kiem_tra_huy(job)
     w, h = kich_thuoc_quet(rong, cao)
     cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", video, "-an",
            "-vf", f"fps=1/{buoc:g},scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
@@ -211,7 +231,7 @@ def quet(video: str, rong: int, cao: int, buoc: float, job: dict, thu_muc, tong_
             f = np.frombuffer(b, np.uint8).reshape(h, w, 3)
             g = f.reshape(h // 2, 2, w // 2, 2, 3)               # thu nhỏ một nửa bằng trung bình 4 điểm (nhanh gấp ~9 lần .mean() kiểu số thực)
             nho = ((g[:, 0, :, 0].astype(np.uint16) + g[:, 0, :, 1] + g[:, 1, :, 0] + g[:, 1, :, 1]) >> 2).astype(np.uint8)
-            dai = phat_hien(nho)
+            dai = phat_hien(nho, cap)
             i = len(khung_dai)
             khung_dai.append([[round(a, 4), round(c, 4), round(s, 4)] for a, c, s in dai])
             for k, (tren, duoi, _) in enumerate(dai if luu_anh else ()):
@@ -233,7 +253,7 @@ def quet(video: str, rong: int, cao: int, buoc: float, job: dict, thu_muc, tong_
     if not khung_dai:
         err = (thu_muc / "quet.err").read_text(encoding="utf-8", errors="replace")[-200:]
         raise RuntimeError("Không lấy được khung hình từ video: " + err)
-    return {"khung": khung_dai, "anh": anh}
+    return {"khung": khung_dai, "anh": anh, "cap": [[int(a), int(b)] for a, b in cap]}
 
 
 def do_phu(khung_dai: list, chon: list) -> float:
