@@ -3,15 +3,17 @@
 // dựng ở đây: cookie đăng nhập để TẢI video (yt-dlp), tải Bilibili qua snapwc.com, sao lưu / khôi phục cấu hình. Cuối trang là lối tắt tới các cài đặt khác.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { ArchiveRestore, Bell, Bot, Cookie, Download, ExternalLink, FileUp, HardDriveDownload, KeyRound, Languages, LogIn, Mic, PenLine, RefreshCw, Send, Settings2, Trash2, Workflow, X } from "lucide-react";
+import { ArchiveRestore, Bell, Bot, Cookie, Download, ExternalLink, FileUp, HardDriveDownload, KeyRound, Languages, LogIn, Mic, PenLine, RefreshCw, Send, Settings2, Trash2, Volume2, Workflow, X } from "lucide-react";
 import { get } from "@/lib/api";
-import { useCookie, useDangNhapCookie, useSnapwc } from "@/api/queries";
+import { useCookie, useDangNhapCookie, useGiongDoc, useNgonNguLongTieng, useSnapwc } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { CookieNenTang } from "@/api/types";
 import { useToast } from "@/components/ui/feedback";
-import { Badge, Button, Card, CardHeader, Dot, ErrorBox, LinkButton, PageHeader, SkeletonRows, Switch, Xoay } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, Dot, ErrorBox, GoiY, LinkButton, PageHeader, Seg, SkeletonRows, Switch, Xoay } from "@/components/ui/core";
 import type { Tone } from "@/components/ui/tone";
+import { docVanBanNgheThu, ghiVanBanNgheThu, nhomTheoKieu, NutNgheThu, tenGiong, useDungKhiRoi, VAN_BAN_TOI_DA, vungGiong, type GioiTinh } from "@/features/giong/NgheThu";
 import { SNAPWC } from "@/features/video/kho-luu";
+import { docLuu, ghiLuu } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 import { so, tuongDoi } from "@/lib/format";
 
@@ -40,6 +42,7 @@ export function CaiDat() {
           <TaiQuaSnapwc />
           <SaoLuuCauHinh />
         </div>
+        <NgheThuGiong />
         <LoiTat />
       </div>
     </>
@@ -350,6 +353,130 @@ function SaoLuuCauHinh() {
           }}
         />
       </div>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------- Nghe thử giọng lồng tiếng (30/11/2026)
+type LocGioi = "tat_ca" | GioiTinh;
+const KHOA_NGON_NGU = "autoreup-web-nghe-thu-ngon-ngu";
+
+/** Mọi giọng AutoReup đọc được, theo ngôn ngữ và phong cách, mỗi giọng một nút loa. Chỉ để NGHE: giọng của từng quy trình chọn ở hộp Sửa quy trình. */
+function NgheThuGiong() {
+  useDungKhiRoi();
+  const giong = useGiongDoc();
+  const nn = useNgonNguLongTieng();
+  const ngonNgu = nn.data?.languages ?? [{ code: "vi", name: "Tiếng Việt" }];
+  const [lang, datLang] = useState(() => docLuu(KHOA_NGON_NGU, "vi"));
+  const [gioi, setGioi] = useState<LocGioi>("tat_ca");
+  const [tocDo, setTocDo] = useState(0);
+  const [vanBan, datVanBan] = useState(docVanBanNgheThu);
+  const setLang = (v: string) => {
+    datLang(v);
+    ghiLuu(KHOA_NGON_NGU, v);
+  };
+  const setVanBan = (v: string) => {
+    datVanBan(v);
+    ghiVanBanNgheThu(v);
+  };
+  const tatCa = giong.data?.[lang] ?? [];
+  const ds = tatCa.filter((g) => gioi === "tat_ca" || g.gender === gioi);
+  const tenNn = ngonNgu.find((x) => x.code === lang)?.name ?? lang;
+
+  return (
+    <Card>
+      <CardHeader
+        icon={<Volume2 className="size-4" />}
+        title="Nghe thử giọng lồng tiếng"
+        sub={giong.data ? `${so(tatCa.length)} giọng ${tenNn}` : undefined}
+        goiY="Nghe mọi giọng AutoReup đọc được. Giọng dùng khi lồng tiếng chọn riêng cho từng quy trình (hộp Sửa quy trình ở Việc lịch › Xử lý video, cũng có nút loa); «Mặc định» là giọng máy chủ dùng khi quy trình không chọn riêng. Giọng VieNeu chạy trên máy, giọng Microsoft (edge-tts) cần mạng. Lần nghe đầu của giọng VieNeu có thể mất vài giây."
+      />
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+        <select className="o-nhap-nho w-52" aria-label="Ngôn ngữ" value={lang} onChange={(e) => setLang(e.target.value)}>
+          {ngonNgu.map((l) => (
+            <option key={l.code} value={l.code}>
+              {l.name}
+            </option>
+          ))}
+        </select>
+        <Seg<LocGioi>
+          value={gioi}
+          onChange={setGioi}
+          items={[
+            { value: "tat_ca", label: "Tất cả" },
+            { value: "Female", label: "Nữ" },
+            { value: "Male", label: "Nam" },
+          ]}
+        />
+        <label className="flex items-center gap-2 text-[12.5px] text-muted">
+          Tốc độ <span className="so w-10 text-fg">{tocDo > 0 ? "+" : ""}{tocDo}%</span>
+          <input type="range" min={-50} max={50} step={5} value={tocDo} onChange={(e) => setTocDo(Number(e.target.value))} className="w-36 accent-[var(--btn)]" aria-label="Tốc độ đọc" />
+        </label>
+      </div>
+      <div className="border-b border-line px-4 py-3">
+        <div className="mb-1.5 flex items-center gap-2">
+          <label htmlFor="van-ban-nghe-thu" className="text-[12.5px] font-medium text-fg">
+            Văn bản nghe thử
+          </label>
+          <GoiY>
+            Để trống thì loa đọc một câu mẫu của ngôn ngữ. Có chữ thì loa đọc chữ này, mỗi dòng đọc riêng như lúc lồng tiếng (số thứ tự và mốc thời gian .srt tự bỏ, chỉ đọc khoảng
+            1200 ký tự đầu). Dùng cho mọi nút loa, kể cả ở hộp Sửa quy trình; chỉ nhớ trên trình duyệt này.
+          </GoiY>
+          {vanBan && (
+            <Button size="xs" variant="ghost" className="ml-auto" onClick={() => setVanBan("")}>
+              Xoá chữ
+            </Button>
+          )}
+        </div>
+        <textarea
+          id="van-ban-nghe-thu"
+          className="o-nhap h-auto min-h-[64px] resize-y py-2 leading-5"
+          rows={3}
+          maxLength={VAN_BAN_TOI_DA}
+          spellCheck={false}
+          value={vanBan}
+          onChange={(e) => setVanBan(e.target.value)}
+          placeholder="Dán vài dòng lời thoại để nghe giọng đọc đúng nội dung của bạn"
+        />
+      </div>
+      {giong.isPending ? (
+        <SkeletonRows n={4} />
+      ) : giong.isError ? (
+        <ErrorBox error={giong.error} onRetry={() => giong.refetch()} className="m-4" />
+      ) : !ds.length ? (
+        <p className="px-4 py-6 text-center text-[12.5px] text-muted">Không có giọng {gioi === "Female" ? "nữ " : gioi === "Male" ? "nam " : ""}nào cho {tenNn}.</p>
+      ) : (
+        <div className="space-y-4 px-4 py-3">
+          {nhomTheoKieu(ds).map(({ nhom, ds: nhomDs }) => (
+            <section key={nhom}>
+              <h3 className="nhan-nho mb-2">
+                {nhom} · {nhomDs.length}
+              </h3>
+              <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                {nhomDs.map((g) => {
+                  const gt = g.gender === "Male" ? "Male" : "Female";
+                  return (
+                    <li key={g.name} className="flex items-center gap-2.5 rounded-lg border border-line bg-surface-2 px-2.5 py-2">
+                      <NutNgheThu khoa={`cd:${lang}:${g.name}`} mau={{ lang, voice: g.name, gender: gt, rate: tocDo }} nhan={tenGiong(g)} />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className="truncate text-[13px] font-medium" title={g.name}>
+                            {tenGiong(g)}
+                          </span>
+                          {g.default && <Badge tone="accent">Mặc định</Badge>}
+                        </span>
+                        <span className="block truncate text-[12px] text-muted">
+                          {gt === "Male" ? "Nam" : "Nữ"} · {vungGiong(g)}
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
     </Card>
   );
 }

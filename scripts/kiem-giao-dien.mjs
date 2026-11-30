@@ -187,6 +187,9 @@ async function cacHopThoai() {
   // danh sách quy trình nằm ở tab Xử lý video của Việc lịch (29/11/2026); cột Lịch tự chạy mở hộp tạo / sửa việc lịch của quy trình
   if (qt) {
     ds.push({ ma: "quy-trinh-sua", ten: "Quy trình: sửa", duong: `/lich?tang=xu_ly&sua=${encodeURIComponent(qt.id)}`, goc: "dialog[open]" });
+    // mục "Âm thanh và dịch" của hộp sửa (ô chọn giọng + nút nghe thử, 30/11/2026): bấm chỉ MỞ mục, không đổi tuỳ chọn nào
+    ds.push({ ma: "quy-trinh-giong", ten: "Quy trình: giọng đọc", duong: `/lich?tang=xu_ly&sua=${encodeURIComponent(qt.id)}`, goc: "dialog[open]",
+      js: `(() => { const b = [...document.querySelectorAll("dialog[open] section > button")].find((x) => x.textContent.trim().startsWith("Âm thanh và dịch")); b && b.click(); return !!b; })()` });
     ds.push({ ma: "quy-trinh-lich", ten: "Quy trình: lịch tự chạy", duong: "/lich?tang=xu_ly", goc: "dialog[open]",
       js: `(() => { const b = document.querySelector("main button[title^='Sửa việc lịch'], main button[title^='Đặt lịch tự chạy']"); b && b.click(); return !!b; })()` });
   }

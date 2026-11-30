@@ -26,7 +26,8 @@ src/
 │                            #   KhungDemo (vẽ vùng che / khung cắt của quy trình), AnhNoiDang (ảnh đại diện nơi đăng),
 │                            #   video/ (kho-luu.ts: lưu link vào Kho + theo dõi, tìm link đã có; LuoiVideo: lưới video + khung chi tiết; NhapDouyin: dấu trang Douyin),
 │                            #   kho/ (ChiTietKho: hộp xem từng video; HopDangKho: đăng từng nơi; AnhBiaViet; ChonQuyTrinh; ThemLink; kho-lib.ts: quy tắc của Kho),
-│                            #   chinh-sua/ (Timeline, PhuDeChinhSua, theo-doi.ts: vùng che theo thời gian / theo vật thể), phu-de/ (cong-cu.ts, DuyetPhuDe)
+│                            #   chinh-sua/ (Timeline, PhuDeChinhSua, theo-doi.ts: vùng che theo thời gian / theo vật thể), phu-de/ (cong-cu.ts, DuyetPhuDe),
+│                            #   giong/ (NgheThu: nút loa nghe thử giọng lồng tiếng, bộ phát dùng chung cho Cài đặt và form tuỳ chọn quy trình)
 └── pages/                   # mỗi route một file; trang lớn là thư mục: noi-dung/ (chung, BaiViet, CauHinh, NoiDung), quy-trinh/ (kieu, QuyTrinh: DanhSachQuyTrinh nhúng ở tab Xử lý video của ViecLich, SuaQuyTrinh + FormTuyChon dùng chung),
                              #   kho/ (DanhSachPhat, LinkDaLuu, DonDep), chay-thu-cong/ (TuyChonRieng, GhepTieng)
 ```

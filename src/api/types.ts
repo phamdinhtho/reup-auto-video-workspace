@@ -771,3 +771,21 @@ export interface KetQuaKhoiPhuc {
   skipped: Record<string, number>;
   notes: string[];
 }
+
+/** Một giọng đọc của `/api/dub/voices` (gom theo mã ngôn ngữ). VieNeu (`vieneu:<tên>`) chạy trên máy, có `label`, `region`, `style`; edge-tts cần mạng. */
+export interface GiongDoc {
+  name: string;
+  label?: string;
+  locale: string;
+  gender: "Female" | "Male" | string;
+  /** miền (Bắc / Nam...) của giọng VieNeu */
+  region?: string;
+  /** phong cách: Kể chuyện, Đọc truyện, Tự nhiên, Tin tức */
+  style?: string;
+  /** giọng máy chủ dùng khi không chọn riêng (một giọng mỗi giới tính) */
+  default?: boolean;
+}
+export interface NgonNguLongTieng {
+  code: string;
+  name: string;
+}

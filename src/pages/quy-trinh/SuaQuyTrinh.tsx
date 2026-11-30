@@ -9,6 +9,8 @@ import { Badge, Button, Field, Seg, Switch } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/feedback";
 import { KhungDemo } from "@/features/KhungDemo";
+import { giongMacDinh, NutNgheThu, nhomTheoKieu, tenGiong, useDungKhiRoi, vungGiong, type GioiTinh } from "@/features/giong/NgheThu";
+import { useGiongDoc, useNgonNguLongTieng } from "@/api/queries";
 import { AUTO_EDIT_MAC_DINH, SUB_STYLE_MAC_DINH, binhLuanBat, type Options, type QuyTrinh, type Vi } from "./kieu";
 
 const FONT = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];
@@ -186,8 +188,11 @@ export function FormTuyChon({
     setJson(JSON.stringify(o, null, 2));
   }, [o]);
 
-  const dub = useQuery({ queryKey: ["dub-status"], queryFn: ({ signal }) => get<{ languages: { code: string; name: string }[] }>("/api/dub/status", signal), staleTime: 300_000 });
-  const giong = useQuery({ queryKey: ["dub-voices"], queryFn: ({ signal }) => get<Record<string, { name: string; label?: string; gender: string; default?: boolean }[]>>("/api/dub/voices", signal), staleTime: 300_000 });
+  const dub = useNgonNguLongTieng();
+  const giong = useGiongDoc();
+  useDungKhiRoi();
+  // giọng máy chủ sẽ đọc cho một giới tính (cùng luật với quy_trinh._build_request): trùng giới tính đã chọn mà không có voices_by thì `voices`, không thì voices_by
+  const giongCho = (gioi: GioiTinh, l: string) => (gioi === o.gender && !o.voices_by ? o.voices?.[l] : o.voices_by?.[gioi]?.[l]) || "";
   const theLoai = useQuery({ queryKey: ["dich-trang-thai"], queryFn: ({ signal }) => get<{ genres: { code: string; label: string }[] }>("/api/translate/status", signal), staleTime: 60_000 });
   const logos = useQuery({ queryKey: ["logo-lib"], queryFn: ({ signal }) => get<{ logos: { id: string; ten: string }[] }>("/api/edit/logos", signal), staleTime: 60_000 });
   const ngonNgu = dub.data?.languages ?? [{ code: "vi", name: "Tiếng Việt" }];
@@ -249,20 +254,52 @@ export function FormTuyChon({
               </Field>
             )}
             {!o.auto_gender &&
-              o.langs.map((l) => (
-                <Field key={l} label={`Giọng ${ngonNgu.find((x) => x.code === l)?.name ?? l}`}>
-                  <select className="o-nhap" value={o.voices?.[l] ?? ""} onChange={(e) => set("voices", { ...(o.voices ?? {}), [l]: e.target.value } as Record<string, string>)}>
-                    <option value="">Mặc định của máy chủ</option>
-                    {(giong.data?.[l] ?? [])
-                      .filter((g) => g.gender === o.gender)
-                      .map((g) => (
-                        <option key={g.name} value={g.name}>
-                          {g.label ?? g.name}
-                        </option>
-                      ))}
-                  </select>
-                </Field>
-              ))}
+              o.langs.map((l) => {
+                const tenNn = ngonNgu.find((x) => x.code === l)?.name ?? l;
+                const ds = (giong.data?.[l] ?? []).filter((g) => g.gender === o.gender);
+                const md = giongMacDinh(giong.data?.[l], o.gender);
+                const chon = o.voices?.[l] ?? "";
+                return (
+                  <Field key={l} label={`Giọng ${tenNn}`}>
+                    <div className="flex gap-1.5">
+                      <select className="o-nhap min-w-0 flex-1" value={chon} onChange={(e) => set("voices", { ...(o.voices ?? {}), [l]: e.target.value } as Record<string, string>)}>
+                        <option value="">{md ? `Mặc định · ${tenGiong(md)}` : "Mặc định của máy chủ"}</option>
+                        {nhomTheoKieu(ds).map(({ nhom, ds: nhomDs }) => (
+                          <optgroup key={nhom} label={`${nhom} (${nhomDs.length})`}>
+                            {nhomDs.map((g) => (
+                              <option key={g.name} value={g.name}>
+                                {tenGiong(g)} · {vungGiong(g)}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                      <NutNgheThu khoa={`qt:${l}:${o.gender}`} mau={{ lang: l, voice: chon, gender: o.gender, rate: o.rate }} nhan={`giọng ${o.gender === "Male" ? "nam" : "nữ"} ${tenNn}`} />
+                    </div>
+                  </Field>
+                );
+              })}
+            {o.auto_gender &&
+              o.langs.map((l) => {
+                const tenNn = ngonNgu.find((x) => x.code === l)?.name ?? l;
+                return (
+                  <Field key={l} label={`Giọng ${tenNn} (theo người nói)`}>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {(["Female", "Male"] as const).map((gioi) => {
+                        const ten = giongCho(gioi, l);
+                        const g = (giong.data?.[l] ?? []).find((x) => x.name === ten) ?? (ten ? null : giongMacDinh(giong.data?.[l], gioi));
+                        return (
+                          <span key={gioi} className="inline-flex min-w-0 items-center gap-1.5 text-[12.5px]">
+                            <NutNgheThu size="sm" khoa={`qt:${l}:${gioi}`} mau={{ lang: l, voice: ten, gender: gioi, rate: o.rate }} nhan={`giọng ${gioi === "Male" ? "nam" : "nữ"} ${tenNn}`} />
+                            <span className="text-muted">{gioi === "Male" ? "Nam" : "Nữ"}:</span>
+                            <span className="truncate">{g ? tenGiong(g) : ten || "mặc định"}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </Field>
+                );
+              })}
             <Field label={`Tốc độ đọc (${o.rate > 0 ? "+" : ""}${o.rate}%)`}>
               <input type="range" min={-50} max={50} step={5} value={o.rate} onChange={(e) => set("rate", Number(e.target.value))} className="w-full accent-[var(--btn)]" />
             </Field>

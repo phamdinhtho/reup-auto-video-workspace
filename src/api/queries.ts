@@ -3,7 +3,7 @@
 // và ô người dùng đang gõ (state cục bộ) không bị mất như kiểu "xoá rồi dựng lại cả khung" của giao diện cũ.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { enc, get } from "@/lib/api";
-import type { BanTin, BinhLuanFb, ChuYPhanHoi, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, HangChoDang, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiSnapwc, TrinhDuyet } from "./types";
+import type { BanTin, BinhLuanFb, ChuYPhanHoi, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, GiongDoc, HangChoDang, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, NgonNguLongTieng, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiSnapwc, TrinhDuyet } from "./types";
 
 export const khoa = {
   quanTri: (n: number) => ["quan-tri", n] as const,
@@ -45,6 +45,14 @@ export const useDangNhapCookie = () =>
     queryFn: ({ signal }) => get<DangNhapCookie>("/api/cookies/login", signal),
     refetchInterval: (q) => (q.state.data?.state === "waiting" ? 2_000 : 30_000),
   });
+
+/** Danh sách giọng đọc theo mã ngôn ngữ (edge-tts cần mạng nên ít đổi: giữ 5 phút). Dùng ở Cài đặt và form tuỳ chọn quy trình. */
+export const useGiongDoc = () =>
+  useQuery({ queryKey: ["dub-voices"], queryFn: ({ signal }) => get<Record<string, GiongDoc[]>>("/api/dub/voices", signal), staleTime: 300_000 });
+
+/** Ngôn ngữ lồng tiếng máy chủ hỗ trợ (`/api/dub/status`). */
+export const useNgonNguLongTieng = () =>
+  useQuery({ queryKey: ["dub-status"], queryFn: ({ signal }) => get<{ languages: NgonNguLongTieng[] }>("/api/dub/status", signal), staleTime: 300_000 });
 
 export const useSnapwc = () =>
   useQuery({ queryKey: khoa.snapwc, queryFn: ({ signal }) => get<TrangThaiSnapwc>("/api/snapwc", signal), refetchInterval: 60_000 });
