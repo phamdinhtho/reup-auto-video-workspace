@@ -14,7 +14,7 @@ class CoverSubs(BaseModel):
     height: float = Field(0.16, ge=0.05, le=0.5)        # chiều cao dải che, tỉ lệ chiều cao khung hình
     top: float | None = Field(None, ge=0.0, le=0.95)    # mép trên của dải che (tỉ lệ chiều cao khung hình); có giá trị thì thay cho `position`
     auto: bool = True                                   # tự dò vị trí phụ đề từng lúc rồi che đúng chỗ (phu_de/vi_tri_chu); không dò được thì dùng dải cố định ở trên
-    windows: list[list[float]] | None = Field(None, max_length=20000)   # máy chủ điền khi `auto`: các đoạn che [bắt đầu, kết thúc, trên, dưới] (giây, tỉ lệ chiều cao)
+    windows: list[list[float]] | None = Field(None, max_length=20000)   # máy chủ điền khi `auto`: các đoạn che [bắt đầu, kết thúc, trên, dưới, trái, phải] (giây, tỉ lệ chiều cao / bề rộng; đoạn 4 số cũ = cả bề rộng)
 
 
 class AutoEditLogo(BaseModel):

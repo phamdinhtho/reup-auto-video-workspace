@@ -8,6 +8,11 @@ hình. Cách này không bị giới hạn số đoạn (biểu thức `enable=b
 Chế độ `blur` (giao diện ghi "Xoá"): từ 20/11/2026 xoá bằng delogo thay cho làm mờ (người dùng: làm mờ "vẫn còn chữ mờ mờ"), xem `xoa_delogo`. delogo lấp vùng
 bằng điểm ảnh ngay ngoài vùng nên mỗi DẢI CON mà phụ đề từng chiếm được xoá riêng (`cac_dai_con`), không xoá cả vùng bao của mọi đoạn (phụ đề có lúc nhảy
 lên cao thì vùng bao cao gần nửa khung, phần lấp sẽ lấy từ những hàng rất xa).
+
+Chỉ che ĐÚNG đoạn có chữ (30/11/2026, người dùng: "che phụ đề gốc hiện tại đang che hết ngang của khung hình luôn làm mất thẩm mỹ, tôi chỉ muốn che đoạn
+phụ đề gốc thôi"): bộ dò đo thêm bề ngang dòng chữ (`vi_tri_chu.be_ngang`), mỗi đoạn che thành [bắt đầu, kết thúc, trên, dưới, trái, phải] và câu dài / ngắn
+khác nhau được tách thành đoạn riêng, nên mặt nạ là hộp vừa câu đang hiện, hai mép trái / phải mờ dần (`DOC_MEP`) cho khỏi thành vệt cắt cứng. Đoạn che cũ chỉ
+có 4 số (kết quả dò trước bản v3) thì vẫn là cả bề ngang.
 """
 
 import math
@@ -27,33 +32,55 @@ LE_DAI = 0.004                 # che rộng thêm quanh dải dò được (tỉ
 CAO_TOI_THIEU = 0.03           # dải che không thấp hơn mức này (tỉ lệ chiều cao)
 DAI_CON_TOI_DA = 6             # số dải con xoá riêng tối đa (mỗi dải thêm một nhánh lọc); nhiều hơn thì gộp hai dải gần nhau nhất
 KHE_GOP_DAI = 6                # hai dải con cách nhau không quá chừng này điểm ảnh thì gộp làm một
+CUNG_NGANG = 0.06              # hai khung là cùng một câu khi mép trái và mép phải dòng chữ lệch không quá tỉ lệ này của bề rộng; lệch hơn (câu
+                               # dài / ngắn khác) thì tách đoạn che để hộp vừa từng câu
+LE_NGANG = 0.025               # che rộng thêm mỗi bên dòng chữ (tỉ lệ bề rộng): nét mảnh ở hai đầu câu, viền chữ
+RONG_TOI_THIEU = 0.06          # hộp che không hẹp hơn mức này (tỉ lệ bề rộng)
+DOC_MEP = 0.02                 # mép trái / phải của hộp che mờ dần trong bề rộng này (tỉ lệ bề rộng), nằm NGOÀI hộp nên chữ vẫn bị che kín
 
 
 def _gan(a, b) -> bool:
     return abs(vi_tri_chu.tam(a) - vi_tri_chu.tam(b)) <= CUNG_VI_TRI and abs((a[1] - a[0]) - (b[1] - b[0])) <= CUNG_CAO
 
 
+def _ngang(d) -> tuple:
+    """(trái, phải) của một dải đã dò; kết quả dò cũ (trước v3, chỉ [trên, dưới, điểm]) thì cả bề rộng."""
+    return (float(d[3]), float(d[4])) if len(d) >= 5 else (0.0, 1.0)
+
+
+def _cung_cau(a: tuple, b: tuple) -> bool:
+    return abs(a[0] - b[0]) <= CUNG_NGANG and abs(a[1] - b[1]) <= CUNG_NGANG
+
+
 def ke_hoach(khung_dai: list, buoc: float, thoi_luong: float | None = None) -> list:
-    """Các đoạn che [bắt đầu, kết thúc, trên, dưới] từ kết quả dò từng khung (khung i ứng với giây i*buoc). Chỉ tính dải nằm trong
-    vùng phụ đề (loại đồng hồ, tiêu đề đoạn...). Rỗng khi bộ dò gần như không thấy chữ (người gọi dùng dải cố định)."""
+    """Các đoạn che [bắt đầu, kết thúc, trên, dưới, trái, phải] từ kết quả dò từng khung (khung i ứng với giây i*buoc; trên/dưới theo tỉ lệ
+    chiều cao, trái/phải theo tỉ lệ bề rộng). Chỉ tính dải nằm trong vùng phụ đề (loại đồng hồ, tiêu đề đoạn...). Các khung liền nhau cùng vị
+    trí và cùng bề ngang (cùng một câu) gộp làm một đoạn; bề ngang của đoạn gồm cả khung liền trước / sau cùng chỗ, để lúc chuyển câu (giữa hai
+    lần lấy mẫu) hộp che phủ cả câu cũ lẫn câu mới. Rỗng khi bộ dò gần như không thấy chữ (người gọi dùng dải cố định)."""
     vung = vi_tri_chu.vung_phu_de(khung_dai)
     chon = vi_tri_chu.chon_dai(khung_dai, vung)
     if vi_tri_chu.do_phu(khung_dai, chon) < vi_tri_chu.DO_PHU_TOI_THIEU:
         return []
     n = len(khung_dai)
     dai = [tuple(khung_dai[i][chon[i]][:2]) if chon[i] is not None else None for i in range(n)]
+    ngang = [_ngang(khung_dai[i][chon[i]]) if chon[i] is not None else None for i in range(n)]
     for i in range(1, n - 1):                  # một khung trống nằm giữa hai khung cùng vị trí: dò sót, nối liền
         if dai[i] is None and dai[i - 1] and dai[i + 1] and _gan(dai[i - 1], dai[i + 1]):
             dai[i] = (min(dai[i - 1][0], dai[i + 1][0]), max(dai[i - 1][1], dai[i + 1][1]))
+            ngang[i] = (min(ngang[i - 1][0], ngang[i + 1][0]), max(ngang[i - 1][1], ngang[i + 1][1]))
     ket_qua, i = [], 0
     while i < n:
         if dai[i] is None:
             i += 1
             continue
         j, tren, duoi = i, dai[i][0], dai[i][1]
-        while j + 1 < n and dai[j + 1] is not None and _gan((tren, duoi), dai[j + 1]):
+        while j + 1 < n and dai[j + 1] is not None and _gan((tren, duoi), dai[j + 1]) and _cung_cau(ngang[i], ngang[j + 1]):
             j += 1
             tren, duoi = min(tren, dai[j][0]), max(duoi, dai[j][1])
+        trai, phai = min(ngang[k][0] for k in range(i, j + 1)), max(ngang[k][1] for k in range(i, j + 1))
+        for k in (i - 1, j + 1):
+            if 0 <= k < n and dai[k] is not None and _gan((tren, duoi), dai[k]):
+                trai, phai = min(trai, ngang[k][0]), max(phai, ngang[k][1])
         bat_dau = max(0.0, i * buoc - LE_DAU)
         ket_thuc = (j + 1) * buoc + LE_CUOI
         if thoi_luong:
@@ -62,15 +89,31 @@ def ke_hoach(khung_dai: list, buoc: float, thoi_luong: float | None = None) -> l
         if duoi - tren < CAO_TOI_THIEU:
             tam = (tren + duoi) / 2
             tren, duoi = max(0.0, tam - CAO_TOI_THIEU / 2), min(1.0, tam + CAO_TOI_THIEU / 2)
-        ket_qua.append([round(bat_dau, 2), round(ket_thuc, 2), round(tren, 4), round(duoi, 4)])
+        trai, phai = max(0.0, trai - LE_NGANG), min(1.0, phai + LE_NGANG)
+        if phai - trai < RONG_TOI_THIEU:
+            tam = (trai + phai) / 2
+            trai, phai = max(0.0, tam - RONG_TOI_THIEU / 2), min(1.0, tam + RONG_TOI_THIEU / 2)
+        ket_qua.append([round(bat_dau, 2), round(ket_thuc, 2), round(tren, 4), round(duoi, 4), round(trai, 4), round(phai, 4)])
         i = j + 1
     return ket_qua
 
 
+def _mep_px(rong: int) -> int:
+    return max(1, round(DOC_MEP * rong))
+
+
+def _hop_px(d: tuple, rong: int, cao: int, y0: int, hh: int) -> tuple:
+    """Hộp che của một đoạn theo điểm ảnh của ảnh mặt nạ (rong x hh, hàng tính từ y0): (trái, phải, trên, dưới), phải/dưới không tính."""
+    return (max(0, math.floor(d[4] * rong)), min(rong, math.ceil(d[5] * rong)),
+            max(0, math.floor(d[2] * cao) - y0), min(hh, math.ceil(d[3] * cao) - y0))
+
+
 def dung_mat_na(cua_so: list, rong: int, cao: int, thu_muc: Path):
     """Ảnh mặt nạ cho ffmpeg. Trả (đường dẫn danh sách concat, y0, cao_vung): vùng hình cần xử lý là các hàng [y0, y0+cao_vung) toàn
-    chiều rộng (bao mọi đoạn), mặt nạ trắng ở chỗ cần che. None nếu không có đoạn nào hợp lệ."""
-    from PIL import Image, ImageDraw
+    chiều rộng (bao mọi đoạn), mặt nạ trắng ở hộp cần che (chỉ đoạn có chữ, hai mép trái / phải mờ dần ra ngoài trong `DOC_MEP`). None nếu không
+    có đoạn nào hợp lệ."""
+    import numpy as np
+    from PIL import Image
 
     doan = _doan_hop_le(cua_so)
     if not doan:
@@ -79,19 +122,21 @@ def dung_mat_na(cua_so: list, rong: int, cao: int, thu_muc: Path):
     if hh < 16:
         return None
     thu_muc.mkdir(parents=True, exist_ok=True)
+    mep = _mep_px(rong)
+    cot = np.arange(rong, dtype=np.float32)
     moc = sorted({0.0, *(d[0] for d in doan), *(d[1] for d in doan)})
     anh, dong = {}, ["ffconcat version 1.0"]
     cuoi = None
     for a, b in zip(moc, moc[1:]):
         if b - a < 0.001:
             continue
-        hop = tuple(sorted({(max(0, math.floor(d[2] * cao) - y0), min(hh, math.ceil(d[3] * cao) - y0))
-                            for d in doan if d[0] <= a + 1e-6 and d[1] >= b - 1e-6}))
+        hop = tuple(sorted({_hop_px(d, rong, cao, y0, hh) for d in doan if d[0] <= a + 1e-6 and d[1] >= b - 1e-6}))
         if hop not in anh:
-            im = Image.new("L", (rong, hh), 0)
-            dr = ImageDraw.Draw(im)
-            for t, d in hop:
-                dr.rectangle([0, t, rong - 1, max(t, d - 1)], fill=255)
+            m = np.zeros((hh, rong), np.float32)
+            for x0, x1, t, d in hop:
+                doc = np.clip(np.minimum(cot - x0, x1 - 1 - cot) / mep + 1.0, 0.0, 1.0)    # 1 trong hộp, giảm dần về 0 trong `mep` điểm ngoài hộp
+                m[t:max(t + 1, d)] = np.maximum(m[t:max(t + 1, d)], doc)
+            im = Image.fromarray(np.round(m * 255).astype(np.uint8), "L")
             ten = f"m{len(anh):04d}.png"
             im.save(thu_muc / ten, compress_level=1)
             anh[hop] = ten
@@ -106,15 +151,21 @@ def dung_mat_na(cua_so: list, rong: int, cao: int, thu_muc: Path):
 
 
 def _doan_hop_le(cua_so: list | None) -> list:
-    """Các đoạn che hợp lệ [(bắt đầu, kết thúc, trên, dưới)] (bỏ dòng hỏng, đoạn ngược, dải ra ngoài khung)."""
+    """Các đoạn che hợp lệ [(bắt đầu, kết thúc, trên, dưới, trái, phải)] (bỏ dòng hỏng, đoạn ngược, dải ra ngoài khung). Đoạn 4 số (trước khi
+    có bề ngang) là cả bề rộng."""
     doan = []
     for c in cua_so or []:
         try:
-            a, b, tren, duoi = (float(x) for x in c)
+            so = [float(x) for x in c]
         except (TypeError, ValueError):
             continue
-        if b > a and 0.0 <= tren < duoi <= 1.0:
-            doan.append((a, b, tren, duoi))
+        if len(so) == 4:
+            so += [0.0, 1.0]
+        if len(so) != 6:
+            continue
+        a, b, tren, duoi, trai, phai = so
+        if b > a and 0.0 <= tren < duoi <= 1.0 and 0.0 <= trai < phai <= 1.0:
+            doan.append((a, b, tren, duoi, trai, phai))
     return doan
 
 
@@ -164,8 +215,8 @@ def bo_loc(che_do: str, y0: int, hh: int, chi_so_mat_na: int, nguon: str = "[0:v
            cao: int | None = None, cua_so: list | None = None) -> list:
     """Các bước lọc ffmpeg che theo mặt nạ (đầu vào số `chi_so_mat_na`, cỡ rong x hh; vùng xử lý là các hàng [y0, y0+hh)); kết quả mang nhãn `ra`.
     `box`: phủ đen cả vùng xử lý, chỉ phần trắng của mặt nạ được chồng lên. Chế độ khác (`blur`, giao diện "Xoá"): mỗi dải con của `cua_so`
-    (`cac_dai_con`) xoá bằng delogo trên hình đầy đủ rồi cắt ra, ghép với đúng các hàng tương ứng của mặt nạ, chồng lần lượt lên hình;
-    cần `rong`, `cao` (cỡ hình) để đặt delogo."""
+    (`cac_dai_con`) xoá bằng delogo trên hình đầy đủ, chỉ trong bề ngang bao các hộp che của dải đó (`_ngang_dai_con`), rồi cắt ra, ghép với đúng
+    phần tương ứng của mặt nạ, chồng lần lượt lên hình; cần `rong`, `cao` (cỡ hình) để đặt delogo."""
     if che_do == "box":
         return [f"{nguon}split[cpa][cpb]",
                 f"[cpb]crop=iw:{hh}:0:{y0},drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[cpc]",
@@ -181,13 +232,32 @@ def bo_loc(che_do: str, y0: int, hh: int, chi_so_mat_na: int, nguon: str = "[0:v
     hien = "[cpa]"
     for k, (t, d) in enumerate(dai):
         y, h = y0 + t, d - t
+        x, w = _ngang_dai_con(cua_so, t, d, rong, cao)
         nhan_ra = ra if k == n - 1 else f"[cpo{k}]"
-        buoc += [xoa_delogo.bo_loc_vung(f"[cpx{k}]", f"[cpc{k}]", 0, y, rong, h, rong, cao),
-                 f"[cpm{k}]crop={rong}:{h}:0:{t}[cpn{k}]",
+        buoc += [xoa_delogo.bo_loc_vung(f"[cpx{k}]", f"[cpc{k}]", x, y, w, h, rong, cao, min_ngang=True),
+                 f"[cpm{k}]crop={w}:{h}:{x}:{t}[cpn{k}]",
                  f"[cpc{k}][cpn{k}]alphamerge[cpd{k}]",
-                 f"{hien}[cpd{k}]overlay=0:{y}:eof_action=pass{nhan_ra}"]
+                 f"{hien}[cpd{k}]overlay={x}:{y}:eof_action=pass{nhan_ra}"]
         hien = nhan_ra
     return buoc
+
+
+def _ngang_dai_con(cua_so: list | None, t: int, d: int, rong: int, cao: int) -> tuple:
+    """(x, rộng) điểm ảnh chẵn: bề ngang bao mọi hộp che (cả phần mép mờ) của các đoạn nằm trong dải con [t, d) (`cac_dai_con`, tính từ y0 của
+    vùng xử lý). Chỉ xoá trong bề ngang này: phần lấp của delogo lấy cả điểm ảnh hai bên câu, không kéo vệt ra cả chiều ngang khung. Không có
+    đoạn nào thì cả bề rộng."""
+    doan = _doan_hop_le(cua_so)
+    if not doan:
+        return 0, rong
+    y0, _ = _vung_xu_ly(doan, cao)
+    mep = _mep_px(rong)
+    xs = [(math.floor(c[4] * rong) - mep, math.ceil(c[5] * rong) + mep) for c in doan
+          if math.floor(c[2] * cao) - y0 < d and math.ceil(c[3] * cao) - y0 > t]
+    if not xs:
+        return 0, rong
+    x0 = max(0, min(a for a, _ in xs)) // 2 * 2
+    x1 = min(rong, (max(b for _, b in xs) + 1) // 2 * 2)
+    return x0, x1 - x0
 
 
 def cua_so_cho_muc(item: dict, job: dict | None = None, tien_do=None) -> list | None:

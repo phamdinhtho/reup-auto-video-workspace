@@ -27,6 +27,9 @@ LE_DAI = 0.006                 # chừa thêm quanh dải (tỉ lệ chiều cao
 TACH_DAI = 0.03                # hai dải gần nhau dưới mức này (tỉ lệ chiều cao) thì gộp thành một (phụ đề nhiều dòng)
 DAI_PHU_TOI_DA = 1             # ngoài dải mạnh nhất, thêm tối đa bấy nhiêu dải phụ (ví dụ chú thích ở trên cùng)
 DAI_PHU_TY_LE = 0.5            # dải phụ phải dày ít nhất tỉ lệ này của dải mạnh nhất
+NGANG_LAM_MIN = 0.5            # bề ngang dòng chữ: cửa sổ làm mượt theo cột (lần chiều cao dải)...
+NGANG_NGUONG = 0.15            # ...cột thuộc chữ khi độ dày đã làm mượt >= tỉ lệ này của cột dày nhất...
+NGANG_KHE = 1.5                # ...hai cụm chữ cách nhau tới mức này (lần chiều cao dải) vẫn là một dòng
 
 
 def _gian(m: np.ndarray, r: int) -> np.ndarray:
@@ -40,9 +43,9 @@ def _gian(m: np.ndarray, r: int) -> np.ndarray:
     return out
 
 
-def do_hang(khung: np.ndarray, cap=()) -> np.ndarray:
-    """Số điểm "sáng cạnh tối" ở từng hàng của khung (H, W, 3, uint8), chia cho bề rộng: 0..1, hàng có chữ viền đen thì cao. `cap`: các cặp (màu chữ, màu viền)
-    học được của video (`mau_chu`), điểm chữ theo các cặp đó cũng được đếm."""
+def mat_na_chu(khung: np.ndarray, cap=()) -> np.ndarray:
+    """Mặt nạ (H, W) các điểm "sáng cạnh tối" của khung (H, W, 3, uint8): nét chữ có viền đen. `cap`: các cặp (màu chữ, màu viền) học được của video
+    (`mau_chu`), điểm chữ theo các cặp đó cũng được tính."""
     r = khung[..., 0].astype(np.int16)
     g = khung[..., 1].astype(np.int16)
     b = khung[..., 2].astype(np.int16)
@@ -53,7 +56,34 @@ def do_hang(khung: np.ndarray, cap=()) -> np.ndarray:
     m = sang & _gian(toi, ban_kinh)
     if cap:
         m |= mau_chu.mat_na_cap(mau_chu.o_mau(khung), cap, ban_kinh)
-    return m.sum(axis=1) / float(khung.shape[1])
+    return m
+
+
+def do_hang(khung: np.ndarray, cap=()) -> np.ndarray:
+    """Số điểm "sáng cạnh tối" ở từng hàng của khung, chia cho bề rộng: 0..1, hàng có chữ viền đen thì cao (`mat_na_chu`)."""
+    return mat_na_chu(khung, cap).sum(axis=1) / float(khung.shape[1])
+
+
+def be_ngang(m_dai: np.ndarray) -> tuple:
+    """(trái, phải) theo tỉ lệ bề rộng của dòng chữ trong một dải: `m_dai` là mặt nạ chữ (`mat_na_chu`) của các hàng thuộc dải. Lấy cụm cột có chữ nặng
+    nhất, các cụm cách nhau không quá NGANG_KHE lần chiều cao dải (khoảng trắng giữa các từ) là cùng một dòng; điểm lẻ của cảnh nền ở xa không kéo
+    rộng dải. Không có điểm chữ nào thì trả cả bề rộng (0, 1)."""
+    cao_dai, rong = m_dai.shape
+    cot = m_dai.sum(axis=0).astype(np.float64)
+    if rong == 0 or cot.max() <= 0:
+        return 0.0, 1.0
+    k = max(3, round(NGANG_LAM_MIN * cao_dai))
+    mem = np.convolve(cot, np.ones(k) / k, mode="same")
+    co = np.flatnonzero(mem >= NGANG_NGUONG * mem.max())
+    khe = max(2, round(NGANG_KHE * cao_dai))
+    cum: list = []
+    for x in co:
+        if cum and x - cum[-1][1] <= khe:
+            cum[-1][1] = x
+        else:
+            cum.append([x, x])
+    trai, phai = max(cum, key=lambda c: cot[c[0]:c[1] + 1].sum())
+    return trai / rong, (phai + 1) / rong
 
 
 def _lam_min(p: np.ndarray, cua_so: int) -> np.ndarray:
@@ -84,10 +114,12 @@ def _mo_rong(p: np.ndarray, dinh: int, nguong: float, khe: int, gian: int) -> tu
 
 
 def phat_hien(khung: np.ndarray, cap=()) -> list:
-    """Các dải chữ của một khung hình: [(trên, dưới, điểm)], trên/dưới là tỉ lệ 0..1 theo chiều cao, điểm là độ dày chữ lớn nhất
-    (mạnh nhất đứng đầu). Rỗng khi khung không có chữ viền tối."""
+    """Các dải chữ của một khung hình: [(trên, dưới, điểm, trái, phải)], trên/dưới là tỉ lệ 0..1 theo chiều cao, điểm là độ dày chữ lớn nhất
+    (mạnh nhất đứng đầu), trái/phải là bề ngang dòng chữ theo tỉ lệ bề rộng (`be_ngang`, để chỉ che đúng đoạn có chữ). Rỗng khi khung không có
+    chữ viền tối."""
     cao = khung.shape[0]
-    p = do_hang(khung, cap)
+    mat_na = mat_na_chu(khung, cap)
+    p = mat_na.sum(axis=1) / float(khung.shape[1])
     mem = _lam_min(p, max(3, round(CUA_SO_LAM_MIN * cao)))
     khe, gian = max(1, round(KHE_TOI_DA * cao)), round(GIAN_TOI_DA * cao)
     che = np.zeros(cao, bool)                    # hàng đã thuộc một dải
@@ -100,9 +132,10 @@ def phat_hien(khung: np.ndarray, cap=()) -> list:
             break
         # độ dày của hàng quanh đỉnh: lấy theo hàng gốc (không làm mượt) để biên dải sát chữ
         dau, cuoi = _mo_rong(p, dinh, max(NGUONG_DAI * float(p[max(0, dinh - gian):dinh + gian + 1].max()), 0.004), khe, gian)
+        trai, phai = be_ngang(mat_na[dau:cuoi + 1])
         le = round(LE_DAI * cao)
         dau, cuoi = max(0, dau - le), min(cao - 1, cuoi + le)
-        dai.append((dau / cao, (cuoi + 1) / cao, diem))
+        dai.append((dau / cao, (cuoi + 1) / cao, diem, trai, phai))
         gop = round(TACH_DAI * cao)
         che[max(0, dau - gop):cuoi + gop + 1] = True
     return dai
@@ -173,7 +206,7 @@ CANH_NGAN_QUET = 720           # cạnh ngắn của khung quét (không phóng 
 LE_ANH = 0.025                 # chừa thêm quanh dải khi cắt ảnh gửi đi đọc chữ (tỉ lệ chiều cao)
 CAO_ANH_TOI_THIEU = 0.09       # ảnh cắt không thấp hơn mức này (tỉ lệ chiều cao): chừa ngữ cảnh quanh dòng chữ
 DO_PHU_TOI_THIEU = 0.05        # tỉ lệ khung dò được dải trong vùng phụ đề thấp hơn mức này thì coi là bộ dò không nhận ra kiểu chữ
-QUET_QUY_DINH = "v2"           # đổi khi thuật toán dò đổi (khoá kết quả lưu; v2, 30/11/2026: thêm cặp màu học được)
+QUET_QUY_DINH = "v3"           # đổi khi thuật toán dò đổi (khoá kết quả lưu; v2, 30/11/2026: thêm cặp màu học được; v3, cùng ngày: thêm bề ngang dòng chữ)
 
 
 def kich_thuoc_quet(rong: int, cao: int) -> tuple:
@@ -233,8 +266,8 @@ def quet(video: str, rong: int, cao: int, buoc: float, job: dict, thu_muc, tong_
             nho = ((g[:, 0, :, 0].astype(np.uint16) + g[:, 0, :, 1] + g[:, 1, :, 0] + g[:, 1, :, 1]) >> 2).astype(np.uint8)
             dai = phat_hien(nho, cap)
             i = len(khung_dai)
-            khung_dai.append([[round(a, 4), round(c, 4), round(s, 4)] for a, c, s in dai])
-            for k, (tren, duoi, _) in enumerate(dai if luu_anh else ()):
+            khung_dai.append([[round(x, 4) for x in d] for d in dai])
+            for k, (tren, duoi, *_) in enumerate(dai if luu_anh else ()):
                 tam_ = (tren + duoi) / 2
                 nua = max((duoi - tren) / 2 + LE_ANH, CAO_ANH_TOI_THIEU / 2)
                 y0, y1 = max(0, round((tam_ - nua) * h)), min(h, round((tam_ + nua) * h))
