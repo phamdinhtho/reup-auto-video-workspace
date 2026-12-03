@@ -1422,6 +1422,11 @@ def _dat_anh_bia_youtube(cs: _CuaSo, anh: Path, buoc) -> bool:
 # coi hộp là đang mở mãi sau lần mở đầu: sau khi Tạo, hộp chọn đóng mà không bao giờ được mở lại để tick, và mỗi lần đóng chờ thừa 5 giây. Nay `hop()` xét hộp
 # BÊN TRONG. Đường tạo (nút "Danh sách phát mới" -> menu "Danh sách phát mới / Podcast mới" -> hộp tạo có `#title-textarea #textbox`) vẫn đúng bộ chọn cũ.
 YT_DS_PHAT_BAT = os.environ.get("DANH_SACH_PHAT_YOUTUBE", "1") == "1"
+# Video là YouTube Shorts thì KHÔNG gắn danh sách phát, video dài vẫn gắn như cũ (03/12/2026, người dùng: "nếu video là youtube short thì không cần gắn danh
+# sách phát, còn video dài vẫn gắn danh sách phát bình thường"). Bản Shorts cắt từ thành phẩm dài vẫn thuộc series của video gốc (`chuoi_cua_muc` theo
+# `product.source_id`) nên trước đây cũng bị gắn vào danh sách phát của series. `DANH_SACH_PHAT_YOUTUBE_SHORTS=1` để gắn cả Shorts như trước.
+YT_DS_PHAT_SHORTS = os.environ.get("DANH_SACH_PHAT_YOUTUBE_SHORTS", "0") == "1"
+YT_SHORTS_GIAY = 180           # YouTube coi video DỌC hoặc VUÔNG dài tới 3 phút là Shorts (cùng mốc `chu_y.SHORTS_GIAY`)
 YT_DS_PHAT_CHO = 10            # giây chờ hộp danh sách phát / ô tên hiện ra
 YT_DS_TAO_CHO = 25             # giây chờ hộp TẠO danh sách phát hiện ra sau khi chọn "Danh sách phát mới" (lần đăng thật 28/11/2026 hết 10 giây mà chưa thấy ô tên, máy đang bận)
 YT_DS_TAI_CHO = 10             # giây chờ các dòng danh sách phát tải xong sau khi hộp hiện (kênh chưa có danh sách nào thì hết giờ này mới coi là trống)
@@ -1648,6 +1653,19 @@ def _yt_ds_phat(cs: _CuaSo, ten: str, chay_thu: bool, ghi=None, da_tao: bool = F
         raise
     finally:
         _yt_ds_dong_hop(cs)
+
+
+def la_youtube_shorts(muc: dict | None) -> bool:
+    """Thành phẩm `muc` lên YouTube sẽ là Shorts: bản Shorts cắt từ thành phẩm dài (`lib.la_shorts`), hoặc video DỌC/VUÔNG dài không quá `YT_SHORTS_GIAY`
+    (YouTube tự xếp vào Shorts). Thiếu kích thước hay thời lượng thì coi là video thường (vẫn gắn danh sách phát như cũ)."""
+    if lib.la_shorts(muc):
+        return True
+    m = muc or {}
+    try:
+        rong, cao, giay = float(m.get("width") or 0), float(m.get("height") or 0), float(m.get("duration") or 0)
+    except (TypeError, ValueError):
+        return False
+    return rong > 0 and cao >= rong and 0 < giay <= YT_SHORTS_GIAY
 
 
 def _chon_danh_sach_phat_youtube(cs: _CuaSo, ds: dict, buoc, chay_thu: bool = False) -> None:
@@ -2706,7 +2724,8 @@ def _chay_viec(job: dict) -> None:
             except Exception:
                 nn = None
         ds_phat = None                                             # danh sách phát YouTube theo series (chỉ khi bật `DANH_SACH_PHAT_YOUTUBE` và video thuộc series)
-        if nt == "youtube" and (YT_DS_PHAT_BAT or chay_thu):          # chạy thử luôn kiểm bước này (không tạo gì) để người dùng thấy trước khi bật thật
+        # chạy thử luôn kiểm bước này (không tạo gì) để người dùng thấy trước khi bật thật; Shorts thì bỏ qua (video dài vẫn gắn), trừ khi `YT_DS_PHAT_SHORTS`
+        if nt == "youtube" and (YT_DS_PHAT_BAT or chay_thu) and (YT_DS_PHAT_SHORTS or not la_youtube_shorts(muc)):
             try:
                 cd = chuoi_phan.ten_danh_sach_phat(muc)
             except Exception:                                      # bảng series hỏng không được chặn việc đăng

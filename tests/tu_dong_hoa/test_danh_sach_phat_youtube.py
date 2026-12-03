@@ -338,8 +338,9 @@ class DsPhatChayViecTest(unittest.TestCase):
     ghi_dau = td.HangDoiTest.ghi_dau
     lay_viec = td.HangDoiTest.lay_viec
 
-    def chay(self, bat=True, tra_cd=None, loi_tra=None, ket_qua="moi", hong=False, chay_thu=False, loi_ds=None):
-        """Xếp một việc YouTube rồi chạy với bộ đăng giả; trả (kwargs bộ đăng nhận được, mock ghi_ds_phat, mock ten_danh_sach_phat)."""
+    def chay(self, bat=True, tra_cd=None, loi_tra=None, ket_qua="moi", hong=False, chay_thu=False, loi_ds=None, shorts=False):
+        """Xếp một việc YouTube rồi chạy với bộ đăng giả; trả (kwargs bộ đăng nhận được, mock ghi_ds_phat, mock ten_danh_sach_phat).
+        `shorts`: giá trị của `YT_DS_PHAT_SHORTS` (gắn cả Shorts vào danh sách phát)."""
         dang.xep_hang("m1", [self.dich["id"]], chay_thu=chay_thu)
         job = self.lay_viec()
         goi = []
@@ -357,6 +358,7 @@ class DsPhatChayViecTest(unittest.TestCase):
         ten = mock.Mock(side_effect=loi_tra) if loi_tra else mock.Mock(return_value=tra_cd)
         ghi = mock.Mock()
         with mock.patch.dict(dang._DANG, {"youtube": gia}), mock.patch.object(dang, "_CuaSo"), mock.patch.object(dang, "YT_DS_PHAT_BAT", bat), \
+                mock.patch.object(dang, "YT_DS_PHAT_SHORTS", shorts), \
                 mock.patch.object(dang.chuoi_phan, "ten_danh_sach_phat", ten), mock.patch.object(dang.chuoi_phan, "ghi_ds_phat", ghi):
             dang._chay_viec(job)
         return goi, ghi, ten, job
@@ -428,6 +430,68 @@ class DsPhatChayViecTest(unittest.TestCase):
         _, ghi, _, job = self.chay(tra_cd={"chuoi_id": "c1", "ten": "Hành trình X"}, ket_qua=None)
         ghi.assert_not_called()
         self.assertEqual(job["viec"]["trang_thai"], "done")                                     # bài vẫn đăng
+
+    # 03/12/2026, người dùng: "nếu video là youtube short thì không cần gắn danh sách phát, còn video dài vẫn gắn danh sách phát bình thường"
+    CD = {"chuoi_id": "c1", "ten": "Hành trình X"}
+
+    def test_ban_shorts_cat_tu_thanh_pham_dai_thi_khong_gan_danh_sach_phat(self):
+        self.item["product"] = {"workflow": "W", "source_id": "goc1", "kind": "shorts", "cha": "tp1"}
+        goi, ghi, ten, job = self.chay(tra_cd=self.CD)
+        self.assertNotIn("danh_sach_phat", goi[0])
+        ten.assert_not_called()                                                                  # không hỏi series, không mở hộp danh sách phát
+        ghi.assert_not_called()
+        self.assertNotIn("ds_phat", self.item["publish"]["dang"]["youtube"])
+        self.assertEqual(job["viec"]["trang_thai"], "done")
+
+    def test_video_doc_ngan_youtube_tu_coi_la_shorts_thi_khong_gan(self):
+        self.item.update(width=1080, height=1920, duration=59.5)
+        goi, _, ten, _ = self.chay(tra_cd=self.CD)
+        self.assertNotIn("danh_sach_phat", goi[0])
+        ten.assert_not_called()
+
+    def test_chay_thu_shorts_cung_khong_kiem_buoc_danh_sach_phat(self):
+        self.item.update(width=1080, height=1920, duration=30)
+        goi, _, ten, _ = self.chay(bat=False, chay_thu=True, tra_cd=self.CD)
+        self.assertNotIn("danh_sach_phat", goi[0])
+        ten.assert_not_called()
+
+    def test_video_dai_van_gan_danh_sach_phat_binh_thuong(self):
+        self.item.update(width=1920, height=1080, duration=4800)
+        goi, ghi, _, _ = self.chay(tra_cd=self.CD)
+        self.assertEqual(goi[0]["danh_sach_phat"]["ten"], "Hành trình X")
+        ghi.assert_called_once_with("c1", self.dich["id"], "Hành trình X")
+
+    def test_video_doc_dai_hon_3_phut_van_gan(self):
+        self.item.update(width=1080, height=1920, duration=600)                                  # dọc nhưng dài: YouTube không coi là Shorts
+        goi, _, _, _ = self.chay(tra_cd=self.CD)
+        self.assertEqual(goi[0]["danh_sach_phat"]["ten"], "Hành trình X")
+
+    def test_bat_gan_ca_shorts_thi_shorts_van_vao_danh_sach_phat(self):
+        self.item["product"] = {"workflow": "W", "source_id": "goc1", "kind": "shorts", "cha": "tp1"}
+        goi, ghi, _, _ = self.chay(tra_cd=self.CD, shorts=True)
+        self.assertEqual(goi[0]["danh_sach_phat"]["ten"], "Hành trình X")
+        ghi.assert_called_once_with("c1", self.dich["id"], "Hành trình X")
+
+
+class LaYoutubeShortsTest(unittest.TestCase):
+    """`la_youtube_shorts`: bản Shorts cắt từ thành phẩm dài, hoặc video dọc/vuông dài tới 3 phút; thiếu số liệu thì coi là video thường."""
+
+    def test_cac_truong_hop(self):
+        for muc, mong in [
+            ({"product": {"kind": "shorts"}}, True),
+            ({"product": {"kind": "shorts"}, "width": 1920, "height": 1080, "duration": 3000}, True),   # đánh dấu Shorts là đủ
+            ({"width": 1080, "height": 1920, "duration": 59}, True),
+            ({"width": 1080, "height": 1080, "duration": 180}, True),                                  # vuông, đúng 3 phút
+            ({"width": 1080, "height": 1920, "duration": 181}, False),
+            ({"width": 1920, "height": 1080, "duration": 30}, False),                                  # ngang: video thường
+            ({"product": {"kind": "fb_ngan"}, "width": 1920, "height": 1080, "duration": 300}, False),
+            ({"width": 1080, "height": 1920}, False),                                                  # thiếu thời lượng
+            ({"duration": 30}, False),                                                                 # thiếu kích thước
+            ({"width": "x", "height": 1920, "duration": 30}, False),
+            ({}, False), (None, False),
+        ]:
+            with self.subTest(muc=muc):
+                self.assertIs(dang.la_youtube_shorts(muc), mong)
 
 
 if __name__ == "__main__":
