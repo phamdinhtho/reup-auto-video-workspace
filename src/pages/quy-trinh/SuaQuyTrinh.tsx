@@ -10,7 +10,8 @@ import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/feedback";
 import { KhungDemo } from "@/features/KhungDemo";
 import { giongMacDinh, NutNgheThu, nhomTheoKieu, tenGiong, useDungKhiRoi, vungGiong, type GioiTinh } from "@/features/giong/NgheThu";
-import { useGiongDoc, useNgonNguLongTieng } from "@/api/queries";
+import { useGiongDoc, useKenh, useNgonNguLongTieng } from "@/api/queries";
+import { AnhKenh, traKenh } from "@/features/AnhKenh";
 import { AUTO_EDIT_MAC_DINH, SUB_STYLE_MAC_DINH, binhLuanBat, type Options, type QuyTrinh, type Vi } from "./kieu";
 
 const FONT = ["Arial", "Arial Black", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS"];
@@ -70,6 +71,8 @@ function NoiDungSua({ w, onClose }: { w: QuyTrinh; onClose: () => void }) {
     for (const x of sources) s.add(x);
     return [...s].sort();
   }, [nhom.data, sources]);
+  const dsKenh = useKenh();
+  const kenhCua = useMemo(() => traKenh(dsKenh.data), [dsKenh.data]);
 
   const luu = async () => {
     setDangLuu(true);
@@ -107,8 +110,19 @@ function NoiDungSua({ w, onClose }: { w: QuyTrinh; onClose: () => void }) {
           <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-line p-2">
             {cacNguon.map((s) => {
               const on = sources.includes(s);
+              // "Nền tảng/Tên kênh" (tên kênh có thể chứa "/": chỉ tách ở dấu đầu tiên); nguồn chỉ có nền tảng thì không có logo
+              const cat = s.indexOf("/");
+              const tenK = cat < 0 ? "" : s.slice(cat + 1);
+              const k = cat < 0 ? undefined : kenhCua(s.slice(0, cat), tenK);
               return (
-                <button key={s} type="button" onClick={() => setSources(on ? sources.filter((x) => x !== s) : [...sources, s])} className={cn("rounded-full border px-2.5 py-0.5 text-[12px]", on ? "border-accent/60 bg-accent-soft text-accent-fg" : "border-line text-muted hover:text-fg", !s.includes("/") && "font-semibold")}>
+                <button
+                  key={s}
+                  type="button"
+                  title={k?.name_vi ? `${s} (${k.name_vi})` : undefined}
+                  onClick={() => setSources(on ? sources.filter((x) => x !== s) : [...sources, s])}
+                  className={cn("inline-flex items-center gap-1.5 rounded-full border py-0.5 pr-2.5 text-[12px]", cat < 0 ? "pl-2.5 font-semibold" : "pl-0.5", on ? "border-accent/60 bg-accent-soft text-accent-fg" : "border-line text-muted hover:text-fg")}
+                >
+                  {cat >= 0 && <AnhKenh anh={k?.avatar} ten={tenK} size={18} />}
                   {s}
                 </button>
               );

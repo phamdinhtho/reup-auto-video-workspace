@@ -17,6 +17,7 @@ import { LuuGanDay } from "@/features/kho/LuuGanDay";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { khoaNenTang, useLuuKho, useTrongKho, type VideoThe } from "@/features/video/kho-luu";
 import { ChiTietVideo, LuoiVideo } from "@/features/video/LuoiVideo";
+import { AnhKenh as AnhKenhChung } from "@/features/AnhKenh";
 
 interface ThongKe {
   in_library: number;
@@ -58,16 +59,7 @@ interface TrangVideo {
 const LO = 24; // server giới hạn limit ≤ 24 (PROFILE_PAGE)
 const tenKenh = (k: Kenh) => k.name_vi || k.name;
 
-function AnhKenh({ k, size = 36 }: { k: Kenh; size?: number }) {
-  const [loi, setLoi] = useState(false);
-  if (!k.avatar || loi)
-    return (
-      <span style={{ width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-full bg-surface-3 text-[13px] font-semibold text-muted">
-        {tenKenh(k).slice(0, 1).toUpperCase()}
-      </span>
-    );
-  return <img src={k.avatar} alt="" referrerPolicy="no-referrer" style={{ width: size, height: size }} className="shrink-0 rounded-full border border-line object-cover" onError={() => setLoi(true)} />;
-}
+const AnhKenh = ({ k, size = 36 }: { k: Kenh; size?: number }) => <AnhKenhChung anh={k.avatar} ten={tenKenh(k)} size={size} />;
 
 function ThemKenh({ onThem }: { onThem: (k: Kenh) => void }) {
   const toast = useToast();

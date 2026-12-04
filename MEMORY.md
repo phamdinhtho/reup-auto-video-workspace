@@ -313,3 +313,9 @@ Người dùng: "nghe thử các giọng lồng tiếng ở màn hình nào", r�
 - **Có văn bản nghe thử** thì mọi nút loa (kể cả trong hộp Sửa quy trình) đọc văn bản đó bằng POST; không thì GET câu mẫu. POST /api/dub/sample không ghi gì nên không qua `useThaoTac`, nhưng proxy chỉ đọc vẫn chặn nó (đường lỗi hiện toast).
 - **Đã đo (máy này):** VieNeu lần đầu ~12 giây (khởi động), sau đó 1,8 đến 3 giây; edge-tts dưới 1 giây. Thử bấm thật bằng Edge ẩn + CDP trên preview chỉ đọc (cờ `--autoplay-policy=no-user-gesture-required`, script ở scratchpad): 13/13 bước đạt. `kiem-giao-dien` thêm ca "Quy trình: giọng đọc" (mở mục Âm thanh và dịch).
 - **Bẫy:** gửi JSON có dấu tiếng Việt bằng `curl --data '...'` trong Git Bash ra 400 "error parsing the body" (sai mã hoá dòng lệnh Windows): ghi thân yêu cầu ra file rồi `--data-binary @file`.
+
+## Logo kênh ở ô chọn nguồn của hộp Sửa quy trình (04/12/2026)
+
+Người dùng (ảnh mục "Nguồn (video gốc trong Kho)"): "các kênh hiển thị thêm logo". Mỗi chip "Nền tảng/Kênh" có ảnh kênh nhỏ (`features/AnhKenh.tsx`, dùng chung với trang Kênh đã lưu); chip chỉ có nền tảng thì không có ảnh; rê chuột thấy tên tiếng Việt (`name_vi`) nếu có.
+- **Nguồn ảnh:** chỉ "Kênh đã lưu" (`GET /api/profiles`, trường `avatar`) có ảnh; mục Kho không có ảnh hay mã kênh (`channel_url` của Bilibili là null), nên ghép theo nền tảng + tên kênh ĐÚNG như Kho ghi (`traKenh`). Kênh chưa lưu hoặc đã đổi tên thì hiện chữ cái đầu (lúc làm: 5/8 kênh trong Kho có ảnh). Muốn đủ ảnh thì lưu kênh ở Kênh đã lưu, hoặc backend phải trả ảnh kênh trong `groups` của `/api/library`.
+- Ảnh Bilibili (hdslb.com) cần `referrerPolicy="no-referrer"`.
