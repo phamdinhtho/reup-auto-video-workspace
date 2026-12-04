@@ -41,6 +41,7 @@ MODEL_MAC_DINH = "opus"                         # Opus (người dùng chọn 26
 MODEL_HOP_LE = ("sonnet", "opus", "haiku")       # KHÔNG có Fable: người dùng dặn "không sử dụng Fable" (26/11/2026; chậm gấp đôi, hạn mức tuần riêng hết rất nhanh)
 EFFORT = os.environ.get("CLAUDE_CODE_EFFORT") or "low"     # dịch không cần suy nghĩ dài: nghĩ ít thì trả lời nhanh hơn
 HOI_TOI_DA = 900.0                              # giây chờ MỘT lần gọi (lô 500 dòng của dịch dài cần vài phút)
+HOI_LAI_TOI_THIEU = 120.0                       # giây chờ tối thiểu của lần hỏi lại sau câu trả lời rỗng (phần còn lại của hạn chờ có thể đã gần hết)
 NGUONG_MAC_DINH = 0.9                           # một cửa sổ hạn mức đã dùng tới mức này thì nghỉ tới giờ reset của nó
 CANH_BAO_TRUOC = 0.1                            # hạn mức TUẦN còn cách ngưỡng tự nghỉ ít hơn chừng này thì báo ở Cần chú ý (ngưỡng 90% -> báo từ 80%)
 TAM_NGHI_LOI = 600                              # giây tạm bỏ qua Claude sau một lỗi không phải sai định dạng
@@ -74,6 +75,24 @@ class ClaudeCodeLoi(chat_web.WebChatError):
 class ClaudeCodeHetLuot(ClaudeCodeLoi):
     """Hạn mức gói đã tới ngưỡng tự nghỉ hoặc bị từ chối: chuyển AI kế ngay, không thử lại (bảng lỗi AI web bỏ qua lớp có chữ "hetluot")."""
     het_luot = True
+
+
+class ClaudeTraLoiRong(ClaudeCodeLoi):
+    """CLI báo xong (`subtype` success) mà câu trả lời rỗng. Lỗi AI web #113 (01/12/2026, gắn nhãn cảm xúc): một lần duy nhất, các lượt sau vẫn chạy, nhưng lỗi
+    đó làm Claude bị tạm bỏ qua `TAM_NGHI_LOI` giây và bảng lỗi không cho biết vì sao rỗng. Nay `hoi` hỏi lại ngay MỘT lần; lỗi mang `chan_doan` (các trường
+    của tin `result`: stop_reason, số lượt, số token ra...). `tu_choi`: Claude dừng vì từ chối (stop_reason "refusal"), hỏi lại cũng vậy nên không hỏi lại."""
+    tu_choi = False
+
+
+_TRUONG_CHAN_DOAN = ("stop_reason", "terminal_reason", "num_turns", "duration_ms", "duration_api_ms")
+
+
+def _chan_doan_ket_qua(r: dict) -> str:
+    """Các trường MÔ TẢ của tin `result` (không có chữ trả lời hay lời nhờ) cho dòng Chẩn đoán của bảng lỗi."""
+    phan = [f"{k}={r[k]}" for k in _TRUONG_CHAN_DOAN if r.get(k) not in (None, "")]
+    u = r.get("usage") if isinstance(r.get("usage"), dict) else {}
+    phan += [f"{k}={u[k]}" for k in ("input_tokens", "output_tokens") if u.get(k) is not None]
+    return ", ".join(phan) or "tin result không có trường mô tả nào"
 
 
 # ---------------------------------------------------------------- cấu hình
@@ -413,7 +432,10 @@ def _chay(prompt: str, timeout: float) -> str:
         raise ClaudeCodeLoi(f"Claude Code báo lỗi: {chu}")
     tra_loi = str(r.get("result") or "")
     if not tra_loi.strip():
-        raise ClaudeCodeLoi("Claude trả lời rỗng.")
+        tu_choi = str(r.get("stop_reason") or "") == "refusal"
+        e = ClaudeTraLoiRong("Claude từ chối trả lời lời nhờ này (trả lời rỗng, stop_reason refusal)." if tu_choi else "Claude trả lời rỗng.")
+        e.tu_choi, e.chan_doan = tu_choi, _chan_doan_ket_qua(r)
+        raise e
     return tra_loi
 
 
@@ -429,9 +451,15 @@ def hoi(prompt: str, done=None, timeout: float | None = None, bo_qua_tam_nghi: b
     if not bo_qua_tam_nghi and con_tam_nghi_giay():
         raise ClaudeCodeLoi(f"Claude đang tạm bỏ qua vì vừa lỗi: {_read_config().get('tam_nghi_loi') or 'không rõ'}")
     t0 = time.perf_counter()
+    han = timeout or HOI_TOI_DA
     with _goi_khoa:
         try:
-            tra_loi = _chay(prompt, timeout or HOI_TOI_DA)
+            try:
+                tra_loi = _chay(prompt, han)
+            except ClaudeTraLoiRong as e:
+                if e.tu_choi:
+                    raise
+                tra_loi = _chay(prompt, max(HOI_LAI_TOI_THIEU, han - (time.perf_counter() - t0)))      # lỗi #113: rỗng một lần thì hỏi lại ngay một lần
         except ClaudeCodeLoi as e:
             _set_last(False, str(e), time.perf_counter() - t0)
             if not e.het_luot:

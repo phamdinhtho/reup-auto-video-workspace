@@ -195,6 +195,45 @@ class GenerateCoverTest(unittest.TestCase):
         self.assertIn("ô chọn file", str(cm.exception))
         self.assertEqual(self.file_goi, [])
 
+    def _dem_tai_lai(self, hien_o_file_sau_khi_tai_lai: bool) -> list:
+        goc, tai_lai = self.cdp.call.side_effect, []
+
+        def call(ten, tham_so=None, session=None, timeout=None):
+            if ten == "Page.reload":
+                tai_lai.append(True)
+                self.co_o_file = hien_o_file_sau_khi_tai_lai
+            return goc(ten, tham_so, session, timeout)
+        self.cdp.call.side_effect = call
+        return tai_lai
+
+    def test_loi_116_khong_thay_o_chon_file_thi_tai_lai_trang_mot_lan(self):
+        """Lỗi AI web #116 (04/12/2026): 20 giây không thấy ô chọn file lúc tạo ảnh bìa, nhưng đo lại thì giao diện không đổi (ô có sau 0,7 giây)."""
+        tai_lai = self._dem_tai_lai(True)
+        self.co_o_file = False
+        self.trang["imgs"] = [self._anh_ket_qua()]
+        with mock.patch.object(meta_web, "O_CHON_FILE_CHO", 0.05):
+            meta_web.generate_cover(self.src, self.dst, "p")
+        self.assertEqual(tai_lai, [True])
+        self.assertEqual(len(self.file_goi), 1, "tải lại xong thì đặt được file và đi tiếp")
+        self.luu.assert_called_once()
+
+    def test_loi_116_tai_lai_van_khong_thay_thi_loi_co_chan_doan(self):
+        tai_lai = self._dem_tai_lai(False)
+        self.co_o_file = False
+        goc_eval = meta_web.chat_web._eval.side_effect
+        meta_web.chat_web._eval.side_effect = lambda c, s, js, timeout=20: ("hiển thị hidden (không focus), ô chọn file 0" if js == meta_web._CHAN_DOAN_O_FILE
+                                                                           else goc_eval(c, s, js, timeout))
+        with mock.patch.object(meta_web, "O_CHON_FILE_CHO", 0.05):
+            with self.assertRaises(meta_web.MetaWebError) as cm:
+                meta_web.generate_cover(self.src, self.dst, "p")
+        self.assertEqual(tai_lai, [True], "chỉ tải lại một lần")
+        self.assertIn("ô chọn file", str(cm.exception))
+        cd = getattr(cm.exception, "chan_doan", "")
+        self.assertIn("trước khi tải lại: ", cd)
+        self.assertIn("sau khi tải lại: ", cd)
+        self.assertIn("hiển thị hidden", cd, "dòng Chẩn đoán của bảng lỗi nêu trang lúc đó hiện gì")
+        self.assertEqual(self.file_goi, [])
+
     def test_chua_dang_nhap_la_loi_cua_open_chat_va_nha_khoa(self):
         meta_web._open_chat.side_effect = meta_web.MetaWebError("Chưa đăng nhập Meta AI")
         with self.assertRaises(meta_web.MetaWebError):

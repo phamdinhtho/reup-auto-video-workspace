@@ -220,8 +220,33 @@ class GenerateKeepsConversationTest(unittest.TestCase):
         self.assertEqual(gemini_web._open_chat.call_count, 2, "cuộc cũ lỗi thì thử lại MỘT lần ở cuộc mới như mọi lỗi")
         self.assertFalse(gemini_web.has_pending("a"))
 
+    LOI_115 = "I encountered an error doing what you asked. Could you try again?"
+    LOI_117 = "I'm having a hard time fulfilling your request. Can I help you with something else instead?"
+
+    def test_loi_115_la_loi_may_chu_khong_nhac_kiem_tra_ket_qua(self):
+        """Lỗi AI web #115 (04/12/2026): biến thể quá khứ của câu #99 không khớp mẫu nên bị báo "trả lời bằng chữ ... bấm Kiểm tra kết quả" và ghi bảng lỗi."""
+        from backend.ai.services import loi_ai_web
+        with mock.patch.object(gemini_web, "TU_CHOI_SAU", 0), mock.patch.object(gemini_web, "TEXT_ONLY_AFTER", 10 ** 6), self._state(text=self.LOI_115):
+            with self.assertRaises(gemini_web.GeminiLoiMayChu) as cm:
+                gemini_web._generate_locked(Path("a.jpg"), Path(self.tmp.name) / "a.vi.jpg", "p", "a", force_new=True)
+        self.assertNotIn("Kiểm tra kết quả", str(cm.exception))
+        self.assertFalse(gemini_web.has_pending("a"))
+        self.assertIsNone(loi_ai_web.phan_loai(cm.exception))
+
+    def test_loi_117_la_tu_choi_khong_mo_cuoc_moi(self):
+        """Lỗi AI web #117 (04/12/2026): câu từ chối chung chung của Gemini, đi qua đường "cuộc cũ lỗi thì hỏi lại ở cuộc mới" rồi báo "bấm Kiểm tra kết quả"."""
+        from backend.ai.services import loi_ai_web
+        gemini_web.set_last_session_url(CONV)
+        with mock.patch.object(gemini_web, "TU_CHOI_SAU", 0), mock.patch.object(gemini_web, "TEXT_ONLY_AFTER", 10 ** 6), self._state(text=self.LOI_117):
+            with self.assertRaises(gemini_web.GeminiTuChoi) as cm:
+                gemini_web._generate_locked(Path("a.jpg"), Path(self.tmp.name) / "a.vi.jpg", "p", "a")
+        self.assertNotIn("Kiểm tra kết quả", str(cm.exception))
+        self.assertEqual(gemini_web._open_chat.call_count, 1, "từ chối thì không mở cuộc mới để hỏi lại")
+        self.assertFalse(gemini_web.has_pending("a"))
+        self.assertIsNone(loi_ai_web.phan_loai(cm.exception), "từ chối vì nội dung: bảng lỗi AI web không ghi")
+
     def test_nhan_cau_bao_loi_cua_gemini(self):
-        for text, mong_doi in [(self.LOI_99, True), ("Something went wrong. Please try again.", True), ("Đã xảy ra lỗi.", True),
+        for text, mong_doi in [(self.LOI_99, True), (self.LOI_115, True), (self.LOI_117, False), ("Something went wrong. Please try again.", True), ("Đã xảy ra lỗi.", True),
                                ("Sorry, I can't generate unsafe images.", False), ("I can create more images as soon as your limit resets.", False),
                                ("Bạn muốn giữ nguyên bố cục hay đổi góc chụp?", False), ("Something went wrong. " * 12, False), ("", False)]:
             with self.subTest(text[:30]):
@@ -292,6 +317,8 @@ class TuChoiTest(unittest.TestCase):
         for ten, text, mong_doi in [("lỗi #57", "Sorry, I can't generate unsafe images.", True),
                                     ("dấu nháy cong", "I can’t create images of real people.", True),
                                     ("tiếng Việt", "Xin lỗi, mình không thể tạo ảnh này.", True),
+                                    ("lỗi #117", "I'm having a hard time fulfilling your request. Can I help you with something else instead?", True),
+                                    ("lỗi #115 không phải từ chối", "I encountered an error doing what you asked. Could you try again?", False),
                                     ("chữ chờ", "Creating your image", False),
                                     ("hết hạn mức", "I can create more images as soon as your limit resets.", False),
                                     ("hỏi lại", "Bạn muốn giữ nguyên bố cục hay đổi góc chụp?", False), ("rỗng", "", False)]:

@@ -119,9 +119,31 @@ class GuiTinTest(unittest.TestCase):
 
     def test_bam_mai_khong_di_thi_bao_loi_ro_rang(self):
         trang = _Trang(o_nhap=(len(PROMPT),) * 5)
-        with self.assertRaises(mw.MetaWebError) as cm:
-            trang.chay(lambda cdp: mw._gui_tin(cdp, "sid", PROMPT))
+        enter = []
+        with mock.patch.object(mw.chat_web, "_press_enter", lambda c, s: enter.append(trang.t)):
+            with self.assertRaises(mw.MetaWebError) as cm:
+                trang.chay(lambda cdp: mw._gui_tin(cdp, "sid", PROMPT))
         self.assertIn("không nhận tin", str(cm.exception))
+        self.assertEqual(len(trang.bam), mw.GUI_THU)
+        self.assertEqual(len(enter), 1, "bấm không đi thì nhấn Enter thêm đúng một lần trước khi báo lỗi")
+
+    def test_loi_114_bam_khong_di_thi_nhan_enter_va_loi_co_chan_doan(self):
+        """Lỗi AI web #114 (01/12/2026): bấm Gửi 3 lần không đi, bảng lỗi không cho biết nút Gửi lúc đó bật hay tắt."""
+        trang = _Trang(o_nhap=(len(PROMPT),) * 5)
+        goc = trang.eval
+        trang.eval = lambda c, s, expr, timeout=20: ("đường dẫn /prompt/x, nút composer-send-button|Gửi(tắt)" if expr == mw._js(mw._CHAN_DOAN_SOAN)
+                                                    else goc(c, s, expr, timeout))
+        with mock.patch.object(mw.chat_web, "_press_enter"):
+            with self.assertRaises(mw.MetaWebError) as cm:
+                trang.chay(lambda cdp: mw._gui_tin(cdp, "sid", PROMPT))
+        self.assertIn("nhấn Enter", str(cm.exception))
+        self.assertIn("Gửi(tắt)", getattr(cm.exception, "chan_doan", ""), "dòng Chẩn đoán của bảng lỗi nêu trạng thái nút Gửi")
+
+    def test_bam_khong_di_ma_enter_di_thi_khong_loi(self):
+        trang = _Trang(o_nhap=(len(PROMPT),) * 5)
+        with mock.patch.object(mw.chat_web, "_press_enter", lambda c, s: setattr(trang, "da_gui", True)):
+            trang.chay(lambda cdp: mw._gui_tin(cdp, "sid", PROMPT))
+        self.assertTrue(trang.da_gui)
         self.assertEqual(len(trang.bam), mw.GUI_THU)
 
     def test_khong_doc_duoc_o_nhap_thi_coi_nhu_da_gui(self):

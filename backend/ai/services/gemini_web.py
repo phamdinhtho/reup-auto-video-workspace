@@ -67,16 +67,19 @@ _nghi = {"den": 0.0}      # đến lúc này (time.time()) Gemini còn nghỉ v�
 TEXT_ONLY_AFTER = 25       # giây câu trả lời chỉ có chữ, đứng yên: Gemini từ chối/hỏi lại thay vì tạo ảnh (không tính chữ chờ, xem CHO_TAO_ANH)
 # Lời TỪ CHỐI rõ ràng của Gemini (chính sách nội dung, không phải hỏi lại hay chữ chờ). Lỗi AI web #57 (20/11/2026): "Sorry, I can't generate unsafe images." với ảnh bìa của một video;
 # Meta AI dự phòng vẫn tạo được ảnh. Từ chối thì báo ngay (`GeminiTuChoi`): KHÔNG mở cuộc mới hỏi lại (tốn thêm một lượt tạo ảnh và ~1 phút, thường bị từ chối lại), không nhắc
-# "bấm Kiểm tra kết quả" (sẽ không có ảnh nào ra sau đó).
+# "bấm Kiểm tra kết quả" (sẽ không có ảnh nào ra sau đó). Lỗi AI web #117 (04/12/2026, ảnh bìa từ khung hình người dùng chọn): câu từ chối chung chung của Gemini
+# “I'm having a hard time fulfilling your request. Can I help you with something else instead?” từng bị báo là "trả lời bằng chữ ... bấm Kiểm tra kết quả".
 TU_CHOI_MAU = ("can't generate", "cannot generate", "can not generate", "unable to generate", "not able to generate", "can't create", "cannot create", "unable to create",
                "not able to create", "can't edit", "cannot edit", "unable to edit", "not able to edit", "can't help with", "unsafe image", "against my policies",
-               "không thể tạo", "không thể chỉnh sửa", "không thể giúp", "không tạo được hình ảnh này")
+               "hard time fulfilling", "không thể tạo", "không thể chỉnh sửa", "không thể giúp", "không tạo được hình ảnh này")
 TU_CHOI_SAU = 8            # giây chữ từ chối đứng yên (không ảnh) mới kết luận: Gemini có khi nói "không tạo được đúng như vậy, nhưng..." rồi vẫn ra ảnh
 CHO_TAO_ANH = ("creating your image", "đang tạo hình ảnh", "đang tạo ảnh")   # chữ Gemini hiện TRƯỚC khi ảnh ra, không phải từ chối: cứ chờ tới GENERATE_TIMEOUT
 # Câu Gemini tự báo lỗi của máy chủ thay vì tạo ảnh. Lỗi AI web #99 (26/11/2026): “I seem to be encountering an error. Can I try something else for you?” ở cả cuộc mới, bị báo
 # là "trả lời bằng chữ" kèm lời khuyên "bấm Kiểm tra kết quả" (sai: sẽ không có ảnh). Nay báo `GeminiLoiMayChu` ngay khi chữ đứng yên `TU_CHOI_SAU` giây, không nhớ chờ lấy kết quả;
-# cuộc cũ thì vẫn thử lại một lần ở cuộc mới như mọi lỗi. Chỉ xét câu ngắn (`LOI_MAY_CHU_DAI_TOI_DA`).
-LOI_MAY_CHU_MAU = ("encountering an error", "something went wrong", "an error occurred", "đã xảy ra lỗi", "đã có lỗi xảy ra", "đã xảy ra sự cố")
+# cuộc cũ thì vẫn thử lại một lần ở cuộc mới như mọi lỗi. Chỉ xét câu ngắn (`LOI_MAY_CHU_DAI_TOI_DA`). Lỗi AI web #115 (02/12 và 04/12/2026): biến thể quá khứ
+# “I encountered an error doing what you asked. Could you try again?” không khớp "encountering an error" nên vẫn bị báo kèm "bấm Kiểm tra kết quả".
+LOI_MAY_CHU_MAU = ("encountering an error", "encountered an error", "something went wrong", "an error occurred", "đã xảy ra lỗi", "đã có lỗi xảy ra",
+                   "đã xảy ra sự cố")
 LOI_MAY_CHU_DAI_TOI_DA = 200
 RESEND_AFTER = 6           # giây sau khi gõ Enter mà chưa thấy tin gửi đi thì bấm nút Gửi
 CHECK_WAIT = 25            # giây chờ câu trả lời của cuộc trò chuyện cũ hiện đủ khi kiểm tra kết quả

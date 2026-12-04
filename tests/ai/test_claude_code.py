@@ -42,6 +42,11 @@ if case == "het":
     out({"type": "result", "subtype": "success", "is_error": True, "result": "Claude AI usage limit reached|" + str(RESET)})
 elif case == "login":
     out({"type": "result", "subtype": "success", "is_error": True, "result": "Invalid API key · Please run /login"})
+elif case in ("rong", "tu_choi") or (case == "rong_mot_lan" and not os.path.exists(os.environ["FAKE_CLAUDE_LOG"] + ".rong")):
+    if case == "rong_mot_lan":
+        open(os.environ["FAKE_CLAUDE_LOG"] + ".rong", "w").close()
+    out({"type": "result", "subtype": "success", "is_error": False, "result": "", "stop_reason": "refusal" if case == "tu_choi" else "end_turn",
+         "num_turns": 1, "duration_ms": 2100, "usage": {"input_tokens": 900, "output_tokens": 0}})
 else:
     tl = "OK"
     if "JSON array to translate:" in prompt:
@@ -114,6 +119,35 @@ class GoiCliTest(CoCliGia):
         self.assertFalse(claude_code.san_sang(), "lỗi thì tạm bỏ qua Claude")
         loi_ai_web.ghi_loi.assert_called_once()
         self.assertEqual(loi_ai_web.ghi_loi.call_args[0][0], "claude")
+
+    def test_loi_113_tra_loi_rong_mot_lan_thi_hoi_lai_ngay(self):
+        """Lỗi AI web #113 (01/12/2026): CLI báo xong mà câu trả lời rỗng một lần; trước đây Claude bị tạm bỏ qua 10 phút và bảng lỗi không cho biết vì sao."""
+        self.truong_hop("rong_mot_lan")
+        with mock.patch.object(claude_code, "_chay", wraps=claude_code._chay) as chay:
+            self.assertEqual(claude_code.hoi("Xin chào"), "OK")
+        self.assertEqual(chay.call_count, 2)
+        loi_ai_web.ghi_loi.assert_not_called()
+        self.assertTrue(claude_code.san_sang(), "hỏi lại được thì không tạm bỏ qua Claude")
+
+    def test_tra_loi_rong_hai_lan_thi_bao_loi_kem_chan_doan(self):
+        self.truong_hop("rong")
+        with mock.patch.object(claude_code, "_chay", wraps=claude_code._chay) as chay:
+            with self.assertRaises(claude_code.ClaudeCodeLoi) as cm:
+                claude_code.hoi("Xin chào")
+        self.assertEqual(chay.call_count, 2, "chỉ hỏi lại một lần")
+        self.assertIn("trả lời rỗng", str(cm.exception))
+        cd = getattr(cm.exception, "chan_doan", "")
+        self.assertIn("stop_reason=end_turn", cd)
+        self.assertIn("output_tokens=0", cd)
+        loi_ai_web.ghi_loi.assert_called_once()
+        self.assertFalse(claude_code.san_sang())
+
+    def test_tu_choi_thi_khong_hoi_lai(self):
+        self.truong_hop("tu_choi")
+        with mock.patch.object(claude_code, "_chay", wraps=claude_code._chay) as chay:
+            with self.assertRaisesRegex(claude_code.ClaudeCodeLoi, "từ chối"):
+                claude_code.hoi("Xin chào")
+        self.assertEqual(chay.call_count, 1)
 
     def test_thieu_tin_init_thi_khong_dung_ket_qua(self):
         self.truong_hop("khong_init")

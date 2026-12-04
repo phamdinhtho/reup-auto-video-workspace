@@ -477,7 +477,8 @@ def _gui_tin(cdp, sid, prompt: str) -> None:
     Lỗi AI web #60 (21/11/2026): lời nhờ dịch 6885 ký tự, code cũ bấm Gửi 0,5 giây sau khi gõ mà không xét nút đã bật chưa. Lời nhờ nằm lại trong ô
     nhập (đuôi chữ trang là lời nhờ rồi "Tức thì", thiếu chữ mờ "Hỏi Meta AI..." của ô trống), trang đứng yên và lượt bị báo nhầm là "sai định dạng".
     Lỗi #81 (24/11/2026): chờ thanh soạn tin dựng xong trước khi gõ, và chờ nút Gửi XUẤT HIỆN (không chỉ chờ nút hết tắt). Chưa gửi lần nào mà không có nút Gửi thì
-    báo lỗi kèm chẩn đoán thanh soạn tin. Không đọc được ô nhập (giao diện đổi, trang giả trong test) thì coi như đã gửi, như trước."""
+    báo lỗi kèm chẩn đoán thanh soạn tin. Không đọc được ô nhập (giao diện đổi, trang giả trong test) thì coi như đã gửi, như trước.
+    Lỗi #114 (01/12/2026): bấm `GUI_THU` lần không đi thì nhấn Enter thêm một lần, vẫn không đi thì lỗi kèm chẩn đoán thanh soạn tin."""
     if not _cho_khung_soan(cdp, sid):
         raise _loi_khung_soan(cdp, sid, f"Không thấy nút Gửi của {LABEL} sau {int(GUI_CHO_KHUNG)} giây: trang chưa dựng xong khung soạn tin hoặc giao diện đã đổi.")
     _go_loi_nho(cdp, sid, prompt)
@@ -503,8 +504,19 @@ def _gui_tin(cdp, sid, prompt: str) -> None:
         if not isinstance(con, (int, float)) or con < max(30, len(prompt) // 2):
             return
         han = max(han, time.time() + 3)
-    raise MetaWebError(f"{LABEL} không nhận tin: đã bấm nút Gửi {GUI_THU} lần mà lời nhờ ({len(prompt)} ký tự) vẫn nằm trong ô nhập "
-                       "(giao diện có thể đã đổi).")
+    # Lỗi AI web #114 (01/12/2026, gắn nhãn cảm xúc, 2467 ký tự): bấm Gửi 3 lần mà lời nhờ vẫn nằm trong ô nhập, và bảng lỗi không cho biết nút Gửi lúc đó bật
+    # hay tắt (đo lại 04/12/2026: thanh soạn tin vẫn `composer-send-button` như cũ). Thử thêm MỘT lần bằng phím Enter thật như người gõ rồi mới báo lỗi, lỗi mang
+    # chẩn đoán thanh soạn tin. CHƯA đo trên trang thật là Enter có gửi được khi bấm nút không đi hay không.
+    if chat_web._eval(cdp, sid, _SEND_STATE) is None:
+        return                                               # nút Gửi vừa thành nút Dừng: tin đã đi
+    chat_web._eval(cdp, sid, _js(_FOCUS_O_NHAP))
+    chat_web._press_enter(cdp, sid)
+    time.sleep(1.0)
+    con = chat_web._eval(cdp, sid, _js(_O_NHAP_CON))
+    if not isinstance(con, (int, float)) or con < max(30, len(prompt) // 2):
+        return
+    raise _loi_khung_soan(cdp, sid, f"{LABEL} không nhận tin: đã bấm nút Gửi {GUI_THU} lần và nhấn Enter mà lời nhờ ({len(prompt)} ký tự) vẫn nằm trong ô nhập "
+                                    "(giao diện có thể đã đổi).")
 
 
 def prompt_for(lang: str | None) -> str:
@@ -523,6 +535,28 @@ def _loi_node_cu(e: Exception) -> bool:
     return "could not find node" in s or "node with given id" in s or "no node" in s
 
 
+# Trang đang hiện gì khi không thấy ô chọn file (lỗi AI web #116, 04/12/2026: bảng lỗi chỉ có câu "giao diện có thể đã đổi", trong khi đo lại cùng sáng đó
+# thì ô chọn file có ngay 0,7 giây sau khi mở trang chủ). Thêm trạng thái hiển thị / focus của tab (cửa sổ AutoReup mở ở nền), số ô chọn file, nút đính kèm,
+# hộp thoại đang mở. Không lấy chữ hay nhãn nút khác.
+_CHAN_DOAN_O_FILE = """(() => { const vis = (e) => !!(e.offsetParent || e.getClientRects().length);
+  return 'hiển thị ' + document.visibilityState + (document.hasFocus() ? '' : ' (không focus)') + ', ô chọn file ' + document.querySelectorAll('input[type=file]').length
+    + ', nút đính kèm ' + ([...document.querySelectorAll('[data-testid=composer-add-attachment-button]')].filter(vis).length ? 'có' : 'không')
+    + ', hộp thoại ' + [...document.querySelectorAll('[role=dialog], [role=alertdialog]')].filter(vis).length; })()"""
+
+
+def _chan_doan_o_file(cdp, sid) -> str:
+    """Một dòng mô tả trang (đường dẫn, tiêu đề, ô nhập, nút đăng nhập / xác minh) cộng phần riêng của ô chọn file. Đọc hỏng thì trả chuỗi rỗng."""
+    phan = []
+    for kb in (_js(_CHAN_DOAN_TRANG), _CHAN_DOAN_O_FILE):
+        try:
+            cd = chat_web._eval(cdp, sid, kb)
+        except Exception:
+            cd = None
+        if isinstance(cd, str) and cd:
+            phan.append(cd)
+    return ", ".join(phan)
+
+
 def _dat_file_vao_o_chon(cdp, sid, job: dict, duong_dan: list, cho: float | None = None) -> None:
     """Đặt file vào `input[type=file]` của trang, chờ tối đa `FILE_INPUT_TIMEOUT` giây. Hai điều đã gặp (đều làm hỏng cả nguồn Meta AI):
     (1) `input[type=file]` hiện SAU ô nhập khi trình duyệt còn "lạnh" (lượt đầu của một tiến trình, 14/11/2026), nên chờ nó xuất hiện thay vì hỏi đúng một lần;
@@ -530,9 +564,13 @@ def _dat_file_vao_o_chon(cdp, sid, job: dict, duong_dan: list, cho: float | None
     bị bỏ sang Grok vì đúng lỗi này sau 34 giây). Lỗi là RuntimeError nên `ask_video` coi như "huỷ" và ném thẳng lên; nay lấy `nodeId` và đặt file TRONG CÙNG vòng thử lại và coi lỗi
     nodeId cũ là "trang chưa ổn định". Huỷ thật (`_kiem_tra_huy`) và mọi RuntimeError khác vẫn bay thẳng ra. `cho`: giây chờ tối đa (mặc định `FILE_INPUT_TIMEOUT`).
     Lỗi AI web #84 (24/11/2026): `generate_cover` tự lấy `nodeId` rồi đặt file ở hai lệnh rời, không thử lại, nên gặp đúng lỗi (2) ("Could not find node with given id",
-    báo "Không điều khiển được trình duyệt"); nay dùng chung hàm này."""
+    báo "Không điều khiển được trình duyệt"); nay dùng chung hàm này.
+    Lỗi AI web #116 (04/12/2026, tạo ảnh bìa lúc 00:57): 20 giây không thấy ô chọn file, nhưng đo lại sáng cùng ngày thì giao diện KHÔNG đổi (ô chọn file có sau
+    0,7 giây). Nay hết `cho` giây thì tải lại trang MỘT lần rồi chờ thêm `cho` giây nữa; vẫn không thấy thì lỗi mang chẩn đoán của trang lúc trước và sau khi tải lại
+    (`_chan_doan_o_file`) để lần sau biết trang hiện gì."""
     from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy
-    han, loi_cu = time.time() + (FILE_INPUT_TIMEOUT if cho is None else cho), None
+    cho = FILE_INPUT_TIMEOUT if cho is None else cho
+    han, loi_cu, cd_truoc = time.time() + cho, None, None
     while True:
         _kiem_tra_huy(job)
         try:
@@ -546,8 +584,15 @@ def _dat_file_vao_o_chon(cdp, sid, job: dict, duong_dan: list, cho: float | None
                 raise
             loi_cu = e
         if time.time() >= han:
-            raise MetaWebError("Không thấy ô chọn file của Meta AI: giao diện trang có thể đã đổi"
-                               + (f" hoặc trang cứ dựng lại ({str(loi_cu)[:60]})." if loi_cu else "."))
+            if cd_truoc is None:                                 # lần đầu hết giờ: ghi lại trang đang hiện, tải lại một lần rồi chờ thêm
+                cd_truoc = _chan_doan_o_file(cdp, sid)
+                cdp.call("Page.reload", {}, session=sid, timeout=PAGE_TIMEOUT)
+                han = time.time() + cho
+                continue
+            e = MetaWebError("Không thấy ô chọn file của Meta AI (đã tải lại trang một lần): giao diện trang có thể đã đổi"
+                             + (f" hoặc trang cứ dựng lại ({str(loi_cu)[:60]})." if loi_cu else "."))
+            e.chan_doan = f"trước khi tải lại: {cd_truoc or 'không đọc được'}; sau khi tải lại: {_chan_doan_o_file(cdp, sid) or 'không đọc được'}"
+            raise e
         time.sleep(0.5)
 
 
