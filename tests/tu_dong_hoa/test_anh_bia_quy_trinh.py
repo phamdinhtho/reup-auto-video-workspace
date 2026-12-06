@@ -295,17 +295,17 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
             tao.call_args.kwargs["ai"](Path("khung.jpg"), Path("ra.jpg"))
         self.assertEqual(gen.call_args.args[0], Path("da-co.jpg"))
 
-    def _goi_route(self, ten_muc="m1", ai=False, kieu=None):
+    def _goi_route(self, ten_muc="m1", ai=False, kieu=None, **them):
         import asyncio
         from backend.kho_video.models.kho import LibraryNewCover
         from backend.kho_video.routes import kho as route
-        return asyncio.run(route.api_library_thumb_new(ten_muc, LibraryNewCover(ai=ai, kieu=kieu)))
+        return asyncio.run(route.api_library_thumb_new(ten_muc, LibraryNewCover(ai=ai, kieu=kieu, **them)))
 
     def test_route_passes_the_character_composite_style_and_reports_the_count(self):
         info = {"giay": 5.0, "khac": 0.3, "ai": True, "ai_loi": None, "ghi_chu": None, "ai_nen": "ghep", "ai_khac": 0.4, "ai_nguon": "gemini", "so_nhan_vat": 3}
         with mock.patch.object(quy_trinh.lib, "require_library"), mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value=info) as tao, mock.patch.object(quy_trinh, "mark_cover"):
             out = self._goi_route(kieu="nhan_vat")
-        tao.assert_called_once_with("m1", kieu="nhan_vat")
+        tao.assert_called_once_with("m1", kieu="nhan_vat", tieu_de=None)
         self.assertEqual((out["nen"], out["so_nhan_vat"], out["nguon"]), ("ghep", 3, "gemini"))
 
     def test_route_returns_summary_and_marks_the_cover_stage(self):
@@ -313,9 +313,18 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
                 mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value={"giay": 31.4, "khac": 0.42, "ai": True, "ai_loi": None, "ghi_chu": None}) as tao, \
                 mock.patch.object(quy_trinh, "mark_cover") as mark:
             out = self._goi_route(ai=False)                          # body.ai bị bỏ qua: luôn bằng AI
-        tao.assert_called_once_with("m1", kieu=None)                 # không chọn kiểu ghép nhân vật: AI làm mới ảnh bìa gốc như cũ
+        tao.assert_called_once_with("m1", kieu=None, tieu_de=None)    # không chọn kiểu ghép nhân vật, không gửi tiêu đề: AI làm mới ảnh bìa gốc như cũ
         mark.assert_called_once_with("m1")
         self.assertEqual(out, {"ok": True, "giay": 31, "khac": 0.42, "ai": True, "nen": None, "nguon": None, "note": "", "so_nhan_vat": None})
+
+    def test_route_passes_an_explicit_title_to_print_on_the_cover(self):
+        with mock.patch.object(quy_trinh.lib, "require_library"), mock.patch.object(quy_trinh, "mark_cover"), \
+                mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value={"giay": 1.0, "khac": 0.3}) as tao:
+            self._goi_route(tieu_de="  Sống Chậm Lại\n Để Thấy Mình Đủ ")
+            self._goi_route(tieu_de="   ")
+        self.assertEqual(tao.call_args_list[0].kwargs["tieu_de"], "Sống Chậm Lại Để Thấy Mình Đủ")
+        self.assertIsNone(tao.call_args_list[1].kwargs["tieu_de"])               # chỉ khoảng trắng = không gửi tiêu đề
+
     def test_route_reports_the_ai_refresh_source_and_its_difference_from_the_original(self):
         info = {"giay": 31.4, "khac": 0.42, "ai": True, "ai_loi": None, "ghi_chu": None, "ai_nen": "anh_goc", "ai_khac": 0.31}
         with mock.patch.object(quy_trinh.lib, "require_library"), mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value=info), \

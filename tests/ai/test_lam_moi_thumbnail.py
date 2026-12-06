@@ -27,8 +27,10 @@ class LoiNhoTest(unittest.TestCase):
         import inspect
         # Mặc định vẫn MỘT prompt chuẩn: chỉ có tiêu đề mới và `kieu`. `kieu` (11/11/2026, người dùng chọn "cách C") là NGOẠI LỆ TƯỜNG MINH duy nhất: "ghep" dành cho ảnh ghép nhân vật cắt từ video,
         # nơi lời nhờ chuẩn (bắt AI đổi nhân vật, trang phục) sẽ phá đúng thứ cần giữ. Không còn chế độ xoá chữ/Việt hoá.
-        self.assertEqual(list(inspect.signature(lm.soan_prompt).parameters), ["tieu_de", "kieu"])
+        # `khung` (06/12/2026) không phải chế độ: chỉ cho biết HƯỚNG khung để chọn số dòng chữ và lề an toàn.
+        self.assertEqual(list(inspect.signature(lm.soan_prompt).parameters), ["tieu_de", "kieu", "khung"])
         self.assertEqual(inspect.signature(lm.soan_prompt).parameters["kieu"].default, None)
+        self.assertEqual(inspect.signature(lm.soan_prompt).parameters["khung"].default, None)
         self.assertEqual(lm.soan_prompt("Tên"), lm.soan_prompt("Tên", None))                       # không truyền `kieu` = prompt chuẩn như cũ
         self.assertFalse(hasattr(lm, "CHE_DO_XOA_CHU") or hasattr(lm, "CHE_DO_VIET_HOA"))
         self.assertEqual(lm.soan_prompt(), lm.soan_prompt())
@@ -108,8 +110,10 @@ class TieuDeMoiTest(unittest.TestCase):
         dai = "Từ Kẻ Trắng Tay Thành Ông Trùm Điện Thoại Nhờ Tài Sửa Đồ Điện Ở Đông Hoản"                     # tiêu đề của ảnh bị chê (72 ký tự): 3 dòng cho chữ vẫn to
         self.assertGreater(len(dai), lm.DONG_THU_BA_TREN)
         self.assertEqual(lm.so_dong_chu(dai), (3, "38%"))
-        self.assertEqual(lm.so_dong_chu("x" * lm.DONG_THU_BA_TREN), (2, "30%"))
-        self.assertEqual(lm.so_dong_chu("x" * (lm.DONG_THU_BA_TREN + 1)), (3, "38%"))
+        nhieu_tu = "Ab " * 30                                                                                  # nhiều từ (tiêu đề một từ thì một dòng)
+        self.assertEqual(lm.so_dong_chu(nhieu_tu[:lm.DONG_THU_BA_TREN]), (2, "30%"))
+        self.assertEqual(lm.so_dong_chu(nhieu_tu[:lm.DONG_THU_BA_TREN + 1]), (3, "38%"))
+        self.assertEqual(lm.so_dong_chu("Chuyện"), (1, "30%"))
         self.assertIn("exactly 3 balanced lines", lm.soan_prompt(dai))
         self.assertIn("the bottom 38% of the image height", lm.soan_prompt(dai))
         self.assertIn("exactly 2 balanced lines", lm.soan_prompt("Thợ Sửa Xe Cứu Nữ Tổng Tài"))
@@ -142,6 +146,61 @@ class TieuDeMoiTest(unittest.TestCase):
         self.assertFalse(dai.endswith(" "))
         self.assertEqual(lm.chuan_hoa_tieu_de(None), "")
         self.assertEqual(lm.soan_prompt("   "), lm.soan_prompt())                 # tiêu đề toàn khoảng trắng = không có tiêu đề
+
+    def test_so_dong_va_le_an_toan_theo_huong_khung(self):
+        """06/12/2026: khung vuông / dọc hẹp hơn nên nhiều dòng hơn; khung dọc bị ứng dụng cắt về 3:4 và che đáy nên chữ nằm trong lề trên/dưới 13%."""
+        tieu_de = "Thợ Sửa Xe Cứu Nữ Tổng Tài Khỏi Âm Mưu Cắt Phanh"                                            # 48 ký tự
+        self.assertEqual(lm.so_dong_chu(tieu_de, "ngang"), (2, "30%"))
+        self.assertEqual(lm.so_dong_chu(tieu_de, "vuong"), (3, "36%"))
+        self.assertEqual(lm.so_dong_chu(tieu_de, "doc"), (3, "24%"))
+        self.assertEqual(lm.so_dong_chu(tieu_de + " Giữa Đêm Mưa Ở Thành Phố", "doc"), (4, "28%"))
+        doc = lm.soan_prompt(tieu_de, khung=(1080, 1920))
+        self.assertIn("exactly 3 balanced lines", doc)
+        self.assertIn("13% from the top and bottom", doc)
+        self.assertIn("crop vertical covers to 3:4", doc)
+        self.assertNotIn("duration badge there", doc)                                    # Shorts / TikTok không có nhãn thời lượng ở góc đó
+        self.assertIn("keep every face in the upper 63% of the frame", doc)               # 100 - 24% chữ - 13% lề đáy
+        self.assertEqual(lm.soan_prompt(tieu_de, khung=(1280, 720)), lm.soan_prompt(tieu_de))     # khung ngang = như không biết khung
+        self.assertEqual(lm.soan_prompt(None, khung=(1080, 1920)), lm.soan_prompt(None))          # không tiêu đề: khung không đổi lời nhờ
+
+    def test_bo_hau_to_chuyen_muc_khoi_chu_tren_anh(self):
+        """06/12/2026: ảnh in cả "| TRIẾT LÝ CUỘC SỐNG" (chuyên mục của tên đăng)."""
+        self.assertEqual(lm.bo_hau_to("Sống Chậm Lại Để Thấy Mình Đủ | TRIẾT LÝ CUỘC SỐNG"), "Sống Chậm Lại Để Thấy Mình Đủ")
+        self.assertEqual(lm.bo_hau_to("REVIEW ｜ Cô Gái Mù Cứu Cả Ngôi Làng"), "Cô Gái Mù Cứu Cả Ngôi Làng")
+        self.assertEqual(lm.bo_hau_to("Không có hậu tố"), "Không có hậu tố")
+        self.assertEqual(lm.bo_hau_to("Đấu La Tái Xuất | Phim Hay Mỗi Ngày Cùng Bạn"), "Đấu La Tái Xuất")     # tên đứng trước dù chuyên mục dài hơn
+        p = lm.soan_prompt("Sống Chậm Lại Để Thấy Mình Đủ | TRIẾT LÝ CUỘC SỐNG")
+        self.assertIn('"Sống Chậm Lại Để Thấy Mình Đủ"', p)
+        self.assertNotIn("TRIẾT LÝ", p)
+        p = lm.soan_prompt("Phần 2 - Đấu La Tái Xuất | Phim Hay Mỗi Ngày")
+        self.assertIn('"Đấu La Tái Xuất"', p)
+        self.assertIn('reads exactly "PHẦN 2"', p)
+        self.assertNotIn("Phim Hay", p)
+
+    def test_mon_an_san_pham_la_nhan_vat_chinh(self):
+        """06/12/2026: vlog ẩm thực một người dẫn ra ảnh chỉ còn mặt người, mất món ăn."""
+        for p in (lm.soan_prompt(), lm.soan_prompt(self.TIEU_DE)):
+            self.assertIn("that dish or product is the hero", p)
+        self.assertIn("show that dish or product big", lm.soan_prompt(self.TIEU_DE, "ghep"))
+
+    def test_loi_nho_khong_phinh_lai(self):
+        """06/12/2026: lời nhờ cũ dài 4.000 đến 5.100 ký tự (quy tắc đổi tệ của bản dịch đã ~1.400), Meta AI từng treo không trả lời. Giữ gọn."""
+        for p in (lm.soan_prompt(), lm.soan_prompt(self.TIEU_DE), lm.soan_prompt("Phần 2 - Đấu La Tái Xuất Giữa Chốn Giang Hồ"),
+                  lm.soan_prompt(self.TIEU_DE, "ghep"), lm.soan_prompt(self.TIEU_DE, khung=(1080, 1920))):
+            self.assertLess(len(p), 4300)
+        p = lm.soan_prompt()
+        self.assertIn("'11k'", p)                                                         # quy tắc đổi tệ bản ngắn cho ảnh
+        self.assertNotIn("Examples:", p)                                                  # không nhét nguyên quy tắc của bản dịch
+
+    @mock.patch.object(lm.gemini_web, "enabled", return_value=True)
+    def test_lam_moi_dua_khung_vao_loi_nho(self, _):
+        with tempfile.TemporaryDirectory() as tmp:
+            goc = _ve(Path(tmp) / "goc.jpg", (180, 320))
+            dst = Path(tmp) / "ra.jpg"
+            with mock.patch.object(lm.gemini_web, "generate_cover", side_effect=lambda s, d, **kw: _ve(d, (180, 320), (10, 90, 200), vach=True)) as gen:
+                lm.lam_moi(goc, dst, key="p1", tieu_de=self.TIEU_DE, khung=(180, 320))
+        self.assertEqual(gen.call_args.kwargs["prompt"], lm.them_loi_dan_khung(lm.soan_prompt(self.TIEU_DE, khung=(180, 320)), 180, 320))
+        self.assertIn("crop vertical covers to 3:4", gen.call_args.kwargs["prompt"])
 
     @mock.patch.object(lm.gemini_web, "enabled", return_value=True)
     def test_lam_moi_truyen_tieu_de_vao_prompt_gui_gemini(self, _):

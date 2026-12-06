@@ -1677,7 +1677,7 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
     """Tạo ảnh bìa MỚI cho mục Kho `muc_id` rồi lưu cạnh file thành `<tên>.vi.jpg` (ô `thumb_vi_rel`, thay ảnh bìa tiếng Việt đang có); chữ trên ảnh do AI viết lại,
     máy không in gì (`anh_bia_moi.tao`). Dùng chung cho quy trình (`_make_new_cover`) và nút "Tạo ảnh bìa mới" ở Kho.
     `nguon_id`: mục để lấy ảnh bìa GỐC làm mốc "khác ảnh cũ" (mặc định: video nguồn của thành phẩm, mục thường thì chính nó). `tieu_de`: tên tiếng Việt MỚI của video (người gọi chỉ truyền khi tên đã được viết lại, không bao giờ truyền
-    tên gốc): có thì chữ duy nhất trên ảnh là tiêu đề đó (AI vẽ lớn, đậm, viền đen, 3D, tự chia dòng); không có thì AI tự viết lại chữ sẵn có trên ảnh. Máy không in tên (từ 04/11/2026).
+    tên gốc): có thì chữ duy nhất trên ảnh là tiêu đề đó (AI vẽ theo kiểu chữ của `lam_moi_thumbnail`, tự ngắt dòng); không có thì AI tự viết lại chữ sẵn có trên ảnh. Máy không in tên (từ 04/11/2026).
     `anh_goc`: kết quả `lay_anh_bia_goc_cua_muc` nếu người gọi đã làm bước đó (để báo tiến độ riêng); không truyền thì tự làm.
     MỌI thumbnail mới đều do AI tạo (người dùng chốt 04/11/2026: "không tự xử lý"): bước LÀM MỚI THUMBNAIL (`lam_moi_thumbnail`): Gemini làm mới ẢNH BÌA GỐC cho khác
     ảnh gốc và bỏ logo, chữ, tên kênh gốc (không có ảnh bìa gốc dùng được thì làm mới từ khung hình đã chọn) và VIẾT LẠI chữ trên ảnh, bằng MỘT prompt chuẩn (`soan_prompt`). Gemini chưa bật hoặc lỗi (hết hạn mức tạo ảnh,

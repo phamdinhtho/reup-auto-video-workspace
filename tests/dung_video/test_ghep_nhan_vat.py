@@ -236,6 +236,7 @@ class ModelVaLoiNhacTest(unittest.TestCase):
         self.assertIn("keep every face in the upper 70% of the frame", ghep)   # chữ ở đáy khung nên đáy phải trống mặt
         self.assertNotIn("Redesign THIS picture", ghep)
         self.assertIn("REMOVE every logo", ghep)                 # dấu mờ kênh gốc dính vào nhân vật vẫn phải bỏ
+        self.assertIn("If two cut-outs show the same person, keep only ONE of them", ghep)   # 06/12/2026: vlog một người dẫn ra ảnh ghép cùng một người hai lần
         mac_dinh = lam_moi_thumbnail.soan_prompt("Tên video")
         self.assertEqual(mac_dinh, lam_moi_thumbnail.soan_prompt("Tên video", None))
         self.assertIn("Redesign THIS picture", mac_dinh)

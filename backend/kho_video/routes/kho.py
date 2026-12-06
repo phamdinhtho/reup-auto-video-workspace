@@ -350,14 +350,15 @@ async def chia_video_dai_theo_thoi_luong(item_id: str, body: LibraryChiaDai):
 @router.post("/api/library/{item_id}/thumb/new")
 async def api_library_thumb_new(item_id: str, body: LibraryNewCover):
     """Tạo ảnh bìa MỚI bằng tay (cùng bước với quy trình giữ video gốc): AI (Gemini, dự phòng Meta AI) làm mới ảnh bìa gốc cho khác ảnh gốc,
-    viết lại chữ trên ảnh, bỏ logo, tên kênh gốc; `ai` bị bỏ qua (luôn AI) (`nen`: "anh_goc" | "khung_hinh"
+    viết lại chữ trên ảnh (hoặc in `tieu_de` nếu gửi kèm), bỏ logo, tên kênh gốc; `ai` bị bỏ qua (luôn AI) (`nen`: "anh_goc" | "khung_hinh"
     = ảnh AI làm mới từ đâu). Lưu cạnh video thành `.vi.jpg` (thay ảnh bìa tiếng Việt đang có); bộ đăng dùng ảnh này làm
     thumbnail khi đăng (YouTube, TikTok, Facebook Page)."""
     lib.require_library()
     if not lib.get_item(item_id):
         raise HTTPException(404, "Không tìm thấy mục trong kho")
     try:
-        info = await run_in_threadpool(quy_trinh.tao_anh_bia_moi, item_id, kieu=body.kieu)          # luôn bằng AI: `body.ai` bị bỏ qua; `kieu="nhan_vat"`: ghép nhân vật cắt từ video
+        info = await run_in_threadpool(quy_trinh.tao_anh_bia_moi, item_id, kieu=body.kieu,          # luôn bằng AI: `body.ai` bị bỏ qua; `kieu="nhan_vat"`: ghép nhân vật cắt từ video
+                                       tieu_de=" ".join((body.tieu_de or "").split()) or None)       # `tieu_de`: chữ duy nhất in lên ảnh (không có thì AI viết lại chữ sẵn có)
     except anh_bia_moi.LoiAnhBia as e:
         raise HTTPException(422, str(e))
     quy_trinh.mark_cover(item_id)

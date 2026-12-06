@@ -113,6 +113,8 @@ class LibraryNewCover(BaseModel):
     """Nút "Tạo ảnh bìa mới" ở Kho: luôn nhờ Gemini làm mới ảnh bìa gốc rồi in tên lên (không có đường làm tại máy). `ai` chỉ còn để giữ chữ ký cũ, bị bỏ qua."""
     ai: bool = False
     kieu: Literal["nhan_vat"] | None = None    # None = AI làm mới ảnh bìa gốc; "nhan_vat" = ghép nhân vật cắt từ video (xem WorkflowOptions.cover_style)
+    # Chữ duy nhất in lên ảnh (như ảnh do quy trình tạo với tên đã viết lại); không có thì AI viết lại chữ sẵn có trên ảnh. Giao diện chưa gửi (06/12/2026: thêm để thử lời nhờ kiểu có tiêu đề trên video thật).
+    tieu_de: str | None = Field(None, max_length=200)
 
 
 class LibraryChiaDai(BaseModel):
