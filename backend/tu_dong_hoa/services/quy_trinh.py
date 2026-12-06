@@ -1746,7 +1746,10 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
     video = Path(lib.source_path(muc_id)[0])
     goc = lib._thumb_path(src) if src else None                  # mốc "khác ảnh cũ" khi chọn khung hình (không phụ thuộc hướng ảnh)
     dich = luu_vao or video.with_name(video.stem + ".vi.jpg")    # `luu_vao`: chỉ ghi ảnh ra đó, KHÔNG gắn vào ô ảnh bìa của mục (ảnh tạo sớm ở video gốc)
-    info = anh_bia_moi.tao(video, prod.get("duration"), "", goc, dich, ai=ai_fn, ai_bat_buoc=True)          # tên "" = KHÔNG in tên bằng máy: chữ trên ảnh do AI viết lại (04/11/2026)
+    # Khung hình chỉ là ẢNH ĐẦU VÀO cho AI khi không có ảnh bìa gốc dùng được; có ảnh gốc (hay kiểu ghép nhân vật, ghép từ video nguồn) thì `ai_fn` chỉ đọc khổ của
+    # nó, nên lấy một khung thay vì chọn trong 8 (mỗi khung một lần ffmpeg)
+    mot_khung = kieu == "nhan_vat" or goc_ai is not None
+    info = anh_bia_moi.tao(video, prod.get("duration"), "", goc, dich, ai=ai_fn, ai_bat_buoc=True, mot_khung=mot_khung)   # tên "" = KHÔNG in tên bằng máy: chữ trên ảnh do AI viết lại (04/11/2026)
     if luu_vao is None:
         lib.set_thumb_vi(muc_id, dich.relative_to(lib.LIBRARY_DIR).as_posix())
     if kq_ai.get("ly_do_doi"):

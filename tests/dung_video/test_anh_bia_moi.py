@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from backend.dung_video.services import anh_bia_moi
 
@@ -164,6 +165,45 @@ class AnhBiaMoiTest(unittest.TestCase):
         hong.write_bytes(b"khong phai anh")
         info = anh_bia_moi.tao(video, 8.0, "Ảnh gốc hỏng", hong, self.dir / "w.vi.jpg")
         self.assertIsNone(info["khac"])
+
+    def _dem_ffmpeg(self, **kw):
+        """Số lần lấy khung (mỗi lần một tiến trình ffmpeg) của một lượt `tao` với AI giả."""
+        from PIL import Image
+        video = _video_mau(self.dir)
+        with mock.patch.object(anh_bia_moi, "_lay_khung", wraps=anh_bia_moi._lay_khung) as lay:
+            anh_bia_moi.tao(video, 8.0, "", None, self.dir / "dem.vi.jpg", ai_bat_buoc=True,
+                            ai=lambda khung, dst: Image.new("RGB", (960, 540), (0, 60, 200)).save(dst, "JPEG"), **kw)
+        return lay
+
+    def test_one_frame_mode_runs_ffmpeg_once_from_the_middle(self):
+        """AI làm mới từ ảnh bìa gốc thì khung chỉ để biết khổ: một lần ffmpeg thay vì 8 (đã đo 06/12/2026: ~1,9 giây so với ~0,3 giây trên 1080p)."""
+        self.assertEqual(self._dem_ffmpeg().call_count, len(anh_bia_moi.MOC))
+        lay = self._dem_ffmpeg(mot_khung=True)
+        self.assertEqual(lay.call_count, 1)
+        self.assertAlmostEqual(lay.call_args.args[1], round(8.0 * anh_bia_moi.MOC[len(anh_bia_moi.MOC) // 2], 2))
+
+    def test_one_frame_mode_tries_the_next_moment_when_a_frame_fails(self):
+        that = anh_bia_moi._lay_khung
+        hong = {"lan": 0}
+
+        def lay_khung(video, giay, out):
+            hong["lan"] += 1
+            return False if hong["lan"] == 1 else that(video, giay, out)
+        with mock.patch.object(anh_bia_moi, "_lay_khung", side_effect=lay_khung):
+            anh_bia_moi.tao(_video_mau(self.dir), 8.0, "", None, self.dir / "tiep.vi.jpg", mot_khung=True)
+        self.assertEqual(hong["lan"], 2)
+
+    def test_empty_title_needs_no_font(self):
+        """Máy không in tên nữa (AI viết chữ): thiếu font không được chặn ảnh bìa AI; chỉ chặn khi thật sự có tên cần in."""
+        from PIL import Image
+        video = _video_mau(self.dir)
+        with mock.patch.object(anh_bia_moi.dot_phu_de, "available", return_value=False):
+            info = anh_bia_moi.tao(video, 8.0, "", None, self.dir / "khong-font.vi.jpg", ai_bat_buoc=True,
+                                   ai=lambda khung, dst: Image.new("RGB", (960, 540), (0, 60, 200)).save(dst, "JPEG"))
+            self.assertTrue(info["ai"])
+            with self.assertRaises(anh_bia_moi.LoiAnhBia) as cm:
+                anh_bia_moi.tao(video, 8.0, "Có tên", None, self.dir / "can-font.vi.jpg")
+        self.assertIn("font", str(cm.exception))
 
 
 TIEU_DE_VIET = "Phần 6 | Ai Nói Công Tử Ăn Chơi Không Thể Làm Trạng Nguyên? ẦỬƠỂẠ ắằẵặ ịỵ đĐ"

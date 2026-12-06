@@ -75,15 +75,17 @@ class TaoAnhBiaMoiTest(unittest.TestCase):
         self.assertEqual((video, duration, title, goc), (self.video, 7578, "", self.goc))   # so với ảnh bìa gốc của video NGUỒN; tên "" = máy KHÔNG in tên (chữ do AI viết lại)
         self.assertEqual(dich, self.video.with_name("video.vi.jpg"))                                # cạnh thành phẩm
         self.assertIs(tao.call_args.kwargs["ai_bat_buoc"], True)                                    # AI lỗi thì lỗi, KHÔNG dùng khung hình làm tại máy thay thế
+        self.assertIs(tao.call_args.kwargs["mot_khung"], True)                                      # AI làm mới từ ảnh bìa gốc: khung chỉ để biết khổ, khỏi chọn trong 8
         self.set_thumb.assert_called_once_with("p1", "AutoReup/Thanh pham/video.vi.jpg")             # ô thumb_vi_rel của THÀNH PHẨM
         self.assertEqual(st["cover"], "done")
         self.assertIn("AI làm mới từ ảnh bìa gốc", st["cover_info"])
     def test_cover_info_without_original_thumb(self):
         st = {}
         with mock.patch.object(quy_trinh.lib, "_thumb_path", return_value=None), mock.patch.object(quy_trinh.gemini_web, "generate_cover"), \
-                mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=lambda *a, **kw: (kw["ai"](Path("khung.jpg"), Path("ra.jpg")), {"giay": 5.0, "khac": None})[1]):
+                mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=lambda *a, **kw: (kw["ai"](Path("khung.jpg"), Path("ra.jpg")), {"giay": 5.0, "khac": None})[1]) as tao:
             quy_trinh._make_new_cover("p1", "s1", "Tên", _opts(), st)
         self.assertEqual(st["cover_info"], "AI làm mới từ khung hình của video")                       # không có ảnh bìa gốc dùng được: nền là khung hình, vẫn do AI làm
+        self.assertIs(tao.call_args.kwargs["mot_khung"], False)                                        # khung là ảnh đầu vào cho AI: vẫn chọn khung tốt nhất trong 8
 
     def test_new_title_goes_onto_the_image_only_when_it_was_really_rewritten(self):
         """Chữ trên ảnh mới không bao giờ là tên GỐC: chưa viết lại (same/error/không bật) thì AI tự viết lại chữ sẵn có như trước."""
@@ -286,6 +288,11 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
         with mock.patch.object(quy_trinh.gemini_web, "generate_cover") as gen:
             tao.call_args.kwargs["ai"](Path("khung.jpg"), Path("ra.jpg"))
         self.assertEqual(gen.call_args.args[0], Path("khung.jpg"))
+
+    def test_character_composite_needs_only_one_frame_even_without_original_cover(self):
+        self.thumb_path.side_effect = lambda item: None
+        _, tao = self._tao("m1", kieu="nhan_vat")                    # ảnh ghép cắt thẳng từ video nguồn: khung chỉ để biết khổ
+        self.assertIs(tao.call_args.kwargs["mot_khung"], True)
 
     def test_precomputed_original_cover_is_not_looked_up_again(self):
         self.thumb_path.reset_mock()

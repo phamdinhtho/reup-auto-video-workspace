@@ -146,7 +146,8 @@ class TaoAnhBiaLuuVaoTest(KhoTamBase):
     def test_luu_vao_va_khung_ra(self):
         nhan = {}
 
-        def tao_gia(video, thoi_luong, tieu_de, anh_goc, dich, ai=None, ai_bat_buoc=False):
+        def tao_gia(video, thoi_luong, tieu_de, anh_goc, dich, ai=None, ai_bat_buoc=False, mot_khung=False):
+            nhan["mot_khung"] = mot_khung
             khung = Path(self._tmp.name) / "khung.jpg"
             Image.new("RGB", (192, 108)).save(khung)                      # khung hình video gốc NGANG
             ai(khung, Path(self._tmp.name) / "ai.jpg")
@@ -162,6 +163,7 @@ class TaoAnhBiaLuuVaoTest(KhoTamBase):
             wfs.tao_anh_bia_moi("a", nguon_id="a", anh_goc=(None, "x"), luu_vao=ra, khung_ra=(1080, 1920))
         self.assertEqual(ra.read_bytes(), b"anh")
         self.assertEqual(nhan["khung"], (1080, 1920))                     # khổ thành phẩm dự kiến (Reels dọc), không phải khổ khung hình gốc
+        self.assertIs(nhan["mot_khung"], False)                           # không có ảnh bìa gốc: khung là ảnh đầu vào cho AI, vẫn chọn trong 8
         self.assertIsNone(lib.get_item("a").get("thumb_vi_rel"))
 
 

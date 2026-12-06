@@ -32,13 +32,13 @@ class LoiAnhBia(Exception):
     """Lỗi tạo ảnh bìa (không lấy được khung hình, thiếu Pillow/numpy/ffmpeg...); thông báo tiếng Việt cho người dùng."""
 
 
-def san_sang() -> tuple:
-    """(có thể tạo ảnh bìa không, lý do nếu không)."""
+def san_sang(can_font: bool = True) -> tuple:
+    """(có thể tạo ảnh bìa không, lý do nếu không). `can_font`: có tên cần máy in lên ảnh; ảnh do AI làm (tên rỗng, cách dùng từ 04/11/2026) không cần font."""
     if not FFMPEG:
         return False, "Chưa cài ffmpeg."
     if importlib.util.find_spec("PIL") is None or importlib.util.find_spec("numpy") is None:
         return False, "Thiếu thư viện Pillow hoặc numpy (pip install -r requirements-local.txt)."
-    if not dot_phu_de.available():
+    if can_font and not dot_phu_de.available():
         return False, "Không tìm thấy font để vẽ tên lên ảnh bìa."
     return True, ""
 
@@ -71,8 +71,10 @@ def do_net(img) -> float:
     return float(lap.var())
 
 
-def chon_khung(video: Path, thoi_luong: float | None, anh_goc: Path | None, tmp: Path) -> tuple:
-    """Lấy các khung ứng viên rồi chọn khung tốt nhất. Trả (ảnh PIL, giây, độ khác với ảnh gốc hoặc None, độ nét)."""
+def chon_khung(video: Path, thoi_luong: float | None, anh_goc: Path | None, tmp: Path, mot_khung: bool = False) -> tuple:
+    """Lấy các khung ứng viên rồi chọn khung tốt nhất. Trả (ảnh PIL, giây, độ khác với ảnh gốc hoặc None, độ nét).
+    `mot_khung`: khung chỉ để biết khổ ảnh (AI làm mới từ ảnh khác, như ảnh bìa gốc): lấy khung ĐẦU TIÊN lấy được, bắt đầu từ giữa video, không chọn.
+    Mỗi mốc là một lần ffmpeg (đã đo 06/12/2026, H.264 1080p 5 phút: 8 mốc ~1,9 giây, một mốc ~0,3 giây)."""
     from PIL import Image
 
     if thoi_luong and thoi_luong > 4:
@@ -81,6 +83,8 @@ def chon_khung(video: Path, thoi_luong: float | None, anh_goc: Path | None, tmp:
         mocs = [round(thoi_luong * f, 2) for f in (0.3, 0.6)]
     else:
         mocs = list(GIAY_MAC_DINH)
+    if mot_khung:                                               # giữa video trước; mốc đó hỏng thì thử tiếp các mốc còn lại
+        mocs = mocs[len(mocs) // 2:] + mocs[:len(mocs) // 2]
     goc = None
     if anh_goc is not None:
         try:
@@ -95,6 +99,8 @@ def chon_khung(video: Path, thoi_luong: float | None, anh_goc: Path | None, tmp:
         img = Image.open(f).convert("RGB")
         sang = float(_xam(img, (32, 18)).mean())
         cac.append({"img": img, "giay": giay, "net": do_net(img), "khac": do_khac(img, goc) if goc is not None else None, "sang": sang})
+        if mot_khung:
+            break
     if not cac:
         raise LoiAnhBia("Không lấy được khung hình nào từ video (file hỏng hoặc quá ngắn).")
     tot = [c for c in cac if TOI_THIEU <= c["sang"] <= SANG_THIEU] or cac                       # khung đen/cháy chỉ dùng khi không còn khung nào khác
@@ -157,19 +163,20 @@ def ve_tieu_de(img, tieu_de: str):
 
 # Lời nhờ AI (một prompt chuẩn: làm ảnh khác ảnh gốc, viết lại chữ trên ảnh, bỏ logo) nằm ở `ai/lam_moi_thumbnail.py`, dùng chung cho mọi quy trình;
 # module này không biết gì về AI, chỉ nhận một hàm `ai` từ người gọi.
-def tao(video: Path, thoi_luong: float | None, tieu_de: str, anh_goc: Path | None, dich: Path, ai=None, ai_bat_buoc: bool = False) -> dict:
+def tao(video: Path, thoi_luong: float | None, tieu_de: str, anh_goc: Path | None, dich: Path, ai=None, ai_bat_buoc: bool = False, mot_khung: bool = False) -> dict:
     """Tạo ảnh bìa mới của `video` vào `dich` (JPEG). `anh_goc` là ảnh bìa cũ để chọn khung KHÁC nó (None thì chỉ chọn khung nét nhất).
     `ai(khung: Path, dst: Path)`: nhờ AI tạo ảnh (ghi ra `dst`) rồi MỚI in tên lên. `ai_bat_buoc` (cách dùng của quy trình và nút ở Kho từ 04/11/2026: MỌI thumbnail mới
     đều do AI tạo, không tự xử lý tại máy): AI lỗi thì ném LoiAnhBia, KHÔNG dùng khung hình thay thế. Không bắt buộc (kiểu cũ, chỉ còn cho test): AI lỗi thì dùng
-    khung đã chọn và ghi `ai_loi`. Trả {giay, khac, net, dung_luong, ai, ai_loi}; ném LoiAnhBia khi không làm được."""
-    ok, ly_do = san_sang()
+    khung đã chọn và ghi `ai_loi`. `mot_khung`: hàm `ai` không làm mới từ khung (chỉ đọc khổ của nó), nên lấy một khung thay vì chọn trong 8 (`chon_khung`).
+    Tên rỗng thì không cần font. Trả {giay, khac, net, dung_luong, ai, ai_loi}; ném LoiAnhBia khi không làm được."""
+    ok, ly_do = san_sang(can_font=bool(" ".join(str(tieu_de or "").split())))
     if not ok:
         raise LoiAnhBia(ly_do)
     from PIL import Image
 
     tmp = Path(tempfile.mkdtemp(prefix="anhbia-"))
     try:
-        img, giay, khac, net = chon_khung(Path(video), thoi_luong, Path(anh_goc) if anh_goc else None, tmp)
+        img, giay, khac, net = chon_khung(Path(video), thoi_luong, Path(anh_goc) if anh_goc else None, tmp, mot_khung=mot_khung)
         dung_ai, ai_loi = False, None
         if ai is not None:
             khung, ket_qua = tmp / "khung-chon.jpg", tmp / "khung-ai.jpg"
