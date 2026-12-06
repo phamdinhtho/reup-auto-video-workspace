@@ -4,6 +4,10 @@
 Quy tắc chia tab giữ đúng như giao diện Kho trước khi phân trang (giao diện cũ public/, đã gỡ 26/11/2026; autoreup-web dùng cùng quy tắc):
 - thành phẩm: có `product` hoặc nền tảng AutoReup / ClipNest;
 - hoàn thành: dấu `completed`, hoặc video gốc đã xử lý xong (flow done) có thành phẩm và MỌI thành phẩm đều Hoàn thành;
+- chờ dọn (06/12/2026, người dùng: "thêm 1 tab nữa, nếu kiểm xong đã đăng đủ nền tảng và đưa vào đó. bên tab đó sẽ vào hàng đợi dọn dẹp"): CỤM Hoàn thành
+  (video gốc + thành phẩm, khoá cụm = `nguon_id` của thành phẩm, mã của video gốc) mà lần kiểm bài gần nhất đã thấy MỌI thành phẩm lên đủ nền tảng
+  (`cum_du`: tập mã video gốc do route tính bằng `kiem_bai_dang.cum_da_len_du`, vì Kho không import tầng đăng), mục chưa dọn (`cd`); tab Hoàn thành
+  bỏ các mục đó (mục đã dọn luôn ở Hoàn thành);
 - tab Video gốc = không phải thành phẩm, chưa hoàn thành, chưa loại bỏ; Thành phẩm tương tự; Video gốc và Hoàn thành ẩn mục đã dọn (`archived`:
   xoá file giữ link, dọn Hoàn thành, video gốc đã chia) trừ khi `cleaned` (nút "Hiện video đã dọn", 28/11/2026: trước đó tab Video gốc vẫn liệt kê
   video đã xoá file kèm nhãn "Mất file" dù số trên tab không đếm chúng); Loại bỏ = có dấu `excluded`. Lọc trạng thái (`status`) chỉ áp cho tab
@@ -23,7 +27,7 @@ from backend.database import csdl_chinh
 from backend.database.dong_bo_firebase import NUT_CHI_MUC
 from backend.kho_video.services import kho
 
-TABS = ("source", "product", "completed", "excluded")
+TABS = ("source", "product", "completed", "cho_don", "excluded")
 TAB_AN_DA_DON = ("source", "completed")            # tab ẩn mục đã dọn (`archived`) trừ khi `cleaned`
 STATUS_FILTERS = {"todo": ("none", "error"), "active": ("running", "paused"), "done": ("done",), "error": ("error",)}
 SORTS = ("", "added", "title", "duration", "size", "status")
@@ -68,6 +72,7 @@ WITH m AS (
     CASE WHEN b.quy_trinh <> '' THEN b.quy_trinh WHEN COALESCE(b.so_phan_chia, 0) > 0 THEN 'split' ELSE 'none' END AS tt,
     (b.thanh_pham = 1 OR b.nen_tang IN ('AutoReup', 'ClipNest')) AS la_tp,
     COALESCE(b.da_loai_bo, 0) AS loai, COALESCE(b.da_don, 0) AS don,
+    (cho_don(CASE WHEN b.thanh_pham = 1 AND COALESCE(b.nguon_id, '') <> '' THEN b.nguon_id ELSE b.khoa END) AND COALESCE(b.da_don, 0) = 0) AS cd,
     EXISTS (SELECT 1 FROM ban_ghi p WHERE p.nut = b.nut AND p.nguon_id = b.khoa AND p.thanh_pham = 1) AS co_tp,
     (b.hoan_thanh = 1 OR (b.thanh_pham = 0 AND b.nen_tang NOT IN ('AutoReup', 'ClipNest') AND b.quy_trinh = 'done'
       AND EXISTS (SELECT 1 FROM ban_ghi p WHERE p.nut = b.nut AND p.nguon_id = b.khoa AND p.thanh_pham = 1)
@@ -79,7 +84,8 @@ WITH m AS (
 _DK_TAB = {
     "source": "NOT la_tp AND NOT xong AND NOT loai",
     "product": "la_tp AND NOT xong AND NOT loai",
-    "completed": "xong AND NOT loai",
+    "completed": "xong AND NOT loai AND NOT cd",
+    "cho_don": "xong AND NOT loai AND cd",
     "excluded": "loai",
 }
 
@@ -93,7 +99,8 @@ SELECT
   COALESCE(SUM(NOT la_tp AND NOT xong AND NOT loai AND NOT don), 0) AS source,
   COALESCE(SUM(NOT la_tp AND NOT xong AND NOT loai AND don), 0) AS source_cleaned,
   COALESCE(SUM(la_tp AND NOT xong AND NOT loai AND NOT don), 0) AS product,
-  COALESCE(SUM(xong AND NOT loai AND NOT don), 0) AS completed,
+  COALESCE(SUM(xong AND NOT loai AND NOT don AND NOT cd), 0) AS completed,
+  COALESCE(SUM(xong AND NOT loai AND cd), 0) AS cho_don,
   COALESCE(SUM(xong AND NOT loai AND don), 0) AS cleaned,
   COALESCE(SUM(loai), 0) AS excluded,
 """ + ",\n".join(
@@ -125,12 +132,14 @@ def _dung_sql(tab, q, platform, channel, status, cleaned, chi_ma=None) -> tuple:
     return tab_dk, " AND ".join(dk), ts
 
 
-def _trang_sql(tab, q, platform, channel, status, sort, cleaned, offset, limit, chi_ma=None) -> dict:
+def _trang_sql(tab, q, platform, channel, status, sort, cleaned, offset, limit, chi_ma=None, cum_du=None) -> dict:
     tab_dk, dk, ts = _dung_sql(tab, q, platform, channel, status, cleaned, chi_ma)
+    cum_du = frozenset(cum_du or ())
     db = csdl_chinh.ket_noi()
     try:
         db.create_collation("TEN", _so_ten)
         db.create_function("chu_thuong", 1, _chu_thuong, deterministic=True)
+        db.create_function("cho_don", 1, lambda cum: 1 if cum in cum_du else 0, deterministic=True)
         dem = dict(db.execute(_CTE + _DEM_SQL).fetchone())
         tab_n, tab_b = db.execute(_CTE + f"SELECT COUNT(*), COALESCE(SUM(kt), 0) FROM m WHERE {tab_dk}").fetchone()
         loc_n, loc_b = db.execute(_CTE + f"SELECT COUNT(*), COALESCE(SUM(kt), 0) FROM m WHERE {dk}", ts).fetchone()
@@ -148,7 +157,7 @@ def _trang_sql(tab, q, platform, channel, status, sort, cleaned, offset, limit, 
 
 
 # ---------------------------------------------------------------- đường Python (chỉ mục không nằm trong SQLite)
-def _dong_python(items: list) -> list:
+def _dong_python(items: list, cum_du=frozenset()) -> list:
     """Mỗi mục một dict cùng các trường với CTE `m` của đường SQL."""
     tp_cua: dict = {}
     for i in items:
@@ -164,12 +173,15 @@ def _dong_python(items: list) -> list:
         chia = i.get("split_into")
         la_tp = bool(i.get("product")) or nen in PRODUCT_PLATFORMS
         tps = tp_cua.get(i.get("id"), [])
+        sp = i.get("product") if isinstance(i.get("product"), dict) else None
+        cum = sp["source_id"] if i.get("product") and sp and sp.get("source_id") else i.get("id")
         ra.append({
             "ma": i.get("id"), "nt": nen or KHAC, "kn": kenh or KHONG_RO_KENH, "kr": kenh,
             "td": str(i.get("title") or "")[:300], "kt": csdl_chinh._so(i.get("size"), int) or 0,
             "tl": csdl_chinh._so(i.get("duration"), float) or 0, "tm": str(i.get("added_at") or "")[:25],
             "tt": qt or ("split" if isinstance(chia, list) and chia else "none"), "la_tp": la_tp,
             "loai": bool(i.get("excluded")), "don": bool(i.get("archived")), "co_tp": bool(tps),
+            "cd": cum in cum_du and not i.get("archived"),
             "xong": bool(i.get("completed")) or (not i.get("product") and nen not in PRODUCT_PLATFORMS and qt == "done" and bool(tps) and all(tps)),
         })
     return ra
@@ -181,16 +193,19 @@ def _hop_tab(m: dict, tab: str, cleaned: bool) -> bool:
     if tab == "product":
         return m["la_tp"] and not m["xong"] and not m["loai"]
     if tab == "completed":
-        return m["xong"] and not m["loai"] and (cleaned or not m["don"])
+        return m["xong"] and not m["loai"] and not m["cd"] and (cleaned or not m["don"])
+    if tab == "cho_don":
+        return m["xong"] and not m["loai"] and m["cd"]
     return not m["la_tp"] and not m["xong"] and not m["loai"] and (cleaned or not m["don"])
 
 
-def _trang_python(tab, q, platform, channel, status, sort, cleaned, offset, limit, chi_ma=None) -> dict:
-    dong = _dong_python(kho.list_items())
+def _trang_python(tab, q, platform, channel, status, sort, cleaned, offset, limit, chi_ma=None, cum_du=None) -> dict:
+    dong = _dong_python(kho.list_items(), frozenset(cum_du or ()))
     goc = [m for m in dong if not m["la_tp"] and not m["xong"] and not m["loai"] and not m["don"]]
     dem = {"source": len(goc), "source_cleaned": sum(1 for m in dong if not m["la_tp"] and not m["xong"] and not m["loai"] and m["don"]),
            "product": sum(1 for m in dong if m["la_tp"] and not m["xong"] and not m["loai"] and not m["don"]),
-           "completed": sum(1 for m in dong if m["xong"] and not m["loai"] and not m["don"]),
+           "completed": sum(1 for m in dong if m["xong"] and not m["loai"] and not m["don"] and not m["cd"]),
+           "cho_don": sum(1 for m in dong if m["xong"] and not m["loai"] and m["cd"]),
            "cleaned": sum(1 for m in dong if m["xong"] and not m["loai"] and m["don"]), "excluded": sum(1 for m in dong if m["loai"])}
     for k, tts in STATUS_FILTERS.items():
         dem[f"st_{k}"] = sum(1 for m in goc if m["tt"] in tts)
@@ -257,7 +272,7 @@ def _ket_qua(dem, cleaned, tab_tong, loc_tong, nhom, nen_tang, kenh, trang, offs
         "tab_total": tab_tong[0], "tab_bytes": tab_tong[1],
         # `cleaned` / `source_cleaned`: số video đã dọn của tab Hoàn thành / Video gốc (nhãn nút "Hiện video đã dọn"); bật `cleaned` thì số trên tab tính cả chúng
         "counts": {"source": dem["source"] + (dem["source_cleaned"] if cleaned else 0), "source_cleaned": dem["source_cleaned"],
-                   "product": dem["product"], "excluded": dem["excluded"], "cleaned": dem["cleaned"],
+                   "product": dem["product"], "excluded": dem["excluded"], "cleaned": dem["cleaned"], "cho_don": dem["cho_don"],
                    "completed": dem["completed"] + (dem["cleaned"] if cleaned else 0)},
         "status_counts": {"": dem["source"], **{k: dem[f"st_{k}"] for k in STATUS_FILTERS}},
         "platforms": _xep_ten(nen_tang), "channels": _xep_ten(kenh), "groups": nhom, "source": nguon,
@@ -270,12 +285,13 @@ def dung_sql() -> bool:
 
 
 def trang(tab: str = "source", q: str = "", platform: str = "", channel: str = "", status: str = "", sort: str = "",
-          cleaned: bool = False, offset: int = 0, limit: int = TRANG_MAC_DINH, chi_ma: set | None = None) -> dict:
+          cleaned: bool = False, offset: int = 0, limit: int = TRANG_MAC_DINH, chi_ma: set | None = None, cum_du: set | None = None) -> dict:
     """Một trang của một tab Kho. Trả {items, offset, limit, total, bytes, has_more, tab_total, tab_bytes, counts, status_counts,
     platforms, channels, groups, source}: `counts` là số trên các tab, `status_counts` số trên các nút lọc trạng thái của tab Video gốc,
     `groups` tổng số video và dung lượng từng nhóm nền tảng/kênh của KẾT QUẢ ĐÃ LỌC (không chỉ trang này). `chi_ma`: chỉ lấy các mục có mã
     trong tập này (bộ lọc Quy trình, 29/11/2026; tập do route tính bằng `quy_trinh.ma_muc_theo_quy_trinh` vì Kho không import tầng quy trình);
-    như lọc nền tảng, nó không đổi số trên các tab."""
+    như lọc nền tảng, nó không đổi số trên các tab. `cum_du`: mã video gốc của các cụm Hoàn thành đã thấy đủ bài trên mọi nền tảng (tab Chờ dọn);
+    None = chưa kiểm cụm nào, mọi cụm ở tab Hoàn thành."""
     tab = tab if tab in TABS else "source"
     sort = sort if sort in SORTS else ""
     status = status if status in STATUS_FILTERS else ""
@@ -284,4 +300,4 @@ def trang(tab: str = "source", q: str = "", platform: str = "", channel: str = "
     q = (q or "").strip()[:200]
     kho.get_item("")                                      # nạp chỉ mục (lần đầu: chuyển dữ liệu cũ vào SQLite) trước khi hỏi bằng SQL
     lam = _trang_sql if dung_sql() else _trang_python
-    return lam(tab, q, platform or "", channel or "", status, sort, bool(cleaned), offset, limit, chi_ma)
+    return lam(tab, q, platform or "", channel or "", status, sort, bool(cleaned), offset, limit, chi_ma, cum_du)

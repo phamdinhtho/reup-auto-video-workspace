@@ -279,5 +279,25 @@ class ChuYTest(unittest.TestCase):
         self.assertIn("KHÔNG được tự dọn", ra[0]["detail"])
 
 
+class CumDaLenDuTest(unittest.TestCase):
+    """Tab Chờ dọn của Kho (06/12/2026): cụm Hoàn thành mà lần kiểm gần nhất thấy MỌI thành phẩm lên đủ."""
+
+    def muc(self):
+        goc = lambda i, **k: {"id": i, "platform": "YouTube", "flow": {"status": "done"}, **k}
+        tp = lambda i, nguon, **k: {"id": i, "platform": "AutoReup", "product": {"source_id": nguon}, "completed": True, **k}
+        return [goc("g1"), tp("a", "g1"), tp("b", "g1"),           # hai bản, đủ cả hai
+                goc("g2"), tp("c", "g2"), tp("d", "g2"),           # một bản thiếu
+                goc("g3"), tp("e", "g3"),                          # bản chưa có kết quả kiểm
+                goc("g4"), tp("f", "g4", completed=False),         # chưa Hoàn thành hết
+                goc("g5", completed=True, archived={"reason": "Dọn"})]   # đã dọn, không còn thành phẩm
+
+    def test_chi_cum_moi_thanh_pham_deu_du(self):
+        kq = {"a": {"du": True}, "b": {"du": True}, "c": {"du": True}, "d": {"du": False}, "f": {"du": True}}
+        self.assertEqual(kbd.cum_da_len_du(self.muc(), kq), {"g1"})
+
+    def test_chua_kiem_gi_thi_rong(self):
+        self.assertEqual(kbd.cum_da_len_du(self.muc(), {}), set())
+
+
 if __name__ == "__main__":
     unittest.main()

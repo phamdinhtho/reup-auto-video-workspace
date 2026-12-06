@@ -572,6 +572,26 @@ def thanh_pham_hoan_thanh(cac_muc: list | None = None) -> dict:
     return ra
 
 
+def cum_da_len_du(cac_muc: list | None = None, ket_qua: dict | None = None) -> set:
+    """Mã video gốc của các cụm Hoàn thành còn dọn được (cùng điều kiện với `thanh_pham_hoan_thanh`, không đo dung lượng) mà lần kiểm gần nhất đã
+    thấy MỌI thành phẩm lên đủ nền tảng: tab «Chờ dọn» của Kho (06/12/2026), hàng đợi của việc lịch "Dọn video Hoàn thành" (việc đó vẫn kiểm LẠI
+    trước khi dọn). Thành phẩm chưa có kết quả kiểm (mới làm lại, chưa kiểm) thì cụm chưa đủ."""
+    ket_qua = ket_qua_da_luu() if ket_qua is None else ket_qua
+    if not ket_qua:
+        return set()
+    cac_muc = lib.list_items() if cac_muc is None else cac_muc
+    ra = set()
+    for m in cac_muc:
+        if m.get("product") or m.get("platform") in (lib.PRODUCT_PLATFORM, "ClipNest"):
+            continue
+        don_vi = lib.completed_unit(cac_muc, m["id"])
+        if don_vi is None or not don_vi[1]:
+            continue
+        if all((ket_qua.get(tp["id"]) or {}).get("du") for tp in don_vi[1]):
+            ra.add(m["id"])
+    return ra
+
+
 def trang_thai() -> dict:
     """Trạng thái lần kiểm bấm tay + kết quả đã lưu (cho giao diện)."""
     with _chay_lock:

@@ -81,7 +81,8 @@ class QuyTacChung(DuLieuMau):
         self.assertEqual(sorted(self.ids(tab="completed", cleaned=True)), ["p1", "s1", "s6"])
         self.assertEqual(self.ids(tab="excluded"), ["s5"])
         d = trang_kho.trang(tab="source")
-        self.assertEqual(d["counts"], {"source": 9, "source_cleaned": 1, "product": 2, "excluded": 1, "cleaned": 1, "completed": 2})
+        self.assertEqual(d["counts"], {"source": 9, "source_cleaned": 1, "product": 2, "excluded": 1, "cleaned": 1, "completed": 2, "cho_don": 0})
+        self.assertEqual(self.ids(tab="cho_don"), [])                                           # chưa kiểm cụm nào
         self.assertEqual({k: v for k, v in trang_kho.trang(tab="source", cleaned=True)["counts"].items() if k in ("source", "completed")},
                          {"source": 10, "completed": 3})
         self.assertEqual(d["status_counts"], {"": 9, "todo": 5, "active": 1, "done": 2, "error": 1})   # todo = none + error (s8 đã chia không tính)
@@ -166,6 +167,22 @@ class QuyTacChung(DuLieuMau):
         self.assertEqual(ca["count"], len(self.du_lieu()))
         self.assertNotIn("counts", ca)
 
+    def test_tab_cho_don_la_cum_hoan_thanh_da_kiem_du(self):
+        """Tab Chờ dọn (06/12/2026): cụm Hoàn thành (video gốc + thành phẩm) đã thấy đủ bài trên mọi nền tảng rời tab Hoàn thành sang tab này."""
+        self.assertEqual(sorted(self.ids(tab="cho_don", cum_du={"s1"})), ["p1", "s1"])
+        self.assertEqual(self.ids(tab="completed", cum_du={"s1"}), [])
+        self.assertEqual(self.ids(tab="completed", cum_du={"s1"}, cleaned=True), ["s6"])
+        c = trang_kho.trang(tab="source", cum_du={"s1"})["counts"]
+        self.assertEqual((c["completed"], c["cho_don"], c["cleaned"]), (0, 2, 1))
+        # cụm đã dọn luôn ở Hoàn thành (bật "Hiện video đã dọn"), không sang Chờ dọn; mã không phải cụm Hoàn thành không đổi gì
+        self.assertEqual(self.ids(tab="cho_don", cum_du={"s6", "s2", "s7"}), [])
+        self.assertEqual(sorted(self.ids(tab="completed", cum_du={"s6"}, cleaned=True)), ["p1", "s1", "s6"])
+        self.assertEqual(sorted(self.ids(tab="source", limit=500, cum_du={"s7"})), sorted(self.ids(tab="source", limit=500)))
+        k = dict(q="", platform="", channel="", status="", sort="", cleaned=False, quy_trinh_loc="", offset=0, limit=500)
+        with mock.patch("backend.tu_dong_hoa.services.kiem_bai_dang.cum_da_len_du", return_value={"s1"}):
+            r = asyncio.run(route.api_library_list(tab="cho_don", **k))
+        self.assertEqual((sorted(i["id"] for i in r["items"]), r["counts"]["cho_don"]), (["p1", "s1"], 2))
+
     def test_loc_theo_quy_trinh_bang_tap_ma(self):
         """Bộ lọc Quy trình (29/11/2026): route tính tập mã (`quy_trinh.ma_muc_theo_quy_trinh`), trang chỉ lấy các mã đó; số trên tab không đổi."""
         goc = trang_kho.trang(tab="source", limit=500)
@@ -238,6 +255,14 @@ class TrangKhoTrenSqliteTest(QuyTacChung, unittest.TestCase):
             a["groups"] = sorted((g["platform"], g["channel"], g["n"], g["bytes"]) for g in a["groups"])
             b["groups"] = sorted((g["platform"], g["channel"], g["n"], g["bytes"]) for g in b["groups"])
             self.assertEqual(a, b, t)
+        for t in (dict(tab="cho_don"), dict(tab="completed"), dict(tab="completed", cleaned=True), dict(tab="source")):
+            k = {"q": "", "platform": "", "channel": "", "status": "", "sort": "", "cleaned": False, "offset": 0, "limit": 60, **t}
+            a = trang_kho._trang_sql(*(k[x] for x in ("tab", "q", "platform", "channel", "status", "sort", "cleaned", "offset", "limit")), None, {"s1", "s6"})
+            b = trang_kho._trang_python(*(k[x] for x in ("tab", "q", "platform", "channel", "status", "sort", "cleaned", "offset", "limit")), None, {"s1", "s6"})
+            a.pop("source"), b.pop("source")
+            a["groups"] = sorted((g["platform"], g["channel"], g["n"], g["bytes"]) for g in a["groups"])
+            b["groups"] = sorted((g["platform"], g["channel"], g["n"], g["bytes"]) for g in b["groups"])
+            self.assertEqual(a, b, ("cum_du", t))
 
 
 class TrangKhoTrenFileTest(QuyTacChung, unittest.TestCase):
