@@ -608,13 +608,28 @@ class _CuaSo:
         if not ok:
             raise DangLoi(f"Không thấy {mo_ta} trên trang {NEN_TANG[self.nen_tang]['ten']}.")
 
-    def nhap(self, bo_chon: str, chu: str, mo_ta: str) -> None:
-        """Thay toàn bộ nội dung ô (contenteditable hoặc input) bằng `chu`."""
+    def _chon_het(self, bo_chon: str, mo_ta: str) -> None:
+        """Đưa focus vào ô và chọn toàn bộ nội dung của nó, để lần gõ kế tiếp thay hết."""
         ok = self.js(f"(()=>{{const e=document.querySelector({json.dumps(bo_chon)}); if(!e) return false; e.scrollIntoView({{block:'center'}}); e.focus();"
                      "if(e.select){e.select();}else{document.execCommand('selectAll');} return true;})()")
         if not ok:
             raise DangLoi(f"Không thấy ô {mo_ta} trên trang {NEN_TANG[self.nen_tang]['ten']}.")
+
+    def nhap(self, bo_chon: str, chu: str, mo_ta: str) -> None:
+        """Thay toàn bộ nội dung ô (contenteditable hoặc input) bằng `chu`."""
+        self._chon_het(bo_chon, mo_ta)
         self.cdp.call("Input.insertText", {"text": chu}, session=self.sid)
+
+    def go_tung_dong(self, bo_chon: str, chu: str, mo_ta: str) -> None:
+        """Thay toàn bộ nội dung ô soạn kiểu Draft.js bằng `chu`, gõ TỪNG DÒNG và bấm phím Enter thật giữa các dòng như người gõ. Đưa cả đoạn có xuống
+        dòng vào bằng MỘT lần `Input.insertText` thì trình duyệt tự dựng dòng mới trong DOM mà Draft.js có thể không ghi nhận đủ: ô vẫn hiện đủ chữ nhưng
+        trạng thái của trình soạn (thứ trang đăng lên) thiếu dòng (lỗi thật 04 và 05/12/2026: hai bài TikTok lên với caption "-", mất dòng tiêu đề)."""
+        self._chon_het(bo_chon, mo_ta)
+        for i, dong in enumerate(chu.split("\n")):
+            if i:
+                self.phim("Enter")
+            if dong:
+                self.cdp.call("Input.insertText", {"text": dong}, session=self.sid)
 
     # --- nút theo chữ (Facebook không có id ổn định, giao diện đổi chữ theo ngôn ngữ tài khoản nên so khớp theo danh sách chữ)
     _JS_NUT = ("(()=>{const W=%s;const clean=s=>(s||'').replace(/[\\u200b\\n\\r]/g,' ').replace(/\\s+/g,' ').trim().toLowerCase();"
@@ -676,10 +691,14 @@ class _CuaSo:
             time.sleep(0.15)
 
     def phim(self, ten: str) -> None:
-        """Bấm một phím điều khiển (hiện chỉ Escape) bằng sự kiện bàn phím thật của DevTools."""
-        ma = {"Escape": 27}[ten]
+        """Bấm một phím điều khiển (Escape, Enter) bằng sự kiện bàn phím thật của DevTools. Enter kèm ký tự "\\r" như phím thật: trình soạn tự xử lý
+        phím (Draft.js tách dòng ở keydown và chặn mặc định) thì không sinh thêm ký tự, ô thường thì nhận dòng mới từ ký tự đó."""
+        ma = {"Escape": 27, "Enter": 13}[ten]
         for kieu in ("keyDown", "keyUp"):
-            self.cdp.call("Input.dispatchKeyEvent", {"type": kieu, "key": ten, "code": ten, "windowsVirtualKeyCode": ma, "nativeVirtualKeyCode": ma}, session=self.sid)
+            su_kien = {"type": kieu, "key": ten, "code": ten, "windowsVirtualKeyCode": ma, "nativeVirtualKeyCode": ma}
+            if ten == "Enter" and kieu == "keyDown":
+                su_kien.update(text="\r", unmodifiedText="\r")
+            self.cdp.call("Input.dispatchKeyEvent", su_kien, session=self.sid)
 
     def dien_o_trong(self, chu: str) -> bool:
         """Điền `chu` vào ô soạn văn bản còn trống đầu tiên (hộp thoại đang mở nếu có, không thì cả trang chỉ ở Business Suite hoặc trang Reels).
@@ -2144,7 +2163,45 @@ TT_XAC_NHAN = ("đăng ngay", "post now")            # hộp thoại hỏi có �
 
 def _gon(chu: str) -> str:
     """Chữ đã gộp khoảng trắng và xuống dòng, để so mô tả đã điền với mô tả đọc lại từ ô soạn (Draft.js thêm/bớt dòng trống)."""
-    return " ".join(str(chu).split())
+    return " ".join(unicodedata.normalize("NFC", str(chu)).split())
+
+
+TT_O_MO_TA = ".public-DraftEditor-content"
+# Ô mô tả của TikTok Studio là Draft.js: thứ TikTok đăng lên là TRẠNG THÁI của trình soạn (`editorState`), không phải chữ đang hiện trong ô. Lỗi thật 04 và 05/12/2026:
+# hai bài lên với caption "-" (mất dòng tiêu đề, chỉ còn dòng mô tả "-") dù bước đọc lại `innerText` của ô thấy đủ chữ. Đọc chữ của `editorState` bằng cây fiber
+# React (đi lên từ ô soạn tới component giữ prop `editorState`, cùng cách với FB_JS_MO_TA_BAI); không đọc được (TikTok đổi bên trong) thì mới dùng `innerText`.
+TT_JS_MO_TA = """(() => {
+    const o = document.querySelector('.public-DraftEditor-content');
+    if (!o) return '';
+    const k = Object.keys(o).find(x => x.startsWith('__reactFiber'));
+    let f = k ? o[k] : null;
+    for (let i = 0; f && i < 60; i++, f = f.return) {
+        const p = f.memoizedProps, s = (p && typeof p === 'object') ? p.editorState : null;
+        if (s && typeof s.getCurrentContent === 'function') {
+            try { return s.getCurrentContent().getPlainText(); } catch (e) { break; }
+        }
+    }
+    return o.innerText || '';
+})()"""
+TT_DIEN_MO_TA_TOI_DA = 3       # số lần gõ lại mô tả khi TikTok không giữ, rồi mới báo lỗi (trước nút Đăng nên chưa có bài)
+
+
+def _mo_ta_tiktok_khop(cs, chu: str) -> bool:
+    """Trình soạn mô tả của TikTok đang giữ đúng `chu` không (so sau khi gộp khoảng trắng và xuống dòng)."""
+    return _gon(cs.js(TT_JS_MO_TA) or "") == _gon(chu)
+
+
+def _dien_mo_ta_tiktok(cs, chu: str) -> None:
+    """Gõ mô tả vào ô của TikTok (từng dòng, `_CuaSo.go_tung_dong`), cho ô mất focus như người bấm ra ngoài rồi đọc lại TRẠNG THÁI trình soạn; TikTok không giữ
+    thì gõ lại, quá `TT_DIEN_MO_TA_TOI_DA` lần thì DangLoi (chưa bấm Đăng nên chắc chắn chưa có bài)."""
+    for _ in range(TT_DIEN_MO_TA_TOI_DA):
+        cs.go_tung_dong(TT_O_MO_TA, chu, "ô mô tả")
+        time.sleep(1.5)
+        cs.roi_o_soan()
+        time.sleep(0.5)
+        if _mo_ta_tiktok_khop(cs, chu):
+            return
+    raise DangLoi("TikTok không giữ mô tả đã điền (giao diện có thể đã đổi): không đăng để khỏi đăng sai mô tả.")
 
 
 TT_JS_CONG_TAC_AI = "document.querySelector('[data-e2e=\"aigc_container\"] input[role=\"switch\"]')"
@@ -2294,19 +2351,17 @@ def _dang_tiktok(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hi
     # Điền mô tả SAU khi tải xong và đọc lại: lần đăng thật đầu tiên (27/10/2026) điền sớm thì TikTok ghi đè (tự điền tên file) làm mất dòng tiêu đề
     buoc("Đang điền mô tả...")
     chu = _cat("\n".join(x for x in (tieu_de, mo_ta) if x), TT_MO_TA_TOI_DA)
-    for _ in range(3):
-        cs.nhap(".public-DraftEditor-content", chu, "ô mô tả")
-        time.sleep(1.5)
-        if _gon(cs.js("document.querySelector('.public-DraftEditor-content').innerText") or "") == _gon(chu):
-            break
-    else:
-        raise DangLoi("TikTok không giữ mô tả đã điền (giao diện có thể đã đổi): không đăng để khỏi đăng sai mô tả.")
+    _dien_mo_ta_tiktok(cs, chu)
     # Không đăng nếu quyền riêng tư không phải "Mọi người" (tài khoản có thể đang để mặc định riêng tư): việc này là đăng CÔNG KHAI
     quyen = (cs.js("(document.querySelector('[data-e2e=\"video_visibility_container\"]')||{}).innerText||''") or "").lower()
     if not any(k in quyen for k in ("mọi người", "everyone")):
         raise DangLoi("Quyền riêng tư của video trên TikTok không phải 'Mọi người': hãy đặt mặc định công khai ở TikTok Studio rồi thử lại.")
     if nhan_ai:
         _bat_nhan_ai_tiktok(cs, buoc)
+    # Đọc lại mô tả NGAY trước nút Đăng (cả chạy thử): hộp thoại nhãn AI, TikTok xử lý video xong... có thể làm trình soạn dựng lại từ trạng thái cũ
+    if not _mo_ta_tiktok_khop(cs, chu):
+        buoc("TikTok làm mất mô tả đã điền, đang điền lại...")
+        _dien_mo_ta_tiktok(cs, chu)
     if chay_thu:
         raise DangChayThu("Đã tới nút Đăng của TikTok, chưa bấm.")
     buoc("Đang bấm Đăng...")
@@ -2539,6 +2594,8 @@ def _noi_dung(muc: dict) -> tuple:
     nguon = (lib.get_item(goc) if goc else None) or muc
     tieu_de = re.sub(r"[<>]", "", (muc.get("title") or nguon.get("title") or "Video")).strip() or "Video"
     mo_ta = re.sub(r"[<>]", "", (muc.get("description") or nguon.get("description") or "")).strip()
+    if not re.search(r"[^\W_]", mo_ta):              # mô tả không có chữ cái / chữ số nào ("-", "...") là rác: thành phẩm của quy trình "AI Short Videos"
+        mo_ta = ""                                  # có mô tả "-" nên bài lên "<tiêu đề> -" (TikTok còn mất tiêu đề, chỉ còn "-"; 04 và 05/12/2026)
     return tieu_de, mo_ta
 
 

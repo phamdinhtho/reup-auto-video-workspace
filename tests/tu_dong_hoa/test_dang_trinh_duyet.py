@@ -1215,6 +1215,11 @@ class CuaSoTt:
         self.nhat_ky.append(("nhap", bo_chon, chu))
         self.da_nhap = chu
 
+    go_tung_dong = nhap                                       # ô mô tả TikTok gõ từng dòng (`_CuaSo.go_tung_dong`); ghi nhật ký như `nhap`
+
+    def roi_o_soan(self):
+        self.nhat_ky.append(("roi_o_soan",))
+
     def bam(self, bo_chon, mo_ta):
         self.nhat_ky.append(("bam", bo_chon))
         self.da_dang = True
@@ -1284,6 +1289,127 @@ class DangTiktokTest(unittest.TestCase):
         self.chay(cs, mo_ta="m" * 9000)
         chu = next(o[2] for o in cs.nhat_ky if o[0] == "nhap")
         self.assertEqual(len(chu), dang.TT_MO_TA_TOI_DA)
+
+    # Lỗi thật 04 và 05/12/2026: bài lên với caption "-" (mất dòng tiêu đề) dù ô hiện đủ chữ: đọc TRẠNG THÁI trình soạn, gõ lại, đọc lại ngay trước nút Đăng
+    @staticmethod
+    def lan_doc(*ket_qua):
+        """o_mo_ta đọc lần lượt theo `ket_qua` (None = đúng chữ đã gõ), hết danh sách thì đúng chữ đã gõ."""
+        it = iter(ket_qua)
+        return lambda x: (lambda r: x if r is None else r)(next(it, None))
+
+    def test_ga_xong_cho_o_mat_focus_roi_moi_doc_lai(self):
+        cs = CuaSoTt()
+        self.chay(cs)
+        ten = [o[0] for o in cs.nhat_ky]
+        self.assertLess(ten.index("nhap"), ten.index("roi_o_soan"))
+
+    def test_trinh_soan_mat_dong_tieu_de_thi_go_lai(self):
+        cs = CuaSoTt(o_mo_ta=self.lan_doc("Mô tả"))                     # lần đầu trình soạn chỉ còn dòng mô tả
+        self.chay(cs)
+        self.assertEqual(len([o for o in cs.nhat_ky if o[0] == "nhap"]), 2)
+        self.assertTrue(cs.da_dang)
+
+    def test_mat_mo_ta_sau_khi_dien_thi_dien_lai_truoc_khi_bam_dang(self):
+        buoc = []
+        cs = CuaSoTt(o_mo_ta=self.lan_doc(None, "-"))                     # điền xong đọc đúng, tới trước nút Đăng thì chỉ còn "-"
+        with mock.patch.object(dang.time, "sleep"):
+            dang._dang_tiktok(cs, self.dich, Path("v.mp4"), "Tiêu đề", "-x", "PUBLIC", buoc.append)
+        ten = [o[0] for o in cs.nhat_ky]
+        self.assertEqual(ten.count("nhap"), 2)
+        self.assertLess(len(ten) - 1 - ten[::-1].index("nhap"), ten.index("bam"))   # lần gõ lại đứng trước nút Đăng
+        self.assertIn("TikTok làm mất mô tả đã điền, đang điền lại...", buoc)
+
+    def test_mat_mo_ta_truoc_nut_dang_ma_go_lai_khong_duoc_thi_khong_dang(self):
+        cs = CuaSoTt(o_mo_ta=self.lan_doc(None, "-", "-", "-", "-"))
+        with self.assertRaises(dang.DangLoi) as cm:
+            self.chay(cs)
+        self.assertIn("không đăng", str(cm.exception))
+        self.assertFalse(any(o[0] == "bam" for o in cs.nhat_ky))
+
+    def test_chay_thu_cung_doc_lai_truoc_nut_dang(self):
+        cs = CuaSoTt(o_mo_ta=self.lan_doc(None, "-"))
+        with self.assertRaises(dang.DangChayThu):
+            self.chay(cs, chay_thu=True)
+        self.assertEqual(len([o for o in cs.nhat_ky if o[0] == "nhap"]), 2)
+
+
+class MoTaRacTest(unittest.TestCase):
+    """Mô tả không có chữ cái / chữ số nào là rác, không đăng (thành phẩm "AI Short Videos" có mô tả "-")."""
+
+    def test_bo_mo_ta_chi_co_dau(self):
+        for rac in ("-", " - ", "...", "—", "-\n-", "#"):
+            self.assertEqual(dang._noi_dung({"title": "Tên", "description": rac}), ("Tên", ""), rac)
+
+    def test_giu_mo_ta_co_chu(self):
+        self.assertEqual(dang._noi_dung({"title": "Tên", "description": "- Phần 2 -"}), ("Tên", "- Phần 2 -"))
+        self.assertEqual(dang._noi_dung({"title": "Tên", "description": "2026"}), ("Tên", "2026"))
+
+    def test_tiktok_chi_dang_tieu_de_khi_mo_ta_la_rac(self):
+        tieu_de, mo_ta = dang._noi_dung({"title": "A Phúc bắt nạt Đậu Đậu", "description": "-"})
+        cs = CuaSoTt()
+        with mock.patch.object(dang.time, "sleep"):
+            dang._dang_tiktok(cs, DangTiktokTest.dich, Path("v.mp4"), tieu_de, mo_ta, "PUBLIC", lambda s: None)
+        self.assertIn(("nhap", dang.TT_O_MO_TA, "A Phúc bắt nạt Đậu Đậu"), cs.nhat_ky)
+
+
+class GoTungDongTest(unittest.TestCase):
+    """`_CuaSo.go_tung_dong` thật: chọn hết ô, gõ từng dòng, phím Enter thật giữa các dòng (dòng trống = chỉ Enter)."""
+
+    def test_go_tung_dong_va_enter_giua_cac_dong(self):
+        cs, goi = dang._CuaSo("tiktok"), []
+        cs.sid, cs.cdp = "s", mock.Mock()
+        cs.cdp.call.side_effect = lambda ten, tham_so=None, **k: goi.append(
+            (ten, tham_so.get("text") if ten == "Input.insertText" else (tham_so["type"], tham_so["key"], tham_so.get("text"))))
+        with mock.patch.object(cs, "js", return_value=True) as js:
+            cs.go_tung_dong(dang.TT_O_MO_TA, "Tiêu đề\nMô tả\n\n#a #b", "ô mô tả")
+        self.assertIn("selectAll", js.call_args[0][0])
+        enter = [("Input.dispatchKeyEvent", ("keyDown", "Enter", "\r")), ("Input.dispatchKeyEvent", ("keyUp", "Enter", None))]
+        self.assertEqual(goi, [("Input.insertText", "Tiêu đề"), *enter, ("Input.insertText", "Mô tả"), *enter, *enter, ("Input.insertText", "#a #b")])
+
+    def test_khong_thay_o_thi_bao_loi_va_khong_go(self):
+        cs = dang._CuaSo("tiktok")
+        cs.sid, cs.cdp = "s", mock.Mock()
+        with mock.patch.object(cs, "js", return_value=False), self.assertRaises(dang.DangLoi):
+            cs.go_tung_dong(dang.TT_O_MO_TA, "a\nb", "ô mô tả")
+        cs.cdp.call.assert_not_called()
+
+
+class JsMoTaTiktokTest(unittest.TestCase):
+    """Chạy NGUYÊN VĂN `TT_JS_MO_TA` bằng Node trên ô soạn giả: đọc `editorState` của Draft.js qua cây fiber React, không có thì `innerText`."""
+
+    TRANG = r"""
+const ed = t => ({getCurrentContent: () => ({getPlainText: () => t})});
+const kieu = process.argv[3];
+const draft = {memoizedProps: {editorState: ed('Tiêu đề\n-')}, return: null};
+const boc = {memoizedProps: {className: 'x'}, return: draft};
+const o = {innerText: 'chữ trong ô'};
+if (kieu !== 'khong_fiber') o['__reactFiber$abc'] = {memoizedProps: {children: []}, return: kieu === 'khong_state' ? null : boc};
+globalThis.document = {querySelector: s => kieu === 'khong_o' ? null : o};
+console.log(JSON.stringify(eval(require('fs').readFileSync(process.argv[2], 'utf8'))));
+"""
+
+    def node(self, kieu):
+        import shutil, subprocess, tempfile
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("không có Node")
+        with tempfile.TemporaryDirectory() as d:
+            js, trang = Path(d) / "bt.js", Path(d) / "trang.js"
+            js.write_text(dang.TT_JS_MO_TA, encoding="utf-8")
+            trang.write_text(self.TRANG, encoding="utf-8")
+            r = subprocess.run([node, str(trang), str(js), kieu], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_doc_trang_thai_trinh_soan(self):
+        self.assertEqual(self.node("co_state"), "Tiêu đề\n-")
+
+    def test_khong_doc_duoc_trang_thai_thi_dung_chu_trong_o(self):
+        self.assertEqual(self.node("khong_state"), "chữ trong ô")
+        self.assertEqual(self.node("khong_fiber"), "chữ trong ô")
+
+    def test_khong_co_o(self):
+        self.assertEqual(self.node("khong_o"), "")
 
 
 class CuaSoTtBia(CuaSoTt):
