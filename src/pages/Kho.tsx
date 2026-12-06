@@ -76,11 +76,15 @@ function kiemCum(cacTp: MucKho[], kq: Record<string, KiemThanhPham>): KiemCum {
   let tpThieu: string | undefined;
   for (const { tp, x } of ds) {
     const nt = Object.entries(x!.nen_tang);
+    // Cụm nhiều bản (video dài, Shorts, bản Facebook) thì ghi dòng nào của bản nào, không thì các dòng "YouTube / Facebook" lẫn vào nhau
+    const ban = ds.length > 1 ? `${tenBan(tp)} · ` : "";
     if (!x!.du && !tpThieu) tpThieu = tp.id;
-    if (!nt.length) dong.push(x!.ghi_chu || "Không biết thành phẩm này phải đăng ở đâu");
+    if (!nt.length) dong.push(ban + (x!.ghi_chu || "Không biết thành phẩm này phải đăng ở đâu"));
     for (const [k, v] of nt) {
       if (v.kq !== "co") thieu.add(TEN_NT[k] ?? k);
-      dong.push(`${TEN_NT[k] ?? k}${v.ten_noi ? ` (${v.ten_noi})` : ""}: ${NHAN_KQ[v.kq]}${v.kq !== "co" && v.kq !== "khong_thay" && v.chi_tiet ? `, ${v.chi_tiet}` : ""}`);
+      // "không thấy bài": chi tiết của server đã nói rõ vì sao (chưa ghi nhận đăng, chưa có bản rút gọn...)
+      const kq = v.kq === "khong_thay" && v.chi_tiet ? v.chi_tiet : `${NHAN_KQ[v.kq]}${v.kq !== "co" && v.chi_tiet ? `, ${v.chi_tiet}` : ""}`;
+      dong.push(`${ban}${TEN_NT[k] ?? k}${v.ten_noi ? ` (${v.ten_noi})` : ""}: ${kq}`);
     }
   }
   return { tt: ds.every((d) => d.x!.du) ? "du" : "thieu", dong, thieuNt: [...thieu], tpThieu, luc };

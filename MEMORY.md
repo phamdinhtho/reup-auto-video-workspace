@@ -319,3 +319,8 @@ Người dùng: "nghe thử các giọng lồng tiếng ở màn hình nào", r�
 Người dùng (ảnh mục "Nguồn (video gốc trong Kho)"): "các kênh hiển thị thêm logo". Mỗi chip "Nền tảng/Kênh" có ảnh kênh nhỏ (`features/AnhKenh.tsx`, dùng chung với trang Kênh đã lưu); chip chỉ có nền tảng thì không có ảnh; rê chuột thấy tên tiếng Việt (`name_vi`) nếu có.
 - **Nguồn ảnh:** chỉ "Kênh đã lưu" (`GET /api/profiles`, trường `avatar`) có ảnh; mục Kho không có ảnh hay mã kênh (`channel_url` của Bilibili là null), nên ghép theo nền tảng + tên kênh ĐÚNG như Kho ghi (`traKenh`). Kênh chưa lưu hoặc đã đổi tên thì hiện chữ cái đầu (lúc làm: 5/8 kênh trong Kho có ảnh). Muốn đủ ảnh thì lưu kênh ở Kênh đã lưu, hoặc backend phải trả ảnh kênh trong `groups` của `/api/library`.
 - Ảnh Bilibili (hdslb.com) cần `referrerPolicy="no-referrer"`.
+
+## Kết quả kiểm bài ghi rõ của bản nào (06/12/2026)
+
+Người dùng: "fix bug kiểm tra bài trên nền tảng đang có vấn đề" (`/kho?tab=completed`). Lỗi chính ở backend (bản Shorts / bản Facebook bị đòi bài trên nền tảng không bao giờ đăng, xem `autoreup/docs/memory/tai-video-va-kho.md`); ở đây `kiemCum` ghi tiền tố `tenBan` ("Video dài · ", "Shorts · ", "Bản Facebook · ") khi cụm có hơn một bản, và kết quả `khong_thay` hiện `chi_tiet` của server (chưa ghi nhận đăng, chưa có bản rút gọn...) thay cho chữ chung "không thấy bài".
+- **Why:** trước đó cụm 3 bản ra 6 dòng "YouTube… / Facebook…" không biết của bản nào, nên không nhận ra lỗi bản Shorts bị đòi bài trên Facebook.
