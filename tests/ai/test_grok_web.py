@@ -1039,7 +1039,7 @@ class CatBotTest(IsolatedCase):
             clock["t"] += 0.5
             return clock["t"]
         self.clock = clock
-        done = done or (lambda a: self.cam_xuc._du_dong(a, 1, 120))
+        done = done or self.cam_xuc._done_cho([(so, "x") for so in range(1, 121)], theo_dong=True)
         from backend.ai.services import loi_ai_web
         with mock.patch.object(g, "_page", return_value=(cdp, "sid")), mock.patch.object(g, "_mo_cuoc", return_value=False), \
                 mock.patch.object(g.chat_web, "_eval", fake.eval), mock.patch.object(g.chat_web, "_press_enter", lambda c, s: None), \
@@ -1061,13 +1061,15 @@ class CatBotTest(IsolatedCase):
         self.assertEqual(len(self.cam_xuc.doc_nhan(out, 1, 120)), 120)
         self.assertEqual(fake.api, [])
 
-    def test_api_khong_co_thi_bao_sai_dinh_dang_trich_cau_tra_loi_khong_trich_loi_nho(self):
+    def test_api_khong_co_thi_bao_trang_cat_bot_trich_cau_tra_loi_khong_trich_loi_nho(self):
         fake = FakeGrokApi(goc=None, pages=["Hiển thị thêm\nGrok\n\n" + self.hien + "\n\nNhanh"])
         with self.assertRaises(g.GrokWebError) as cm:
             self.hoi(fake)
         loi = str(cm.exception)
-        self.assertIn("sai định dạng", loi)
+        self.assertIn("trang cắt bớt câu trả lời: chỉ đọc được 40/120 dòng", loi)
         self.assertIn("more rows not shown", loi)
+        from backend.ai.services import loi_ai_web
+        self.assertEqual(loi_ai_web.phan_loai(cm.exception), "tra_loi")
         self.assertNotIn("biên tập viên lồng tiếng", loi, "lỗi #82 chỉ trích được chính lời nhờ")
 
     def test_chua_tra_loi_gi_thi_bao_khong_phan_hoi(self):

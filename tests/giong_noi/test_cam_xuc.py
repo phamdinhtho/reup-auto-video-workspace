@@ -15,7 +15,7 @@ from unittest import mock
 from backend.dung_video.models.chinh_sua import EditSource
 from backend.giong_noi.models.long_tieng import DubJob
 from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
-from backend.ai.services import chat_web, chatgpt_web, dich, dich_dai, grok_web, meta_web, qwen_web
+from backend.ai.services import chat_web, chatgpt_web, dich, dich_dai, grok_web, loi_ai_web, meta_web, qwen_web
 from backend.dung_video.services import quy_trinh_chuan
 from backend.giong_noi.services import cam_xuc, giong_vieneu, long_tieng
 from backend.kho_video.services import kho
@@ -111,9 +111,19 @@ class DocNhanTest(unittest.TestCase):
         self.assertEqual(cam_xuc.doc_nhan(None, 1, 2), {})
 
     def test_xong_khi_co_done_hoac_du_so_dong(self):
-        self.assertTrue(cam_xuc._xong("1|vui\n2|buon", 1, 2))
-        self.assertFalse(cam_xuc._xong("1|vui", 1, 2))
-        self.assertTrue(cam_xuc._xong("1|vui\nDONE", 1, 2))                                # AI bỏ sót dòng nhưng đã báo xong thì khỏi chờ hết giờ
+        xong = cam_xuc._done_cho([(1, "a"), (2, "b")], theo_dong=False)
+        self.assertTrue(xong("1|vui\n2|buon"))
+        self.assertFalse(xong("1|vui"))
+        self.assertTrue(xong("1|vui\nDONE"))                                                # AI bỏ sót dòng nhưng đã báo xong thì khỏi chờ hết giờ
+        theo_trang = cam_xuc._done_cho([(so, "x") for so in range(1, 11)], theo_dong=True)
+        self.assertFalse(theo_trang("1|vui\nDONE"), "AI đọc chữ của trang: DONE có thể là của tin vừa gửi")
+        self.assertTrue(theo_trang(" ".join(f"{so}|vui" for so in range(1, 10))), "thiếu tới 10% số dòng vẫn nhận (`dich.du_de_nhan`)")
+
+    def test_bo_cuoi_bo_ket_qua_doc_duoc_sau_cung(self):
+        """Câu trả lời bị bỏ dở: kết quả cuối có thể là nhãn bị cắt mà vẫn trùng nhãn ngắn hơn (ví dụ "so" của "so_..."), nên bỏ."""
+        self.assertEqual(cam_xuc.doc_nhan("1|vui 2|buon 3|so", 1, 3, bo_cuoi=True), {1: "vui", 2: "buon"})
+        self.assertEqual(cam_xuc.doc_nhan("1|vui 2|buon 3|binh_th", 1, 3, bo_cuoi=True), {1: "vui"}, "nhãn cụt không đọc được thì bỏ kết quả đúng cuối cùng")
+        self.assertEqual(cam_xuc.doc_nhan("", 1, 3, bo_cuoi=True), {})
 
 
 class DauCauTest(unittest.TestCase):
@@ -333,7 +343,7 @@ class ChuoiAiTest(unittest.TestCase):
         def meta(k, prompt):
             self.assertNotIn("DONE", prompt)
             self.assertEqual(cam_xuc.doc_nhan(prompt, 1, 10 ** 6), {}, "không chuỗi nào trong lời nhờ đọc được thành kết quả")
-            self.assertFalse(cam_xuc._du_dong(prompt, 1, len(texts)))
+            self.assertFalse(cam_xuc._done_cho(list(enumerate(texts, 1)), theo_dong=True)(prompt))
             self.assertEqual(self.so_trong_json(prompt), [1, 2, 3, 4])
             return prompt + "\n1|binh_thuong\n2|vui\n3|so\n4|gian"          # chữ của trang: tin vừa gửi rồi câu trả lời
         out, stats, goi, _ = self.chay(texts, ["meta"], meta=meta)
@@ -403,6 +413,82 @@ class ChuoiAiTest(unittest.TestCase):
         p = cam_xuc.soan_prompt([(1, "a")], theo_dong=True)
         self.assertNotIn("DONE", p, "Meta / Grok / Qwen đọc cả tin vừa gửi: câu dặn mới không được có chữ DONE")
         self.assertEqual(cam_xuc.doc_nhan(p, 1, 1), {}, "câu dặn mới không đọc được thành `số|nhãn`")
+
+    def qwen_tra_do(self, tra_loi):
+        """Qwen giả gọi `done` với chữ của trang như bản thật (chữ sau mã: tin vừa gửi rồi câu trả lời) rồi trả chữ đó, hoặc báo lỗi như bản thật khi `done` không nhận.
+        `tra_loi(lần, lời nhờ)` -> chữ câu trả lời, hoặc None = không trả gì (lỗi "không phản hồi")."""
+        goi: list = []
+
+        def qwen(prompt, done, *a, **k):
+            goi.append(prompt)
+            tl = tra_loi(len(goi), prompt)
+            cur = "\n" + prompt + ("\n" + tl if tl else "") + " Fast AI-generated content may not be accurate."
+            if tl and done(cur):
+                return cur
+            raise qwen_web.QwenWebError(grok_web.loi_khong_nhan("Qwen", cur, prompt, done, 60))
+        return qwen, goi
+
+    def test_loi_120_qwen_dung_giua_chung_thi_giu_phan_da_co_va_hoi_tiep_phan_thieu(self):
+        """Lỗi AI web #120 (06/12/2026): Qwen gắn nhãn tới dòng 50/120 rồi dừng, cụt giữa chữ "binh_th". Trước đây báo "sai định dạng", vứt 50 dòng, hỏi lại cả lô."""
+        n = cam_xuc.CHUNK
+
+        def tra(k, prompt):
+            ds = self.so_trong_json(prompt)
+            if k == 1:
+                return " ".join(f"{so}|vui" for so in ds[:50]) + f" {ds[50]}|binh_th"
+            return "\n".join(f"{so}|buon" for so in ds)
+        qwen, goi = self.qwen_tra_do(tra)
+        with mock.patch.object(qwen_web, "hoi_chu", qwen):
+            out, stats, _, _ = self.chay([f"d{i}" for i in range(n)], ["qwen"])
+        self.assertEqual(len(goi), 2, "giữ phần đã có, hỏi tiếp đúng MỘT lần")
+        self.assertEqual(self.so_trong_json(goi[1]), list(range(50, n + 1)), "chỉ hỏi các dòng còn thiếu (dòng 50 đọc được cuối cùng bị bỏ vì có thể đã bị cắt)")
+        self.assertEqual(out, ["vui"] * 49 + ["buon"] * (n - 49))
+        self.assertEqual((stats["theo_ai"], stats["loi"], stats["dau_cau"]), ({"qwen": n}, 0, 0))
+
+    def test_loi_120_cau_bao_loi_noi_ro_moi_co_bao_nhieu_dong(self):
+        dong = [(3720 + i, f"d{i}") for i in range(1, 121)]
+        prompt = cam_xuc.soan_prompt(dong, theo_dong=True)
+        cur = "\n" + prompt + "\n" + " ".join(f"{so}|binh_thuong" for so, _ in dong[:50]) + " 3771|binh_th Fast AI-generated content may not be accurate."
+        loi = qwen_web.QwenWebError(grok_web.loi_khong_nhan("Qwen", cur, prompt, cam_xuc._done_cho(dong, theo_dong=True), 60))
+        self.assertIn("Qwen dừng giữa câu trả lời: mới có 50/120 dòng, chữ đứng yên 60 giây", str(loi))
+        self.assertNotIn("sai định dạng", str(loi))
+        self.assertEqual(loi_ai_web.phan_loai(loi), "tra_loi")
+
+    def test_tra_do_qua_it_thi_hoi_lai_ca_lo_nhu_cu(self):
+        def tra(k, prompt):
+            ds = self.so_trong_json(prompt)
+            return " ".join(f"{so}|vui" for so in ds[:5]) if k == 1 else "\n".join(f"{so}|gian" for so in ds)
+        qwen, goi = self.qwen_tra_do(tra)
+        with mock.patch.object(qwen_web, "hoi_chu", qwen):
+            out, _, _, _ = self.chay([f"d{i}" for i in range(40)], ["qwen"])
+        self.assertEqual(len(self.so_trong_json(goi[1])), 40, "phần dở quá ít (dưới NOI_TIEP_TOI_THIEU): thử lại cả lô như trước")
+        self.assertEqual(out, ["gian"] * 40)
+
+    def test_hoi_tiep_khong_duoc_gi_ma_da_du_do_phu_thi_nhan_phan_da_co(self):
+        n = cam_xuc.CHUNK
+
+        def tra(k, prompt):
+            ds = self.so_trong_json(prompt)
+            return " ".join(f"{so}|so" for so in ds[:101]) if k == 1 else None
+        qwen, goi = self.qwen_tra_do(tra)
+        with mock.patch.object(qwen_web, "hoi_chu", qwen):
+            out, stats, _, _ = self.chay([f"d{i}" for i in range(n)], ["qwen"])
+        self.assertEqual(len(goi), 2, "lần hỏi tiếp hỏng thì thôi, không thử lại cả lô khi đã đủ độ phủ")
+        self.assertEqual(out, ["so"] * 100 + ["binh_thuong"] * (n - 100))
+        self.assertEqual(stats["dau_cau"], 0)
+
+    def test_het_luot_giua_chung_thi_bao_ngay_de_sang_ai_ke(self):
+        goi: list = []
+
+        def qwen(prompt, done, *a, **k):
+            goi.append(prompt)
+            done("\n" + prompt + "\n" + " ".join(f"{so}|vui" for so in self.so_trong_json(prompt)[:60]))
+            raise qwen_web.QwenHetLuot("Qwen báo hết lượt")
+        with mock.patch.object(qwen_web, "hoi_chu", qwen):
+            out, stats, gr, _ = self.chay([f"d{i}" for i in range(cam_xuc.CHUNK)], ["qwen", "grok"],
+                                          grok=lambda k, p: "\n".join(f"{so}|gian" for so in self.so_trong_json(p)))
+        self.assertEqual(len(goi), 1, "hết lượt: không hỏi tiếp, không thử lại")
+        self.assertEqual(out, ["gian"] * cam_xuc.CHUNK)
 
     def test_trinh_duyet_chung_dong_giua_luot_la_loi_ai_de_chuyen_ai_ke(self):
         """Lỗi AI web #93: Meta AI đang gắn nhãn thì đăng nhập kiểu thường đóng trình duyệt chung (`LoiTrinhDuyet`, một RuntimeError)."""

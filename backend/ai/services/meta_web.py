@@ -778,6 +778,12 @@ def _la_trang_chat(href: str) -> bool:
         return False
 
 
+def _thay_tin_gui(text: str, prompt: str) -> bool:
+    """Trang có hiện tin vừa gửi không (tìm dòng đầu của lời nhờ, như `_phan_moi`; tin dài bị Meta thu gọn vẫn hiện dòng đầu)."""
+    dong_dau = next((x.strip() for x in prompt.splitlines() if x.strip()), "")[:40]
+    return bool(dong_dau) and dong_dau in (text or "")
+
+
 def _phan_moi(truoc: str, sau: str, prompt: str, chac: bool = False) -> str:
     """Phần chữ MỚI của trang sau khi gửi `prompt`: nếu trang chỉ nối thêm thì phần nối thêm, không thì phần sau lời nhờ (tìm theo dòng đầu), không tìm được thì cả trang
     (người gọi lọc dòng trùng nên lấy dư không hại). Rồi bỏ tin vừa gửi mà trang hiện lại: chỉ giữ phần sau ĐUÔI lời nhờ, để bảng lỗi AI web trích đúng câu trả
@@ -898,7 +904,8 @@ def set_dich(on: bool) -> dict:
 @theo_doi("meta", "dịch")
 def hoi_chu(prompt: str, done, timeout: float | None = None) -> str:
     """Gửi MỘT tin chữ vào đoạn chat dịch, chờ tới khi `done(phần chữ mới)` nhận và chữ đứng yên, rồi trả phần chữ MỚI của trang (có cả tin vừa gửi: người gọi
-    chỉ đọc các dòng đúng định dạng). Lỗi là MetaWebError."""
+    chỉ đọc các dòng đúng định dạng). Lỗi là MetaWebError.
+    Gửi ở trang chủ mà Meta không tự sang đoạn chat mới (lỗi #118) thì sau `MO_CHAT_SAU` tự mở đoạn chat mới ở thanh bên; không có thì báo "trang không hiện tin vừa gửi"."""
     han = int(timeout or CHU_TRA_LOI)
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
         raise MetaWebError(f"{LABEL} đang bận với lượt khác, hãy thử lại sau.")
@@ -915,9 +922,11 @@ def hoi_chu(prompt: str, done, timeout: float | None = None) -> str:
                 raise
             _update_config(cuoc_dich=None)                    # đoạn chat dịch cũ không mở được: dùng đoạn chat mới
             _open_chat(cdp, sid, force_new=True)
+        truoc_chat = _doan_chat_thanh_ben(cdp, sid)                # đoạn chat đã có TRƯỚC khi gửi: đoạn mới xuất hiện sau đó là của lượt này
         truoc = chat_web._eval(cdp, sid, "document.body.innerText") or ""
         _gui_tin(cdp, sid, prompt)
         t_send, last, changed, da_doi, tai_lai = time.time(), truoc, time.time(), False, False
+        o_chat = da_mo = chac = False
         while time.time() - t_send < han:
             time.sleep(0.5)
             cur = chat_web._eval(cdp, sid, "document.body.innerText") or ""
@@ -925,9 +934,21 @@ def hoi_chu(prompt: str, done, timeout: float | None = None) -> str:
             if cur != last:
                 last, changed, da_doi = cur, now, True
                 continue
+            if not o_chat and now - t_send >= MO_CHAT_SAU:
+                # Lỗi AI web #118 (06/12/2026): gửi ở trang chủ (đoạn chat mới) mà Meta KHÔNG tự chuyển sang đoạn chat đó (như `ask_video`, `generate_cover`):
+                # trang chỉ còn thanh bên + trang chủ, câu trả lời được viết ở đoạn chat mà trang này không thấy, và lượt bị báo nhầm "sai định dạng".
+                o_chat = _la_doan_chat_meta(str(chat_web._eval(cdp, sid, "location.href") or ""))
+                if not o_chat and not da_mo:
+                    moi = [h for h in _doan_chat_thanh_ben(cdp, sid) if RE_CHAT.match(h) and h not in truoc_chat]
+                    if moi:
+                        da_mo = o_chat = chac = True
+                        truoc = ""                                 # trang dựng lại từ đầu: chỉ nhận phần sau đuôi của chính lời nhờ này (`chac`)
+                        cdp.call("Page.navigate", {"url": URL.rstrip("/") + moi[0]}, session=sid, timeout=PAGE_TIMEOUT)
+                        last, changed, da_doi = "", time.time(), False
+                        continue
             if not da_doi:
                 continue
-            phan, yen = _phan_moi(truoc, cur, prompt, chac=tai_lai), now - changed
+            phan, yen = _phan_moi(truoc, cur, prompt, chac=chac), now - changed
             xong_viet = chat_web._eval(cdp, sid, _SEND_STATE) is not None      # nút Gửi đã hiện lại (không còn nút Dừng): Meta coi là đã trả lời xong
             if done(phan) and ((xong_viet and yen >= SETTLE) or yen >= QUIET_FALLBACK):
                 href = str(chat_web._eval(cdp, sid, "location.href") or "")
@@ -942,11 +963,20 @@ def hoi_chu(prompt: str, done, timeout: float | None = None) -> str:
             # đứng yên thì tải lại đoạn chat MỘT lần để đọc câu trả lời đã lưu trên máy chủ.
             if (xong_viet and yen >= QUIET_FALLBACK) or yen >= CHU_SAI_DINH_DANG:
                 href = str(chat_web._eval(cdp, sid, "location.href") or "")
+                khong_o_chat = not _la_doan_chat_meta(href) and not _thay_tin_gui(cur, prompt)
+                if khong_o_chat and not da_mo and yen < CHU_SAI_DINH_DANG:
+                    continue                                     # thanh bên có thể hiện đoạn chat mới chậm: chờ tới CHU_SAI_DINH_DANG rồi mới bỏ
                 if not xong_viet and not tai_lai and _la_trang_chat(href):
-                    tai_lai, truoc = True, ""                    # trang dựng lại từ đầu: chỉ nhận phần sau đuôi của chính lời nhờ này (`chac`)
+                    tai_lai, chac, truoc = True, True, ""        # trang dựng lại từ đầu: chỉ nhận phần sau đuôi của chính lời nhờ này (`chac`)
                     _open_chat(cdp, sid, url=href)
                     last, changed = chat_web._eval(cdp, sid, "document.body.innerText") or "", time.time()
                     continue
+                if khong_o_chat:
+                    e = MetaWebError(f"{LABEL} không phản hồi: trang không hiện tin vừa gửi (vẫn ở {urlparse(href).path or '/'}, "
+                                     f"{'đã mở đoạn chat mới ở thanh bên' if da_mo else 'không thấy đoạn chat mới ở thanh bên'}), đứng yên {int(yen)} giây.")
+                    e.chan_doan = (f"đoạn chat ở thanh bên: {len(truoc_chat)} trước khi gửi, {len(_doan_chat_thanh_ben(cdp, sid))} lúc bỏ; "
+                                   f"{'có nút Gửi' if xong_viet else 'không thấy nút Gửi (còn nút Dừng?)'}; trang {len(cur)} ký tự")
+                    raise e
                 raise MetaWebError(_loi_chu(phan, done, int(yen), not xong_viet, tai_lai))
         raise MetaWebError(f"{LABEL} không trả lời xong sau {han} giây.")
     except RuntimeError as e:

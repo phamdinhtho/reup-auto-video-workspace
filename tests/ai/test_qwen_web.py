@@ -762,7 +762,7 @@ class QuaTaiTest(Isolated):
         q._update_config(logged_in_at="2026-11-13T10:00:00")
         from backend.giong_noi.services import cam_xuc
         self.prompt = cam_xuc.soan_prompt([(k, f"台词{k}") for k in range(1, 121)], "Bối cảnh", "Phim", theo_dong=True)
-        self.done = lambda a: cam_xuc._du_dong(a, 1, 120)
+        self.done = cam_xuc._done_cho([(so, "x") for so in range(1, 121)], theo_dong=True)
 
     def hoi(self, fake, prompt=None):
         cdp = mock.Mock()
@@ -834,7 +834,7 @@ class QuaTaiTest(Isolated):
     def test_da_viet_mot_phan_roi_dung_van_bao_sau_60_giay(self):
         with self.assertRaises(q.QwenWebError) as cm:
             self.hoi(FakeQwen(pages=["1|vui\n" + self.CHUA_VIET]))
-        self.assertIn("sai định dạng", str(cm.exception))
+        self.assertIn("dừng giữa câu trả lời: mới có 1/120 dòng", str(cm.exception), "lỗi #120: không gọi câu trả lời dở là sai định dạng")
         self.assertLess(self.clock["t"], q.CHU_CHO_BAT_DAU, "đã có chữ trả lời thì giữ ngưỡng 60 giây như cũ")
 
 

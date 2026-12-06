@@ -33,6 +33,7 @@ class _Trang:
         self.sau_tai_lai, self.nut_sau_gui = sau_tai_lai, nut_sau_gui
         self.cur, self.bam, self.tai_lai, self.da_gui = TRUOC, [], [], False
         self.t = 0.0
+        self.cau_hinh, self.da_ghi = {"cuoc_dich": "https://www.meta.ai/prompt/abc123def456"}, []
 
     def _nut(self):
         if self.da_gui and self.nut_sau_gui is not None:
@@ -72,11 +73,15 @@ class _Trang:
     def ngu(self, s):
         self.t += s
 
+    def ghi_cau_hinh(self, *a, **k):
+        self.da_ghi.append(k)
+
     def chay(self, ham, *a, **k):
         cdp = mock.Mock()
+        cdp.call.side_effect = getattr(self, "goi", None)
         with mock.patch.object(mw, "_page", return_value=(cdp, "sid")), mock.patch.object(mw, "_open_chat", self.mo_lai), \
-                mock.patch.object(mw, "_read_config", return_value={"cuoc_dich": "https://www.meta.ai/prompt/abc123def456"}), \
-                mock.patch.object(mw, "_update_config"), mock.patch.object(mw, "_close_session"), \
+                mock.patch.object(mw, "_read_config", return_value=self.cau_hinh), \
+                mock.patch.object(mw, "_update_config", self.ghi_cau_hinh), mock.patch.object(mw, "_close_session"), \
                 mock.patch.object(mw.chat_web, "_eval", self.eval), mock.patch.object(mw.time, "sleep", self.ngu), \
                 mock.patch.object(mw.time, "time", lambda: self.t), mock.patch.object(loi_ai_web, "ghi_loi"):
             return ham(cdp, *a, **k)
@@ -309,6 +314,71 @@ class HoiChuTest(unittest.TestCase):
         self.assertIn("sai định dạng", str(cm.exception))
         self.assertIn("Xin chào, tạm biệt", str(cm.exception))
         self.assertEqual(trang.tai_lai, [], "nút Gửi đã hiện lại (Meta viết xong): tải lại không giúp gì")
+
+
+CHAT_CU = "/prompt/00000000-1111-2222-3333-444444444444"
+CHAT_MOI = "/prompt/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+# Chữ của trang trong lỗi AI web #118 (06/12/2026): chỉ thanh bên + trang chủ, không có tin vừa gửi
+TRANG_CHU = "Đoạn chat mới Ctrl+Shift+O Tìm kiếm Ctrl+K File phương tiện\nLịch sử\nEdit the attached image\nKhám phá Hỏi bất kỳ điều gì Hành động Tạo hình ảnh"
+
+
+class _TrangChu(_Trang):
+    """Gửi ở trang chủ (chưa có đoạn chat dịch) mà Meta KHÔNG tự chuyển sang đoạn chat mới. `co_chat_moi`: thanh bên có hiện đoạn chat mới của lượt này không.
+    Điều hướng tới đoạn chat mới thì trang hiện tin vừa gửi + câu trả lời đủ."""
+
+    def __init__(self, co_chat_moi=True):
+        super().__init__(chu=["Đoạn chat mới\n" + TRANG_CHU])
+        self.cur, self.co_chat_moi, self.href, self.di = TRANG_CHU, co_chat_moi, "https://www.meta.ai/", []
+        self.cau_hinh = {}
+
+    def eval(self, c, s, expr, timeout=20):
+        if expr == "location.href":
+            return self.href
+        if expr == mw._DOAN_CHAT_JS:
+            return json.dumps(([CHAT_MOI] if self.da_gui and self.co_chat_moi else []) + [CHAT_CU])
+        return super().eval(c, s, expr, timeout)
+
+    def goi(self, method, params=None, **k):
+        if method == "Page.navigate":
+            self.di.append((self.t, params["url"]))
+            if params["url"] == "https://www.meta.ai" + CHAT_MOI:
+                self.href, self.cur, self.chu = params["url"], PROMPT + DU + "Hỏi Meta AI... Tức thì", []
+        return {}
+
+
+class TrangKhongSangDoanChatMoiTest(unittest.TestCase):
+    """Lỗi AI web #118: chữ "trả lời" bị báo sai định dạng thật ra là trang chủ + thanh bên, vì trang không ở đoạn chat chứa tin vừa gửi."""
+
+    def test_mo_doan_chat_moi_o_thanh_ben_va_doc_cau_tra_loi(self):
+        trang = _TrangChu()
+        out = trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
+        self.assertIn("2 | Tạm biệt", out)
+        self.assertNotIn("Translate every item", out)
+        mo = [x for x in trang.di if x[1].endswith(CHAT_MOI)]
+        self.assertEqual(len(mo), 1, "mở đoạn chat mới đúng MỘT lần")
+        self.assertGreaterEqual(mo[0][0], mw.MO_CHAT_SAU, "cho Meta tự chuyển trang trước")
+        self.assertLess(mo[0][0], mw.QUIET_FALLBACK, "không chờ tới lúc báo lỗi mới mở")
+        self.assertIn({"cuoc_dich": "https://www.meta.ai" + CHAT_MOI}, trang.da_ghi, "nhớ đoạn chat dịch để lần sau gửi thẳng vào đó")
+
+    def test_khong_co_doan_chat_moi_thi_bao_khong_hien_tin_vua_gui(self):
+        trang = _TrangChu(co_chat_moi=False)
+        with self.assertRaises(mw.MetaWebError) as cm:
+            trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
+        loi = str(cm.exception)
+        self.assertIn("không hiện tin vừa gửi", loi)
+        self.assertIn("không thấy đoạn chat mới ở thanh bên", loi)
+        self.assertNotIn("sai định dạng", loi)
+        self.assertNotIn("Khám phá", loi, "không trích chữ của trang chủ như thể là câu trả lời")
+        self.assertEqual(loi_ai_web.phan_loai(cm.exception), "tra_loi")
+        self.assertIn("thanh bên: 1 trước khi gửi", cm.exception.chan_doan)
+        self.assertGreaterEqual(trang.t, mw.CHU_SAI_DINH_DANG, "chờ thanh bên hiện đoạn chat mới tới ngưỡng sai định dạng rồi mới bỏ")
+
+    def test_da_o_doan_chat_thi_khong_mo_gi_them(self):
+        trang = _Trang(chu=[TRUOC + "\n" + PROMPT + DU + "Hỏi Meta AI... Tức thì"])
+        trang.di = []
+        trang.goi = lambda method, params=None, **k: trang.di.append(params.get("url")) if method == "Page.navigate" else None
+        trang.chay(lambda cdp: mw.hoi_chu(PROMPT, _Done()))
+        self.assertEqual(trang.di, ["https://www.meta.ai/prompt/abc123def456"], "chỉ có lần trả trang về chỗ cũ ở cuối")
 
 
 if __name__ == "__main__":

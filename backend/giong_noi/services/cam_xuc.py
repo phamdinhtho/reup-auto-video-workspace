@@ -113,8 +113,8 @@ QUY TẮC:
 """
 
 # Lời nhờ cho Meta AI, Grok, Qwen: ba AI này đọc câu trả lời từ CHỮ CỦA TRANG, gồm cả tin vừa gửi. Nên lời nhờ KHÔNG được có chuỗi nào đọc được thành
-# `số|nhãn` (ví dụ mẫu, dòng dữ liệu) và KHÔNG có chữ DONE (`_xong` sẽ nhận ngay khi tin vừa gửi hiện ra): dữ liệu là mảng JSON trên một dòng, đã bỏ dấu `|`,
-# cách viết câu trả lời chỉ tả bằng lời; xong = đủ số dòng (`_du_dong`).
+# `số|nhãn` (ví dụ mẫu, dòng dữ liệu) và KHÔNG có chữ DONE (`_done_cho` của AI khác sẽ nhận ngay khi tin vừa gửi hiện ra): dữ liệu là mảng JSON trên một dòng,
+# đã bỏ dấu `|`, cách viết câu trả lời chỉ tả bằng lời; xong = đủ số dòng (`_done_cho(..., theo_dong=True)`).
 _MAU_DONG = _DAU + """6. Mỗi phần tử của DỮ LIỆU phải có đúng một kết quả, giữ đúng số dòng của nó, không bỏ sót, không thêm số.
 
 ĐỊNH DẠNG TRẢ LỜI: chữ thuần, mỗi phần tử của DỮ LIỆU một dòng kết quả theo đúng thứ tự: số dòng, một dấu gạch đứng, rồi mã nhãn, viết liền nhau, không có gì khác trên dòng. KHÔNG viết gì khác: không giải thích, không markdown, không code fence, không bảng, không lời chào.
@@ -163,25 +163,39 @@ def soan_prompt(dong: list, boi_canh: str | None = None, the_loai: str | None = 
 _RE_DONG = re.compile(r"(?<!\d)(\d{1,6})\s*[|\t]\s*([A-Za-z_]{2,20})(?![A-Za-z_])")      # `so` (sợ) chỉ có 2 chữ cái: đừng nâng cận dưới lên 3
 
 
-def doc_nhan(answer: str, lo: int, hi: int) -> dict:
-    """{số dòng: mã nhãn} đọc được trong câu trả lời, chỉ các số trong lo..hi và nhãn có trong `NHAN` (nhãn lạ bị bỏ, số xuất hiện lại thì giữ lần đầu)."""
+def doc_nhan(answer: str, lo: int, hi: int, bo_cuoi: bool = False) -> dict:
+    """{số dòng: mã nhãn} đọc được trong câu trả lời, chỉ các số trong lo..hi và nhãn có trong `NHAN` (nhãn lạ bị bỏ, số xuất hiện lại thì giữ lần đầu).
+    `bo_cuoi`: câu trả lời bị bỏ dở (AI dừng giữa chừng) nên bỏ kết quả đọc được CUỐI CÙNG, có thể là nhãn bị cắt mà vẫn trùng một nhãn ngắn hơn."""
     out: dict = {}
+    cuoi = None
     for m in _RE_DONG.finditer((answer or "").replace("\xa0", " ")):
         so, ma = int(m.group(1)), m.group(2).lower()
         if lo <= so <= hi and ma in NHAN and so not in out:
-            out[so] = ma
+            out[so], cuoi = ma, so
+    if bo_cuoi and cuoi is not None:
+        out.pop(cuoi, None)
     return out
 
 
-def _xong(answer: str, lo: int, hi: int) -> bool:
-    """Câu trả lời đã đủ: có dòng DONE, hoặc mọi số dòng đã có nhãn (AI quên DONE thì khỏi chờ hết giờ)."""
-    return bool(re.search(r"\bDONE\b", answer or "")) or len(doc_nhan(answer, lo, hi)) >= hi - lo + 1
+def _nhan_cua(answer: str, dong: list, bo_cuoi: bool = False) -> dict:
+    """{số dòng: nhãn} đọc được trong `answer`, chỉ các số dòng có trong `dong` (lô có thể chỉ còn các dòng lẻ chưa có nhãn)."""
+    so = {s for s, _ in dong}
+    return {s: m for s, m in doc_nhan(answer, min(so), max(so), bo_cuoi=bo_cuoi).items() if s in so}
 
 
-def _du_dong(answer: str, lo: int, hi: int) -> bool:
-    """Câu trả lời của AI đọc từ chữ của trang (Meta AI, Grok, Qwen) đã đủ: thiếu tới 10% số dòng vẫn nhận như dịch dự phòng (`dich.du_de_nhan`); không dùng DONE vì
-    chữ của trang có cả tin vừa gửi."""
-    return len(doc_nhan(answer, lo, hi)) >= dich.du_de_nhan(hi - lo + 1)
+def _done_cho(dong: list, theo_dong: bool, thay: dict | None = None):
+    """Hàm `done` của một lần hỏi: câu trả lời đã đủ chưa. AI khác: có dòng DONE hoặc mọi dòng đã có nhãn (AI quên DONE thì khỏi chờ hết giờ). AI đọc chữ của trang
+    (`theo_dong`: Meta AI, Grok, Qwen): thiếu tới 10% số dòng vẫn nhận như dịch dự phòng (`dich.du_de_nhan`), không dùng DONE vì chữ của trang có cả tin vừa gửi.
+    Ghi chữ gần nhất nó được xem vào `thay["chu"]` để khi lượt hỏng vẫn giữ được phần AI đã trả. `can` / `dem` cho câu báo lỗi ghi "mới có 50/120 dòng"."""
+    can = dich.du_de_nhan(len(dong)) if theo_dong else len(dong)
+
+    def done(a):
+        if thay is not None:
+            thay["chu"] = a
+        return (not theo_dong and bool(re.search(r"\bDONE\b", a or ""))) or len(_nhan_cua(a, dong)) >= can
+    done.can = len(dong)
+    done.dem = lambda a: len(_nhan_cua(a, dong))
+    return done
 
 
 # ---------------------------------------------------------------- chuỗi AI
@@ -189,6 +203,8 @@ def _du_dong(answer: str, lo: int, hi: int) -> bool:
 THU_TU_AI = ("claude", "webchat", "chatgpt", "meta", "grok", "qwen")
 DOC_THEO_DONG = ("meta", "grok", "qwen")                         # đọc câu trả lời từ chữ của trang: lời nhờ `_MAU_DONG`
 RETRIES_DU_PHONG = 1                                             # Meta AI, Grok, Qwen: thử lại MỘT lần rồi chuyển AI kế (như `dich_dai.RETRIES_DU_PHONG`)
+NOI_TIEP_TOI_THIEU = 10                                          # AI trả dở mà đã có chừng này dòng thì giữ lại và chỉ hỏi các dòng còn thiếu (lỗi AI web #120)
+NOI_TIEP_TOI_DA = 2                                              # số lần hỏi tiếp phần còn thiếu trong MỘT lượt hỏi lô
 _WEB_DONG = {"meta": meta_web, "grok": grok_web, "qwen": qwen_web}
 
 
@@ -232,15 +248,34 @@ def _hoi_ai(trinh: str, prompt: str, done) -> str:
 
 def _hoi_lo(dong: list, boi_canh: str | None, the_loai: str | None, trinh: str = "webchat") -> list:
     """Nhãn của từng dòng trong lô (cùng thứ tự `dong`; dòng AI bỏ sót là binh_thuong) do AI `trinh` gắn. Lỗi trang chat hoặc trả lời quá thiếu là
-    `chat_web.WebChatError`."""
-    lo, hi = dong[0][0], dong[-1][0]
+    `chat_web.WebChatError`.
+    AI trả DỞ (lỗi AI web #120, 06/12/2026: Qwen dừng ở dòng 50/120, cụt giữa chữ "binh_th", lượt bị báo sai định dạng và cả 50 dòng bị vứt): đã có từ
+    `NOI_TIEP_TOI_THIEU` dòng thì giữ chúng và hỏi lại CÙNG AI riêng các dòng còn thiếu, tối đa `NOI_TIEP_TOI_DA` lần (làm đến đâu lưu đến đó)."""
     theo_dong = trinh in DOC_THEO_DONG
-    answer = _hoi_ai(trinh, soan_prompt(dong, boi_canh, the_loai, theo_dong=theo_dong),
-                     (lambda a: _du_dong(a, lo, hi)) if theo_dong else (lambda a: _xong(a, lo, hi)))
-    got = doc_nhan(answer, lo, hi)
-    if len(got) < max(1, int(len(dong) * COVERAGE_MIN)):
-        raise LoiAI(f"{ten_ai(trinh)} trả về nhãn cảm xúc sai định dạng hoặc thiếu nhiều dòng ({len(got)}/{len(dong)} dòng).")
-    return [got.get(so, MAC_DINH) for so, _ in dong]
+    can_toi_thieu = max(1, int(len(dong) * COVERAGE_MIN))
+    got: dict = {}
+    con, loi_dau = list(dong), None
+    for lan in range(1 + NOI_TIEP_TOI_DA):
+        thay: dict = {}
+        try:
+            answer = _hoi_ai(trinh, soan_prompt(con, boi_canh, the_loai, theo_dong=theo_dong), _done_cho(con, theo_dong, thay))
+            moi, loi = _nhan_cua(answer, con), None
+        except chat_web.WebChatError as e:
+            if _la_het_luot(e):
+                raise
+            moi, loi = _nhan_cua(thay.get("chu") or "", con, bo_cuoi=True), e
+            loi_dau = loi_dau or e
+        got.update(moi)
+        con = [(so, chu) for so, chu in dong if so not in got]
+        if not con or (loi is None and len(got) >= can_toi_thieu):
+            break                                    # đủ, hoặc AI trả lời xong với độ phủ đủ như trước (dòng sót là bình thường)
+        if len(moi) < (NOI_TIEP_TOI_THIEU if lan == 0 else 1):
+            break                                    # lượt này không được gì đáng giữ: thôi hỏi tiếp
+    if len(got) >= can_toi_thieu:
+        return [got.get(so, MAC_DINH) for so, _ in dong]
+    if loi_dau is not None:
+        raise loi_dau
+    raise LoiAI(f"{ten_ai(trinh)} trả về nhãn cảm xúc sai định dạng hoặc thiếu nhiều dòng ({len(got)}/{len(dong)} dòng).")
 
 
 # ---------------------------------------------------------------- dự phòng theo dấu câu

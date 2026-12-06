@@ -666,7 +666,18 @@ def loi_khong_nhan(label: str, cur: str, prompt: str, done, yen: int) -> str:
     phan = phan_sau_loi_nho(cur, prompt)
     if chi_co_tin_gui(cur, prompt):
         return f"{label} không phản hồi: trang chỉ có tin vừa gửi, đứng yên {yen} giây."
-    tom = chat_web.tom_tat_tra_loi(phan if phan is not None else cur, getattr(done, "can", None), getattr(done, "dem", None))
+    doan = phan if phan is not None else cur
+    can, dem = getattr(done, "can", None), getattr(done, "dem", None)
+    try:
+        co = int(dem(doan)) if can and dem is not None else 0
+    except Exception:
+        co = 0
+    if 0 < co < can:
+        if _CAT_BOT_RE.search(doan):           # lỗi #82: trang chỉ hiện một phần câu trả lời ("80 more rows not shown") và không đọc được chữ gốc
+            return f"{label} trả lời nhưng trang cắt bớt câu trả lời: chỉ đọc được {co}/{can} dòng ({chat_web.tom_tat_tra_loi(doan, can)})."
+        # Lỗi AI web #120 (06/12/2026): Qwen dừng ở dòng 50/120 gắn nhãn cảm xúc (cụt giữa chữ), từng bị báo "sai định dạng" như thể AI trả sai kiểu
+        return f"{label} dừng giữa câu trả lời: mới có {co}/{can} dòng, chữ đứng yên {yen} giây ({chat_web.tom_tat_tra_loi(doan, can)})."
+    tom = chat_web.tom_tat_tra_loi(doan, can, dem)
     return f"{label} trả lời sai định dạng ({tom})."
 
 
