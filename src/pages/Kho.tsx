@@ -1,14 +1,14 @@
-// Kho video: video gốc / thành phẩm / Hoàn thành / Loại bỏ (lọc nền tảng, kênh, trạng thái), cộng ba khu Danh sách phát, Link đã lưu, Dọn dẹp.
+// Kho video: video gốc / thành phẩm / Hoàn thành / Chờ dọn / Loại bỏ (lọc nền tảng, kênh, trạng thái), cộng ba khu Danh sách phát, Link đã lưu, Dọn dẹp.
 // Bấm một thẻ mở hộp xem video (features/kho/ChiTietKho.tsx: phát, so sánh với video gốc, đăng từng nơi, mọi thao tác của menu "⋯" cũ).
 // Thanh chọn nhiều: loại bỏ / khôi phục / xoá thành phẩm / dọn Hoàn thành, nối (theo thứ tự chọn) và chia đều thành N phần.
 // ?mo=<mã> mở thẳng một video (link "library.html?open=" của server đi qua chuyenLienKet).
-import { useDeferredValue, useEffect, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { Archive, ChevronDown, ChevronRight, Film, Layers, Link2, ListChecks, ListVideo, Package, Plus, RefreshCw, Scissors, Search, Send, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { del, get, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
-import { useKho, useKiemBaiDang, useQuyTrinhNhe } from "@/api/queries";
+import { useKho, useKiemBaiDang, useQuyTrinhNhe, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { KiemThanhPham, KqNenTang, MucKho, TabKho, TrangKho } from "@/api/types";
 import { cn } from "@/lib/cn";
@@ -27,9 +27,13 @@ const TAB: { value: TabKho; label: string }[] = [
   { value: "source", label: "Video gốc" },
   { value: "product", label: "Thành phẩm" },
   { value: "completed", label: "Hoàn thành" },
+  // 06/12/2026, người dùng: "thêm 1 tab nữa, nếu kiểm xong đã đăng đủ nền tảng và đưa vào đó. bên tab đó sẽ vào hàng đợi dọn dẹp"
+  { value: "cho_don", label: "Chờ dọn" },
   { value: "excluded", label: "Loại bỏ" },
 ];
 const laTab = (k: string): k is TabKho => TAB.some((t) => t.value === k);
+/** hai tab xem theo CỤM (video gốc + thành phẩm một thẻ): Hoàn thành và Chờ dọn */
+const laTabCum = (t: TabKho) => t === "completed" || t === "cho_don";
 const laKhu = (k: string): k is Khu => laTab(k) || k === "series" || k === "links" || k === "don";
 /** giá trị hợp lệ của ?trang_thai= và ?xep= (khớp các nút / mục chọn bên dưới) */
 const TRANG_THAI = new Set(["todo", "active", "done", "error"]);
@@ -124,6 +128,8 @@ interface Cum {
   size: number;
   onDon?: () => void;
   kiem?: KiemCum;
+  /** tab Chờ dọn: lúc việc tự dọn sẽ dọn cụm này (mốc Hoàn thành muộn nhất + số ngày của việc), ms; không có việc tự dọn nào bật thì không có */
+  hanDon?: number;
 }
 
 function TheVideo({
@@ -257,6 +263,11 @@ function TheVideo({
                 Mở thành phẩm để đăng lại
               </Button>
             )}
+          </div>
+        )}
+        {cum?.hanDon != null && (
+          <div className="text-[11.5px] text-subtle" title="Mốc là lúc thành phẩm cuối cùng của video vào Hoàn thành, cộng số ngày của việc «Dọn video Hoàn thành». Việc dọn kiểm lại bài trên nền tảng trước khi dọn.">
+            {cum.hanDon <= Date.now() ? "Đến hạn: việc tự dọn sẽ dọn ở lần chạy tới" : `Tự dọn từ ${gio(cum.hanDon / 1000)}`}
           </div>
         )}
         {cum?.onDon && (
@@ -410,16 +421,17 @@ export function Kho() {
   };
   // Dọn video Hoàn thành THEO CỤM (video gốc + mọi thành phẩm của nó): server nhận mã video gốc (`kho.clean_completed`), nên thẻ thành phẩm đang chọn
   // được quy về video gốc của nó; chỉ giữ mã server liệt kê là dọn được (GET /api/library/cleanup-completed), server vẫn tự kiểm lại từng mã.
+  const cumTab = laTabCum(tab);
   const donQ = useQuery({
     queryKey: ["kho-don-hoan-thanh"],
-    enabled: tab === "completed",
+    enabled: cumTab,
     queryFn: ({ signal }) => get<{ count: number; products: number; bytes: number; items: { id: string; title: string; size: number; products: number }[] }>("/api/library/cleanup-completed", signal),
     refetchInterval: 60_000,
   });
   const duocDon = new Map((donQ.data?.items ?? []).map((c) => [c.id, c]));
   // Kiểm bài đã đăng THẬT trên nền tảng (27/11/2026): chỉ cụm có MỌI thành phẩm đã thấy đủ bài mới vào "Dọn dẹp tất cả"
   const tt = useThaoTac();
-  const kbd = useKiemBaiDang(tab === "completed");
+  const kbd = useKiemBaiDang(cumTab);
   const kqKiem = kbd.data?.ket_qua;
   const cumDaLenDu = (ma: string, soTp: number) => {
     const cua = Object.values(kqKiem ?? {}).filter((x) => x.nguon === ma);
@@ -427,6 +439,18 @@ export function Kho() {
   };
   const donDuoc = (donQ.data?.items ?? []).filter((c) => cumDaLenDu(c.id, c.products));
   const lanKiem = Math.max(0, ...Object.values(kqKiem ?? {}).map((x) => x.luc));
+  // Lần kiểm mới xong thì server chia lại hai tab Hoàn thành / Chờ dọn theo kết quả mới: tải lại danh sách và số trên tab
+  const lanKiemTruoc = useRef(lanKiem);
+  useEffect(() => {
+    if (lanKiem !== lanKiemTruoc.current && lanKiemTruoc.current) for (const k of ["kho", "kho-ht-cum", "kho-don-hoan-thanh"]) qc.invalidateQueries({ queryKey: [k] });
+    lanKiemTruoc.current = lanKiem;
+  }, [lanKiem, qc]);
+  // Việc lịch «Dọn video Hoàn thành» (tầng Lưu trữ) là thứ tự dọn tab Chờ dọn: hiện việc đang bật, số ngày và lần chạy tới
+  const tang = useTang();
+  const viecDon = (tang.data?.find((x) => x.tang === "luu_tru")?.viec ?? []).filter((v) => v.loai === "don_hoan_thanh");
+  const viecDonBat = viecDon.filter((v) => v.bat);
+  const soNgayDon = viecDonBat.length ? Math.min(...viecDonBat.map((v) => Number(v.tham_so.so_ngay ?? 1))) : null;
+  const lanToiDon = viecDonBat.reduce<number | null>((n, v) => (v.lan_toi != null && (n == null || v.lan_toi < n) ? v.lan_toi : n), null);
   const donChon = [
     ...new Set(
       ids.map((id) => {
@@ -555,7 +579,7 @@ export function Kho() {
           Xoá thành phẩm
         </Button>
       )}
-      {tab === "completed" && (
+      {cumTab && (
         <Button size="xs" variant="danger" disabled={!donChon.length} title={donChon.length ? undefined : "Các mục đang chọn chưa đủ điều kiện dọn"} onClick={() => donDep(donChon)}>
           Dọn dẹp {donChon.length} video (kèm thành phẩm)
         </Button>
@@ -566,10 +590,10 @@ export function Kho() {
     </div>
   );
   const d = kho.data;
-  // Tab Hoàn thành: gom video gốc với các thành phẩm của nó thành MỘT thẻ (thẻ đại diện là video gốc, không có thì thành phẩm đầu)
+  // Tab Hoàn thành / Chờ dọn: gom video gốc với các thành phẩm của nó thành MỘT thẻ (thẻ đại diện là video gốc, không có thì thành phẩm đầu)
   const cacThe: { m: MucKho; cum?: Cum }[] = (() => {
     if (!d) return [];
-    if (tab !== "completed") return d.items.map((m) => ({ m }));
+    if (!cumTab) return d.items.map((m) => ({ m }));
     const nhom = new Map<string, { goc?: MucKho; tp: MucKho[] }>();
     for (const m of d.items) {
       const k = khoaCum(m);
@@ -581,9 +605,12 @@ export function Kho() {
     return [...nhom.entries()].map(([k, g]) => {
       const ung = duocDon.get(k);
       const kiem = kqKiem ? kiemCum(g.tp, kqKiem) : undefined;
+      // Mốc của việc tự dọn = lúc mục cuối cùng của cụm vào Hoàn thành (cùng cách tính với server, don_kho.moc_hoan_thanh)
+      const moc = Math.max(0, ...[g.goc, ...g.tp].map((x) => (x?.completed_at ? new Date(x.completed_at).getTime() || 0 : 0)));
+      const hanDon = tab === "cho_don" && soNgayDon != null && moc ? moc + soNgayDon * 86_400_000 : undefined;
       return {
         m: g.goc ?? g.tp[0],
-        cum: { cacTp: g.tp, size: (g.goc?.size ?? 0) + g.tp.reduce((n, x) => n + (x.size || 0), 0), onDon: ung ? () => donDep([ung], kiem) : undefined, kiem },
+        cum: { cacTp: g.tp, size: (g.goc?.size ?? 0) + g.tp.reduce((n, x) => n + (x.size || 0), 0), onDon: ung ? () => donDep([ung], kiem) : undefined, kiem, hanDon },
       };
     });
   })();
@@ -612,16 +639,24 @@ export function Kho() {
       }}
     />
   );
-  // Số trên tab Hoàn thành đếm theo VIDEO (mỗi cụm gốc + thành phẩm một thẻ) cho khớp với số thẻ, ở mọi tab: đang xem tab đó thì đếm từ dữ liệu đang
-  // hiện, ở tab khác thì đọc nhẹ danh sách Hoàn thành; danh sách chưa tải đủ (còn trang sau) thì giữ số mục của server.
+  // Số trên tab Hoàn thành / Chờ dọn đếm theo VIDEO (mỗi cụm gốc + thành phẩm một thẻ) cho khớp với số thẻ, ở mọi tab: đang xem tab đó thì đếm từ dữ
+  // liệu đang hiện, ở tab khác thì đọc nhẹ danh sách của tab đó; danh sách chưa tải đủ (còn trang sau) thì giữ số mục của server.
+  // Chờ dọn không có video đã dọn (dọn rồi thì về Hoàn thành) nên không theo công tắc «Hiện video đã dọn».
   const htQ = useQuery({
-    queryKey: ["kho-ht-cum", hienDaDon],
+    queryKey: ["kho-ht-cum", "completed", hienDaDon],
     enabled: tab !== "completed",
     queryFn: ({ signal }) => get<TrangKho>(`/api/library?tab=completed&limit=300${hienDaDon ? "&cleaned=true" : ""}`, signal),
     refetchInterval: 60_000,
   });
-  const soCum =
-    tab === "completed" ? (d && !d.has_more ? cacThe.length : null) : htQ.data && !htQ.data.has_more ? demCum(htQ.data.items) : null;
+  const cdQ = useQuery({
+    queryKey: ["kho-ht-cum", "cho_don"],
+    enabled: tab !== "cho_don",
+    queryFn: ({ signal }) => get<TrangKho>("/api/library?tab=cho_don&limit=300", signal),
+    refetchInterval: 60_000,
+  });
+  const demTheoCum = (t: TabKho, q: typeof htQ) => (tab === t ? (d && !d.has_more ? cacThe.length : null) : q.data && !q.data.has_more ? demCum(q.data.items) : null);
+  const soCumTab: Partial<Record<TabKho, number | null>> = { completed: demTheoCum("completed", htQ), cho_don: demTheoCum("cho_don", cdQ) };
+  const soCum = soCumTab[tab] ?? null;
   const dem = d?.counts ?? {};
   const sc = d?.status_counts ?? {};
   const doiKhu = (k: Khu) => {
@@ -636,7 +671,7 @@ export function Kho() {
       <PageHeader
         title="Kho video"
         sub={d ? `${so(d.total)} mục · ${dungLuong(d.bytes)} · thư mục ${d.dir}` : undefined}
-        goiY="Video gốc tải về, thành phẩm sau xử lý, video đã đăng xong và video đã loại bỏ."
+        goiY="Video gốc tải về, thành phẩm sau xử lý, video đã đăng xong (Hoàn thành), video đã kiểm thấy đủ bài trên mọi nền tảng và đang chờ dọn (Chờ dọn), video đã loại bỏ."
         actions={
           <Button variant="primary" size="md" icon={<Plus className="size-3.5" />} onClick={() => setThem(true)}>
             Thêm bằng link
@@ -644,7 +679,7 @@ export function Kho() {
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Seg value={laTab(khu) ? khu : ("" as TabKho)} onChange={doiKhu} size="md" items={TAB.map((t) => ({ ...t, count: t.value === "completed" && soCum != null ? soCum : dem[t.value] }))} />
+        <Seg value={laTab(khu) ? khu : ("" as TabKho)} onChange={doiKhu} size="md" items={TAB.map((t) => ({ ...t, count: soCumTab[t.value] ?? dem[t.value] }))} />
         <Seg
           value={laTab(khu) ? ("" as Khu) : khu}
           onChange={doiKhu}
@@ -719,8 +754,68 @@ export function Kho() {
                 <Switch size="sm" checked={hienDaDon} label="Hiện video đã dọn" onChange={setHienDaDon} />
               </label>
             )}
-            {d && <span className="ml-auto text-[12px] text-subtle">{tab === "completed" && soCum != null ? `${so(soCum)} video (${so(d.tab_total)} mục gốc + thành phẩm) · ${dungLuong(d.tab_bytes)}` : `${so(d.tab_total)} mục · ${dungLuong(d.tab_bytes)}`}</span>}
+            {d && <span className="ml-auto text-[12px] text-subtle">{cumTab && soCum != null ? `${so(soCum)} video (${so(d.tab_total)} mục gốc + thành phẩm) · ${dungLuong(d.tab_bytes)}` : `${so(d.tab_total)} mục · ${dungLuong(d.tab_bytes)}`}</span>}
           </div>
+          {cumTab && d?.enabled && (
+            <Card className="mb-3 flex flex-wrap items-center gap-3 px-4 py-3 text-[12.5px]">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                {tab === "completed" ? (
+                  <div className="text-muted">
+                    {soCum != null && soCum > 0 ? `${so(soCum)} video chưa kiểm hoặc chưa thấy đủ bài trên nền tảng, nên chưa được dọn.` : "Không còn video nào chờ kiểm bài."}
+                    {!!soCumTab.cho_don && ` ${so(soCumTab.cho_don)} video đã lên đủ nền tảng đang ở «Chờ dọn».`}
+                  </div>
+                ) : (
+                  <>
+                    <div className="text-muted">
+                      {donDuoc.length
+                        ? `${so(donDuoc.length)} video đã lên đủ nền tảng, dọn thì lấy lại khoảng ${dungLuong(donDuoc.reduce((n, c) => n + (c.size || 0), 0))} (giữ link để quét kênh không tải lại).`
+                        : "Chưa có video nào chờ dọn: video Hoàn thành được kiểm thấy đủ bài trên mọi nền tảng sẽ vào đây."}
+                    </div>
+                    {viecDonBat.length ? (
+                      <div className="text-[11.5px] text-subtle">
+                        Việc «{viecDonBat[0].ten}» đang bật: tự dọn video sau {so(soNgayDon)} ngày ở Hoàn thành{lanToiDon ? `, lần chạy tới ${gio(lanToiDon)}` : ""}. Trước khi dọn, việc này kiểm lại bài trên nền tảng.
+                      </div>
+                    ) : (
+                      <div className="text-[11.5px] text-warn">
+                        Chưa bật việc tự dọn: video nằm ở đây tới khi bấm «Dọn dẹp tất cả».{" "}
+                        <Link to="/lich?tang=luu_tru" className="underline hover:text-fg">
+                          {viecDon.length ? "Bật việc «Dọn video Hoàn thành»" : "Tạo việc dọn ở Việc lịch"}
+                        </Link>
+                      </div>
+                    )}
+                  </>
+                )}
+                <div className="text-[11.5px] text-subtle">
+                  {kbd.data?.dang_chay
+                    ? "Đang mở YouTube / TikTok Studio / Facebook để xem bài đã đăng..."
+                    : lanKiem
+                      ? `Kiểm bài trên nền tảng lần gần nhất ${gio(lanKiem)}.`
+                      : "Chưa kiểm bài trên nền tảng."}
+                  {kbd.data?.loi && <span className="text-err"> Lần kiểm gần nhất lỗi: {kbd.data.loi}</span>}
+                </div>
+              </div>
+              <Button
+                size="xs"
+                icon={kbd.data?.dang_chay ? <Xoay nho /> : <ShieldCheck className="size-3.5" />}
+                disabled={!!kbd.data?.dang_chay}
+                onClick={() => tt.kiemBaiDang()}
+                title="Mở YouTube / TikTok Studio / Meta Business Suite để xem bài của các video Hoàn thành đã lên chưa (chỉ xem, không đăng hay dọn gì). Video thấy đủ bài thì chuyển sang «Chờ dọn»."
+              >
+                {kbd.data?.dang_chay ? "Đang kiểm trên nền tảng..." : tab === "cho_don" ? "Kiểm tra lại" : "Kiểm tra bài trên nền tảng"}
+              </Button>
+              {tab === "completed" ? (
+                !!soCumTab.cho_don && (
+                  <Button size="xs" icon={<ChevronRight className="size-3.5" />} onClick={() => doiKhu("cho_don")}>
+                    Xem {so(soCumTab.cho_don)} video chờ dọn
+                  </Button>
+                )
+              ) : (
+                <Button size="xs" variant="danger" disabled={!donDuoc.length} onClick={() => donDep(donDuoc)}>
+                  Dọn dẹp tất cả ({donDuoc.length})
+                </Button>
+              )}
+            </Card>
+          )}
           {kho.isPending ? (
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
               {Array.from({ length: 12 }, (_, i) => (
@@ -735,42 +830,13 @@ export function Kho() {
             </Card>
           ) : !d?.items.length ? (
             <Card>
-              <Empty icon={<Archive className="size-8" />} title="Không có video nào khớp bộ lọc" />
+              <Empty
+                icon={<Archive className="size-8" />}
+                title={tab === "cho_don" && !q && !platform && !channel && !quyTrinh ? "Chưa có video nào đã lên đủ nền tảng đang chờ dọn" : "Không có video nào khớp bộ lọc"}
+              />
             </Card>
           ) : (
             <>
-              {tab === "completed" && donQ.data && (
-                <Card className="mb-3 flex flex-wrap items-center gap-3 px-4 py-3 text-[12.5px]">
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="text-muted">
-                      {donQ.data.count
-                        ? `${donQ.data.count} video có thể dọn (kèm ${donQ.data.products} thành phẩm), lấy lại khoảng ${dungLuong(donQ.data.bytes)}.`
-                        : "Chưa có video nào cần dọn: video đã dọn vẫn giữ link để không bị tải lại."}
-                      {donQ.data.count > donDuoc.length && ` ${donQ.data.count - donDuoc.length} video chưa thấy đủ bài trên nền tảng nên không nằm trong «Dọn dẹp tất cả».`}
-                    </div>
-                    <div className="text-[11.5px] text-subtle">
-                      {kbd.data?.dang_chay
-                        ? "Đang mở YouTube / TikTok Studio / Facebook để xem bài đã đăng..."
-                        : lanKiem
-                          ? `Kiểm bài trên nền tảng lần gần nhất ${gio(lanKiem)}. Việc dọn tự động luôn kiểm lại trước khi dọn.`
-                          : "Chưa kiểm bài trên nền tảng. Việc dọn tự động luôn kiểm trước khi dọn."}
-                      {kbd.data?.loi && <span className="text-err"> Lần kiểm gần nhất lỗi: {kbd.data.loi}</span>}
-                    </div>
-                  </div>
-                  <Button
-                    size="xs"
-                    icon={kbd.data?.dang_chay ? <Xoay nho /> : <ShieldCheck className="size-3.5" />}
-                    disabled={!!kbd.data?.dang_chay}
-                    onClick={() => tt.kiemBaiDang()}
-                    title="Mở YouTube / TikTok Studio / Meta Business Suite để xem bài của các video Hoàn thành đã lên chưa (chỉ xem, không đăng hay dọn gì)"
-                  >
-                    {kbd.data?.dang_chay ? "Đang kiểm trên nền tảng..." : "Kiểm tra bài trên nền tảng"}
-                  </Button>
-                  <Button size="xs" variant="danger" disabled={!donDuoc.length} onClick={() => donDep(donDuoc)}>
-                    Dọn dẹp tất cả ({donDuoc.length})
-                  </Button>
-                </Card>
-              )}
               {thanhChon}
               {/* grid-flow-row-dense: khung nhiều cột để lại chỗ trống cuối hàng thì thẻ lẻ phía sau lấp vào */}
               <div className={cn("grid grid-flow-row-dense grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6", kho.isPlaceholderData && "opacity-70")}>

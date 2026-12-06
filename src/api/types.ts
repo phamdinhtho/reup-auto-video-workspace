@@ -393,7 +393,8 @@ export interface KetQuaChiTiet {
 }
 
 // ---------------------------------------------------------------- /api/library
-export type TabKho = "source" | "product" | "completed" | "excluded";
+/** cho_don: cụm Hoàn thành đã kiểm thấy đủ bài trên mọi nền tảng, chờ dọn (server từ 06/12/2026) */
+export type TabKho = "source" | "product" | "completed" | "cho_don" | "excluded";
 export interface MucKho {
   id: string;
   key: string;

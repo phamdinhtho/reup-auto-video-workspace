@@ -324,3 +324,9 @@ Người dùng (ảnh mục "Nguồn (video gốc trong Kho)"): "các kênh hi�
 
 Người dùng: "fix bug kiểm tra bài trên nền tảng đang có vấn đề" (`/kho?tab=completed`). Lỗi chính ở backend (bản Shorts / bản Facebook bị đòi bài trên nền tảng không bao giờ đăng, xem `autoreup/docs/memory/tai-video-va-kho.md`); ở đây `kiemCum` ghi tiền tố `tenBan` ("Video dài · ", "Shorts · ", "Bản Facebook · ") khi cụm có hơn một bản, và kết quả `khong_thay` hiện `chi_tiet` của server (chưa ghi nhận đăng, chưa có bản rút gọn...) thay cho chữ chung "không thấy bài".
 - **Why:** trước đó cụm 3 bản ra 6 dòng "YouTube… / Facebook…" không biết của bản nào, nên không nhận ra lỗi bản Shorts bị đòi bài trên Facebook.
+
+## Tab "Chờ dọn" của Kho (06/12/2026)
+
+Người dùng: "thêm 1 tab nữa, nếu kiểm xong đã đăng đủ nền tảng và đưa vào đó. bên tab đó sẽ vào hàng đợi dọn dẹp". Server chia cụm Hoàn thành thành hai tab (`tab=completed` | `tab=cho_don`, xem `autoreup/docs/memory/tai-video-va-kho.md`). Kho.tsx: cả hai tab xem theo CỤM (`laTabCum`), số trên tab đếm theo cụm (`soCumTab`, tab khác đọc nhẹ `limit=300`), khung trên lưới hiện cả khi tab trống (để vẫn bấm được "Kiểm tra bài trên nền tảng"). Hoàn thành: nút kiểm + "Xem N video chờ dọn". Chờ dọn: "Dọn dẹp tất cả", việc `don_hoan_thanh` đang bật (từ `useTang`, chưa bật thì cảnh báo kèm link Việc lịch) và ngày tự dọn từng cụm (`completed_at` muộn nhất của cụm + `so_ngay`, cùng cách tính với `don_kho.moc_hoan_thanh`).
+- **Why:** trước đó cụm đủ bài và cụm còn thiếu lẫn trong Hoàn thành, không thấy video nào sắp bị dọn.
+- **How to apply:** lần kiểm bài mới xong (`lanKiem` đổi) thì làm mới `kho`, `kho-ht-cum`, `kho-don-hoan-thanh` vì server chia lại hai tab. Thêm tab theo cụm khác thì thêm vào `laTabCum` và `soCumTab`.
