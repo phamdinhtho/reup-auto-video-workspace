@@ -22,9 +22,18 @@ def bai_tt(desc, status=102, visibility=1, in_review=False, item_id="77124389079
     return {"item_id": item_id, "desc": desc, "status": status, "visibility": visibility, "in_review": in_review}
 
 
-def tp(ma="p1", tieu_de=TIEU_DE, muc_tieu=None, dang=None, workflow="QT A"):
+def tp(ma="p1", tieu_de=TIEU_DE, muc_tieu=None, dang=None, workflow="QT A", kind=None, nguon=None, duration=None):
     pub = {"status": "published", "via": "browser", "targets": list((muc_tieu or {}).keys()), "muc_tieu": muc_tieu or {}, "dang": dang or {}}
-    return {"id": ma, "title": tieu_de, "product": {"source_id": "s" + ma, "workflow": workflow}, "publish": pub, "completed": True}
+    sp = {"source_id": nguon or "s" + ma, "workflow": workflow, **({"kind": kind} if kind else {})}
+    return {"id": ma, "title": tieu_de, "product": sp, "publish": pub, "completed": True, **({"duration": duration} if duration else {})}
+
+
+def luat_dang_that(fb_ngan=True):
+    """Dùng LUẬT THẬT của bộ đăng (`tang_studio.loc_noi_dang`), chỉ giả lập danh sách nơi đăng và tuỳ chọn của quy trình "QT A"."""
+    from backend.tu_dong_hoa.services import quy_trinh
+    qt = {"id": "q1", "name": "QT A", "options": {"fb_ngan": fb_ngan, "fb_ngan_phut": 15, "save_product": True}}
+    return [mock.patch.object(kbd.dang, "danh_sach_dich", return_value=list(DICH.values())),
+            mock.patch.object(quy_trinh, "lookup", side_effect=lambda wf_id=None, name=None: qt if name == "QT A" else None)]
 
 
 class SoKhopTest(unittest.TestCase):
@@ -82,6 +91,92 @@ class NenTangCanTest(unittest.TestCase):
     def test_noi_da_dang_giu_nguyen_khong_bi_viec_dang_ghi_de(self):
         viec = [{"tham_so": {"quy_trinh": "QT A", "dich_ids": ["fbp"]}}]
         self.assertEqual(kbd.nen_tang_can(tp(muc_tieu={"facebook": "fbc"}), viec, DICH), {"facebook": "fbc"})
+
+
+class TheoLoaiBanTest(unittest.TestCase):
+    """Lỗi thật 06/12/2026: việc đăng của quy trình nhắm YouTube + TikTok + Facebook nên bản Shorts bị đòi bài trên Facebook / TikTok, bản Facebook rút
+    gọn bị đòi bài trên YouTube ("AutoReup chưa ghi nhận đã đăng lên YouTube"), video dài bị đòi bài trên Facebook dù Facebook nhận bản rút gọn: cụm
+    không bao giờ "đủ", Kho báo "Thiếu" sai và việc dọn không dọn. Nơi cần kiểm phải theo CÙNG luật với bộ đăng."""
+
+    VIEC = [{"tham_so": {"quy_trinh": "QT A", "dich_ids": ["yt1", "tt1", "fbp"]}}]
+
+    def setUp(self):
+        self.p = luat_dang_that()
+        for x in self.p:
+            x.start()
+
+    def tearDown(self):
+        for x in reversed(self.p):
+            x.stop()
+
+    def can(self, muc):
+        return kbd.nen_tang_can(muc, self.VIEC, DICH, loc=kbd._loc_noi_dang)
+
+    def test_ban_shorts_chi_can_youtube(self):
+        self.assertEqual(self.can(tp(kind="shorts", muc_tieu={"youtube": "yt1"}, duration=50)), {"youtube": "yt1"})
+
+    def test_ban_facebook_rut_gon_chi_can_facebook(self):
+        self.assertEqual(self.can(tp(kind="fb_ngan", muc_tieu={"facebook": "fbp"}, duration=896)), {"facebook": "fbp"})
+
+    def test_video_dai_nhuong_facebook_cho_ban_rut_gon(self):
+        dai = tp(muc_tieu={"youtube": "yt1"}, duration=4828)
+        self.assertEqual(self.can(dai), {"youtube": "yt1", "tiktok": "tt1"})
+        self.assertEqual(kbd.nen_tang_nhuong(dai, self.VIEC, DICH, kbd._loc_noi_dang), {"facebook": "fbp"})
+
+    def test_video_dai_ngan_hon_moc_cat_van_dang_facebook(self):
+        """Không đủ dài để cắt bản rút gọn thì bộ đăng đăng nguyên video lên Facebook: vẫn phải kiểm Facebook ở chính nó."""
+        self.assertIn("facebook", self.can(tp(muc_tieu={"youtube": "yt1"}, duration=600)))
+
+    def test_noi_lan_dang_da_nham_toi_van_kiem(self):
+        """Video dài đã thật sự đăng Facebook (trước khi quy trình bật bản rút gọn): dấu `publish` vẫn được kiểm."""
+        self.assertEqual(self.can(tp(muc_tieu={"youtube": "yt1", "facebook": "fbp"}, duration=1822))["facebook"], "fbp")
+
+    def test_khong_doc_duoc_luat_thi_doi_du_noi(self):
+        """Lỗi khi lọc: giữ nguyên danh sách (đòi thừa chỉ làm việc dọn giữ video lại, không bao giờ dọn nhầm)."""
+        with mock.patch("backend.tang.services.tang_studio.loc_noi_dang", side_effect=RuntimeError("hỏng")):
+            self.assertEqual(set(self.can(tp(kind="shorts", muc_tieu={"youtube": "yt1"}))), {"youtube", "tiktok", "facebook"})
+
+
+class KiemCumTest(unittest.TestCase):
+    """Cả cụm video dài + Shorts + bản Facebook qua `kiem`, với luật thật của bộ đăng."""
+
+    VIEC = [{"tham_so": {"quy_trinh": "QT A", "dich_ids": ["yt1", "fbp"]}}]
+
+    def setUp(self):
+        self.p = [*luat_dang_that(), mock.patch.object(kbd, "_viec_dang_bat", return_value=self.VIEC), mock.patch.object(kbd, "_luu"),
+                  mock.patch.object(kbd, "_video_kenh_youtube", return_value=[])]
+        for x in self.p:
+            x.start()
+
+    def tearDown(self):
+        for x in reversed(self.p):
+            x.stop()
+
+    def cum(self, co_ban_fb=True):
+        yt = {"youtube": {"link": "https://youtu.be/Ds7pUa_75ac"}}
+        ds = [tp("dai", muc_tieu={"youtube": "yt1"}, dang=yt, nguon="g1", duration=1822),
+              tp("sho", muc_tieu={"youtube": "yt1"}, dang=yt, nguon="g1", kind="shorts", duration=50)]
+        if co_ban_fb:
+            ds.append(tp("fbn", muc_tieu={"facebook": "fbp"}, dang={"facebook": {"link": None}}, nguon="g1", kind="fb_ngan", duration=896))
+        return ds
+
+    def test_cum_du_khi_moi_ban_len_dung_noi_cua_no(self):
+        with mock.patch.object(kbd, "_oembed_youtube", return_value=200), \
+                mock.patch.object(kbd, "_doc_bang", return_value=["01:13 / " + TIEU_DE + " ... / Thước phim"]) as doc_fb:
+            kq = kbd.kiem(self.cum())
+        self.assertEqual({m: set(x["nen_tang"]) for m, x in kq.items()}, {"dai": {"youtube"}, "sho": {"youtube"}, "fbn": {"facebook"}})
+        self.assertTrue(all(x["du"] for x in kq.values()), kq)
+        doc_fb.assert_called_once()
+
+    def test_chua_co_ban_rut_gon_thi_video_dai_van_thieu_facebook(self):
+        """Video dài Hoàn thành ngay khi lên YouTube: thiếu chốt này thì cụm dài + Shorts thành "đủ" và bị dọn trước khi bản rút gọn được cắt."""
+        with mock.patch.object(kbd, "_oembed_youtube", return_value=200), mock.patch.object(kbd, "_doc_bang") as doc_fb:
+            kq = kbd.kiem(self.cum(co_ban_fb=False))
+        self.assertTrue(kq["sho"]["du"])
+        self.assertFalse(kq["dai"]["du"])
+        self.assertEqual(kq["dai"]["nen_tang"]["facebook"]["kq"], kbd.KHONG_THAY)
+        self.assertIn("chưa có bản rút gọn", kbd.mo_ta_thieu(kq["dai"]))
+        doc_fb.assert_not_called()                           # không cần mở Facebook để biết chưa có bản rút gọn
 
 
 class KiemTest(unittest.TestCase):

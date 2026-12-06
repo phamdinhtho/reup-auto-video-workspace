@@ -6,7 +6,9 @@ thái hiện tại vì có xảy ra trường hợp đăng lỗi hoặc chưa l�
 và cảnh báo.
 
 Nền tảng cần có bài của một thành phẩm = nơi lần đăng của nó đã nhắm tới (`publish.muc_tieu`, `publish.targets`) CỘNG nơi của các việc đăng ĐANG BẬT
-cho quy trình đã làm ra nó (`dang_thanh_pham` có `quy_trinh` trùng tên, hoặc không giới hạn quy trình). Dấu `publish` chỉ dùng để biết NƠI cần kiểm
+cho quy trình đã làm ra nó (`dang_thanh_pham` có `quy_trinh` trùng tên, hoặc không giới hạn quy trình), lọc theo CÙNG luật với bộ đăng (06/12/2026,
+`_loc_noi_dang`: bản Shorts chỉ YouTube, bản Facebook rút gọn chỉ Facebook, video dài bỏ Facebook khi quy trình đăng bản rút gọn; video dài nhường
+Facebook mà cụm chưa có bản rút gọn thì vẫn là thiếu, xem `kiem`). Dấu `publish` chỉ dùng để biết NƠI cần kiểm
 và link YouTube; kết luận "đã lên" luôn lấy từ chính nền tảng (đã dò thật 27/11/2026, chỉ ĐỌC, không bấm hay gõ gì):
 - YouTube: link công khai của bài qua oEmbed (`www.youtube.com/oembed`): 200 = có bài xem được; 401/403 = riêng tư hoặc bị chặn; 400/404 = không có.
   Không có link (bộ đăng chưa lấy được) thì không kiểm được.
@@ -117,24 +119,51 @@ def ma_youtube(link: str | None) -> str | None:
     return ma if YT_MA.match(ma or "") else None
 
 
-def nen_tang_can(tp: dict, viec_dang: list, dich_ds: dict) -> dict:
-    """{nền tảng: mã nơi đăng hoặc None} mà thành phẩm PHẢI có bài: nơi lần đăng của nó đã nhắm tới + nơi của việc đăng đang bật cho quy trình của nó."""
+def noi_cua_viec(tp: dict, viec_dang: list) -> list:
+    """Mã các nơi đăng (không trùng, giữ thứ tự) của những việc đăng đang bật áp cho quy trình đã làm ra thành phẩm (việc không giới hạn quy trình áp cho mọi thành phẩm)."""
+    quy_trinh = (tp.get("product") or {}).get("workflow")
+    ra: list = []
+    for v in viec_dang:
+        ts = v.get("tham_so") or {}
+        if ts.get("quy_trinh") and ts["quy_trinh"] != quy_trinh:
+            continue
+        ra += [ma for ma in ts.get("dich_ids") or [] if ma not in ra]
+    return ra
+
+
+def nen_tang_can(tp: dict, viec_dang: list, dich_ds: dict, loc=None) -> dict:
+    """{nền tảng: mã nơi đăng hoặc None} mà thành phẩm PHẢI có bài: nơi lần đăng của nó đã nhắm tới + nơi của việc đăng đang bật cho quy trình của nó.
+    `loc(tp, [mã nơi đăng]) -> [mã nơi đăng]` (06/12/2026, `_loc_noi_dang`): chỉ giữ nơi mà bộ đăng THẬT SỰ đăng thành phẩm này. Thiếu bước lọc này thì bản
+    Shorts bị đòi bài trên Facebook / TikTok, bản Facebook rút gọn bị đòi bài trên YouTube, nên cụm không bao giờ "đủ" và Kho cảnh báo sai."""
     pub = tp.get("publish") if isinstance(tp.get("publish"), dict) else {}
     can: dict = {}
     for nt, ma in (pub.get("muc_tieu") or {}).items():
         can[nt] = ma
     for nt in pub.get("targets") or []:
         can.setdefault(nt, None)
-    quy_trinh = (tp.get("product") or {}).get("workflow")
-    for v in viec_dang:
-        qt_viec = (v.get("tham_so") or {}).get("quy_trinh")
-        if qt_viec and qt_viec != quy_trinh:
-            continue
-        for ma in (v.get("tham_so") or {}).get("dich_ids") or []:
-            nt = (dich_ds.get(ma) or {}).get("nen_tang")
-            if nt and not can.get(nt):
-                can[nt] = ma
+    noi = noi_cua_viec(tp, viec_dang)
+    if loc and noi:
+        noi = loc(tp, noi)
+    for ma in noi:
+        nt = (dich_ds.get(ma) or {}).get("nen_tang")
+        if nt and not can.get(nt):
+            can[nt] = ma
     return can
+
+
+def nen_tang_nhuong(tp: dict, viec_dang: list, dich_ds: dict, loc) -> dict:
+    """{nền tảng: mã nơi đăng} mà việc đăng nhắm tới nhưng `loc` bỏ khỏi thành phẩm CHÍNH vì một bản phụ đăng thay (video dài của quy trình bật
+    "Facebook chỉ đăng bản rút gọn": Facebook nhận bản rút gọn). Thành phẩm phụ không nhường gì."""
+    if lib.kieu_phu(tp):
+        return {}
+    noi = noi_cua_viec(tp, viec_dang)
+    con = set(loc(tp, noi)) if noi else set()
+    ra: dict = {}
+    for ma in noi:
+        nt = (dich_ds.get(ma) or {}).get("nen_tang")
+        if ma not in con and nt and nt not in ra:
+            ra[nt] = ma
+    return ra
 
 
 def du(ket_qua_tp: dict) -> bool:
@@ -153,7 +182,10 @@ def mo_ta_thieu(ket_qua_tp: dict, dich_ds: dict | None = None) -> str:
             continue
         ten_noi = ((dich_ds or {}).get(x.get("dich")) or {}).get("ten") or x.get("ten_noi")
         ten = TEN_NEN_TANG.get(nt, nt) + (f" ({ten_noi})" if ten_noi else "")
-        phan.append(f"{ten}: {NHAN.get(x.get('kq'), x.get('kq'))}" + (f" ({x['chi_tiet']})" if x.get("chi_tiet") and x.get("kq") != KHONG_THAY else ""))
+        if x.get("kq") == KHONG_THAY and x.get("chi_tiet"):              # chi tiết đã nói rõ vì sao không có bài (chưa ghi nhận đăng, chưa có bản rút gọn...)
+            phan.append(f"{ten}: {x['chi_tiet']}")
+            continue
+        phan.append(f"{ten}: {NHAN.get(x.get('kq'), x.get('kq'))}" + (f" ({x['chi_tiet']})" if x.get("chi_tiet") else ""))
     return " · ".join(phan)
 
 
@@ -377,6 +409,17 @@ def _viec_dang_bat() -> list:
     return [v for v in lich_tang.danh_sach("studio") if v["loai"] == "dang_thanh_pham" and v["bat"]]
 
 
+def _loc_noi_dang(tp: dict, dich_ids: list) -> list:
+    """Nơi mà việc đăng THẬT SỰ đăng thành phẩm `tp` trong `dich_ids`: CÙNG luật với bộ đăng (`tang_studio.loc_noi_dang`: bản Shorts chỉ YouTube, bản
+    Facebook rút gọn chỉ Facebook, video dài bỏ Facebook khi quy trình đăng bản rút gọn). Lỗi thì giữ nguyên danh sách: đòi thừa bài chỉ làm việc dọn
+    giữ video lại, không bao giờ dọn nhầm."""
+    try:
+        from backend.tang.services import tang_studio    # nhập muộn: chỉ cần khi kiểm thật
+        return tang_studio.loc_noi_dang(tp, list(dich_ids))
+    except Exception:
+        return list(dich_ids)
+
+
 def kiem(cac_tp: list) -> dict:
     """Kiểm các thành phẩm trên nền tảng thật. Trả {mã thành phẩm: {"luc", "title", "du", "nen_tang": {nt: {"kq", "chi_tiet", "dich", "link"}}}}
     và lưu vào `KET_QUA_FILE` (gộp với kết quả cũ). Mỗi nơi đăng chỉ mở trang một lần cho mọi thành phẩm."""
@@ -384,19 +427,34 @@ def kiem(cac_tp: list) -> dict:
     viec_dang = _viec_dang_bat()
     luc = time.time()
     ke_hoach = {}                                            # mã tp -> {nt: mã nơi đăng}
+    nhuong = {}                                              # mã tp -> {nt: mã nơi đăng} video dài nhường cho bản phụ (`nen_tang_nhuong`)
     for tp in cac_tp:
-        can = nen_tang_can(tp, viec_dang, dich_ds)
+        can = nen_tang_can(tp, viec_dang, dich_ds, loc=_loc_noi_dang)
         for nt, ma in list(can.items()):
             if not ma:                                       # biết nền tảng mà chưa biết nơi: nền tảng đó chỉ có MỘT nơi đăng thì là nơi đó
                 cung = [d["id"] for d in dich_ds.values() if d.get("nen_tang") == nt]
                 can[nt] = cung[0] if len(cung) == 1 else None
         ke_hoach[tp["id"]] = can
+        nh = {nt: ma for nt, ma in nen_tang_nhuong(tp, viec_dang, dich_ds, _loc_noi_dang).items() if nt not in can}
+        if nh:
+            nhuong[tp["id"]] = nh
     kq = {tp["id"]: {"luc": luc, "title": tp.get("title") or "", "nguon": (tp.get("product") or {}).get("source_id"), "nen_tang": {}} for tp in cac_tp}
     tp_theo_ma = {tp["id"]: tp for tp in cac_tp}
 
     def ghi(ma_tp, nt, ket, chi_tiet, dich=None, link=None):
         kq[ma_tp]["nen_tang"][nt] = {"kq": ket, "chi_tiet": chi_tiet, "dich": dich, "link": link,
                                     "ten_noi": (dich_ds.get(dich) or {}).get("ten")}
+
+    # Video dài nhường nền tảng cho bản phụ (Facebook nhận bản rút gọn): bản phụ có trong cụm thì chính nó được kiểm ở nền tảng đó. CHƯA có thì vẫn tính
+    # là thiếu, vì video dài được Hoàn thành ngay khi lên YouTube (`tang_studio.cho_ban_facebook`) nên cụm đã vào diện dọn, và dọn lúc này là xoá
+    # video gốc trước khi bản rút gọn kịp cắt và đăng.
+    for m, nh in nhuong.items():
+        nguon = kq[m]["nguon"]
+        cac_phu = [p for p in cac_tp if p["id"] != m and lib.kieu_phu(p) and nguon and (p.get("product") or {}).get("source_id") == nguon]
+        for nt, ma in nh.items():
+            if not any(_loc_noi_dang(p, [ma]) for p in cac_phu):
+                ten = TEN_NEN_TANG.get(nt, nt)
+                ghi(m, nt, KHONG_THAY, f"{ten} nhận bản rút gọn thay video dài nhưng chưa có bản rút gọn: chờ bản đó được cắt và đăng", ma)
 
     # YouTube: theo link của từng bài; đã đăng mà không có link thì tìm bài theo tiêu đề trên trang kênh rồi ghi link lại
     yt_kenh: dict = {}
@@ -480,7 +538,7 @@ def kiem(cac_tp: list) -> dict:
                 ghi(m, "facebook", KHONG_THAY, "không thấy bài trong mục «Đã đăng»", dich)
 
     for m, x in kq.items():
-        if not ke_hoach.get(m):
+        if not ke_hoach.get(m) and not x["nen_tang"]:
             x["ghi_chu"] = "không biết thành phẩm này phải đăng ở đâu (chưa từng đăng và quy trình không có việc đăng nào đang bật)"
         x["du"] = du(x)
     _luu(kq)
