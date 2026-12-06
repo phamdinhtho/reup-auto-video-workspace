@@ -1,4 +1,4 @@
-"""Ảnh bìa MỚI trong quy trình giữ video gốc (tu_dong_hoa/services/quy_trinh.py: `_make_new_cover`, `_process_original`, `_dang_trinh_duyet`)."""
+"""Ảnh bìa MỚI trong quy trình giữ video gốc (tu_dong_hoa/services/quy_trinh.py: `_make_new_cover`, `tao_anh_bia_moi`, `_process_original`)."""
 
 from pathlib import Path
 import tempfile
@@ -362,15 +362,21 @@ class ProcessOriginalAnhBiaTest(unittest.TestCase):
         self.assertEqual(st["status"], "done")
 
     def test_cover_failure_does_not_block_saving_the_product(self):
-        goi, st = [], {}
+        st = {}
+        # Gemini phải "bật": DATA_DIR tạm của bộ test không bật AI nào, khi đó lỗi là "Gemini chưa bật" ngay trước `anh_bia_moi.tao` và test qua mà không hề
+        # chạy tới lỗi tạo ảnh cần kiểm (đã gặp 06/12/2026)
         with mock.patch.object(quy_trinh.lib, "source_path", return_value=("x.mp4", "mp4")), \
                 mock.patch.object(quy_trinh.lib, "add_product", return_value={"id": "p1"}), \
                 mock.patch.object(quy_trinh.lib, "set_flow"), \
                 mock.patch.object(quy_trinh.lib, "get_item", return_value={"id": "p1"}), \
                 mock.patch.object(quy_trinh.lib, "_thumb_path", return_value=None), \
-                mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=LoiAnhBia("hỏng")):
+                mock.patch.object(quy_trinh.gemini_web, "enabled", return_value=True), \
+                mock.patch.object(quy_trinh.lam_moi_thumbnail, "META_DU_PHONG", False), \
+                mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=LoiAnhBia("hỏng")) as tao:
             quy_trinh._process_original(dict(self.ITEM), _opts(rewrite_meta=False), "Quy trình thử", st, {"cancel": False})
+        tao.assert_called_once()
         self.assertEqual((st["status"], st["cover"], st["product_id"]), ("done", "error", "p1"))
+        self.assertIn("hỏng", st["cover_error"])
 
     def test_cover_uses_the_rewritten_title(self):
         with mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tên đã viết lại", "mô tả mới", [])), \
@@ -390,7 +396,11 @@ class ProcessOriginalGhiCongDoanTest(unittest.TestCase):
             s.update(meta=meta, meta_error="hỏng" if meta == "error" else None)
             return "Tên mới", "mô tả mới", None
         add_product = mock.Mock(side_effect=add_loi) if add_loi else mock.Mock(return_value={"id": "p1"})
-        with mock.patch.object(quy_trinh.lib, "source_path", return_value=("x.mp4", "mp4")), mock.patch.object(quy_trinh.lib, "add_product", add_product),                 mock.patch.object(quy_trinh.lib, "set_flow") as flow, mock.patch.object(quy_trinh, "_rewrite_meta", side_effect=rewrite_meta),                 mock.patch.object(quy_trinh, "_make_thumb_vi"),                 mock.patch.object(quy_trinh, "_make_new_cover", side_effect=lambda *a, **k: quy_trinh._mark("a1", a[3], "success", ("newcover",)) if a[3].new_cover else None),                 mock.patch.object(quy_trinh, "_mark", side_effect=lambda ma, o, tt, keys, error=None, job_id=None, steps_by=None: ghi.append((tt, tuple(keys), error))):
+        with mock.patch.object(quy_trinh.lib, "source_path", return_value=("x.mp4", "mp4")), mock.patch.object(quy_trinh.lib, "add_product", add_product), \
+                mock.patch.object(quy_trinh.lib, "set_flow") as flow, mock.patch.object(quy_trinh, "_rewrite_meta", side_effect=rewrite_meta), \
+                mock.patch.object(quy_trinh, "_make_thumb_vi"), \
+                mock.patch.object(quy_trinh, "_make_new_cover", side_effect=lambda *a, **k: quy_trinh._mark("a1", a[3], "success", ("newcover",)) if a[3].new_cover else None), \
+                mock.patch.object(quy_trinh, "_mark", side_effect=lambda ma, o, tt, keys, error=None, job_id=None, steps_by=None: ghi.append((tt, tuple(keys), error))):
             quy_trinh._process_original(dict(self.ITEM), _opts(rewrite_meta=rewrite, new_cover=new_cover), "QT", st, {"cancel": False})
         return st, ghi, flow
 

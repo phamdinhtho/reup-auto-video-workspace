@@ -451,6 +451,21 @@ def _buoc_thieu(item: dict, opts: WorkflowOptions, products: list | None = None)
                      and _phu_da_ra_ngoai(products, KIEU_CUA_BUOC_PHU[b["key"]]))]
 
 
+def _buoc_doi_ai_anh(thieu) -> list:
+    """Các công đoạn ảnh bìa trong `thieu` mà AI tạo ảnh lúc này CHẮC CHẮN không làm được, nên việc tự bù phải ĐỢI (không thử, không tốn lượt `bu_buoc`):
+    Gemini đang nghỉ vì hết hạn mức và không có Meta AI dự phòng thì cả `cover` lẫn `newcover` (ảnh bìa tiếng Việt cũng do AI làm khi có AI); chưa có AI nào
+    thì chỉ `newcover` (ảnh bìa tiếng Việt còn đường OCR tại máy). Trước 06/12/2026 hai lần bù thử trong lúc Gemini nghỉ là hết lượt, thành phẩm kẹt cổng Studio
+    mãi dù hôm sau Gemini đã tạo ảnh lại được."""
+    if not {"cover", "newcover"} & set(thieu):
+        return []
+    try:
+        if lam_moi_thumbnail.dang_nghi():
+            return [k for k in thieu if k in ("cover", "newcover")]
+        return ["newcover"] if "newcover" in thieu and not lam_moi_thumbnail.san_sang() else []
+    except Exception:                                            # không đọc được cấu hình AI: cứ thử như trước
+        return []
+
+
 def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions) -> str | None:
     """Việc còn lại của video đã dựng xong, TRƯỚC khi lấy video mới. Trả:
     - "luu": CHƯA có thành phẩm trong Kho: lưu thành phẩm từ tác vụ lồng tiếng còn file, không dựng lại.
@@ -472,6 +487,10 @@ def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions) -> str 
             if not thieu or not _thanh_pham_goc_cho_phu(products):
                 return None
         if not thieu or any(k not in BUOC_CUOI_BU_TAI_CHO for k in thieu):
+            return None
+        doi = _buoc_doi_ai_anh(thieu)                            # AI tạo ảnh đang nghỉ / chưa có: để lần chạy sau, không tốn lượt bù
+        thieu = [k for k in thieu if k not in doi]
+        if not thieu:
             return None
         dem = item.get("bu_buoc") or {}
         return None if any(int(dem.get(k) or 0) >= BU_BUOC_TOI_DA for k in thieu) else "bu_bia"
@@ -1929,7 +1948,8 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
        viết lại chữ trên ảnh, bỏ logo, tên kênh gốc (một prompt chuẩn; máy không in tên nữa). Không còn công tắc `cover_ai` (giữ trường để đọc cấu hình cũ, bị bỏ qua) và không còn đường làm tại máy: Gemini (rồi Meta AI phụ) chưa bật hoặc
        lỗi (hết hạn mức tạo ảnh...) thì `cover` = error kèm lý do ở `cover_error`, KHÔNG có ảnh mới. Lưu cạnh thành phẩm thành `<tên>.vi.jpg` (ô `thumb_vi_rel` của THÀNH PHẨM,
        nên Kho và Studio dùng chung và bộ đăng lấy từ đó); `cover_info` nói ảnh lấy từ đâu và khác ảnh gốc bao nhiêu.
-    Lỗi chỉ ghi chú: thành phẩm vẫn được đăng với ảnh bìa mặc định của nền tảng.
+    Lỗi không ném ra (thành phẩm vẫn được lưu) nhưng công đoạn `newcover` ghi `failed`, nên cổng vào hàng chờ Studio (`tang/services/san_sang.py`) CHẶN thành phẩm
+    cho tới khi ảnh được bù (`_bu_bia` ở lần chạy sau, hoặc bấm làm lại); không còn chuyện đăng với ảnh bìa mặc định của nền tảng.
     `co_ten_moi`: `title` có phải tên MỚI đã viết lại không (chỉ khi đúng thì tên được đưa lên ảnh). Không truyền thì suy từ `st["meta"] == "done"` (đường giữ video gốc);
     đường dịch/lồng tiếng (`_save_product`) không có `st["meta"]` nên tự truyền."""
     if not opts.new_cover:
@@ -2697,13 +2717,19 @@ def _make_fb_ngan(product_id: str, source_id: str, title: str, opts: WorkflowOpt
 
 def _bu_bia(item: dict, chua_dang: list, opts: WorkflowOptions, st: dict, chi_phu: bool = False, products: list | None = None) -> None:
     """Bù công đoạn ảnh bìa còn thiếu cho thành phẩm chưa đăng mới nhất của video gốc `item` (không dựng lại video). Mỗi lần thử tính vào bộ đếm
-    `bu_buoc` TRƯỚC khi chạy, nên lỗi cũng hết lượt sau `BU_BUOC_TOI_DA` lần thay vì lặp mãi. `products`: mọi thành phẩm của video (để không cắt lại
-    bản phụ đã đăng, xem `_buoc_thieu`); không truyền thì tự đọc từ Kho."""
+    `bu_buoc` TRƯỚC khi chạy, nên lỗi cũng hết lượt sau `BU_BUOC_TOI_DA` lần thay vì lặp mãi. Ngoại lệ: AI tạo ảnh đang nghỉ vì hết hạn mức (hoặc chưa có AI cho
+    ảnh bìa mới) thì công đoạn ảnh bìa ĐỢI, không thử và không tốn lượt; lỗi làm AI chuyển sang nghỉ ngay trong lượt này thì trả lại lượt (`_buoc_doi_ai_anh`).
+    `products`: mọi thành phẩm của video (để không cắt lại bản phụ đã đăng, xem `_buoc_thieu`); không truyền thì tự đọc từ Kho."""
     thanh_pham = chua_dang[-1]
     st.update(status="running", stage="Đang bù ảnh bìa còn thiếu...", product_id=thanh_pham["id"])
     if products is None:
         products = [p for p in lib.list_items() if (p.get("product") or {}).get("source_id") == item["id"]]
     thieu = [k for k in _buoc_thieu(item, opts, products) if k in (BUOC_PHU if chi_phu else BUOC_CUOI_BU_TAI_CHO)]   # `chi_phu`: thành phẩm chính đã đăng, không làm lại ảnh bìa của nó
+    doi = _buoc_doi_ai_anh(thieu)                                 # AI tạo ảnh vừa chuyển sang nghỉ sau lúc lập kế hoạch: đợi, không tốn lượt
+    thieu = [k for k in thieu if k not in doi]
+    if not thieu:
+        st.update(status="skipped", stage="Chưa bù ảnh bìa: AI tạo ảnh đang nghỉ vì hết hạn mức hoặc chưa bật, sẽ bù ở lần chạy sau")
+        return
     try:
         for khoa in thieu:
             lib.bu_buoc_tang(item["id"], khoa)
@@ -2721,6 +2747,11 @@ def _bu_bia(item: dict, chua_dang: list, opts: WorkflowOptions, st: dict, chi_ph
                                                                          (st.get("shorts_error") if st.get("shorts") == "error" else
                                                                           (st.get("fb_ngan_error") if st.get("fb_ngan") == "error" else None)))
         if loi:
+            # Lần ĐẦU gặp hết hạn mức thì chỉ biết sau khi thử (Gemini báo rồi mới nghỉ): công đoạn ảnh bìa lỗi mà AI giờ đang nghỉ thì trả lại lượt đã tính,
+            # vì đây là lỗi tạm thời của AI chứ không phải của video
+            hong = [k for k, h in (("newcover", st.get("cover") == "error"), ("cover", st.get("thumb_vi") == "error")) if h and k in thieu]
+            for khoa in _buoc_doi_ai_anh(hong):
+                lib.bu_buoc_tang(item["id"], khoa, -1)
             st.update(status="error", error=str(loi)[:300])
             return
         lib.bu_buoc_xoa(item["id"], thieu)

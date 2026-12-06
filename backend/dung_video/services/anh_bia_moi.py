@@ -1,9 +1,10 @@
-"""Ảnh bìa MỚI cho thành phẩm giữ video gốc: lấy một khung hình KHÁC ảnh bìa gốc trong video rồi in tên (đã viết lại) lên.
+"""Ảnh bìa MỚI: chọn một khung hình KHÁC ảnh bìa gốc trong video, đưa cho AI (hàm `ai` do người gọi truyền) rồi lưu ảnh AI trả về.
 
-Làm hoàn toàn tại máy (ffmpeg lấy khung, Pillow vẽ chữ, numpy chấm điểm), không cần AI. Chọn khung: thử vài mốc rải đều trong video,
-bỏ khung quá tối/quá sáng, ưu tiên khung NÉT nhất trong số khung khác ảnh bìa gốc đủ xa (`KHAC_TOI_THIEU`); không khung nào đủ khác
-thì lấy khung khác nhất. Ảnh ra giữ tỉ lệ của khung (ngang hoặc dọc), cạnh dài tối đa `CANH_TOI_DA`, dưới `DUNG_LUONG_TOI_DA` (YouTube
-chặn ảnh bìa trên 2 MB). Pillow và numpy chỉ có trong requirements-local.txt nên import lười.
+Từ 04/11/2026 mọi ảnh bìa mới đều do AI tạo (`quy_trinh.tao_anh_bia_moi` luôn gọi `tao(..., ai_bat_buoc=True)` với tên rỗng: chữ trên ảnh do AI viết lại,
+máy không in tên); đường "khung hình + in tên tại máy" (`ve_tieu_de`) chỉ còn cho test. Khung hình là ảnh đầu vào cho AI khi video không có ảnh bìa gốc dùng được,
+và cho biết khổ ảnh. Chọn khung: thử vài mốc rải đều trong video, bỏ khung quá tối/quá sáng, ưu tiên khung NÉT nhất trong số khung khác ảnh bìa gốc đủ xa
+(`KHAC_TOI_THIEU`); không khung nào đủ khác thì lấy khung khác nhất. Ảnh ra cạnh dài tối đa `CANH_TOI_DA`, dưới `DUNG_LUONG_TOI_DA` (YouTube chặn ảnh bìa
+trên 2 MB). Pillow và numpy chỉ có trong requirements-local.txt nên import lười.
 """
 
 import importlib.util

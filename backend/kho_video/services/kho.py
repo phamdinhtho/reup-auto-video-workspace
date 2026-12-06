@@ -653,9 +653,10 @@ def get_meta_tags(item_id: str, key: str) -> list | None:
     return None
 
 
-def bu_buoc_tang(item_id: str, khoa: str) -> int:
+def bu_buoc_tang(item_id: str, khoa: str, them: int = 1) -> int:
     """Tăng số lần quy trình đã TỰ bù công đoạn `khoa` cho video gốc này (`bu_buoc` = {khoa: số lần}); trả số lần sau khi tăng, 0 nếu không có mục.
-    Dùng để chặn vòng lặp: công đoạn bù hoài vẫn thiếu thì dừng, để người xử lý (mục "Cần chú ý" nêu)."""
+    Dùng để chặn vòng lặp: công đoạn bù hoài vẫn thiếu thì dừng, để người xử lý (mục "Cần chú ý" nêu). `them` = -1 trả lại một lượt (lỗi tạm thời
+    không phải của video, như AI tạo ảnh vừa hết hạn mức); không xuống dưới 0."""
     if not LIBRARY_ENABLED:
         return 0
     with _index_lock:
@@ -664,7 +665,7 @@ def bu_buoc_tang(item_id: str, khoa: str) -> int:
         if not item:
             return 0
         dem = dict(item.get("bu_buoc") or {})
-        dem[khoa] = int(dem.get(khoa) or 0) + 1
+        dem[khoa] = max(0, int(dem.get(khoa) or 0) + them)
         item["bu_buoc"] = dem
         _save_index(items)
         return dem[khoa]

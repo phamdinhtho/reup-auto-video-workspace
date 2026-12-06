@@ -40,9 +40,15 @@ class BuocThieuTest(unittest.TestCase):
             self.assertEqual(wfs._buoc_thieu(_goc(), _opts()), ["edit", "product", "cover"])
 
 
+def _ai_anh(san_sang=True, nghi=False):
+    """Vá trạng thái AI tạo ảnh (`lam_moi_thumbnail`): `DATA_DIR` tạm của bộ test không bật AI nào. `nghi` là giá trị hoặc hàm (đổi giữa chừng)."""
+    return mock.patch.multiple(wfs.lam_moi_thumbnail, san_sang=mock.Mock(return_value=san_sang),
+                               dang_nghi=mock.Mock(side_effect=nghi if callable(nghi) else (lambda: nghi)))
+
+
 class KeHoachBuBiaTest(unittest.TestCase):
-    def _plan(self, thieu, products=None, item=None, opts=None):
-        with mock.patch.object(wfs, "_buoc_thieu", return_value=thieu) as bt:
+    def _plan(self, thieu, products=None, item=None, opts=None, **ai):
+        with mock.patch.object(wfs, "_buoc_thieu", return_value=thieu) as bt, _ai_anh(**ai):
             kq = wfs._ke_hoach_lam_not(item or _goc(), [_tp()] if products is None else products, opts or _opts())
         return kq, bt
 
@@ -75,9 +81,24 @@ class KeHoachBuBiaTest(unittest.TestCase):
         with mock.patch.object(wfs, "_buoc_thieu", side_effect=ValueError("dữ liệu lạ")):
             self.assertIsNone(wfs._ke_hoach_lam_not(_goc(), [_tp()], _opts()))
 
+    def test_ai_anh_dang_nghi_thi_doi_khong_bu_anh_bia(self):
+        """Gemini nghỉ vì hết hạn mức, không có Meta AI: thử bù lúc này chắc chắn lỗi và đốt lượt (hai lần là kẹt cổng Studio mãi), nên đợi lần chạy sau."""
+        self.assertIsNone(self._plan(["newcover"], nghi=True)[0])
+        self.assertIsNone(self._plan(["cover"], nghi=True)[0])                  # ảnh bìa tiếng Việt cũng do AI làm khi có AI
+        self.assertEqual(self._plan(["cover", "shorts"], nghi=True)[0], "bu_bia")   # việc không cần AI tạo ảnh vẫn làm
+
+    def test_chua_co_ai_nao_thi_chi_doi_anh_bia_moi(self):
+        self.assertIsNone(self._plan(["newcover"], san_sang=False)[0])
+        self.assertEqual(self._plan(["cover"], san_sang=False)[0], "bu_bia")    # ảnh bìa tiếng Việt còn đường OCR tại máy
+
+    def test_doi_ai_khong_che_het_luot_cua_buoc_khac(self):
+        item = _goc(bu_buoc={"newcover": wfs.BU_BUOC_TOI_DA})
+        self.assertIsNone(self._plan(["newcover", "shorts"], item=item)[0])                          # AI sẵn sàng: ảnh bìa mới hết lượt thì dừng như cũ
+        self.assertEqual(self._plan(["newcover", "shorts"], item=item, nghi=True)[0], "bu_bia")      # AI nghỉ: ảnh bìa mới đứng ngoài, Shorts vẫn bù
+
 
 class BuBiaTest(unittest.TestCase):
-    def _chay(self, thieu, tp=None, opts=None, cover_loi=False):
+    def _chay(self, thieu, tp=None, opts=None, cover_loi=False, moi_loi=None, **ai):
         st = {"status": "queued"}
 
         def thumb(src, o, s, tieu_de=None):
@@ -85,9 +106,14 @@ class BuBiaTest(unittest.TestCase):
             if cover_loi:
                 s["note"] = "Ảnh bìa tiếng Việt: Gemini hết hạn mức"
 
+        def anh_moi(*a, **k):
+            if moi_loi:
+                moi_loi()                                                    # vd. AI chuyển sang nghỉ ngay trong lượt này
+            a[4].update(cover="error" if (cover_loi or moi_loi) else "done", cover_error="hết lượt")
+
         item = _goc()
         with mock.patch.object(wfs, "_buoc_thieu", return_value=thieu), mock.patch.object(wfs, "_make_thumb_vi", side_effect=thumb) as mt, \
-                mock.patch.object(wfs, "_make_new_cover", side_effect=lambda *a, **k: a[4].update(cover="error" if cover_loi else "done", cover_error="hết lượt")) as mn, \
+                mock.patch.object(wfs, "_make_new_cover", side_effect=anh_moi) as mn, _ai_anh(**ai), \
                 mock.patch.object(wfs.lib, "bu_buoc_tang") as tang, mock.patch.object(wfs.lib, "bu_buoc_xoa") as xoa:
             wfs._bu_bia(item, [tp or _tp()], opts or _opts(), st)
         return st, mt, mn, tang, xoa
@@ -119,6 +145,30 @@ class BuBiaTest(unittest.TestCase):
         self.assertIn("Gemini hết hạn mức", st["error"])
         tang.assert_called_once()
         xoa.assert_not_called()
+
+    def test_ai_anh_vua_chuyen_sang_nghi_thi_bo_qua_va_khong_tinh_luot(self):
+        """Lúc lập kế hoạch AI còn dùng được, tới lượt video này thì Gemini đã nghỉ: không thử, không tính lượt, báo bỏ qua."""
+        st, mt, mn, tang, xoa = self._chay(["newcover"], opts=_opts(thumb_vi=False, new_cover=True), nghi=True)
+        mn.assert_not_called()
+        tang.assert_not_called()
+        xoa.assert_not_called()
+        self.assertEqual(st["status"], "skipped")
+        self.assertIn("hết hạn mức", st["stage"])
+
+    def test_loi_vi_ai_vua_het_han_muc_thi_tra_lai_luot(self):
+        """Lần ĐẦU gặp hết hạn mức chỉ biết sau khi thử: lỗi mà AI giờ đang nghỉ thì trả lại lượt đã tính trước khi chạy."""
+        trang = {"nghi": False}
+        st, _, mn, tang, xoa = self._chay(["newcover"], opts=_opts(thumb_vi=False, new_cover=True),
+                                          moi_loi=lambda: trang.update(nghi=True), nghi=lambda: trang["nghi"])
+        mn.assert_called_once()
+        self.assertEqual(tang.call_args_list, [mock.call("a", "newcover"), mock.call("a", "newcover", -1)])
+        xoa.assert_not_called()
+        self.assertEqual(st["status"], "error")
+
+    def test_loi_khi_ai_van_dung_duoc_thi_van_tinh_luot(self):
+        st, _, _, tang, _ = self._chay(["newcover"], opts=_opts(thumb_vi=False, new_cover=True), moi_loi=lambda: None)
+        tang.assert_called_once_with("a", "newcover")                       # lỗi thật của video (không phải AI nghỉ): hết lượt thì dừng như cũ
+        self.assertEqual(st["status"], "error")
 
     def test_lam_not_dieu_phoi_ke_hoach_bu_bia(self):
         item, st = _goc(), {"status": "queued"}

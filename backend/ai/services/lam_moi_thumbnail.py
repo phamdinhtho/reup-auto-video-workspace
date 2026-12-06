@@ -229,6 +229,12 @@ def san_sang() -> bool:
     return bool(nguon_kha_dung())
 
 
+def dang_nghi() -> bool:
+    """Gemini đang nghỉ vì hết hạn mức tạo ảnh (`gemini_web.con_nghi`) mà không có Meta AI dự phòng: lượt làm mới thumbnail nào lúc này cũng CHẮC CHẮN lỗi cho tới
+    khi hết nghỉ. Việc tự động (bù ảnh bìa của quy trình) dùng để đợi thay vì thử rồi tính một lần lỗi; lỗi tạm thời này không phải lỗi của video."""
+    return gemini_web.enabled() and gemini_web.con_nghi() > 0 and not meta_san_sang()
+
+
 def _huong(rong: int, cao: int) -> str:
     ti_le = rong / cao
     return "ngang" if ti_le > 1.1 else "doc" if ti_le < 0.9 else "vuong"

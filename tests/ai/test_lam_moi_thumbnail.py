@@ -600,5 +600,20 @@ class DuPhongMetaTest(unittest.TestCase):
         self.assertEqual(lm.nguon_kha_dung(), ["gemini", "meta"])
 
 
+class DangNghiTest(unittest.TestCase):
+    """`dang_nghi`: Gemini đang nghỉ vì hết hạn mức VÀ không có Meta AI dự phòng = mọi lượt làm mới thumbnail lúc này chắc chắn lỗi (việc tự bù ảnh bìa đợi)."""
+
+    def _hoi(self, bat=True, con_nghi=600.0, meta=False):
+        with mock.patch.object(gemini_web, "enabled", return_value=bat), mock.patch.object(gemini_web, "con_nghi", return_value=con_nghi), \
+                mock.patch.object(lm, "meta_san_sang", return_value=meta):
+            return lm.dang_nghi()
+
+    def test_chi_dung_khi_gemini_nghi_va_khong_co_meta(self):
+        self.assertTrue(self._hoi())
+        self.assertFalse(self._hoi(con_nghi=0.0))           # hết nghỉ: thử lại được
+        self.assertFalse(self._hoi(meta=True))              # còn Meta AI dự phòng
+        self.assertFalse(self._hoi(bat=False))              # Gemini tắt hẳn không phải "đang nghỉ" (đó là chưa có AI: `san_sang`)
+
+
 if __name__ == "__main__":
     unittest.main()
