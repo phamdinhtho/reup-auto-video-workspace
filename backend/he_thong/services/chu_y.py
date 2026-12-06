@@ -180,12 +180,17 @@ def _gio(ts: float, hien_tai: float | None = None) -> str:
 
 def _cau_tu_lam(ds: list) -> tuple:
     """(câu nói thành phẩm kẹt sẽ được TỰ làm tiếp lúc nào / vì sao không, có phải mọi cái đều sẽ tự làm không). Dùng `tu_lam` (`quy_trinh.hang_tu_chay`) và
-    `loi_cu` (`quy_trinh.loi_lan_cuoi`) do `_thu_thap_thanh_pham` gắn theo video gốc."""
+    `loi_cu` (`quy_trinh.loi_lan_cuoi`) do `_thu_thap_thanh_pham` gắn theo video gốc. Video chỉ còn đợi AI tạo ảnh (`tu_lam.doi_ai`, 06/12/2026) thì nói lý do;
+    nó chỉ tính là sẽ tự làm khi AI tự có lại (Gemini hết nghỉ, `doi_den`) VÀ quy trình có lịch tự chạy."""
     theo_qt: dict = {}
-    khong = []
+    khong, doi_ai = [], []
     for tp in ds:
         h = tp.get("tu_lam")
-        if h and h.get("lich"):
+        if h and h.get("doi_ai"):
+            doi_ai.append(tp)
+            if not (h.get("lich") and h.get("doi_den")):        # phải có người bật / đăng nhập AI, hoặc quy trình không tự chạy
+                khong.append(tp)
+        elif h and h.get("lich"):
             theo_qt.setdefault(h["wf"], []).append(h)
         else:
             khong.append(tp)
@@ -197,11 +202,19 @@ def _cau_tu_lam(ds: list) -> tuple:
         qt.append(f"quy trình «{ten}» {khi}, mỗi lần {h['limit']} video ({thu} trong hàng)")
     if qt:
         phan.append("Sẽ tự làm tiếp: " + "; ".join(qt) + ".")
+    if doi_ai:
+        h = doi_ai[0]["tu_lam"]
+        cau = ("Đang đợi AI tạo ảnh bìa: " if len(doi_ai) == len(ds) else f"{len(doi_ai)} video đang đợi AI tạo ảnh bìa: ") + h["doi_ai"]
+        tu = sorted({tp["tu_lam"]["wf"] for tp in doi_ai if tp not in khong})
+        if tu:
+            cau += f"; lần tự chạy của quy trình «{'», «'.join(tu)}» sau {_gio(h['doi_den'])} sẽ làm tiếp"
+        phan.append(cau + ".")
     if khong:
-        tat = sorted({tp["tu_lam"]["wf"] for tp in khong if tp.get("tu_lam") and not tp["tu_lam"].get("tam_dung")})
-        dung = sorted({tp["tu_lam"]["wf"] for tp in khong if tp.get("tu_lam") and tp["tu_lam"].get("tam_dung")})
+        khong_lich = [tp["tu_lam"] for tp in khong if tp.get("tu_lam") and not tp["tu_lam"].get("lich")]
+        tat = sorted({h["wf"] for h in khong_lich if not h.get("tam_dung")})
+        dung = sorted({h["wf"] for h in khong_lich if h.get("tam_dung")})
         ly_do = ([f"quy trình «{'», «'.join(dung)}» đang tạm dừng"] if dung else []) + ([f"quy trình «{'», «'.join(tat)}» đang tắt lịch tự chạy"] if tat else [])
-        cau = ("Không có lần tự chạy nào làm tiếp" if not theo_qt else f"{len(khong)} video không có lần tự chạy nào làm tiếp") \
+        cau = ("Không có lần tự chạy nào làm tiếp" if len(khong) == len(ds) else f"{len(khong)} video không có lần tự chạy nào làm tiếp") \
             + (f" ({'; '.join(ly_do)})" if ly_do else "") + "."
         lois = [tp["loi_cu"][0] for tp in khong if tp.get("loi_cu")]
         if lois:

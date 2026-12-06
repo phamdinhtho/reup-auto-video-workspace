@@ -146,7 +146,22 @@ class AnhBiaMoiTest(unittest.TestCase):
         with self.assertRaises(anh_bia_moi.LoiAnhBia) as cm:
             anh_bia_moi.tao(video, 8.0, "Tên", None, dich, ai=ai, ai_bat_buoc=True)
         self.assertIn("limit resets", str(cm.exception))
+        self.assertTrue(str(cm.exception).startswith("AI không tạo được ảnh bìa mới: "))
         self.assertFalse(dich.exists())                                                     # không có ảnh làm tại máy thay thế
+
+    def test_required_ai_passes_its_own_cover_error_through_unchanged(self):
+        """`ai` tự ném LoiAnhBia (bước chuẩn bị ảnh của nó hỏng TRƯỚC khi gọi AI, như ghép nhân vật không thấy người rõ mặt): ném lại nguyên văn, không gắn
+        "AI không tạo được ảnh bìa mới" (thông báo đó chỉ AI lỗi, người dùng sẽ đi xem AI trong khi lỗi nằm ở video)."""
+        video = _video_mau(self.dir)
+
+        def ai(khung, dst):
+            raise anh_bia_moi.LoiAnhBia("Không thấy nhân vật nào rõ mặt")
+
+        dich = self.dir / "ghep.vi.jpg"
+        with self.assertRaises(anh_bia_moi.LoiAnhBia) as cm:
+            anh_bia_moi.tao(video, 8.0, "", None, dich, ai=ai, ai_bat_buoc=True)
+        self.assertEqual(str(cm.exception), "Không thấy nhân vật nào rõ mặt")
+        self.assertFalse(dich.exists())
 
     def test_required_ai_success_is_unchanged(self):
         from PIL import Image

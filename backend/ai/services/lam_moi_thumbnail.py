@@ -13,6 +13,7 @@ AI chính là Gemini; hết hạn mức, chưa bật hoặc lỗi thì chuyển 
 
 import os
 import re
+import time
 from pathlib import Path
 
 from backend.ai.services import gemini_web, meta_web
@@ -233,6 +234,29 @@ def dang_nghi() -> bool:
     """Gemini đang nghỉ vì hết hạn mức tạo ảnh (`gemini_web.con_nghi`) mà không có Meta AI dự phòng: lượt làm mới thumbnail nào lúc này cũng CHẮC CHẮN lỗi cho tới
     khi hết nghỉ. Việc tự động (bù ảnh bìa của quy trình) dùng để đợi thay vì thử rồi tính một lần lỗi; lỗi tạm thời này không phải lỗi của video."""
     return gemini_web.enabled() and gemini_web.con_nghi() > 0 and not meta_san_sang()
+
+
+def ly_do_doi() -> tuple | None:
+    """Vì sao lúc này chưa làm mới thumbnail được (cho "Cần chú ý" nói thành phẩm đang ĐỢI AI, không phải bị bỏ quên): (lý do, lúc hết nghỉ) khi Gemini nghỉ vì
+    hết hạn mức (tự hết), (lý do, None) khi chưa có AI nào dùng được (phải có người bật / đăng nhập), None khi dùng được. Chỉ đọc cấu hình."""
+    if dang_nghi():
+        return "Gemini đang nghỉ vì hết hạn mức tạo ảnh và chưa có Meta AI dự phòng", time.time() + gemini_web.con_nghi()
+    if not san_sang():
+        return "chưa có AI tạo ảnh nào dùng được (bật Gemini hoặc đăng nhập Meta AI ở trang AI)", None
+    return None
+
+
+# Lỗi TẠM THỜI phía AI tạo ảnh, không phải của video: AI tự báo lỗi máy chủ của nó (Meta "Đã xảy ra lỗi. Vui lòng thử lại.", Gemini "encountering an error"), AI đang
+# bận với lượt khác, đang mở cửa sổ đăng nhập. Cùng các câu `loi_ai_web._BO_QUA_CAU` dùng để không ghi bảng lỗi AI web. Cố ý KHÔNG gồm "chưa đăng nhập" (phải có người
+# đăng nhập lại) và hết hạn mức (đã có `dang_nghi`).
+LOI_TAM_THOI = ("lỗi phía máy chủ", "đang bận", "đang mở cửa sổ đăng nhập")
+
+
+def loi_tam_thoi(thong_bao: str) -> bool:
+    """Lỗi làm mới thumbnail `thong_bao` là lỗi tạm thời phía AI (lần sau thử lại thường được). Chỉ xét AI THỬ SAU CÙNG: lỗi ghép "Gemini: ... Meta AI: ..." của
+    `lam_moi` thì chỉ xét phần của Meta AI (Gemini bận mà Meta AI lỗi thật thì không phải tạm thời)."""
+    phan = str(thong_bao or "").rsplit("Meta AI: ", 1)[-1].lower()
+    return any(cau in phan for cau in LOI_TAM_THOI)
 
 
 def _huong(rong: int, cao: int) -> str:

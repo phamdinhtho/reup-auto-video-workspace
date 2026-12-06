@@ -615,5 +615,31 @@ class DangNghiTest(unittest.TestCase):
         self.assertFalse(self._hoi(bat=False))              # Gemini tắt hẳn không phải "đang nghỉ" (đó là chưa có AI: `san_sang`)
 
 
+class LoiTamThoiTest(unittest.TestCase):
+    """`loi_tam_thoi`: lỗi tạm thời phía AI tạo ảnh (việc tự bù ảnh bìa trả lại lượt), thông báo lấy đúng dạng `lam_moi` / `anh_bia_moi.tao` ném ra."""
+
+    def test_ai_bao_loi_may_chu_dang_ban_dang_dang_nhap_la_tam_thoi(self):
+        for loi in ("AI không tạo được ảnh bìa mới: Meta AI: Meta AI báo lỗi thay vì tạo ảnh: “Đã xảy ra lỗi. Vui lòng thử lại.” (lỗi phía máy chủ Meta). "
+                    "Đã thử lại 1 lần ở đoạn chat mới.",
+                    "AI không tạo được ảnh bìa mới: Meta AI: Meta AI đang bận với lượt khác, hãy thử lại sau.",
+                    "Gemini báo lỗi thay vì tạo ảnh: “I seem to be encountering an error.” (lỗi phía máy chủ Gemini).",
+                    "Đang mở cửa sổ đăng nhập Gemini, hãy hoàn tất hoặc huỷ trước."):
+            self.assertTrue(lm.loi_tam_thoi(loi), loi)
+
+    def test_loi_cua_video_hoac_can_nguoi_xu_ly_khong_phai_tam_thoi(self):
+        for loi in ("Không thấy nhân vật nào rõ mặt, nhìn gần chính diện trong các khung hình của video.",
+                    "AI không tạo được ảnh bìa mới: Meta AI: Chưa đăng nhập Meta AI hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại.",
+                    "AI không tạo được ảnh bìa mới: Meta AI: Không thấy ô chọn file của Meta AI (đã tải lại trang một lần): giao diện trang có thể đã đổi",
+                    "", None):
+            self.assertFalse(lm.loi_tam_thoi(loi), loi)
+
+    def test_chi_xet_ai_thu_sau_cung(self):
+        """Lỗi ghép "Gemini: ... Meta AI: ..." của `lam_moi`: Gemini bận nhưng Meta AI hỏng thật thì không phải tạm thời, và ngược lại."""
+        self.assertFalse(lm.loi_tam_thoi("AI không tạo được ảnh bìa mới: Gemini: Gemini đang bận với lượt khác, hãy thử lại sau.. "
+                                         "Meta AI: Không thấy ô chọn file của Meta AI: giao diện trang có thể đã đổi"))
+        self.assertTrue(lm.loi_tam_thoi("AI không tạo được ảnh bìa mới: Gemini: Không thấy ô chat của Gemini.. "
+                                        "Meta AI: Meta AI báo lỗi thay vì tạo ảnh: “Đã xảy ra lỗi.” (lỗi phía máy chủ Meta)."))
+
+
 if __name__ == "__main__":
     unittest.main()

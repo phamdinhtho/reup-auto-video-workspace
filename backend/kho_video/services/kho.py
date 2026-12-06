@@ -673,7 +673,8 @@ def bu_buoc_tang(item_id: str, khoa: str, them: int = 1) -> int:
 
 def bu_buoc_xoa(item_id: str, cac_khoa: list | tuple | None = None) -> bool:
     """Xoá bộ đếm bù của các công đoạn `cac_khoa` (không truyền = xoá hết): gọi khi video đã đủ công đoạn, để lần thiếu sau (đổi tuỳ chọn quy trình)
-    được bù lại từ đầu. Trả True nếu có gì bị xoá."""
+    được bù lại từ đầu. Khoá phụ "<công đoạn>~<tên>" (như "newcover~tam": số lần đã trả lại lượt vì lỗi tạm thời của AI) đi theo công đoạn của nó.
+    Trả True nếu có gì bị xoá."""
     if not LIBRARY_ENABLED:
         return False
     with _index_lock:
@@ -681,7 +682,7 @@ def bu_buoc_xoa(item_id: str, cac_khoa: list | tuple | None = None) -> bool:
         item = next((i for i in items if i.get("id") == item_id), None)
         if not item or not item.get("bu_buoc"):
             return False
-        dem = {k: v for k, v in item["bu_buoc"].items() if cac_khoa is not None and k not in cac_khoa}
+        dem = {k: v for k, v in item["bu_buoc"].items() if cac_khoa is not None and k.split("~", 1)[0] not in cac_khoa}
         if dem:
             item["bu_buoc"] = dem
         else:

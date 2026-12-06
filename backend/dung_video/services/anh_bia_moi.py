@@ -166,7 +166,8 @@ def ve_tieu_de(img, tieu_de: str):
 def tao(video: Path, thoi_luong: float | None, tieu_de: str, anh_goc: Path | None, dich: Path, ai=None, ai_bat_buoc: bool = False, mot_khung: bool = False) -> dict:
     """Tạo ảnh bìa mới của `video` vào `dich` (JPEG). `anh_goc` là ảnh bìa cũ để chọn khung KHÁC nó (None thì chỉ chọn khung nét nhất).
     `ai(khung: Path, dst: Path)`: nhờ AI tạo ảnh (ghi ra `dst`) rồi MỚI in tên lên. `ai_bat_buoc` (cách dùng của quy trình và nút ở Kho từ 04/11/2026: MỌI thumbnail mới
-    đều do AI tạo, không tự xử lý tại máy): AI lỗi thì ném LoiAnhBia, KHÔNG dùng khung hình thay thế. Không bắt buộc (kiểu cũ, chỉ còn cho test): AI lỗi thì dùng
+    đều do AI tạo, không tự xử lý tại máy): AI lỗi thì ném LoiAnhBia "AI không tạo được ảnh bìa mới: ...", KHÔNG dùng khung hình thay thế; `ai` tự ném LoiAnhBia
+    (bước chuẩn bị ảnh của nó hỏng trước khi gọi AI, như ghép nhân vật) thì ném lại nguyên văn. Không bắt buộc (kiểu cũ, chỉ còn cho test): AI lỗi thì dùng
     khung đã chọn và ghi `ai_loi`. `mot_khung`: hàm `ai` không làm mới từ khung (chỉ đọc khổ của nó), nên lấy một khung thay vì chọn trong 8 (`chon_khung`).
     Tên rỗng thì không cần font. Trả {giay, khac, net, dung_luong, ai, ai_loi}; ném LoiAnhBia khi không làm được."""
     ok, ly_do = san_sang(can_font=bool(" ".join(str(tieu_de or "").split())))
@@ -189,6 +190,8 @@ def tao(video: Path, thoi_luong: float | None, tieu_de: str, anh_goc: Path | Non
                     img = a.convert("RGB")                   # đọc hẳn vào bộ nhớ trước khi xoá thư mục tạm
                 dung_ai = True
             except Exception as e:                           # AI lỗi/treo/hết hạn mức/chưa đăng nhập
+                if ai_bat_buoc and isinstance(e, LoiAnhBia):
+                    raise                                    # lỗi của bước chuẩn bị ảnh cho AI (ghép nhân vật: không có người rõ mặt...): chưa tới AI, giữ nguyên thông báo
                 ai_loi = (str(e) or type(e).__name__)[:800]       # đủ dài để còn thấy [Chẩn đoán] của Meta AI sau lỗi Gemini
                 if ai_bat_buoc:
                     raise LoiAnhBia(f"AI không tạo được ảnh bìa mới: {ai_loi}") from e

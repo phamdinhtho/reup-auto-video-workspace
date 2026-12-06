@@ -317,6 +317,12 @@ class BoDemBuBuocTest(unittest.TestCase):
         self.assertFalse(lib.bu_buoc_xoa("b"))
         self.assertFalse(lib.bu_buoc_xoa("a"))
 
+    def test_xoa_cong_doan_thi_xoa_ca_khoa_phu_cua_no(self):
+        """Khoá phụ "<công đoạn>~tam" (số lần đã trả lại lượt vì lỗi tạm thời của AI) đi theo công đoạn: bù xong hay bấm Làm lại thì đếm lại từ đầu."""
+        self.ds[1]["bu_buoc"] = {"newcover": 1, "newcover~tam": 2, "cover~tam": 1, "edit": 2}
+        self.assertTrue(lib.bu_buoc_xoa("b", ["newcover"]))
+        self.assertEqual(self.ds[1]["bu_buoc"], {"cover~tam": 1, "edit": 2})
+
 
 if __name__ == "__main__":
     unittest.main()

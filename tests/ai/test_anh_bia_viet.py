@@ -112,6 +112,19 @@ class WorkflowThumbViTest(unittest.TestCase):
         self.assertEqual(st["thumb_vi"], "error")
         self.assertIn("Ảnh bìa tiếng Việt", st["note"])
         self.assertIn("Dịch chữ trên ảnh bị lỗi", st["note"])
+        self.assertFalse(st["thumb_vi_tam_thoi"])                                          # lỗi thường: việc tự bù tính lượt
+
+    def test_transient_ai_failure_is_flagged(self):
+        """AI đang bận / báo lỗi máy chủ: cờ `thumb_vi_tam_thoi` để `quy_trinh._bu_bia` trả lại lượt tự bù."""
+        st = {}
+        err = anh_bia_viet.LoiAnhBiaViet(502, "Meta AI: Meta AI đang bận với lượt khác, hãy thử lại sau.")
+        with mock.patch.object(quy_trinh.lib, "get_item", return_value={"thumb_rel": "x.jpg"}), \
+                mock.patch.object(quy_trinh.lib, "_thumb_vi_path", return_value=None), \
+                mock.patch.object(quy_trinh.anh_bia_viet, "viet_hoa_muc", side_effect=err), \
+                mock.patch.object(quy_trinh, "_mark"):
+            quy_trinh._make_thumb_vi("a", _opts(), st)
+        self.assertEqual(st["thumb_vi"], "error")
+        self.assertTrue(st["thumb_vi_tam_thoi"])
 
     def test_nothing_to_replace_is_a_skip_not_a_failure(self):
         """Ảnh bìa không có chữ Trung đủ lớn (video tiếng Việt...) là chuyện bình thường: không ghi công đoạn lỗi."""

@@ -368,7 +368,7 @@ class ProcessOriginalAnhBiaTest(unittest.TestCase):
         self.assertEqual(goi, [("cover", "p1", "a1", "Original title")])                    # quy trình không đăng: ảnh bìa là bước cuối trước khi xong
         self.assertEqual(st["status"], "done")
 
-    def test_cover_failure_does_not_block_saving_the_product(self):
+    def _anh_bia_loi(self, loi: Exception) -> dict:
         st = {}
         # Gemini phải "bật": DATA_DIR tạm của bộ test không bật AI nào, khi đó lỗi là "Gemini chưa bật" ngay trước `anh_bia_moi.tao` và test qua mà không hề
         # chạy tới lỗi tạo ảnh cần kiểm (đã gặp 06/12/2026)
@@ -379,11 +379,23 @@ class ProcessOriginalAnhBiaTest(unittest.TestCase):
                 mock.patch.object(quy_trinh.lib, "_thumb_path", return_value=None), \
                 mock.patch.object(quy_trinh.gemini_web, "enabled", return_value=True), \
                 mock.patch.object(quy_trinh.lam_moi_thumbnail, "META_DU_PHONG", False), \
-                mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=LoiAnhBia("hỏng")) as tao:
+                mock.patch.object(quy_trinh.anh_bia_moi, "tao", side_effect=loi) as tao:
             quy_trinh._process_original(dict(self.ITEM), _opts(rewrite_meta=False), "Quy trình thử", st, {"cancel": False})
         tao.assert_called_once()
+        return st
+
+    def test_cover_failure_does_not_block_saving_the_product(self):
+        st = self._anh_bia_loi(LoiAnhBia("hỏng"))
         self.assertEqual((st["status"], st["cover"], st["product_id"]), ("done", "error", "p1"))
         self.assertIn("hỏng", st["cover_error"])
+        self.assertFalse(st["cover_tam_thoi"])                                              # lỗi thường: việc tự bù tính lượt
+
+    def test_transient_ai_error_is_flagged_from_the_full_message(self):
+        """Cờ lỗi tạm thời phía AI (`_bu_bia` trả lại lượt) xét trên thông báo ĐẦY ĐỦ: lỗi Gemini dài đứng trước đẩy phần của Meta AI ra khỏi bản cắt 200 ký tự."""
+        st = self._anh_bia_loi(LoiAnhBia("AI không tạo được ảnh bìa mới: Gemini: " + "x" * 250
+                                         + ". Meta AI: Meta AI báo lỗi thay vì tạo ảnh: “Đã xảy ra lỗi.” (lỗi phía máy chủ Meta)."))
+        self.assertNotIn("lỗi phía máy chủ", st["cover_error"])
+        self.assertTrue(st["cover_tam_thoi"])
 
     def test_cover_uses_the_rewritten_title(self):
         with mock.patch.object(quy_trinh, "_translate_meta", return_value=("Tên đã viết lại", "mô tả mới", [])), \

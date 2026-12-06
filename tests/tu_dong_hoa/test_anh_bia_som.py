@@ -134,6 +134,14 @@ class AnhBiaSomTest(KhoTamBase):
             self.assertNotIn("a", wfs._bia_som)
         self.assertEqual(self.goi, [])
 
+    def test_ai_dang_nghi_vi_het_han_muc_thi_khong_chay_som(self):
+        """Gemini đang nghỉ (không có Meta AI): lượt tạo sớm chắc chắn lỗi, chỉ tốn lấy khung hình và ghi công đoạn lỗi; để lúc lưu thành phẩm làm như trước."""
+        with mock.patch.object(wfs, "ANH_BIA_SOM", True), mock.patch.object(wfs.lam_moi_thumbnail, "san_sang", return_value=True), \
+                mock.patch.object(wfs.lam_moi_thumbnail, "dang_nghi", return_value=True):
+            wfs._bat_dau_anh_bia_som(lib.get_item("a"), self.opts, "Tên mới", {"cancel": False})
+        self.assertNotIn("a", wfs._bia_som)
+        self.assertEqual(self.goi, [])
+
     def test_ten_tao_som_trung_ten_luc_luu_thanh_pham(self):
         meta = {"title": "原名", "titleVi": "Tên Việt", "isVi": False}
         self.assertEqual(wfs._ten_thanh_pham(meta, lib.get_item("a")), ("Tên Việt", "Tên Việt"))

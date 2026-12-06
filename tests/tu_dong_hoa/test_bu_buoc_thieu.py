@@ -98,20 +98,23 @@ class KeHoachBuBiaTest(unittest.TestCase):
 
 
 class BuBiaTest(unittest.TestCase):
-    def _chay(self, thieu, tp=None, opts=None, cover_loi=False, moi_loi=None, **ai):
+    def _chay(self, thieu, tp=None, opts=None, cover_loi=False, moi_loi=None, tam_thoi=False, item=None, **ai):
+        """`tam_thoi`: bước ảnh bìa lỗi vì lỗi tạm thời phía AI (cờ `*_tam_thoi` mà `_make_new_cover` / `_make_thumb_vi` thật ghi)."""
         st = {"status": "queued"}
 
         def thumb(src, o, s, tieu_de=None):
             s["thumb_vi"] = "error" if cover_loi else "ok"
             if cover_loi:
-                s["note"] = "Ảnh bìa tiếng Việt: Gemini hết hạn mức"
+                s.update(note="Ảnh bìa tiếng Việt: Gemini hết hạn mức", thumb_vi_tam_thoi=tam_thoi)
 
         def anh_moi(*a, **k):
             if moi_loi:
                 moi_loi()                                                    # vd. AI chuyển sang nghỉ ngay trong lượt này
             a[4].update(cover="error" if (cover_loi or moi_loi) else "done", cover_error="hết lượt")
+            if cover_loi or moi_loi:
+                a[4]["cover_tam_thoi"] = tam_thoi
 
-        item = _goc()
+        item = item or _goc()
         with mock.patch.object(wfs, "_buoc_thieu", return_value=thieu), mock.patch.object(wfs, "_make_thumb_vi", side_effect=thumb) as mt, \
                 mock.patch.object(wfs, "_make_new_cover", side_effect=anh_moi) as mn, _ai_anh(**ai), \
                 mock.patch.object(wfs.lib, "bu_buoc_tang") as tang, mock.patch.object(wfs.lib, "bu_buoc_xoa") as xoa:
@@ -168,6 +171,28 @@ class BuBiaTest(unittest.TestCase):
     def test_loi_khi_ai_van_dung_duoc_thi_van_tinh_luot(self):
         st, _, _, tang, _ = self._chay(["newcover"], opts=_opts(thumb_vi=False, new_cover=True), moi_loi=lambda: None)
         tang.assert_called_once_with("a", "newcover")                       # lỗi thật của video (không phải AI nghỉ): hết lượt thì dừng như cũ
+        self.assertEqual(st["status"], "error")
+        self.assertNotIn("lỗi tạm thời", st["error"])
+
+    def test_loi_tam_thoi_phia_ai_thi_tra_lai_luot_va_dem_o_khoa_phu(self):
+        """Meta AI báo lỗi máy chủ / đang bận (không phải lỗi của video): trước 06/12/2026 hai lần như vậy là hết lượt và thành phẩm kẹt cổng Studio mãi."""
+        st, _, mn, tang, xoa = self._chay(["newcover"], opts=_opts(thumb_vi=False, new_cover=True), moi_loi=lambda: None, tam_thoi=True)
+        mn.assert_called_once()
+        self.assertEqual(tang.call_args_list, [mock.call("a", "newcover"), mock.call("a", "newcover", -1), mock.call("a", "newcover~tam")])
+        xoa.assert_not_called()
+        self.assertEqual(st["status"], "error")
+        self.assertIn("lỗi tạm thời phía AI", st["error"])
+
+    def test_loi_tam_thoi_qua_so_lan_cho_phep_thi_tinh_luot_nhu_loi_thuong(self):
+        """Không thử mãi một ảnh mà AI luôn báo lỗi: đã trả lại `BU_TAM_THOI_TOI_DA` lần thì lần này tính lượt (mỗi lần bù chiếm một chỗ trong `limit`)."""
+        item = _goc(bu_buoc={"newcover": 1, "newcover~tam": wfs.BU_TAM_THOI_TOI_DA})
+        st, _, _, tang, _ = self._chay(["newcover"], opts=_opts(thumb_vi=False, new_cover=True), moi_loi=lambda: None, tam_thoi=True, item=item)
+        tang.assert_called_once_with("a", "newcover")
+        self.assertNotIn("lỗi tạm thời", st["error"])
+
+    def test_anh_bia_tieng_viet_loi_tam_thoi_cung_tra_lai_luot(self):
+        st, _, _, tang, _ = self._chay(["cover"], cover_loi=True, tam_thoi=True)
+        self.assertEqual(tang.call_args_list, [mock.call("a", "cover"), mock.call("a", "cover", -1), mock.call("a", "cover~tam")])
         self.assertEqual(st["status"], "error")
 
     def test_lam_not_dieu_phoi_ke_hoach_bu_bia(self):

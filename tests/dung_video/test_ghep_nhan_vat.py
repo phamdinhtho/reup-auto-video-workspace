@@ -307,6 +307,8 @@ class NoiVaoQuyTrinhTest(unittest.TestCase):
     def _tao_gia_bat_buoc(self, *a, **kw):
         try:
             kw["ai"](self.khung, self.root / "ra.jpg")
+        except anh_bia_moi.LoiAnhBia:                            # như `anh_bia_moi.tao` thật: lỗi của bước ghép (chưa tới AI) giữ nguyên văn
+            raise
         except Exception as e:                                   # như `anh_bia_moi.tao` thật khi `ai_bat_buoc`
             raise anh_bia_moi.LoiAnhBia(f"AI không tạo được ảnh bìa mới: {e}") from e
 
