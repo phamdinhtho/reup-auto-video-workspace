@@ -65,6 +65,12 @@ class MetaLoiPhiaMeta(MetaWebError):
     Thông báo có "lỗi phía máy chủ" nên bảng lỗi AI web không ghi (`loi_ai_web._BO_QUA_CAU`), như Qwen quá tải."""
 
 
+class MetaKhongPhanHoi(MetaWebError):
+    """Meta AI nhận tin (đoạn chat có tin vừa gửi) mà KHÔNG trả lời gì, kể cả sau khi tải lại đoạn chat (lỗi AI web #121, 04/12/2026: tạo ảnh bìa, chờ đủ 240 giây
+    "nút Dừng hết, ảnh: không"). Lượt sau ở đoạn chat MỚI thường được nên `generate_cover` thử lại như `MetaLoiPhiaMeta`; khác nó ở chỗ VẪN ghi bảng lỗi AI web
+    (có thể lại là lỗi của code, như #74 đến #80 bấm Gửi quá sớm)."""
+
+
 THONG_BAO_TAB_DONG = (f"Cửa sổ {LABEL} bị đóng giữa chừng nên không còn tab để điều khiển. Hãy thử lại: AutoReup tự mở cửa sổ mới. "
                       "Cửa sổ AutoReup mở trong trình duyệt chung tự đóng khi rảnh, không cần đóng tay lúc nó đang chạy.")
 
@@ -389,6 +395,12 @@ ANSWER_TIMEOUT = 900      # giây chờ câu trả lời (tối thiểu)
 ANSWER_HE_SO = 0.5        # video dài thì chờ tối đa `do_dai` x hệ số này nếu lớn hơn mức tối thiểu (đã đo ~0,2 đến 0,35 lần thời lượng; 75 phút ~ 13 phút trả lời, sát 900 giây)
 SETTLE = 3.0              # giây chữ đứng yên (cộng nút Gửi hiện lại) mới coi là xong
 QUIET_FALLBACK = 20.0     # không thấy nút Gửi nhưng chữ đã có dòng và đứng yên chừng này giây thì cũng coi là xong
+# `ask_video` khi Meta đã XONG (nút Gửi hiện lại, không còn nút Dừng) mà chưa có dòng lời nào (06/12/2026, lỗi AI web #122: chờ đủ 15 phút rồi mới sang Grok). Trước đây
+# chỉ có hạn chờ chung `ANSWER_TIMEOUT`, nên Meta báo lỗi, từ chối bằng chữ hay lưu tin mà không trả lời đều tốn 15 phút. CHƯA đo trên meta.ai lúc Meta đang nghe video
+# dài: ngưỡng để rộng, và chỉ áp dụng khi trang đang ở một đoạn chat (`_la_doan_chat_meta`) và có nút Gửi (đang viết / đang nghe thì có nút Dừng thay nút Gửi).
+VIDEO_KHONG_PHAN_HOI = 120.0  # giây đoạn chat không có chữ nào sau lời nhờ: tải lại đoạn chat MỘT lần, lần hai thì báo "không phản hồi"
+VIDEO_SAI_DINH_DANG = 60.0    # giây Meta đã trả lời xong bằng chữ mà không có dòng lời nào đúng định dạng: báo lỗi kèm đuôi câu trả lời
+_DOAN_CHAT_JS = "JSON.stringify([...document.querySelectorAll('a[href*=\"/prompt/\"]')].map((a) => a.getAttribute('href')))"
 # `giây | câu gốc`; cột thứ ba (bản dịch) chỉ nhận nếu Meta vẫn trả. Mốc nhận cả `13:28` / `1:05:12` (đổi ra giây ở `_so_giay`); mốc phút+giây DÍNH LIỀN (`1328`) thì
 # không phân biệt được với số giây ở đây, `phu_de_meta.chuan_hoa_phut_giay` nhận ra theo cả câu trả lời.
 LINE_RE = re.compile(r"^\s*\[?(\d+(?::\d{1,2}){0,2}(?:[.,]\d+)?)\s*s?\]?\s*\|\s*([^|]*?)\s*(?:\|\s*(.*?))?\s*$")
@@ -630,12 +642,36 @@ def to_cues(lines: list, total: float | None = None, max_dur: float = 8.0) -> li
     return cues
 
 
+def _doan_chat_thanh_ben(cdp, sid) -> list:
+    """Đường dẫn các đoạn chat ở thanh bên (đầu danh sách = mới nhất); trang không trả được danh sách thì []."""
+    try:
+        ds = json.loads(chat_web._eval(cdp, sid, _DOAN_CHAT_JS) or "[]")
+    except (TypeError, ValueError):
+        return []
+    return [str(h) for h in ds if h] if isinstance(ds, list) else []
+
+
+def _chan_doan_video(cdp, sid, text: str, prompt: str) -> str:
+    """Trang lúc `ask_video` hết giờ (thuộc tính `chan_doan` của lỗi, vào dòng "Chẩn đoán" của bảng lỗi AI web): đường dẫn, còn nút Dừng không, số dòng đúng
+    định dạng, độ dài và đuôi phần trả lời. Lỗi #122 (06/12/2026) chỉ có "không trả lời xong sau 15 phút", không biết Meta đã làm gì."""
+    try:
+        duong_dan = str(chat_web._eval(cdp, sid, "location.pathname") or "")
+        gui = chat_web._eval(cdp, sid, _SEND_STATE)
+    except Exception:
+        duong_dan, gui = "", None
+    gon = _chu_tra_loi(text, prompt)
+    return (f"đường dẫn {duong_dan[:12] or '?'}, {'có nút Gửi (Meta coi là đã xong)' if gui is not None else 'không thấy nút Gửi (còn nút Dừng?)'}, "
+            f"{len(parse_lines(text))} dòng đúng định dạng, phần trả lời {len(gon)} ký tự, đuôi: {gon[-80:]!r}")
+
+
 @theo_doi("meta", "hỏi kèm video")
 def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai: float | None = None) -> str:
     """Gửi một file mp4 và câu lệnh cho Meta AI, trả chữ của phần trả lời. MỖI VIDEO MỘT ĐOẠN CHAT MỚI: câu trả lời được đọc từ chữ của CẢ trang, nên gửi
     vào đoạn chat của video trước thì dòng lời của video trước lẫn vào (29/11/2026: trước đây code định dùng lại đoạn chat cũ nhưng không bao giờ nhớ được
     địa chỉ, nên thực tế lần nào cũng là chat mới; nay làm rõ). Đoạn chat vừa dùng được nhớ (`last_session_url`) CHỈ để `hoi_tiep` mở lại khi viết tiếp.
-    `force_new` giữ cho tương thích (luôn mở chat mới). `do_dai` (giây, thời lượng video) kéo dài hạn chờ câu trả lời cho video dài (`ANSWER_HE_SO`)."""
+    `force_new` giữ cho tương thích (luôn mở chat mới). `do_dai` (giây, thời lượng video) kéo dài hạn chờ câu trả lời cho video dài (`ANSWER_HE_SO`).
+    Không chờ hết hạn khi chắc Meta đã thôi (06/12/2026, lỗi #122): trang không tự sang đoạn chat mới thì tự mở nó; đã xong (có nút Gửi) mà báo lỗi thì
+    `MetaLoiPhiaMeta` ngay, trả lời chữ sai định dạng thì lỗi sau `VIDEO_SAI_DINH_DANG`, không có chữ nào thì tải lại một lần rồi `MetaKhongPhanHoi`."""
     han_tra_loi = max(ANSWER_TIMEOUT, int((do_dai or 0) * ANSWER_HE_SO))
     from backend.shared.tac_vu.co_so_tac_vu import _kiem_tra_huy
     if not _browser_lock.acquire(timeout=QUEUE_TIMEOUT):
@@ -657,6 +693,7 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai
             time.sleep(0.25)
         else:
             raise MetaWebError("Meta AI chưa nhận xong file video (quá lớn hoặc bị từ chối).")
+        truoc_chat = _doan_chat_thanh_ben(cdp, sid)                    # đoạn chat đã có TRƯỚC khi gửi: đoạn mới xuất hiện sau đó là của lượt này
         _go_loi_nho(cdp, sid, prompt)                                  # gõ rồi chờ khung soạn xử lý xong (lỗi #74 đến #80: bấm Gửi sớm thì Meta không trả lời)
         if chat_web._eval(cdp, sid, _SEND_CLICK) is not True:
             raise _loi_khung_soan(cdp, sid, "Không bấm được nút Gửi của Meta AI.")
@@ -664,6 +701,7 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai
         time.sleep(1.5)
         echo = chat_web._eval(cdp, sid, "document.body.innerText") or ""
         t_send, last, changed = time.time(), echo, time.time()
+        da_mo = tai_lai = False
         while time.time() - t_send < han_tra_loi:
             _kiem_tra_huy(job)
             time.sleep(0.5)
@@ -673,8 +711,33 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai
                 last, changed = cur, now
                 job["percent"] = min(90.0, 10.0 + (now - t_send) / 3)
                 continue
-            if not parse_lines(cur):
-                continue                                              # chưa có dòng nào đúng định dạng: còn đang nghe
+            if not parse_lines(cur):                                  # chưa có dòng nào đúng định dạng: thường là còn đang nghe
+                if now - changed < SETTLE:
+                    continue
+                href = str(chat_web._eval(cdp, sid, "location.href") or "")
+                if not _la_doan_chat_meta(href):
+                    # Meta đôi khi KHÔNG tự chuyển sang đoạn chat mới (như `generate_cover`, `MO_CHAT_SAU`): câu trả lời được viết ở đó mà trang này không bao giờ thấy.
+                    moi = [h for h in _doan_chat_thanh_ben(cdp, sid) if RE_CHAT.match(h) and h not in truoc_chat] if href and not da_mo and now - t_send >= MO_CHAT_SAU else []
+                    if moi:
+                        da_mo = True
+                        cdp.call("Page.navigate", {"url": URL.rstrip("/") + moi[0]}, session=sid, timeout=PAGE_TIMEOUT)
+                        last, changed = "", time.time()
+                    continue
+                if chat_web._eval(cdp, sid, _SEND_STATE) is None:
+                    continue                                          # còn nút Dừng: Meta đang nghe / đang viết
+                gon, yen = _chu_tra_loi(cur, prompt, chac=tai_lai or da_mo), now - changed
+                if gon and _meta_bao_loi(gon):
+                    raise MetaLoiPhiaMeta(f"{LABEL} báo lỗi thay vì chép lời video: “{gon}” (lỗi phía máy chủ Meta).")
+                if gon and yen >= VIDEO_SAI_DINH_DANG:
+                    raise MetaWebError(f"{LABEL} trả lời xong mà không có dòng lời nào đúng định dạng: “{gon[-220:]}”")
+                if not gon and yen >= VIDEO_KHONG_PHAN_HOI:
+                    if not tai_lai:                                   # trang có thể không tự cập nhật: tải lại đúng đoạn chat này MỘT lần
+                        tai_lai = True
+                        cdp.call("Page.navigate", {"url": href}, session=sid, timeout=PAGE_TIMEOUT)
+                        last, changed = "", time.time()
+                        continue
+                    raise MetaKhongPhanHoi(f"{LABEL} không phản hồi: đoạn chat chỉ có video và lời nhờ vừa gửi, đứng yên {int(yen)} giây kể cả sau khi tải lại.")
+                continue
             send_back = chat_web._eval(cdp, sid, _SEND_STATE) is not None
             if (send_back and now - changed >= SETTLE) or now - changed >= QUIET_FALLBACK:
                 _set_last(True)
@@ -684,7 +747,9 @@ def ask_video(path: str, prompt: str, job: dict, force_new: bool = False, do_dai
                 if _la_doan_chat_meta(cur_url):
                     set_last_session_url(cur_url)
                 return cur
-        raise MetaWebError(f"Meta AI không trả lời xong sau {max(1, han_tra_loi // 60)} phút.")
+        e = MetaWebError(f"Meta AI không trả lời xong sau {max(1, han_tra_loi // 60)} phút.")
+        e.chan_doan = _chan_doan_video(cdp, sid, last, prompt)
+        raise e
     except MetaWebError as e:                                         # PHẢI đứng trước `except RuntimeError` (MetaWebError là RuntimeError)
         _set_last(False, str(e))
         raise
@@ -1115,13 +1180,16 @@ def generate_cover(src: Path | None, dst: Path, prompt: str, key: str | None = N
     # `src` = None: tạo ảnh từ chữ, không đính ảnh gốc (tab Nội dung)
     """Gửi ảnh `src` và lời nhờ `prompt` cho Meta AI (cuộc trò chuyện MỚI), lưu ảnh nhận được ra `dst` (JPEG). Cùng chữ ký với `gemini_web.generate_cover` để nối
     làm dự phòng; `key` không dùng (không có cách lấy lại ảnh của lượt treo). Ném MetaWebError khi lỗi (chưa đăng nhập, không nhận ảnh, từ chối, hết giờ).
-    Meta tự báo lỗi ("Đã xảy ra lỗi. Vui lòng thử lại.", lỗi AI web #98) thì thử lại `GEN_THU_LAI_LOI_META` lần ở đoạn chat mới rồi mới ném `MetaLoiPhiaMeta`."""
+    Meta tự báo lỗi ("Đã xảy ra lỗi. Vui lòng thử lại.", lỗi AI web #98) hoặc không trả lời gì kể cả sau khi tải lại đoạn chat (#121) thì thử lại
+    `GEN_THU_LAI_LOI_META` lần ở đoạn chat mới rồi mới ném `MetaLoiPhiaMeta` / `MetaKhongPhanHoi`."""
     for lan in range(GEN_THU_LAI_LOI_META + 1):
         try:
             return _tao_anh_mot_luot(src, dst, prompt, key)
-        except MetaLoiPhiaMeta as e:
+        except (MetaLoiPhiaMeta, MetaKhongPhanHoi) as e:
             if lan >= GEN_THU_LAI_LOI_META:
-                loi = MetaLoiPhiaMeta(f"{e} Đã thử lại {lan} lần ở đoạn chat mới." if lan else str(e))
+                loi = type(e)(f"{e} Đã thử lại {lan} lần ở đoạn chat mới." if lan else str(e))
+                if isinstance(getattr(e, "chan_doan", None), str):
+                    loi.chan_doan = e.chan_doan
                 _set_last(False, str(loi))
                 raise loi from None
             time.sleep(GEN_NGHI_THU_LAI)
@@ -1221,6 +1289,13 @@ def _tao_anh_mot_luot(src: Path | None, dst: Path, prompt: str, key: str | None 
                     cdp.call("Page.navigate", {"url": URL.rstrip("/") + duong_dan}, session=sid, timeout=PAGE_TIMEOUT)
                     tai_lai_luc = time.time()
                     last_src, doi_tu, text_cu, text_doi = "", tai_lai_luc, "", tai_lai_luc
+                elif so_tai_lai >= GEN_TAI_LAI_TOI_DA and now - tai_lai_luc >= GEN_TAI_LAI_SAU:
+                    # Đã tải lại đủ lần mà đoạn chat vẫn chỉ có tin vừa gửi: Meta đã lưu tin mà không trả lời (#121), chờ tiếp tới hết GENERATE_TIMEOUT không
+                    # giúp gì; báo sớm để `generate_cover` thử lại ở đoạn chat mới.
+                    e = MetaKhongPhanHoi(f"{LABEL} không phản hồi lời nhờ tạo ảnh: đoạn chat chỉ có tin vừa gửi, kể cả sau {so_tai_lai} lần tải lại "
+                                         f"({int(now - t_gui)} giây).")
+                    e.chan_doan = _chan_doan(st)
+                    raise e
         raise MetaWebError(f"{LABEL} không tạo xong ảnh sau {GENERATE_TIMEOUT} giây. [Chẩn đoán: {_chan_doan(st_cuoi)}]")
     except MetaWebError as e:
         _set_last(False, str(e))

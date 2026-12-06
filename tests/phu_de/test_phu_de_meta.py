@@ -197,6 +197,113 @@ class FakeAskTest(unittest.TestCase):
         self.assertNotIsInstance(cm2.exception, mw.MetaWebError, "lỗi RuntimeError khác (huỷ...) không bị nuốt thành lỗi trang")
         self.assertIn("huỷ", str(cm2.exception))
 
+    CHAT = "/prompt/aaaaaaaa-1111-2222-3333-444444444444"
+    CHAT_MOI = "/prompt/bbbbbbbb-1111-2222-3333-444444444444"
+    LOI_NHO = "Transcribe everything spoken in this video in simplified Chinese, exactly as heard.\nOutput one line per spoken sentence and nothing else."
+    GIAO_DIEN = "\nHôm nay\nHỏi Meta AI...\nTức thì"
+
+    def ask_trang(self, tra_loi, href=None, dang_viet=False, hrefs_sau=(), khi_dieu_huong=None, het_gio=None):
+        """ask_video trên trang giả có đường dẫn và thanh bên: sau khi gửi, trang hiện lời nhờ rồi `tra_loi` (chuỗi, hoặc hàm(giây) -> chuỗi). Trả (kết quả hoặc
+        lỗi, các lần điều hướng, giây đồng hồ giả lúc kết thúc)."""
+        st = {"href": "https://www.meta.ai" + (href or self.CHAT), "gui": False, "dieu_huong": []}
+        clock = {"t": 0.0}
+
+        def fake_eval(c, s, expr, timeout=20):
+            if expr == mw._SEND_CLICK:
+                st["gui"] = True
+                return True
+            if expr == mw._SEND_STATE:
+                return None if st["gui"] and dang_viet else '{"disabled": false}'
+            if expr == "location.href":
+                return st["href"]
+            if expr == "location.pathname":
+                return st["href"].replace("https://www.meta.ai", "")
+            if expr == mw._DOAN_CHAT_JS:
+                return json.dumps(list(hrefs_sau) + [self.CHAT] if st["gui"] else [self.CHAT])
+            if "document.body.innerText" in expr:
+                if not st["gui"]:
+                    return ""
+                phan = tra_loi(clock["t"]) if callable(tra_loi) else tra_loi
+                return self.LOI_NHO + ("\n" + phan if phan else "") + self.GIAO_DIEN
+            return None
+
+        def cdp_call(m, params=None, *a, **k):
+            if m == "Page.navigate":
+                st["dieu_huong"].append(params["url"])
+                st["href"] = params["url"]
+                if khi_dieu_huong:
+                    khi_dieu_huong(params["url"])
+                return {}
+            return self.cdp_binh_thuong(m)
+        cdp = mock.Mock()
+        cdp.call.side_effect = cdp_call
+        vao = [mock.patch.object(mw, "_page", return_value=(cdp, "sid")), mock.patch.object(mw, "_open_chat"),
+               mock.patch.object(mw.chat_web, "_eval", fake_eval), mock.patch.object(mw.time, "sleep", lambda s: clock.update(t=clock["t"] + s)),
+               mock.patch.object(mw.time, "time", lambda: clock["t"]), mock.patch.object(mw, "set_last_session_url"), mock.patch.object(mw, "clear_last_session_url")]
+        if het_gio:
+            vao.append(mock.patch.object(mw, "ANSWER_TIMEOUT", het_gio))
+        for p in vao:
+            p.start()
+        try:
+            kq = mw.ask_video("x.mp4", self.LOI_NHO, {})
+        except mw.MetaWebError as e:
+            kq = e
+        finally:
+            for p in reversed(vao):
+                p.stop()
+        return kq, st["dieu_huong"], clock["t"]
+
+    def test_meta_bao_loi_thi_bao_ngay_khong_cho_15_phut(self):
+        """Lỗi AI web #122 (06/12/2026): Meta không ra dòng lời nào thì trước đây luôn chờ đủ `ANSWER_TIMEOUT` (15 phút) rồi mới sang Grok."""
+        kq, dh, t = self.ask_trang("Đã xảy ra lỗi. Vui lòng thử lại.")
+        self.assertIsInstance(kq, mw.MetaLoiPhiaMeta)
+        self.assertIn("báo lỗi thay vì chép lời video: “Đã xảy ra lỗi. Vui lòng thử lại.”", str(kq))
+        self.assertLess(t, 30)
+        self.assertEqual(dh, [])
+
+    def test_tra_loi_chu_khong_dung_dinh_dang_thi_bao_sau_mot_phut(self):
+        kq, _, t = self.ask_trang("Xin lỗi, tôi không thể xem video này.")
+        self.assertIsInstance(kq, mw.MetaWebError)
+        self.assertIn("không có dòng lời nào đúng định dạng: “Xin lỗi, tôi không thể xem video này.”", str(kq))
+        self.assertLess(t, mw.VIDEO_SAI_DINH_DANG + 10)
+
+    def test_khong_tra_loi_gi_thi_tai_lai_mot_lan_roi_bao_khong_phan_hoi(self):
+        kq, dh, t = self.ask_trang("")
+        self.assertIsInstance(kq, mw.MetaKhongPhanHoi)
+        self.assertIn("không phản hồi: đoạn chat chỉ có video và lời nhờ vừa gửi", str(kq))
+        self.assertEqual(dh, ["https://www.meta.ai" + self.CHAT], "tải lại đúng đoạn chat MỘT lần")
+        self.assertLess(t, 2 * mw.VIDEO_KHONG_PHAN_HOI + 20)
+        from backend.ai.services import loi_ai_web
+        self.assertIsNotNone(loi_ai_web.phan_loai(kq), "vẫn ghi bảng lỗi AI web")
+
+    def test_tai_lai_thay_cau_tra_loi_thi_dung_no(self):
+        doc = {"xong": False}
+        kq, dh, _ = self.ask_trang(lambda t: "1.0 | 你好" if doc["xong"] else "", khi_dieu_huong=lambda url: doc.update(xong=True))
+        self.assertIn("你好", kq)
+        self.assertEqual(len(dh), 1)
+
+    def test_con_nut_dung_thi_van_cho_nhu_cu(self):
+        """Meta đang nghe (còn nút Dừng, chưa có chữ) lâu hơn mọi ngưỡng mới: không báo lỗi sớm, không tải lại."""
+        kq, dh, t = self.ask_trang(lambda t: "" if t < 600 else "1.0 | 你好", dang_viet=True)
+        self.assertIn("你好", kq)
+        self.assertEqual(dh, [])
+        self.assertGreater(t, 600)
+
+    def test_trang_khong_tu_chuyen_sang_doan_chat_moi_thi_mo_no(self):
+        """Như `generate_cover` (`MO_CHAT_SAU`): trang đứng ở trang chủ trong khi câu trả lời được viết ở đoạn chat mới của thanh bên."""
+        doc = {"mo": False}
+        kq, dh, _ = self.ask_trang(lambda t: "1.0 | 你好" if doc["mo"] else "", href="/", hrefs_sau=[self.CHAT_MOI],
+                                   khi_dieu_huong=lambda url: doc.update(mo=True))
+        self.assertIn("你好", kq)
+        self.assertEqual(dh, ["https://www.meta.ai" + self.CHAT_MOI], "chỉ mở đoạn chat MỚI xuất hiện sau khi gửi")
+
+    def test_het_gio_thi_loi_co_chan_doan(self):
+        kq, _, _ = self.ask_trang("", dang_viet=True, het_gio=60)
+        self.assertIn("không trả lời xong", str(kq))
+        self.assertIn("không thấy nút Gửi", kq.chan_doan)
+        self.assertIn("0 dòng đúng định dạng", kq.chan_doan)
+        self.assertNotIn("Chẩn đoán", str(kq))
+
     def ask_ghi_nho(self, href):
         """Chạy ask_video trên trang giả mà `location.href` sau khi trả lời là `href`; trả (các lần mở chat, các lần ghi nhớ, số lần xoá nhớ)."""
         page = "1.0 | 你好"

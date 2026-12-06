@@ -247,9 +247,10 @@ def ly_do_doi() -> tuple | None:
 
 
 # Lỗi TẠM THỜI phía AI tạo ảnh, không phải của video: AI tự báo lỗi máy chủ của nó (Meta "Đã xảy ra lỗi. Vui lòng thử lại.", Gemini "encountering an error"), AI đang
-# bận với lượt khác, đang mở cửa sổ đăng nhập. Cùng các câu `loi_ai_web._BO_QUA_CAU` dùng để không ghi bảng lỗi AI web. Cố ý KHÔNG gồm "chưa đăng nhập" (phải có người
-# đăng nhập lại) và hết hạn mức (đã có `dang_nghi`).
-LOI_TAM_THOI = ("lỗi phía máy chủ", "đang bận", "đang mở cửa sổ đăng nhập")
+# bận với lượt khác, đang mở cửa sổ đăng nhập (cùng các câu `loi_ai_web._BO_QUA_CAU` dùng để không ghi bảng lỗi AI web), và Meta nhận tin mà không trả lời gì kể cả
+# ở đoạn chat mới (`meta_web.MetaKhongPhanHoi`, lỗi #121; câu này VẪN được ghi bảng lỗi). Cố ý KHÔNG gồm "chưa đăng nhập" (phải có người đăng nhập lại) và hết hạn
+# mức (đã có `dang_nghi`).
+LOI_TAM_THOI = ("lỗi phía máy chủ", "đang bận", "đang mở cửa sổ đăng nhập", "không phản hồi lời nhờ tạo ảnh")
 
 
 def loi_tam_thoi(thong_bao: str) -> bool:

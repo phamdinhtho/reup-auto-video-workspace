@@ -316,17 +316,48 @@ class GenerateCoverTest(unittest.TestCase):
     def test_sau_khi_tai_lai_khong_lay_nham_anh_goc(self):
         self.trang.update(path=self.CHAT_MOI, text=self.TRANG_CHUA_TRA_LOI)
         self.khi_dieu_huong = lambda url: self.trang.update(imgs=[{"w": 1280, "h": 720, "alt": "Ảnh đã tải lên", "src": "anh-goc"}])
+        meta_web._open_chat.side_effect = lambda *a, **k: self.trang.update(imgs=[])     # đoạn chat mới (lần thử lại) không có ảnh của đoạn chat cũ
         with mock.patch.object(meta_web, "GEN_TAI_LAI_SAU", 0), mock.patch.object(meta_web, "GENERATE_TIMEOUT", 0.05):
             with self.assertRaises(meta_web.MetaWebError):
                 meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
         self.luu.assert_not_called()
 
-    def test_tai_lai_co_gioi_han(self):
+    def test_tai_lai_co_gioi_han_roi_bao_khong_phan_hoi_va_thu_lai_o_doan_chat_moi(self):
+        """Lỗi AI web #121 (04/12/2026): tải lại đủ lần mà đoạn chat vẫn chỉ có tin vừa gửi thì trước đây chờ tiếp tới hết 240 giây rồi báo lỗi thường, không thử
+        đoạn chat mới. Nay báo `MetaKhongPhanHoi` ngay, thử lại một lần ở đoạn chat mới; vẫn ghi bảng lỗi AI web và là lỗi tạm thời của ảnh bìa."""
+        from backend.ai.services import lam_moi_thumbnail
         self.trang.update(path=self.CHAT_MOI, text=self.TRANG_CHUA_TRA_LOI)
-        with mock.patch.object(meta_web, "GEN_TAI_LAI_SAU", 0), mock.patch.object(meta_web, "GEN_TAI_LAI_TOI_DA", 2), mock.patch.object(meta_web, "GENERATE_TIMEOUT", 0.05):
-            with self.assertRaises(meta_web.MetaWebError):
+        with mock.patch.object(meta_web, "GEN_TAI_LAI_SAU", 0), mock.patch.object(meta_web, "GEN_TAI_LAI_TOI_DA", 2), mock.patch.object(meta_web, "GENERATE_TIMEOUT", 5):
+            with self.assertRaises(meta_web.MetaKhongPhanHoi) as cm:
                 meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
-        self.assertEqual(len(self.dieu_huong), 2)
+        self.assertEqual(len(self.dieu_huong), 4, "mỗi lượt tải lại tối đa GEN_TAI_LAI_TOI_DA lần, hai lượt")
+        self.assertEqual(meta_web._open_chat.call_count, 1 + meta_web.GEN_THU_LAI_LOI_META)
+        loi = str(cm.exception)
+        self.assertIn("không phản hồi lời nhờ tạo ảnh", loi)
+        self.assertIn("kể cả sau 2 lần tải lại", loi)
+        self.assertIn("Đã thử lại 1 lần ở đoạn chat mới", loi)
+        self.assertNotIn("Chẩn đoán", loi, "chẩn đoán đi vào thuộc tính, để lỗi trùng gộp một dòng")
+        self.assertIn("nút Dừng hết", cm.exception.chan_doan)
+        self.assertIsNotNone(loi_ai_web.phan_loai(cm.exception), "khác lỗi Meta tự báo: VẪN ghi bảng lỗi AI web")
+        self.assertTrue(lam_moi_thumbnail.loi_tam_thoi("Meta AI: " + loi))
+        self.luu.assert_not_called()
+        self.assertFalse(meta_web._browser_lock.locked())
+
+    def test_loi_121_lan_thu_lai_o_doan_chat_moi_ra_anh(self):
+        self.trang.update(path=self.CHAT_MOI, text=self.TRANG_CHUA_TRA_LOI)
+        mo = []
+
+        def mo_chat(cdp, sid, url=None, force_new=False):
+            mo.append(force_new)
+            if len(mo) == 2:
+                self.trang.update(text="", imgs=[self._anh_ket_qua()])
+        meta_web._open_chat.side_effect = mo_chat
+        with mock.patch.object(meta_web, "GEN_TAI_LAI_SAU", 0), mock.patch.object(meta_web, "GENERATE_TIMEOUT", 5):
+            meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
+        self.assertEqual(mo, [True, True])
+        self.assertEqual(len(self.dieu_huong), meta_web.GEN_TAI_LAI_TOI_DA)
+        self.luu.assert_called_once()
+        self.assertTrue(meta_web._last["ok"])
 
     def test_tra_loi_that_sau_tin_vua_gui_van_bao_loi_va_trich_dung_cau_tra_loi(self):
         self.trang.update(path=self.CHAT_MOI, text="FRAME: keep this 9:16 portrait frame. Reply with only the edited image.\nMình không thể sửa ảnh này.\nHôm nay\nHỏi Meta AI...\nTức thì")
