@@ -671,8 +671,8 @@ class DangYoutubeTest(unittest.TestCase):
         self.assertNotIn(("bam", "#done-button"), cs.nhat_ky)
 
 
-MA_KENH = ["UC" + c * 22 for c in "abc"]
-TEN_KENH = ["AI Short Film", "Mặt trời mọc ở phía đông", "CHILL MUSIC"]
+MA_KENH = ["UC" + c * 22 for c in "abcd"]
+TEN_KENH = ["AI Short Film", "Mặt trời mọc ở phía đông", "CHILL MUSIC", "Trí Tuệ Người Xưa"]
 JS_TAI_LEN = "!!document.querySelector('input[type=file][name=Filedata]')"
 
 
@@ -721,6 +721,8 @@ class CuaSoDoiKenh:
         if host == "www.youtube.com":
             if bieu_thuc == dang.YT_JS_DS_KENH:
                 return json.dumps([TEN_KENH[c] for c in self.co_quyen])
+            if bieu_thuc == dang.YT_JS_DONG_HOAT_DONG:                          # dòng có vòng quanh avatar (enable-ring-for-active-account)
+                return self.co_quyen.index(self.hoat_dong) if self.hoat_dong in self.co_quyen else -1
             for dong in range(len(self.co_quyen)):
                 if bieu_thuc == dang.YT_JS_TOA_DO_KENH % dong:
                     return json.dumps({"x": 100 * dong, "y": 10})
@@ -827,7 +829,8 @@ class CuaSoTuChoiChuyenKenh(CuaSoDoiKenh):
 
 
 class ChuyenKenhLaiYoutubeTest(unittest.TestCase):
-    """YouTube từ chối nhất thời sau khi chuyển kênh: chuyển lại (lần cuối trong tab mới) thay vì bỏ cuộc ngay như trước."""
+    """YouTube từ chối sau khi chuyển kênh: chuyển lại, mỗi lần đi vòng qua một kênh trung gian (ở đây dòng 2: bỏ kênh đích 0 và kênh đang hoạt động 1),
+    lần cuối trong tab mới, thay vì bỏ cuộc ngay như trước."""
 
     def mo(self, cs, buoc=None):
         d = {"id": "0123456789ab", "nen_tang": "youtube", "ten": "K", "url": f"https://studio.youtube.com/channel/{MA_KENH[0]}", "ten_kenh": TEN_KENH[0]}
@@ -837,27 +840,28 @@ class ChuyenKenhLaiYoutubeTest(unittest.TestCase):
     def test_bi_tu_choi_mot_lan_thi_chuyen_lai_trong_tab_cu(self):
         cs, buoc = CuaSoTuChoiChuyenKenh(hong=1, hoat_dong=1), []
         self.mo(cs, buoc.append)
-        self.assertEqual((cs.da_bam, cs.hoat_dong, cs.so_tab_moi), ([0, 0], 0, 0))
+        self.assertEqual((cs.da_bam, cs.hoat_dong, cs.so_tab_moi), ([0, 2, 0], 0, 0))  # đích, trung gian, đích
         self.assertTrue(cs.nhat_ky[-1].endswith("/videos/upload?d=ud"))           # chuyển được thì mở lại đúng trang tải lên
-        self.assertIn("Lưu ý: lần chuyển kênh YouTube đầu bị báo không có quyền xem kênh, chuyển lại lần 2 thì được.", buoc)
+        self.assertIn('Lưu ý: chuyển thẳng sang kênh YouTube này bị báo không có quyền xem kênh, chuyển lại lần 2 qua kênh "CHILL MUSIC" thì được.', buoc)
 
     def test_tab_hong_thi_lan_cuoi_chuyen_trong_tab_moi(self):
         cs, buoc = CuaSoTuChoiChuyenKenh(tab_hong=True, hoat_dong=1), []
         self.mo(cs, buoc.append)
-        self.assertEqual((cs.da_bam, cs.hoat_dong, cs.so_tab_moi), ([0, 0, 0], 0, 1))
-        self.assertIn("Lưu ý: lần chuyển kênh YouTube đầu bị báo không có quyền xem kênh, chuyển lại lần 3 trong tab mới thì được.", buoc)
+        self.assertEqual((cs.da_bam, cs.hoat_dong, cs.so_tab_moi), ([0, 2, 0, 2, 0], 0, 1))   # chỉ có một kênh trung gian: lần cuối đi vòng lại qua nó
+        self.assertIn('Lưu ý: chuyển thẳng sang kênh YouTube này bị báo không có quyền xem kênh, chuyển lại lần 3 qua kênh "CHILL MUSIC" trong tab mới '
+                      "thì được.", buoc)
 
     def test_van_bi_tu_choi_thi_bao_loi_tam_thoi_kem_dien_bien(self):
         cs = CuaSoTuChoiChuyenKenh(hong=99, hoat_dong=1)
         with self.assertRaises(dang.DangLoi) as cm:
             self.mo(cs)
         loi = str(cm.exception)
-        self.assertEqual((cs.da_bam, cs.so_tab_moi), ([0, 0, 0], 1))                # 1 lần + YT_CHUYEN_LAI lần, rồi dừng
-        self.assertIn("dù kênh có trong danh sách của tài khoản và đã chuyển sang nó 3 lần (cả trong tab mới)", loi)
-        self.assertIn("bấm Đăng lại sau ít phút", loi)
+        self.assertEqual((cs.da_bam, cs.so_tab_moi), ([0, 2, 0, 2, 0], 1))          # 1 lần + YT_CHUYEN_LAI lần (mỗi lần qua kênh trung gian), rồi dừng
+        self.assertIn("dù kênh có trong danh sách của tài khoản (đã chuyển sang nó 3 lần, cả qua kênh khác và trong tab mới)", loi)
+        self.assertIn("Bấm Đăng lại sau ít phút", loi)
         self.assertNotIn("đăng nhập lại bằng tài khoản quản lý kênh", loi)        # không đổ cho thiếu quyền khi kênh nằm ngay trong danh sách
-        self.assertIn("sau mỗi lần bấm = lần 1: tự về Studio sau 0 giây | lần 2: tự về Studio sau 0 giây", loi)
-        self.assertIn("| mở tab mới | lần 3: ", loi)
+        self.assertIn("kênh đang hoạt động = [1] Mặt trời mọc ở phía đông;", loi)
+        self.assertIn("diễn biến = lần 1: tự về Studio sau 0s | qua [2] | lần 2: tự về Studio sau 0s | tab mới | qua [2] | lần 3: tự về Studio sau 0s;", loi)
         self.assertIn(f"trang cuối = studio.youtube.com/channel/{MA_KENH[0]}]", loi)
 
     def test_loi_dai_nhat_van_giu_du_chan_doan_trong_gioi_han(self):
@@ -876,18 +880,19 @@ class ChuyenKenhLaiYoutubeTest(unittest.TestCase):
         with mock.patch.object(dang.time, "time", gio), mock.patch.object(dang, "_yt_tat_thong_bao", return_value=True), \
                 self.assertRaises(dang.DangLoi) as cm:
             self.mo(cs)
-        self.assertIn("lần 1: không tự về Studio, 12 giây sau mở lại, đã bấm Tôi hiểu | lần 2: ", str(cm.exception))
+        self.assertIn("lần 1: không tự về Studio, mở lại sau 12s, bấm Tôi hiểu | qua [2] | lần 2: ", str(cm.exception))
+        self.assertIn("| lần 3: ", str(cm.exception))
         loi = "YouTube: " + str(cm.exception)
         self.assertLessEqual(len(loi), dang.LOI_TOI_DA, loi)
         self.assertTrue(loi.endswith(f"trang cuối = studio.youtube.com/channel/{MA_KENH[0]}]"))
 
     def test_khong_mo_duoc_tab_moi_thi_van_thu_lai_trong_tab_cu(self):
-        cs = CuaSoTuChoiChuyenKenh(hong=2, hoat_dong=1)
+        cs = CuaSoTuChoiChuyenKenh(hong=4, hoat_dong=1)
         cs.tab_moi = mock.Mock(side_effect=RuntimeError("hỏng"))
         buoc = []
-        self.mo(cs, buoc.append)                                                   # lần 3 vẫn bấm (trong tab cũ) và được
-        self.assertEqual((cs.da_bam, cs.hoat_dong), ([0, 0, 0], 0))
-        self.assertIn("Lưu ý: lần chuyển kênh YouTube đầu bị báo không có quyền xem kênh, chuyển lại lần 3 thì được.", buoc)
+        self.mo(cs, buoc.append)                                                   # lần 3 vẫn đi vòng và bấm (trong tab cũ) và được
+        self.assertEqual((cs.da_bam, cs.hoat_dong), ([0, 2, 0, 2, 0], 0))
+        self.assertIn('Lưu ý: chuyển thẳng sang kênh YouTube này bị báo không có quyền xem kênh, chuyển lại lần 3 qua kênh "CHILL MUSIC" thì được.', buoc)
 
     def test_khong_biet_ten_kenh_thi_khong_chuyen_lai(self):
         cs = CuaSoTuChoiChuyenKenh(hong=99, hoat_dong=1)
@@ -896,6 +901,78 @@ class ChuyenKenhLaiYoutubeTest(unittest.TestCase):
             dang._yt_mo_kenh(cs, d, d["url"], dang.YT_JS_STUDIO_KENH, "hết giờ")
         self.assertEqual((cs.da_bam, cs.so_tab_moi), ([0, 1, 2], 0))              # thử mỗi dòng một lần như cũ, không lặp
         self.assertIn("đăng nhập lại bằng tài khoản quản lý kênh", str(cm.exception))
+
+
+class CuaSoChanTheoCap(CuaSoDoiKenh):
+    """Lỗi thật 07/12/2026, lặp lại được: YouTube từ chối chuyển THẲNG từ một số kênh sang kênh đích (`chan` = các cặp (kênh đang hoạt động, kênh bấm)), vẫn
+    về Studio của kênh đích mà báo không có quyền; đứng ở kênh khác thì chuyển được. Bấm lại từ cùng kênh đứng trước thì vẫn hỏng, kể cả trong tab mới."""
+
+    def __init__(self, chan=(), **kw):
+        super().__init__(**kw)
+        self.chan, self.so_tab_moi = set(chan), 0
+
+    def chuot(self, x, y):
+        kenh = self.co_quyen[round(x / 100)]
+        if (self.hoat_dong, kenh) in self.chan:
+            self.da_bam.append(kenh)
+            self.url = self.next_url                                               # YouTube về Studio của kênh đích nhưng kênh hoạt động không đổi
+            return
+        super().chuot(x, y)
+
+    def tab_moi(self):
+        self.so_tab_moi += 1
+        self.url = "about:blank"
+
+
+class DiVongQuaKenhTrungGianTest(unittest.TestCase):
+    """Đứng ở "Ẩm thực và Đời sống" thì không sang thẳng "AI Short Videos" được (4/4 lần), đi qua "Sân Khấu Vui Nhộn" hay "Thơ Phạm Review" thì được."""
+
+    def mo(self, cs, dich_i=0, buoc=None):
+        d = {"id": "0123456789ab", "nen_tang": "youtube", "ten": "K", "url": f"https://studio.youtube.com/channel/{MA_KENH[dich_i]}",
+             "ten_kenh": TEN_KENH[dich_i]}
+        with mock.patch.object(dang.time, "sleep"):
+            dang._yt_mo_kenh(cs, d, d["url"] + "/videos/upload?d=ud", JS_TAI_LEN, "hết giờ", buoc)
+
+    def test_chuyen_thang_bi_chan_thi_di_vong_qua_kenh_dau_danh_sach(self):
+        cs, buoc = CuaSoChanTheoCap(chan={(1, 3)}, hoat_dong=1, co_quyen=(0, 1, 2, 3)), []
+        self.mo(cs, 3, buoc.append)
+        self.assertEqual((cs.da_bam, cs.hoat_dong, cs.so_tab_moi), ([3, 0, 3], 3, 0))  # thẳng (hỏng), qua dòng 0, rồi kênh đích
+        self.assertTrue(cs.nhat_ky[-1].endswith(f"{MA_KENH[3]}/videos/upload?d=ud"))
+        self.assertIn('Lưu ý: chuyển thẳng sang kênh YouTube này bị báo không có quyền xem kênh, chuyển lại lần 2 qua kênh "AI Short Film" thì được.', buoc)
+
+    def test_khong_di_vong_qua_kenh_dang_hoat_dong(self):
+        cs = CuaSoChanTheoCap(chan={(0, 3)}, hoat_dong=0, co_quyen=(0, 1, 2, 3))   # kênh đang hoạt động ở dòng đầu: bấm nó không đổi gì nên bỏ qua
+        self.mo(cs, 3)
+        self.assertEqual((cs.da_bam, cs.hoat_dong), ([3, 1, 3], 3))
+
+    def test_kenh_trung_gian_dau_cung_bi_chan_thi_lan_cuoi_qua_kenh_cuoi_danh_sach(self):
+        # đứng ở 1, sang 3 hỏng; qua 0 rồi sang 3 cũng hỏng; qua 2 (dòng cuối còn lại) rồi sang 3 thì được, trong tab mới
+        cs, buoc = CuaSoChanTheoCap(chan={(1, 3), (0, 3)}, hoat_dong=1, co_quyen=(0, 1, 2, 3)), []
+        self.mo(cs, 3, buoc.append)
+        self.assertEqual((cs.da_bam, cs.hoat_dong, cs.so_tab_moi), ([3, 0, 3, 2, 3], 3, 1))
+        self.assertIn('Lưu ý: chuyển thẳng sang kênh YouTube này bị báo không có quyền xem kênh, chuyển lại lần 3 qua kênh "CHILL MUSIC" trong tab mới '
+                      "thì được.", buoc)
+
+    def test_vao_duoc_ngay_khi_bam_kenh_trung_gian_thi_dung(self):
+        cs = CuaSoChanTheoCap(chan={(1, 3)}, hoat_dong=1, co_quyen=(0, 1, 2, 3))
+        cs._studio_mo_duoc = lambda: f"/channel/{MA_KENH[3]}" in cs.url and cs.hoat_dong in (0, 3)    # kênh trung gian cũng mở được Studio của kênh đích
+        self.mo(cs, 3)
+        self.assertEqual(cs.da_bam, [3, 0])                                         # không bấm kênh đích lần nữa
+
+    def test_khong_doc_duoc_kenh_dang_hoat_dong_thi_van_di_vong(self):
+        cs = CuaSoChanTheoCap(chan={(1, 3)}, hoat_dong=1, co_quyen=(0, 1, 2, 3))
+        goc = cs.js
+        cs.js = lambda b, timeout=20: "" if b == dang.YT_JS_DONG_HOAT_DONG else goc(b, timeout)   # YouTube bỏ dấu kênh đang hoạt động
+        self.mo(cs, 3)
+        self.assertEqual((cs.da_bam, cs.hoat_dong), ([3, 0, 3], 3))
+
+    def test_chon_kenh_trung_gian(self):
+        self.assertEqual(dang._yt_trung_gian(6, [3], 1), [0, 5])                 # đứng ở dòng 1, đích dòng 3: dòng đầu và dòng cuối còn lại
+        self.assertEqual(dang._yt_trung_gian(6, [3], 0), [1, 5])
+        self.assertEqual(dang._yt_trung_gian(6, [5], 4), [0, 3])
+        self.assertEqual(dang._yt_trung_gian(3, [0], 1), [2])                    # chỉ còn một kênh: không lặp
+        self.assertEqual(dang._yt_trung_gian(2, [0], 1), [])                     # không còn kênh nào khác
+        self.assertEqual(dang._yt_trung_gian(4, [3], None), [0, 2])              # không biết kênh đang hoạt động
 
 
 class CdpTabGia:

@@ -1068,11 +1068,15 @@ YT_JS_DS_KENH = ("(()=>{const n=[...document.querySelectorAll('ytd-account-item-
                  "return n.length?JSON.stringify(n):'';})()")                       # tên các kênh của tài khoản, theo thứ tự trên trang
 YT_JS_TOA_DO_KENH = ("(()=>{const e=document.querySelectorAll('ytd-account-item-renderer')[%d];if(!e)return '';e.scrollIntoView({block:'center'});"
                      "const b=e.getBoundingClientRect();return JSON.stringify({x:b.left+b.width/2,y:b.top+b.height/2});})()")
+YT_JS_DONG_HOAT_DONG = ("(()=>{const d=[...document.querySelectorAll('ytd-account-item-renderer')];"
+                        "return d.findIndex(e=>e.hasAttribute('enable-ring-for-active-account'));})()")   # dòng của kênh đang hoạt động (vòng quanh avatar), -1 nếu không thấy
 YT_CHUYEN_TOI_DA = 30           # giây chờ YouTube về Studio sau khi bấm một dòng kênh
-# Kênh CÓ trong danh sách của tài khoản (khớp tên) mà bấm chuyển xong YouTube vẫn báo không có quyền: thử thêm ngần này lần trước khi báo lỗi. Lần 2 bấm
-# lại trong tab cũ, lần cuối trong một tab MỚI. Lỗi thật 07/12/2026, kênh "AI Short Videos": hỏng lúc 06:02 và 08:39 (chẩn đoán: khớp tên, đã bấm đúng
-# dòng, YouTube về Studio mà vẫn báo không có quyền), cùng đường đó chạy lại lúc 09:12 thì được, và kênh đã đăng được 5 lần trong 3 ngày trước, nên đây là
-# lỗi đến rồi đi chứ không phải mất quyền. Tab mới: đo 02/11/2026, trong tab đã dùng chuyển kênh 0/6 lần được, tab mới 7/7.
+# Kênh CÓ trong danh sách của tài khoản (khớp tên) mà bấm chuyển xong YouTube vẫn báo không có quyền: thử thêm ngần này lần trước khi báo lỗi, mỗi lần ĐI VÒNG
+# qua một kênh trung gian (`_yt_trung_gian`) rồi mới bấm kênh đích, lần cuối trong một tab MỚI. Lỗi thật 07/12/2026, kênh "AI Short Videos": đo bằng cách
+# chuyển sang từng kênh rồi sang nó (chỉ đọc tên/logo), lỗi đi theo CẶP kênh và lặp lại được: đứng ở "Ẩm thực và Đời sống" (4/4 lần) hay "CHILL MUSIC" thì
+# không sang được, đứng ở "Sân Khấu Vui Nhộn" hay "Thơ Phạm Review" thì sang ngay; bấm lại từ cùng kênh đứng trước thì vẫn hỏng. Trang "Tất cả các kênh"
+# ghi "Bạn là người quản lý" ở các kênh được chia sẻ quyền (AI Short Videos, Thơ Phạm Review, Trí Tuệ Người Xưa); chưa biết vì sao YouTube từ chối nên không
+# đoán theo nhóm. Tab mới: đo 02/11/2026, trong tab đã dùng chuyển kênh 0/6 lần được, tab mới 7/7.
 YT_CHUYEN_LAI = 2
 YT_NGHI_TRUOC_THU_LAI = 3       # giây nghỉ trước mỗi lần chuyển lại
 
@@ -1095,25 +1099,34 @@ def _yt_cho_studio(cs: _CuaSo, goc: str) -> tuple:
             if _thu(cs, YT_JS_STUDIO_KENH):
                 return True, ""
             if _thu(cs, YT_JS_SAI_KENH):
-                cach = "không tự về Studio, 12 giây sau mở lại" if da_mo else f"tự về Studio sau {int(time.time() - bat_dau)} giây"
+                cach = "không tự về Studio, mở lại sau 12s" if da_mo else f"tự về Studio sau {int(time.time() - bat_dau)}s"
                 return False, cach + tb
         else:
             if _yt_tat_thong_bao(cs):                       # thông báo "Hoạt động cá nhân..." có thể hiện sau khi bấm kênh, chặn YouTube chuyển tiếp về Studio
-                tb = ", đã bấm Tôi hiểu"
+                tb = ", bấm Tôi hiểu"
             if not da_mo and time.time() > bat_dau + 12:
                 cs.di_den(goc)
                 da_mo = True
         time.sleep(BUOC_NGHI)
-    return False, f"quá {YT_CHUYEN_TOI_DA} giây chưa vào được Studio{tb}"
+    return False, f"quá {YT_CHUYEN_TOI_DA}s chưa vào Studio{tb}"
+
+
+def _yt_trung_gian(so_dong: int, khop: list, hoat_dong: int | None) -> list:
+    """Các dòng kênh trung gian để ĐI VÒNG khi chuyển thẳng sang kênh đích bị từ chối (xem `YT_CHUYEN_LAI`): bỏ kênh đích và kênh đang hoạt động (bấm nó không
+    đổi gì), lấy dòng ĐẦU rồi dòng CUỐI còn lại. Trang đã đo xếp kênh của chính tài khoản trước, kênh "Bạn là người quản lý" sau, nên hai dòng này thường khác
+    nhóm. Hàm thuần."""
+    con = [i for i in range(so_dong) if i not in khop and i != hoat_dong]
+    return list(dict.fromkeys(con[:1] + con[-1:]))
 
 
 def _yt_chuyen_kenh(cs: _CuaSo, ma_kenh: str, ten_kenh: str, buoc, ly_do: str = "") -> None:
     """Chuyển kênh đang hoạt động của phiên YouTube sang kênh `ma_kenh`. Biết tên kênh (`ten_kenh`) thì bấm đúng dòng trùng tên; không biết
     hoặc không khớp (kênh vừa đổi tên) thì thử lần lượt từng kênh, mỗi lần kiểm tra Studio của kênh đích đã mở được chưa. Bấm bằng chuột thật.
-    Kênh CÓ trong danh sách (khớp tên) mà bấm xong YouTube vẫn báo không có quyền thì chuyển lại thêm `YT_CHUYEN_LAI` lần (lần cuối trong tab mới),
-    được ở lần thử lại thì ghi "Lưu ý" để biết lỗi này xảy ra bao lâu một lần. Không chuyển được thì DangLoi kèm đoạn chẩn đoán (`ly_do` phải chuyển,
-    các kênh YouTube thấy được, dòng đã bấm, diễn biến từng lần bấm, trang cuối) vì lỗi này chỉ xảy ra ngoài đời và không có chẩn đoán thì không biết
-    YouTube đã đổi giao diện hay tài khoản thiếu quyền."""
+    Kênh CÓ trong danh sách (khớp tên) mà bấm xong YouTube vẫn báo không có quyền thì chuyển lại thêm `YT_CHUYEN_LAI` lần, mỗi lần đi vòng qua một kênh
+    trung gian (`_yt_trung_gian`) trước, lần cuối trong tab mới; được ở lần thử lại thì ghi "Lưu ý" (kèm kênh trung gian) để biết lỗi này xảy ra bao lâu
+    một lần và đi vòng qua kênh nào thì được. Không chuyển được thì DangLoi kèm đoạn chẩn đoán (`ly_do` phải chuyển, các kênh YouTube thấy được hoặc kênh
+    đang hoạt động, dòng đã bấm, diễn biến từng lần bấm, trang cuối) vì lỗi này chỉ xảy ra ngoài đời và không có chẩn đoán thì không biết YouTube đã đổi
+    giao diện hay tài khoản thiếu quyền."""
     buoc("Đang chuyển sang kênh YouTube đã chọn...")
     goc = f"https://studio.youtube.com/channel/{ma_kenh}"
 
@@ -1126,6 +1139,14 @@ def _yt_chuyen_kenh(cs: _CuaSo, ma_kenh: str, ten_kenh: str, buoc, ly_do: str = 
     def chuan(s: str) -> str:
         return re.sub(r"\s+", " ", s or "").strip().casefold()
 
+    def bam(i: int):
+        """Bấm dòng `i` của danh sách đang mở; trả (Studio của kênh đích mở được?, diễn biến) của `_yt_cho_studio`, None khi không thấy dòng."""
+        vi_tri = json.loads(_thu(cs, YT_JS_TOA_DO_KENH % i) or "null")
+        if not vi_tri:
+            return None
+        cs.chuot(vi_tri["x"], vi_tri["y"])
+        return _yt_cho_studio(cs, goc)
+
     da_bam, dien_bien = [], []
 
     def thu(cac_dong, mo_lai: bool) -> bool:
@@ -1133,45 +1154,58 @@ def _yt_chuyen_kenh(cs: _CuaSo, ma_kenh: str, ten_kenh: str, buoc, ly_do: str = 
         for lan, i in enumerate(cac_dong):
             if lan or mo_lai:
                 mo_danh_sach()                              # lần trước bấm nhầm kênh hoặc YouTube vẫn từ chối: quay lại danh sách
-            vi_tri = json.loads(_thu(cs, YT_JS_TOA_DO_KENH % i) or "null")
-            if not vi_tri:
+            kq = bam(i)
+            if kq is None:
                 continue
             da_bam.append(i)
-            cs.chuot(vi_tri["x"], vi_tri["y"])
-            ok, db = _yt_cho_studio(cs, goc)
-            if ok:
+            if kq[0]:
                 return True
-            dien_bien.append(f"lần {len(da_bam)}: {db}")    # chỉ in ra khi kênh khớp tên (xem cuối hàm)
+            dien_bien.append(f"lần {len(da_bam)}: {kq[1]}")  # chỉ in ra khi kênh khớp tên (xem cuối hàm)
         return False
 
     ds = mo_danh_sach()
+    try:
+        hoat_dong = int(_thu(cs, YT_JS_DONG_HOAT_DONG))
+    except (TypeError, ValueError):
+        hoat_dong = -1
+    hoat_dong = hoat_dong if 0 <= hoat_dong < len(ds) else None     # YouTube bỏ dấu kênh đang hoạt động: vẫn đi vòng, chỉ không loại được nó
     khop = [i for i, t in enumerate(ds) if ten_kenh and chuan(t) == chuan(ten_kenh)]
     if thu(khop or range(len(ds)), False):
         return
+    trung_gian = _yt_trung_gian(len(ds), khop, hoat_dong) if khop else []
     tab_moi = False
     for lan in range(YT_CHUYEN_LAI if khop else 0):
         tab_moi = lan == YT_CHUYEN_LAI - 1
-        buoc(f"YouTube vẫn báo không có quyền xem kênh sau khi chuyển, đang chuyển lại{' trong tab mới' if tab_moi else ''} "
-             f"(lần {lan + 2}/{YT_CHUYEN_LAI + 1})...")
+        qua = trung_gian[min(lan, len(trung_gian) - 1)] if trung_gian else None   # hết kênh trung gian khác thì đi vòng lại qua kênh cuối
+        cach = (f" qua kênh \"{ds[qua]}\"" if qua is not None else "") + (" trong tab mới" if tab_moi else "")
+        buoc(f"YouTube vẫn báo không có quyền xem kênh sau khi chuyển, đang chuyển lại{cach} (lần {lan + 2}/{YT_CHUYEN_LAI + 1})...")
         time.sleep(YT_NGHI_TRUOC_THU_LAI)
         if tab_moi:
             try:
                 cs.tab_moi()
-                dien_bien.append("mở tab mới")
+                dien_bien.append("tab mới")
             except Exception as e:                          # không mở được tab mới: vẫn thử lại trong tab cũ
                 tab_moi = False
+                cach = cach.replace(" trong tab mới", "")
                 dien_bien.append(f"không mở được tab mới ({type(e).__name__})")
-        if thu(khop, True):
-            buoc(f"Lưu ý: lần chuyển kênh YouTube đầu bị báo không có quyền xem kênh, chuyển lại lần {lan + 2}"
-                 f"{' trong tab mới' if tab_moi else ''} thì được.")
+        duoc = False
+        if qua is not None:                                 # đổi kênh đang hoạt động sang kênh trung gian trước; YouTube rồi về Studio của kênh đích (thường vẫn báo không có quyền)
+            mo_danh_sach()
+            kq = bam(qua)
+            duoc = bool(kq and kq[0])
+            dien_bien.append(f"qua [{qua}]" + ("" if kq else ": không thấy dòng"))   # kết quả riêng của bước này không quan trọng: thường vẫn bị báo không có quyền
+        if duoc or thu(khop, True):
+            buoc(f"Lưu ý: chuyển thẳng sang kênh YouTube này bị báo không có quyền xem kênh, chuyển lại lần {lan + 2}{cach} thì được.")
             return
     trang_cuoi = f"{_thu(cs, 'location.hostname') or '?'}{_thu(cs, 'location.pathname') or ''}"
     # Giữ cả câu dưới `LOI_TOI_DA` (Kho còn thêm "YouTube: " ở đầu) để đoạn diễn biến và trang cuối không bị cắt: khi khớp tên thì không kể lại cả danh sách kênh.
-    if khop and da_bam:                                     # kênh nằm trong danh sách của tài khoản, đã bấm được: không phải thiếu quyền mà YouTube từ chối nhất thời
-        raise DangLoi(f"YouTube vẫn báo không có quyền xem kênh này dù kênh có trong danh sách của tài khoản và đã chuyển sang nó {len(da_bam)} lần"
-                      f"{' (cả trong tab mới)' if tab_moi else ''}: thường là lỗi tạm thời, bấm Đăng lại sau ít phút; lặp lại mãi thì mở Studio bằng tay "
-                      f"kiểm tra quyền. [Chẩn đoán: lý do chuyển = {ly_do or 'không rõ'}; khớp tên ở dòng {khop} trong {len(ds)} kênh; "
-                      f"sau mỗi lần bấm = {' | '.join(dien_bien) or 'không có'}; trang cuối = {trang_cuoi}]")
+    if khop and da_bam:                                     # kênh nằm trong danh sách của tài khoản, đã bấm được: không phải thiếu quyền mà YouTube từ chối
+        da_thu = [x for x, co in (("qua kênh khác", trung_gian), ("trong tab mới", tab_moi)) if co]
+        raise DangLoi(f"YouTube vẫn báo không có quyền xem kênh dù kênh có trong danh sách của tài khoản (đã chuyển sang nó {len(da_bam)} lần"
+                      f"{', cả ' + ' và '.join(da_thu) if da_thu else ''}). Bấm Đăng lại sau ít phút; lặp lại thì mở Studio bằng tay kiểm tra. "
+                      f"[Chẩn đoán: lý do chuyển = {ly_do or 'không rõ'}; kênh đang hoạt động = "
+                      f"{'[%d] %s' % (hoat_dong, ds[hoat_dong]) if hoat_dong is not None else 'không rõ'}; khớp tên ở dòng {khop} trong {len(ds)} kênh; "
+                      f"diễn biến = {' | '.join(dien_bien) or 'không có'}; trang cuối = {trang_cuoi}]")
     raise DangLoi("Đã thử chuyển kênh nhưng YouTube vẫn không cho mở kênh này: tài khoản đang đăng nhập không có quyền với kênh đó "
                   "(đăng nhập lại bằng tài khoản quản lý kênh) hoặc giao diện chuyển kênh của YouTube đã đổi. "
                   f"[Chẩn đoán: lý do chuyển = {ly_do or 'không rõ'}; kênh thấy được = {' | '.join(map(str, ds)) or 'không có'}; "
