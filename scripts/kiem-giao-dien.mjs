@@ -11,7 +11,9 @@
 // trong trình duyệt còn chặn thêm mọi /api không phải GET. App thật có thể tự ĐĂNG CÔNG KHAI nên công cụ này không bao giờ được ghi.
 // Biến môi trường: BASE (dùng server có sẵn thay vì tự bật; vẫn phải chỉ đọc), PORT (mặc định 5174), WAIT (ms chờ mỗi trang, mặc định 6000),
 // THEME (light | dark | cả hai), TRANG ("/kho /ket-qua" chỉ kiểm vài trang; khi đó bỏ hộp thoại trừ khi HOP=1), HOP=0 (bỏ hộp thoại), EDGE (đường dẫn trình duyệt),
-// LUU (JSON các khoá localStorage đặt trước khi mở trang, để kiểm trạng thái công tắc đang bật, ví dụ '{"autoreup-web-kho-hien-da-don":true}').
+// LUU (JSON các khoá localStorage đặt trước khi mở trang, để kiểm trạng thái công tắc đang bật, ví dụ '{"autoreup-web-kho-hien-da-don":true}'),
+// RONG / CAO (khung nhìn, mặc định 1440x900; RONG < 768 thì giả lập điện thoại, ví dụ RONG=390 như iPhone, 07/12/2026), FULL=1 (chụp cả trang thay vì một màn).
+// Trang tràn ngang thì báo kèm các phần tử thò ra ngoài khung (phần tử ngoài cùng, không tính phần nằm trong khung tự cuộn ngang).
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,6 +24,9 @@ const RA = join(GOC.pathname.replace(/^\/([A-Za-z]:)/, "$1"), ".kiem-giao-dien")
 const PORT = Number(process.env.PORT || 5174);
 const WAIT = Number(process.env.WAIT || 6000);
 const THEMES = process.env.THEME ? [process.env.THEME] : ["light", "dark"];
+const RONG = Number(process.env.RONG || 1440);
+const CAO = Number(process.env.CAO || (RONG < 768 ? 844 : 900));
+const DUOI_ANH = RONG === 1440 ? "" : `-${RONG}`;   // ảnh chụp ở bề rộng khác mặc định có hậu tố, không đè ảnh 1440
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function cacTrang() {
@@ -113,7 +118,15 @@ ws.addEventListener("message", (ev) => {
 await gui("Page.enable");
 await gui("Runtime.enable");
 await gui("Fetch.enable", { patterns: [{ urlPattern: "*/api/*", requestStage: "Request" }] });
-await gui("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await gui("Emulation.setDeviceMetricsOverride", { width: RONG, height: CAO, deviceScaleFactor: 1, mobile: RONG < 768 });
+if (RONG < 768) await gui("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+
+/** Ảnh chụp một màn, hoặc cả trang khi FULL=1 (trang rất dài như /kho có thể làm lệnh chụp treo, xem MEMORY.md). */
+async function chup() {
+  if (process.env.FULL !== "1") return gui("Page.captureScreenshot", { format: "png" });
+  const cao = (await gui("Runtime.evaluate", { expression: "Math.min(document.documentElement.scrollHeight, 8000)", returnByValue: true })).result?.result?.value || CAO;
+  return gui("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: RONG, height: cao, scale: 1 } });
+}
 
 // Chạy trong trang: chữ dưới ngưỡng tương phản (chỉ trong phần tử `goc` nếu có, ví dụ "dialog[open]") + tràn ngang
 const DO_HAM = `((goc) => {
@@ -159,7 +172,50 @@ const DO_HAM = `((goc) => {
       chu: s.slice(0, 50), lop: (el.className + "").slice(0, 90) });
   }
   const sc = document.scrollingElement;
-  return { thap, tranNgang: sc.scrollWidth > sc.clientWidth + 1 };
+  const tranNgang = sc.scrollWidth > sc.clientWidth + 1;
+  // phần tử thò ra ngoài khung nhìn: chỉ phần tử "lá" (không con nào thò), bỏ phần nằm trong khung tự cuộn / cắt ngang (overflow-x khác visible)
+  // và phần tử fixed; gộp theo thẻ + lớp để một hàng bảng không chiếm hết danh sách
+  const thoRa = [];
+  if (tranNgang) {
+    const W = sc.clientWidth;
+    const trongKhungCuon = (el) => { for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) { if (getComputedStyle(e).overflowX !== "visible") return true; } return false; };
+    const bi = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > W + 1 && getComputedStyle(el).position !== "fixed" && !trongKhungCuon(el); };
+    const daGap = new Set();
+    for (const el of document.body.querySelectorAll("*")) {
+      if (thoRa.length >= 10) break;
+      if (!bi(el) || [...el.children].some(bi)) continue;
+      const khoa = el.tagName + "." + el.className;
+      if (daGap.has(khoa)) continue;
+      daGap.add(khoa);
+      const r = el.getBoundingClientRect();
+      const cha = el.parentElement;
+      thoRa.push({ the: el.tagName.toLowerCase(), rong: Math.round(r.width), phai: Math.round(r.right), lop: (el.className + "").slice(0, 100),
+        cha: cha ? (cha.tagName.toLowerCase() + "." + (cha.className + "").slice(0, 80)) : "", chu: (el.textContent || "").trim().slice(0, 40) });
+    }
+  }
+  // hộp thoại: thân hộp (khung cuộn dọc) bị nội dung rộng hơn đẩy ra thanh cuộn ngang
+  const khungTran = goc ? [root, ...root.querySelectorAll(".overflow-y-auto")].find((e) => e.scrollWidth > e.clientWidth + 1) : null;
+  const tranHop = !!khungTran;
+  // phần tử "lá" vượt mép phải của khung bị tràn (bỏ phần nằm trong khung cuộn ngang riêng bên trong nó)
+  const thoRaHop = [];
+  if (khungTran) {
+    const P = khungTran.getBoundingClientRect().left + khungTran.clientWidth;
+    const trongCuonCon = (el) => { for (let e = el.parentElement; e && e !== khungTran; e = e.parentElement) { if (getComputedStyle(e).overflowX !== "visible") return true; } return false; };
+    const bi = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > P + 1 && !trongCuonCon(el); };
+    const daGap = new Set();
+    for (const el of khungTran.querySelectorAll("*")) {
+      if (thoRaHop.length >= 8) break;
+      if (!bi(el) || [...el.children].some(bi)) continue;
+      const khoa = el.tagName + "." + el.className;
+      if (daGap.has(khoa)) continue;
+      daGap.add(khoa);
+      const r = el.getBoundingClientRect();
+      const cha = el.parentElement;
+      thoRaHop.push({ the: el.tagName.toLowerCase(), rong: Math.round(r.width), vuot: Math.round(r.right - P), lop: (el.className + "").slice(0, 100),
+        cha: cha ? (cha.tagName.toLowerCase() + "." + (cha.className + "").slice(0, 80)) : "", chu: (el.textContent || "").trim().slice(0, 40) });
+    }
+  }
+  return { thap, tranNgang, thoRa, tranHop, thoRaHop };
 })`;
 const DO = (goc = null) => `${DO_HAM}(${JSON.stringify(goc)})`;
 
@@ -221,16 +277,17 @@ for (const theme of THEMES) {
     await gui("Page.navigate", { url: BASE + duong });
     await sleep(WAIT);
     const kq = (await gui("Runtime.evaluate", { expression: DO(), returnByValue: true })).result?.result?.value || { thap: [], tranNgang: false };
-    const anh = await gui("Page.captureScreenshot", { format: "png" });
-    const ten = `${duong === "/" ? "tong-quan" : duong.slice(1).replace(/[/?=&#]/g, "_")}-${theme}.png`;
+    const anh = await chup();
+    const ten = `${duong === "/" ? "tong-quan" : duong.slice(1).replace(/[/?=&#]/g, "_")}-${theme}${DUOI_ANH}.png`;
     if (anh.result) writeFileSync(join(RA, ten), Buffer.from(anh.result.data, "base64"));
-    const dong = { trang: duong, theme, anh: ten, loiJs: [...new Set(loiJs)], tranNgang: kq.tranNgang, tuongPhanThap: kq.thap };
+    const dong = { trang: duong, theme, anh: ten, loiJs: [...new Set(loiJs)], tranNgang: kq.tranNgang, thoRa: kq.thoRa || [], tuongPhanThap: kq.thap };
     const hong = dong.loiJs.length + Number(dong.tranNgang) + dong.tuongPhanThap.length;
     loi += hong;
     baoCao.push(dong);
     console.log(`${hong ? "✗" : "✓"} ${theme.padEnd(5)} ${duong.padEnd(16)}` + (hong ? ` lỗi JS ${dong.loiJs.length} · tràn ngang ${dong.tranNgang ? "có" : "không"} · chữ mờ ${dong.tuongPhanThap.length}` : ""));
     for (const x of dong.loiJs.slice(0, 3)) console.log("    " + x);
     for (const x of dong.tuongPhanThap.slice(0, 3)) console.log(`    ${x.cr}:1  ${x.mau}  "${x.chu}"  .${x.lop}`);
+    for (const x of dong.thoRa.slice(0, 6)) console.log(`    thò ra: <${x.the}> rộng ${x.rong} tới ${x.phai}px  .${x.lop}  (cha ${x.cha})  "${x.chu}"`);
   }
   for (const h of HOP_THOAI) {
     loiJs.length = 0;
@@ -241,16 +298,17 @@ for (const theme of THEMES) {
       await sleep(2500);
     }
     const kq = (await gui("Runtime.evaluate", { expression: DO(h.goc), returnByValue: true })).result?.result?.value || { khongThay: true, thap: [] };
-    const anh = await gui("Page.captureScreenshot", { format: "png" });
-    const ten = `hop-${h.ma}-${theme}.png`;
+    const anh = await chup();
+    const ten = `hop-${h.ma}-${theme}${DUOI_ANH}.png`;
     if (anh.result) writeFileSync(join(RA, ten), Buffer.from(anh.result.data, "base64"));
-    const dong = { hopThoai: h.ten, trang: h.duong, theme, anh: ten, loiJs: [...new Set(loiJs)], khongMo: !!kq.khongThay, tuongPhanThap: kq.thap || [] };
-    const hong = dong.loiJs.length + Number(dong.khongMo) + dong.tuongPhanThap.length;
+    const dong = { hopThoai: h.ten, trang: h.duong, theme, anh: ten, loiJs: [...new Set(loiJs)], khongMo: !!kq.khongThay, tranHop: !!kq.tranHop, thoRaHop: kq.thoRaHop || [], tuongPhanThap: kq.thap || [] };
+    const hong = dong.loiJs.length + Number(dong.khongMo) + Number(dong.tranHop) + dong.tuongPhanThap.length;
     loi += hong;
     baoCao.push(dong);
-    console.log(`${hong ? "✗" : "✓"} ${theme.padEnd(5)} [hộp] ${h.ten}` + (dong.khongMo ? " · KHÔNG mở được (giao diện đã đổi?)" : "")
+    console.log(`${hong ? "✗" : "✓"} ${theme.padEnd(5)} [hộp] ${h.ten}` + (dong.khongMo ? " · KHÔNG mở được (giao diện đã đổi?)" : "") + (dong.tranHop ? " · thân hộp tràn ngang" : "")
       + (dong.loiJs.length || dong.tuongPhanThap.length ? ` · lỗi JS ${dong.loiJs.length} · chữ mờ ${dong.tuongPhanThap.length}` : ""));
     for (const x of dong.loiJs.slice(0, 3)) console.log("    " + x);
+    for (const x of dong.thoRaHop.slice(0, 4)) console.log(`    thò ra ${x.vuot}px: <${x.the}> rộng ${x.rong}  .${x.lop}  (trong ${x.cha})  "${x.chu}"`);
     for (const x of dong.tuongPhanThap.slice(0, 3)) console.log(`    ${x.cr}:1  ${x.mau}  "${x.chu}"  .${x.lop}`);
   }
 }

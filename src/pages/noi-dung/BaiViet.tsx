@@ -340,10 +340,12 @@ export function BaiViet({ trang, trangId, setTrangId }: { trang: Trang[]; trangI
                   const tt = TT_BAI[b.trang_thai] ?? { nhan: b.trang_thai, tone: "idle" as const };
                   const dg = b.dang_trang_thai ? TT_DANG[b.dang_trang_thai] : null;
                   return (
-                    <li key={b.id} className={cn("grid grid-cols-[24px_64px_56px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 hover:bg-surface-2", chon.has(b.id) && "bg-accent-soft/30")}>
+                    <li key={b.id} className={cn(
+                        // màn hẹp: huy hiệu xuống hàng dưới tiêu đề (ô chọn, mã, ảnh chiếm cả hai hàng), không thì tiêu đề bị ép mất hẳn
+                        "grid grid-cols-[20px_52px_44px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1 px-3 py-2.5 hover:bg-surface-2 md:grid-cols-[24px_64px_56px_minmax(0,1fr)_auto] md:gap-3 md:px-4", chon.has(b.id) && "bg-accent-soft/30")}>
                       <input
                         type="checkbox"
-                        className="accent-[var(--btn)]"
+                        className="accent-[var(--btn)] max-md:row-span-2"
                         checked={chon.has(b.id)}
                         onChange={(e) => {
                           const s = new Set(chon);
@@ -353,16 +355,16 @@ export function BaiViet({ trang, trangId, setTrangId }: { trang: Trang[]; trangI
                         }}
                         aria-label={`Chọn ${b.ma}`}
                       />
-                      <div className="text-[12px]">
+                      <div className="text-[12px] max-md:row-span-2">
                         <div className="so font-semibold">{b.ma}</div>
                         <div className="so text-subtle">{gio(b.gio_du_kien)}</div>
                       </div>
-                      <div className="size-12 overflow-hidden rounded-md bg-surface-3">{b.anh_id ? <img src={ND(`/anh/${b.anh_id}`)} alt="" loading="lazy" className="size-full object-cover" /> : null}</div>
+                      <div className="size-11 overflow-hidden rounded-md bg-surface-3 max-md:row-span-2 md:size-12">{b.anh_id ? <img src={ND(`/anh/${b.anh_id}`)} alt="" loading="lazy" className="size-full object-cover" /> : null}</div>
                       <button type="button" className="min-w-0 text-left" onClick={() => setMo(b.id)}>
                         <div className="truncate text-[13px] font-medium hover:text-accent-fg">{b.tieu_de || b.tieu_de_du_kien || b.chu_de}</div>
                         <div className="truncate text-[11.5px] text-subtle">{b.chu_de}</div>
                       </button>
-                      <div className="flex flex-wrap justify-end gap-1">
+                      <div className="flex flex-wrap justify-end gap-1 max-md:col-start-4 max-md:justify-start">
                         <Badge tone={tt.tone} dot pulse={b.trang_thai === "dang_viet"}>{tt.nhan}</Badge>
                         {b.anh_trang_thai !== "xong" && b.anh_trang_thai !== "chua" && <Badge tone={TT_ANH[b.anh_trang_thai]?.tone ?? "idle"}>{TT_ANH[b.anh_trang_thai]?.nhan}</Badge>}
                         {dg && <Badge tone={dg.tone}>{dg.nhan}</Badge>}

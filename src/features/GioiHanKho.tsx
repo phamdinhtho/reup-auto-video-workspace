@@ -85,8 +85,8 @@ export function GioiHanKho({ tang }: { tang: "luu_tru" | "xu_ly" }) {
   };
   return (
     <Card className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-      <HardDrive className="size-4 text-subtle" />
-      <div className="min-w-0 flex-1">
+      <HardDrive className="size-4 text-subtle max-sm:hidden" />
+      <div className="min-w-0 flex-1 max-sm:basis-full">
         <div className="flex flex-wrap items-center gap-2 text-[13px]">
           <b className="inline-flex items-center gap-1">
             Giới hạn để đỡ tốn ổ cứng

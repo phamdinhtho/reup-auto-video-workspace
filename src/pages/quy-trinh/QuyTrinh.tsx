@@ -282,8 +282,12 @@ function HangQt({ w, mo, onMo, onSua, viec, onLich }: { w: Qt; mo: boolean; onMo
   };
   return (
     <Card className={cn(mo && "border-line-strong")}>
-      <div className="grid cursor-pointer grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_150px_300px] items-center gap-4 px-4 py-3 hover:bg-surface-2/50" onClick={onMo}>
-        <div className="min-w-0">
+      {/* bảng 5 cột từ xl; hẹp hơn (điện thoại, máy tính bảng): tên cả hàng, lịch | số video, lần chạy, rồi nút thao tác */}
+      <div
+        className="grid cursor-pointer grid-cols-2 items-center gap-x-3 gap-y-2 px-4 py-3 hover:bg-surface-2/50 xl:grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_150px_300px] xl:gap-4"
+        onClick={onMo}
+      >
+        <div className="col-span-2 min-w-0 xl:col-span-1">
           <div className="flex items-center gap-2">
             <Dot tone={chay ? "run" : w.cho ? "idle" : w.stats.failed ? "err" : "ok"} pulse={chay} />
             <span className="truncate text-[13.5px] font-semibold">{w.name}</span>
@@ -300,7 +304,9 @@ function HangQt({ w, mo, onMo, onSua, viec, onLich }: { w: Qt; mo: boolean; onMo
             </p>
           )}
         </div>
-        <OLich w={w} viec={viec} onLich={onLich} />
+        <div className="min-w-0">
+          <OLich w={w} viec={viec} onLich={onLich} />
+        </div>
         <div className="flex flex-wrap gap-x-3 text-[12px] text-muted">
           <span><b className="so text-fg">{w.stats.pending}</b> chờ</span>
           <span><b className="so text-fg">{w.stats.done}</b> xong</span>
@@ -316,7 +322,7 @@ function HangQt({ w, mo, onMo, onSua, viec, onLich }: { w: Qt; mo: boolean; onMo
           ) : null}
           {w.stats.failed ? <span><b className="so text-err">{w.stats.failed}</b> lỗi</span> : null}
         </div>
-        <div className="text-[12px]">
+        <div className="text-[12px] max-xl:col-span-2">
           {chay && w.tam_dung ? (
             <Badge tone="warn" dot pulse>Đang tạm dừng...</Badge>
           ) : chay ? (
@@ -336,7 +342,7 @@ function HangQt({ w, mo, onMo, onSua, viec, onLich }: { w: Qt; mo: boolean; onMo
           )}
         </div>
         {/* cột thao tác rộng cố định (không `auto`) để hàng tiêu đề và các hàng chia cột giống nhau */}
-        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+        <div className="flex flex-wrap items-center justify-end gap-1 max-xl:col-span-2 max-xl:justify-start" onClick={(e) => e.stopPropagation()}>
           {chay && (
             <Button
               size="xs"
@@ -553,7 +559,7 @@ export function DanhSachQuyTrinh() {
           <Empty title="Chưa có quy trình nào">Bấm «Tạo quy trình» để bắt đầu.</Empty>
         ) : (
           <div className="space-y-3">
-            <div className="grid grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_150px_300px] gap-4 px-4">
+            <div className="hidden grid-cols-[minmax(240px,1.4fr)_minmax(0,1fr)_minmax(0,0.9fr)_150px_300px] gap-4 px-4 xl:grid">
               {["Quy trình", "Lịch tự chạy", "Video", "Lần chạy", ""].map((h) => (
                 <span key={h} className="nhan-nho">
                   {h}

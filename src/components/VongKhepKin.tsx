@@ -146,8 +146,8 @@ function TramO({ t, nhe }: { t: Tram; nhe?: boolean }) {
           {t.phu}
         </div>
       )}
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-2.5">
-        <span className="truncate text-[11.5px] text-muted" title={t.viec}>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5">
+        <span className="min-w-0 truncate text-[11.5px] text-muted" title={t.viec}>
           {t.viec}
         </span>
         <Badge tone={t.tone} dot>
@@ -172,7 +172,7 @@ export function VongKhepKin({ gon, nhe }: { gon?: boolean; nhe?: boolean }) {
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
         <RotateCcw className="size-4 text-accent" />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 max-sm:basis-auto">
           <h2 className="flex items-center gap-1 text-[13.5px] font-semibold">
             Vòng tự động khép kín
             <GoiY>Video tự đi từ kênh nguồn tới bài đăng, video đã đăng được dọn để lấy video mới. Không cần thao tác tay khi mọi trạm đều xanh.</GoiY>
@@ -188,12 +188,13 @@ export function VongKhepKin({ gon, nhe }: { gon?: boolean; nhe?: boolean }) {
         )}
       </div>
       <div className="p-4">
-        <div className="flex items-stretch gap-0">
+        {/* màn hẹp (< md): 4 trạm thành lưới 2 x 2, không vẽ đường nối và đường quay về */}
+        <div className="grid grid-cols-2 gap-2 md:flex md:items-stretch md:gap-0">
           {v.tram.map((t, i) => (
-            <div key={t.stt} className="flex min-w-0 flex-1 items-stretch">
+            <div key={t.stt} className="flex min-w-0 items-stretch md:flex-1">
               <TramO t={t} nhe={nhe} />
               {i < v.tram.length - 1 && (
-                <div className="flex w-7 shrink-0 items-center justify-center" aria-hidden>
+                <div className="flex w-7 shrink-0 items-center justify-center max-md:hidden" aria-hidden>
                   <div className="day-noi h-px w-full" />
                 </div>
               )}
@@ -201,11 +202,11 @@ export function VongKhepKin({ gon, nhe }: { gon?: boolean; nhe?: boolean }) {
           ))}
         </div>
         {/* Đường quay về: từ Dọn kho về Lấy video */}
-        <div className="relative mx-[11%] mt-0 h-6" aria-hidden>
+        <div className="relative mx-[11%] mt-0 h-6 max-md:hidden" aria-hidden>
           <div className="absolute inset-x-0 top-0 h-4 rounded-b-lg border-x border-b border-dashed border-line-strong" />
           <span className="absolute -top-0.5 left-0 -translate-x-1/2 text-[10px] leading-none text-subtle">▲</span>
         </div>
-        {!nhe && <p className="-mt-1 text-center text-[11.5px] text-subtle">Dọn xong giải phóng ổ đĩa → trạm 1 lấy video mới</p>}
+        {!nhe && <p className="-mt-1 text-center text-[11.5px] text-subtle max-md:mt-3">Dọn xong giải phóng ổ đĩa → trạm 1 lấy video mới</p>}
       </div>
     </Card>
   );

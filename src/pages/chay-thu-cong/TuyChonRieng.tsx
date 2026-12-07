@@ -461,7 +461,7 @@ export function TuyChonRieng({ ids, ds, onXong }: { ids: string[]; ds: MucKho[];
             </div>
           ) : (
             <Button variant="primary" size="md" className="w-full" icon={<Play className="size-4" />} disabled={!ids.length || !!jsonLoi} onClick={batDau}>
-              {ids.length ? `Chạy ${ids.length} video với tuỳ chọn này` : "Chọn video ở bên trái"}
+              {ids.length ? `Chạy ${ids.length} video với tuỳ chọn này` : "Chọn video ở mục ①"}
             </Button>
           )}
           <div className="flex items-center gap-2 border-t border-line pt-3">

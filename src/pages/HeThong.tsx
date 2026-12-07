@@ -126,7 +126,8 @@ function TongQuanHeThong() {
             <SkeletonRows n={4} />
           ) : (
             <div>
-              <div className="grid grid-cols-[minmax(170px,1fr)_minmax(0,2.2fr)_150px_110px] gap-3 border-b border-line bg-surface-2 px-4 py-2">
+              {/* màn hẹp (< md): không có hàng tiêu đề, mỗi AI là tên + trạng thái, dưới là việc và lần gọi */}
+              <div className="hidden grid-cols-[minmax(170px,1fr)_minmax(0,2.2fr)_150px_110px] gap-3 border-b border-line bg-surface-2 px-4 py-2 md:grid">
                 {["AI", "Làm việc gì", "Lần gọi", "Trạng thái"].map((h, i) => (
                   <span key={h} className={cn("nhan-nho", i === 3 && "text-right")}>
                     {h}
@@ -139,18 +140,18 @@ function TongQuanHeThong() {
                   const dangNhap = `Đăng nhập: ${a.dang_nhap ? (a.dang_nhap_luc === "CLI" ? "qua CLI" : gio(a.dang_nhap_luc)) : "chưa"}`;
                   return (
                     <li key={a.ma} className={cn("px-4 py-2.5", a.trang_thai === "tat" && "opacity-70")}>
-                      <div className="grid grid-cols-[minmax(170px,1fr)_minmax(0,2.2fr)_150px_110px] items-center gap-3">
-                        <div className="flex min-w-0 items-center gap-2" title={dangNhap}>
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 md:grid-cols-[minmax(170px,1fr)_minmax(0,2.2fr)_150px_110px] md:gap-3">
+                        <div className="flex min-w-0 items-center gap-2 max-md:col-start-1 max-md:row-start-1" title={dangNhap}>
                           <Dot tone={tone} />
                           <span className="truncate text-[13px] font-semibold">{a.ten}</span>
                         </div>
-                        <div className="flex min-w-0 flex-wrap gap-1">
+                        <div className="flex min-w-0 flex-wrap gap-1 max-md:col-span-2 max-md:pl-4">
                           {a.vai_tro.length ? a.vai_tro.map((v) => <Tag key={v}>{v}</Tag>) : <span className="text-[12px] text-subtle">Không dùng cho việc nào</span>}
                         </div>
-                        <span className={cn("text-[12px]", a.lan_cuoi.luc && !a.lan_cuoi.ok ? "text-err" : "text-muted")}>
+                        <span className={cn("text-[12px] max-md:col-span-2 max-md:pl-4", a.lan_cuoi.luc && !a.lan_cuoi.ok ? "text-err" : "text-muted")}>
                           {a.lan_cuoi.luc ? `${tuongDoi(a.lan_cuoi.luc)} · ${a.lan_cuoi.ok ? "tốt" : "lỗi"}` : "chưa gọi"}
                         </span>
-                        <div className="flex justify-end">
+                        <div className="flex justify-end max-md:col-start-2 max-md:row-start-1">
                           <Badge tone={tone}>{NHAN_AI[a.trang_thai] ?? a.trang_thai}</Badge>
                         </div>
                       </div>
@@ -311,7 +312,7 @@ function TongQuanHeThong() {
           ) : (
             <ul className="divide-y divide-line">
               {loi.data.slice(0, 12).map((e, i) => (
-                <li key={i} className="grid grid-cols-[150px_minmax(0,1fr)] items-start gap-3 px-4 py-2">
+                <li key={i} className="grid grid-cols-1 items-start gap-1 px-4 py-2 sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-3">
                   <div className="flex items-center gap-1.5 pt-0.5 text-[11.5px] text-subtle">
                     <span className="so">{ngayGio(e.at)}</span>
                     <Tag>{e.kind}</Tag>

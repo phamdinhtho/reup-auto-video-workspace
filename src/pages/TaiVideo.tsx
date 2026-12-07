@@ -193,7 +193,7 @@ export function TaiVideo() {
 
       {loi && <ErrorBox error={loi} className="mb-5" />}
       {dangTai && (
-        <Card className="grid grid-cols-[minmax(0,360px)_minmax(0,1fr)] gap-5 p-5">
+        <Card className="grid grid-cols-1 gap-5 p-5 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
           <Skeleton className="aspect-video" />
           <div className="space-y-3">
             <Skeleton className="h-6 w-3/4" />

@@ -50,7 +50,7 @@ export function Dialog({ open, onClose, title, sub, children, footer, size = "md
     >
       {open && (
         <div className={cn("flex flex-col", side ? "h-full" : "max-h-[88dvh]")}>
-          <header className="flex items-start gap-3 border-b border-line px-5 py-4">
+          <header className="flex items-start gap-3 border-b border-line px-4 py-3.5 sm:px-5 sm:py-4">
             <div className="min-w-0 flex-1">
               <h2 className="text-[15px] font-semibold leading-6">{title}</h2>
               {sub && <div className="mt-0.5 text-[12.5px] text-muted">{sub}</div>}
@@ -59,8 +59,8 @@ export function Dialog({ open, onClose, title, sub, children, footer, size = "md
               <X className="size-4" />
             </IconButton>
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-          {footer && <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</footer>}
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
+          {footer && <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3 sm:px-5">{footer}</footer>}
         </div>
       )}
     </dialog>

@@ -64,7 +64,7 @@ function HopTrang({ p, open, onClose }: { p: Trang | null; open: boolean; onClos
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Tên Page">
           <input className="o-nhap" value={f.ten} maxLength={80} onChange={d("ten")} />
         </Field>
@@ -75,7 +75,7 @@ function HopTrang({ p, open, onClose }: { p: Trang | null; open: boolean; onClos
             ))}
           </select>
         </Field>
-        <Field label="Chủ đề / lĩnh vực" className="col-span-2">
+        <Field label="Chủ đề / lĩnh vực" className="col-span-full">
           <textarea className="o-nhap h-20 py-2" value={f.chu_de} maxLength={1000} onChange={d("chu_de")} />
         </Field>
         <Field label="Đối tượng độc giả">
@@ -107,10 +107,10 @@ function HopTrang({ p, open, onClose }: { p: Trang | null; open: boolean; onClos
         </Field>
         {f.kieu_bai === "ngan_hai" && (
           <>
-            <Field label="Nhân vật cố định" className="col-span-2" hint="Mô tả nhân vật gốc để các ảnh đồng nhất (không dùng nhân vật có bản quyền hay người thật)">
+            <Field label="Nhân vật cố định" className="col-span-full" hint="Mô tả nhân vật gốc để các ảnh đồng nhất (không dùng nhân vật có bản quyền hay người thật)">
               <textarea className="o-nhap h-16 py-2" value={f.nhan_vat} maxLength={600} onChange={d("nhan_vat")} />
             </Field>
-            <Field label="Phong cách hài riêng" className="col-span-2">
+            <Field label="Phong cách hài riêng" className="col-span-full">
               <input className="o-nhap" value={f.phong_cach} maxLength={400} onChange={d("phong_cach")} />
             </Field>
             <Field label="Ai vẽ phụ đề trên ảnh">
@@ -121,7 +121,7 @@ function HopTrang({ p, open, onClose }: { p: Trang | null; open: boolean; onClos
             </Field>
           </>
         )}
-        <Field label="Ghi chú / gợi ý cho AI" className="col-span-2">
+        <Field label="Ghi chú / gợi ý cho AI" className="col-span-full">
           <textarea className="o-nhap h-16 py-2" value={f.ghi_chu} maxLength={1000} onChange={d("ghi_chu")} />
         </Field>
       </div>
@@ -437,10 +437,10 @@ export function TabNhatKy() {
       ) : (
         <ul className="divide-y divide-line">
           {q.data.map((v) => (
-            <li key={v.id} className="grid grid-cols-[120px_minmax(0,1fr)_auto] items-start gap-3 px-4 py-2.5">
-              <span className="so text-[12px] text-subtle">{ngayGio(v.bat_dau)}</span>
+            <li key={v.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-4 py-2.5 sm:grid-cols-[120px_minmax(0,1fr)_auto]">
+              <span className="so text-[12px] text-subtle max-sm:col-span-2">{ngayGio(v.bat_dau)}</span>
               <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[13px]">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
                   <Dot tone={v.trang_thai === "xong" ? "ok" : v.trang_thai === "loi" ? "err" : v.trang_thai === "chay" ? "run" : "idle"} pulse={v.trang_thai === "chay"} />
                   <b>{LOAI_VIEC[v.loai] ?? v.loai}</b>
                   <span className="text-muted">

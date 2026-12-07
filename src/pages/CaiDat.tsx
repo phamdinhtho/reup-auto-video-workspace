@@ -50,7 +50,8 @@ export function CaiDat() {
 }
 
 // ---------------------------------------------------------------- Cookie để tải video
-const COT_COOKIE = "grid grid-cols-[110px_minmax(0,1fr)_170px_280px] items-center gap-3";
+// bảng 4 cột từ xl; hẹp hơn (điện thoại, máy tính bảng) mỗi nền tảng: tên + hạn trên một hàng, mô tả và nút thao tác xuống dưới
+const COT_COOKIE = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 xl:grid-cols-[110px_minmax(0,1fr)_170px_280px] xl:gap-3";
 
 function CookieTaiVideo() {
   const ck = useCookie();
@@ -129,7 +130,7 @@ function CookieTaiVideo() {
         <ErrorBox error={ck.error} onRetry={() => ck.refetch()} className="m-4" />
       ) : (
         <>
-          <div className={cn(COT_COOKIE, "border-b border-line bg-surface-2 px-4 py-2")}>
+          <div className={cn(COT_COOKIE, "hidden border-b border-line bg-surface-2 px-4 py-2 xl:grid")}>
             {["Nền tảng", "Cookie", "Hạn đăng nhập", ""].map((h, i) => (
               <span key={i} className="nhan-nho">
                 {h}
@@ -148,16 +149,16 @@ function CookieTaiVideo() {
                 : "Chưa có";
               return (
                 <li key={p.platform} className={cn(COT_COOKIE, "px-4 py-2.5")}>
-                  <span className="flex min-w-0 items-center gap-2">
+                  <span className="flex min-w-0 items-center gap-2 max-xl:col-start-1 max-xl:row-start-1">
                     <Dot tone={!p.source ? "idle" : (han?.tone ?? "ok")} />
                     <span className="truncate text-[13px] font-semibold">{p.platform}</span>
                   </span>
-                  <span className={cn("truncate text-[12px]", p.source ? "text-muted" : "text-subtle")} title={moTa}>
+                  <span className={cn("truncate text-[12px] max-xl:col-span-2", p.source ? "text-muted" : "text-subtle")} title={moTa}>
                     {moTa}
                     {!duocDangNhap && <span className="text-subtle"> · chỉ nhập bằng file</span>}
                   </span>
-                  <span>{han ? <Badge tone={han.tone}>{han.nhan}</Badge> : <span className="text-[12px] text-subtle">{p.file ? "Không ghi hạn" : "–"}</span>}</span>
-                  <div className="flex items-center justify-end gap-1.5">
+                  <span className="max-xl:col-start-2 max-xl:row-start-1">{han ? <Badge tone={han.tone}>{han.nhan}</Badge> : <span className="text-[12px] text-subtle">{p.file ? "Không ghi hạn" : "–"}</span>}</span>
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 max-xl:col-span-2 max-xl:justify-start">
                     {duocDangNhap && p.file && (
                       <Button
                         size="xs"

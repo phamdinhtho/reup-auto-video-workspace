@@ -316,7 +316,7 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
           </>
         }
       >
-        <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-5">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           {/* ---- cột trái: trình phát */}
           <div className="space-y-2">
             {choPhat ? (

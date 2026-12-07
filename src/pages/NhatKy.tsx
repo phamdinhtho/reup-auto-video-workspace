@@ -98,7 +98,7 @@ export function LoiXuLy() {
           {ds.map((e, i) => {
             const l = chuyenLienKet(e.href);
             return (
-              <li key={i} className="grid grid-cols-[170px_minmax(0,1fr)] items-start gap-3 px-4 py-2">
+              <li key={i} className="grid grid-cols-1 items-start gap-1 px-4 py-2 sm:grid-cols-[170px_minmax(0,1fr)] sm:gap-3">
                 <div className="flex items-center gap-1.5 pt-0.5 text-[11.5px] text-subtle">
                   <span className="so">{ngayGio(e.at)}</span>
                   <Tag>{d!.kinds[e.kind] ?? e.kind}</Tag>

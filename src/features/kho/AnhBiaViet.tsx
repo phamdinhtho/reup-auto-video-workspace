@@ -147,7 +147,7 @@ export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => vo
   const ban = !!dang || kiemTra;
   return (
     <Dialog open onClose={onClose} size="xl" title="Ảnh bìa tiếng Việt" sub={m.title}>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <figure className="space-y-1.5">
           <figcaption className="nhan-nho">Ảnh bìa gốc</figcaption>
           <img src={`/api/library/${enc(id)}/thumb`} alt="Ảnh bìa gốc" className="aspect-video w-full rounded-lg border border-line bg-[#0a0a0b] object-contain" />

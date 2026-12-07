@@ -165,7 +165,7 @@ function XuLyVideo() {
               </div>
             )}
             <Button variant="primary" size="md" className="w-full" icon={<Play className="size-4" />} disabled={!w || !chon.length} onClick={batDau}>
-              {chon.length ? `Xử lý ${chon.length} video${w ? ` bằng «${w.name}»` : ""}` : "Chọn video ở bên trái"}
+              {chon.length ? `Xử lý ${chon.length} video${w ? ` bằng «${w.name}»` : ""}` : "Chọn video ở mục ①"}
             </Button>
             {chay && <p className="text-[12px] text-run">Quy trình này đang chạy; lần mới sẽ xếp hàng sau lần hiện tại.</p>}
           </div>

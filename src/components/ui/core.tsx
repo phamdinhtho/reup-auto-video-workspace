@@ -118,8 +118,8 @@ export function Badge({ tone = "idle", children, className, dot, pulse, spin, ti
 
 export function Tag({ children, className, title }: { children: ReactNode; className?: string; title?: string }) {
   return (
-    <span title={title} className={cn("inline-flex h-5 items-center rounded border border-line bg-surface-2 px-1.5 text-[11px] text-muted whitespace-nowrap", className)}>
-      {children}
+    <span title={title} className={cn("inline-flex h-5 max-w-full min-w-0 items-center rounded border border-line bg-surface-2 px-1.5 text-[11px] text-muted whitespace-nowrap", className)}>
+      <span className="truncate">{children}</span>
     </span>
   );
 }
@@ -178,16 +178,16 @@ export function GoiY({ children, nhan = "Giải thích", className }: { children
 
 export function CardHeader({ title, sub, goiY, icon, actions, className }: { title: ReactNode; sub?: ReactNode; goiY?: ReactNode; icon?: ReactNode; actions?: ReactNode; className?: string }) {
   return (
-    <header className={cn("flex items-start gap-3 border-b border-line px-4 py-3", className)}>
+    <header className={cn("flex items-start gap-3 border-b border-line px-4 py-3 max-sm:flex-wrap max-sm:gap-y-2", className)}>
       {icon && <span className="mt-0.5 text-muted">{icon}</span>}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 max-sm:basis-auto">
         <h2 className="flex items-center gap-1 text-[13.5px] font-semibold leading-5 text-fg">
           <span className="min-w-0">{title}</span>
           {goiY && <GoiY>{goiY}</GoiY>}
         </h2>
         {sub && <p className="mt-0.5 text-[12px] leading-4 text-muted">{sub}</p>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
+      {actions && <div className="flex shrink-0 items-center gap-1.5 max-sm:max-w-full max-sm:flex-wrap">{actions}</div>}
     </header>
   );
 }
@@ -252,7 +252,7 @@ export function Seg<T extends string>({
   size?: "sm" | "md";
 }) {
   return (
-    <div role="tablist" className={cn("inline-flex items-center gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5", className)}>
+    <div role="tablist" className={cn("inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-line bg-surface-2 p-0.5", className)}>
       {items.map((it) => {
         const on = it.value === value;
         return (

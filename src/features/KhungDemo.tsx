@@ -268,7 +268,7 @@ export function KhungDemo({ ae, setAe, wfId, anhNen, phuDe, chiPhuDe }: Props) {
   const viTri = (v: Vi) => ({ [v.includes("l") ? "left" : "right"]: "3%", [v.includes("t") ? "top" : "bottom"]: "3%" });
 
   return (
-    <div className="col-span-2 grid grid-cols-[minmax(0,1fr)_260px] gap-4 rounded-lg border border-line bg-surface-2/40 p-3">
+    <div className="col-span-full grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_260px] rounded-lg border border-line bg-surface-2/40 p-3">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           {!chiPhuDe && (

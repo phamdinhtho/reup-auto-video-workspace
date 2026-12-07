@@ -2,7 +2,7 @@
 // thành phẩm vào được hàng chờ Studio. Chưa chọn video thì bên phải là bảng tổng quan theo quy trình và bước hay kẹt nhất.
 import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { AlertTriangle, CheckCircle2, ChevronDown, Eye, Film, ListChecks, PackageCheck, RotateCcw, Search, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Eye, Film, ListChecks, PackageCheck, RotateCcw, Search, ShieldCheck, X } from "lucide-react";
 import { useKetQua, useKetQuaChiTiet } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { KetQuaChiTiet, KetQuaDong, NhomBuoc, NhomKetQua } from "@/api/types";
@@ -411,8 +411,8 @@ function TongQuanKhiChuaChon({ ds, onLoc, onMo }: { ds: KetQuaDong[]; onLoc: (nh
   return (
     <div className="space-y-5 p-5">
       <div>
-        <div className="flex items-baseline gap-2">
-          <h2 className="text-[14px] font-semibold text-fg">Theo quy trình</h2>
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <h2 className="shrink-0 text-[14px] font-semibold text-fg">Theo quy trình</h2>
           <span className="text-[12px] text-subtle">bấm một ô để lọc danh sách · chọn video bên trái để xem từng bước</span>
         </div>
         <div className="mt-2.5 overflow-hidden rounded-lg border border-line">
@@ -634,6 +634,12 @@ export function KetQua() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Màn hẹp (dưới lg) danh sách và chi tiết xếp dọc: chọn video thì ẩn danh sách và cuộn lên đầu phần chi tiết.
+  const ctRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (chon && !matchMedia("(min-width: 1024px)").matches) ctRef.current?.scrollIntoView({ block: "start" });
+  }, [chon]);
+
   const xemThem = (con: number) =>
     con > 0 && (
       <div className="p-3 text-center">
@@ -686,7 +692,7 @@ export function KetQua() {
         </label>
       </div>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(420px,36%)_minmax(0,1fr)]">
-        <Card className="overflow-hidden lg:sticky lg:top-[76px] lg:max-h-[calc(100dvh-96px)]">
+        <Card className={cn("overflow-hidden lg:sticky lg:top-[76px] lg:max-h-[calc(100dvh-96px)]", chon && "max-lg:hidden")}>
           <CardHeader
             icon={<ListChecks className="size-4" />}
             title={`${so(loc_.length)} video`}
@@ -740,31 +746,42 @@ export function KetQua() {
             </div>
           )}
         </Card>
-        <Card className="min-h-[420px]">
-          {!chon ? (
-            ds.data ? (
-              <TongQuanKhiChuaChon
-                ds={tatCa}
-                onLoc={(nhom, q, buoc) => datSp({ nhom: nhom === "tat_ca" ? null : nhom, qt: q, buoc: buoc ?? null })}
-                onMo={(ma) => datSp({ id: ma })}
-              />
-            ) : (
-              <SkeletonRows n={6} className="p-5" />
-            )
-          ) : ct.isPending ? (
-            <div className="space-y-3 p-4">
-              <Skeleton className="h-6 w-3/4" />
-              <Skeleton className="h-20 w-full" />
-              <SkeletonRows n={5} className="p-0" />
-            </div>
-          ) : ct.isError ? (
-            <div className="p-4">
-              <ErrorBox error={ct.error} onRetry={() => ct.refetch()} />
-            </div>
-          ) : ct.data ? (
-            <ChiTiet d={ct.data} dong={dongChon} />
-          ) : null}
-        </Card>
+        <div ref={ctRef} className="min-w-0 max-lg:scroll-mt-28">
+          <Card className="min-h-[420px]">
+            {chon && (
+              <button
+                type="button"
+                onClick={() => datSp({ id: null })}
+                className="flex w-full items-center gap-1.5 border-b border-line px-4 py-2.5 text-[13px] font-medium text-accent hover:bg-surface-2 lg:hidden"
+              >
+                <ArrowLeft className="size-4" /> Danh sách video
+              </button>
+            )}
+            {!chon ? (
+              ds.data ? (
+                <TongQuanKhiChuaChon
+                  ds={tatCa}
+                  onLoc={(nhom, q, buoc) => datSp({ nhom: nhom === "tat_ca" ? null : nhom, qt: q, buoc: buoc ?? null })}
+                  onMo={(ma) => datSp({ id: ma })}
+                />
+              ) : (
+                <SkeletonRows n={6} className="p-5" />
+              )
+            ) : ct.isPending ? (
+              <div className="space-y-3 p-4">
+                <Skeleton className="h-6 w-3/4" />
+                <Skeleton className="h-20 w-full" />
+                <SkeletonRows n={5} className="p-0" />
+              </div>
+            ) : ct.isError ? (
+              <div className="p-4">
+                <ErrorBox error={ct.error} onRetry={() => ct.refetch()} />
+              </div>
+            ) : ct.data ? (
+              <ChiTiet d={ct.data} dong={dongChon} />
+            ) : null}
+          </Card>
+        </div>
       </div>
     </>
   );

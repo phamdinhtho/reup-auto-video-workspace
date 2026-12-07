@@ -1,5 +1,9 @@
 // Một dòng việc lịch: công tắc, tên, lịch, kết quả lần cuối, thao tác. Dùng ở Dây chuyền, Việc lịch và Đăng & nơi đăng.
 // Việc đăng thành phẩm có thêm nút "Hàng chờ" mở hàng chờ đăng của riêng việc đó (`HangChoDang`; `?hang=<mã việc>` mở sẵn).
+// Màn hẹp (< md, điện thoại): 2 cột, công tắc | tên + lịch, kết quả và nút thao tác xuống các hàng dưới cột tên; từ md trở lên 4 cột.
+
+const LUOI = "grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 px-3.5 py-2.5 md:grid-cols-[44px_minmax(0,1.4fr)_minmax(0,1fr)_auto] md:gap-3";
+const DUOI_TEN = "max-md:col-start-2";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ListOrdered, ListX, Pencil, Play, Trash2 } from "lucide-react";
@@ -11,7 +15,7 @@ import { gio } from "@/lib/format";
 import { Badge, Button, Dot, IconButton, Switch, Tag, Xoay } from "@/components/ui/core";
 import { HangChoDang } from "@/features/HangChoDang";
 
-export function KetQuaO({ v }: { v: ViecBatKy }) {
+export function KetQuaO({ v, className }: { v: ViecBatKy; className?: string }) {
   const kq = laLichQuyTrinh(v)
     ? v.lan_cuoi
       ? v.lan_cuoi.trang_thai === "loi"
@@ -23,7 +27,7 @@ export function KetQuaO({ v }: { v: ViecBatKy }) {
   // câu phụ (lý do, chi tiết) chỉ hiện khi kết quả có vấn đề; ổn thì là chú thích khi rê chuột (29/11/2026: trang Việc lịch nhiều chữ)
   const hienMsg = !!kq.msg && (kq.tone === "warn" || kq.tone === "err");
   return (
-    <div className="min-w-0" title={kq.msg || undefined}>
+    <div className={cn("min-w-0", className)} title={kq.msg || undefined}>
       <div className="flex items-center gap-1.5 text-[12.5px]">
         {dangChay ? <Xoay nho /> : <Dot tone={kq.tone} />}
         <span className={cn("font-medium", dangChay ? "text-run" : "text-fg")}>{dangChay ? "Đang chạy" : kq.text}</span>
@@ -41,7 +45,7 @@ export function DongViec({ v, onSua, hienTang, gon, heThong }: { v: ViecBatKy; o
   const [moHang, setMoHang] = useState(() => thamSo.get("hang") === v.id);
   if (laLichQuyTrinh(v)) {
     return (
-      <div className={cn("grid grid-cols-[44px_minmax(0,1.4fr)_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5", !v.bat && "opacity-75")}>
+      <div className={cn(LUOI, !v.bat && "opacity-75")}>
         <Badge tone={v.bat ? "ok" : "idle"} className="justify-center">
           {v.bat ? "Bật" : "Tắt"}
         </Badge>
@@ -51,8 +55,8 @@ export function DongViec({ v, onSua, hienTang, gon, heThong }: { v: ViecBatKy; o
             {moTaLich(v)} · {keTiep(v)}
           </div>
         </div>
-        <KetQuaO v={v} />
-        <div className="flex items-center gap-1">
+        <KetQuaO v={v} className={DUOI_TEN} />
+        <div className={cn("flex items-center gap-1", DUOI_TEN)}>
           <Button size="xs" icon={<Play className="size-3.5" />} onClick={() => tt.chayQuyTrinh(v.id, v.ten)}>
             Chạy
           </Button>
@@ -70,7 +74,7 @@ export function DongViec({ v, onSua, hienTang, gon, heThong }: { v: ViecBatKy; o
   const tenGoc = heThong ? boTienToHeThong(v.ten) : v.ten;
   const tenHien = !gon && nhanLoai && tenGoc.startsWith(`${nhanLoai}:`) && tenGoc.length > nhanLoai.length + 1 ? tenGoc.slice(nhanLoai.length + 1).trim() : tenGoc;
   const dong = (
-    <div className={cn("grid grid-cols-[44px_minmax(0,1.4fr)_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5", !v.bat && "opacity-80")}>
+    <div className={cn(LUOI, !v.bat && "opacity-80")}>
       <div className="flex justify-center">
         <Switch checked={v.bat} onChange={(b) => tt.batTatViec(v, b)} label={v.bat ? `Tắt «${v.ten}»` : `Bật «${v.ten}»`} danger={congKhai} />
       </div>
@@ -92,8 +96,8 @@ export function DongViec({ v, onSua, hienTang, gon, heThong }: { v: ViecBatKy; o
           {moTaLich(v)} · {keTiep(v)}
         </div>
       </div>
-      <KetQuaO v={v} />
-      <div className="flex items-center gap-0.5">
+      <KetQuaO v={v} className={DUOI_TEN} />
+      <div className={cn("flex flex-wrap items-center gap-0.5", DUOI_TEN)}>
         {coHang && (
           <Button
             size="xs"

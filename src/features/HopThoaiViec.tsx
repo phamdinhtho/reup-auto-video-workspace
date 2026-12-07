@@ -310,7 +310,7 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
           danger={congKhai}
         />
       </div>
-      <div className="sticky -bottom-4 -mx-5 mt-5 -mb-4 flex items-center justify-end gap-2 border-t border-line bg-surface px-5 py-3">
+      <div className="sticky -bottom-4 -mx-4 mt-5 -mb-4 flex items-center justify-end gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-5 sm:px-5">
         {loiNhap && <span className="mr-auto text-[12px] text-warn">{loiNhap}</span>}
         <Button variant="ghost" onClick={onClose}>
           Huỷ

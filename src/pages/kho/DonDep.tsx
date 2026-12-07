@@ -245,7 +245,7 @@ function FileDaTao() {
         <ErrorBox className="m-4" error={q.error} onRetry={() => q.refetch()} />
       ) : (
         <div className="space-y-4 p-4">
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {[
               ["Tác vụ", u.jobs, `${so(u.job_count)} tác vụ${u.running ? ` · ${u.running} đang chạy` : ""}`],
               ["File tải lên + tạm", u.uploads + u.tmp, ""],

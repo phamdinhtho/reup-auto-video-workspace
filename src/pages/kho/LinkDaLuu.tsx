@@ -102,7 +102,7 @@ export function LinkDaLuu() {
   if (q.isError) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
           [dem.tat_ca, "link đã lưu"],
           [dem.con_file, `còn file · ${dungLuong(dem.bytes)}`],

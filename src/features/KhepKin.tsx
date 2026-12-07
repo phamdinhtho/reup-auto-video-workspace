@@ -482,7 +482,7 @@ function NoiDung({ q, onClose }: { q: QuyTrinhLon; onClose: () => void }) {
           </section>
         );
       })}
-      <div className="sticky -bottom-4 -mx-5 -mb-4 flex items-center gap-2 border-t border-line bg-surface px-5 py-3">
+      <div className="sticky -bottom-4 -mx-4 -mb-4 flex items-center gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-5 sm:px-5">
         <span className={cn("mr-auto text-[12px]", thieuNoi ? "text-warn" : lichSai ? "text-err" : "text-muted")}>
           {dangLam
             ? `Đang làm ${soXong + soLoi + 1}/${soXong + soLoi + canLam.length}...`

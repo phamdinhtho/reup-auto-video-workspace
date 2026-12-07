@@ -125,10 +125,11 @@ function DongChuY({ e }: { e: ChuY }) {
   const lamLai = e.do && typeof e.do === "object" && e.do.kieu === "lam_lai_buoc" ? e.do : null;
   return (
     <li className="px-4 py-2.5">
-      <div className="flex items-start gap-3">
+      {/* điện thoại: nút xuống hàng dưới tiêu đề, không thì tiêu đề dài bị ép còn một chữ mỗi dòng */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5">
         <Dot tone={tone} className="mt-1.5" />
         <div className="min-w-0 flex-1 text-[13px] leading-5 font-medium text-fg">{e.title}</div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 max-sm:w-full max-sm:justify-start max-sm:pl-5">
           {lamLai && (
             <Button size="xs" variant="subtle" icon={<RotateCcw className="size-3.5" />} onClick={() => tt.lamLaiNhom(lamLai.nguon, lamLai.buoc, lamLai.nhan_buoc)}>
               {lamLai.nhan}

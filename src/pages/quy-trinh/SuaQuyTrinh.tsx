@@ -31,13 +31,13 @@ function Muc({ ten, tom, children, mo: moMacDinh = false }: { ten: string; tom?:
         <span className="text-[13.5px] font-semibold">{ten}</span>
         {tom && <span className="ml-2 truncate text-[12px] text-subtle">{tom}</span>}
       </button>
-      {mo && <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line px-4 py-4">{children}</div>}
+      {mo && <div className="grid grid-cols-1 gap-x-4 gap-y-3 border-t border-line px-4 py-4 sm:grid-cols-2">{children}</div>}
     </section>
   );
 }
 function CongTac({ nhan, goiY, on, set, full = true, danger }: { nhan: string; goiY?: string; on: boolean; set: (v: boolean) => void; full?: boolean; danger?: boolean }) {
   return (
-    <label className={cn("flex items-start justify-between gap-3 rounded-md bg-surface-2/60 px-3 py-2", full && "col-span-2")}>
+    <label className={cn("flex items-start justify-between gap-3 rounded-md bg-surface-2/60 px-3 py-2", full && "col-span-full")}>
       <span>
         <span className="block text-[13px]">{nhan}</span>
         {goiY && <span className="block text-[11.5px] leading-4 text-subtle">{goiY}</span>}
@@ -106,7 +106,7 @@ function NoiDungSua({ w, onClose }: { w: QuyTrinh; onClose: () => void }) {
       </div>
 
       <Muc ten="Nguồn video" tom={`${sources.length ? sources.join(", ") : "cả Kho"} · ${limit} video/lần`} mo>
-        <Field label="Nguồn (video gốc trong Kho)" className="col-span-2" hint="Không chọn gì = mọi video chưa xử lý trong Kho">
+        <Field label="Nguồn (video gốc trong Kho)" className="col-span-full" hint="Không chọn gì = mọi video chưa xử lý trong Kho">
           <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-line p-2">
             {cacNguon.map((s) => {
               const on = sources.includes(s);
@@ -151,7 +151,7 @@ function NoiDungSua({ w, onClose }: { w: QuyTrinh; onClose: () => void }) {
 
       <FormTuyChon o={o} setO={setO} onJsonLoi={setJsonLoi} wfId={w.id} />
 
-      <div className="sticky -bottom-4 -mx-5 -mb-4 flex items-center justify-end gap-2 border-t border-line bg-surface px-5 py-3">
+      <div className="sticky -bottom-4 -mx-4 -mb-4 flex items-center justify-end gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-5 sm:px-5">
         {jsonLoi && <Badge tone="err" className="mr-auto">JSON lỗi: chưa lưu được</Badge>}
         <Button variant="ghost" onClick={onClose}>
           Huỷ
@@ -215,7 +215,7 @@ export function FormTuyChon({
     <>
         {!goc && (
           <Muc ten="Âm thanh và dịch" tom={`${o.langs.join(", ")} · ${o.auto_gender ? "giọng theo người nói" : o.gender === "Male" ? "giọng nam" : "giọng nữ"}`}>
-            <Field label="Ngôn ngữ lồng tiếng" className="col-span-2">
+            <Field label="Ngôn ngữ lồng tiếng" className="col-span-full">
               <div className="flex flex-wrap gap-1.5">
                 {ngonNgu.map((l) => {
                   const on = o.langs.includes(l.code);
@@ -249,7 +249,7 @@ export function FormTuyChon({
                 ))}
               </select>
             </Field>
-            <Field label="Ghi chú cho AI dịch" className="col-span-2">
+            <Field label="Ghi chú cho AI dịch" className="col-span-full">
               <input className="o-nhap" value={o.style_note ?? ""} maxLength={300} onChange={(e) => set("style_note", e.target.value || null)} placeholder="Ví dụ: xưng hô anh/em, giữ tên nhân vật tiếng Hán Việt" />
             </Field>
             <CongTac nhan="Tự nhận giọng nam/nữ theo người nói" on={o.auto_gender} set={(v) => set("auto_gender", v)} full={false} />
@@ -368,7 +368,7 @@ export function FormTuyChon({
           )}
           {!goc && o.burn_subs && (
             <>
-              <div className="col-span-2 nhan-nho pt-1">Kiểu phụ đề in trên hình</div>
+              <div className="col-span-full nhan-nho pt-1">Kiểu phụ đề in trên hình</div>
               <Field label="Font">
                 <select className="o-nhap" value={ss.font} onChange={(e) => setSs({ font: e.target.value })}>
                   {FONT.map((f) => (
@@ -487,7 +487,7 @@ export function FormTuyChon({
               <CongTac nhan="Che mọi chữ ở các góc chỉ định" goiY="Tự dò chữ (tên kênh, logo chữ) ở góc rồi che đúng chỗ có chữ" on={!!ae.cover_corners} set={(v) => setAe({ cover_corners: v ? { corners: ["tl", "tr"], w: 0.35, h: 0.15, mode: "blur" } : null })} />
               {ae.cover_corners && (
                 <>
-                  <Field label="Các góc" className="col-span-2">
+                  <Field label="Các góc" className="col-span-full">
                     <div className="flex flex-wrap gap-1.5">
                       {GOC.map((g) => {
                         const on = ae.cover_corners!.corners.includes(g.v);
@@ -513,7 +513,7 @@ export function FormTuyChon({
                   </Field>
                 </>
               )}
-              <Field label="Che chữ theo nội dung (mỗi dòng một chữ, tối đa 3)" className="col-span-2" hint="Tự dò chữ này trên hình (OCR) rồi xoá; chữ đè thay thế chỉnh ở mục Nâng cao">
+              <Field label="Che chữ theo nội dung (mỗi dòng một chữ, tối đa 3)" className="col-span-full" hint="Tự dò chữ này trên hình (OCR) rồi xoá; chữ đè thay thế chỉnh ở mục Nâng cao">
                 <textarea
                   className="o-nhap h-16 py-2"
                   value={(ae.cover_texts ?? []).map((t) => t.text).join("\n")}
@@ -534,7 +534,7 @@ export function FormTuyChon({
           {o.save_product && (!goc || o.rewrite_meta) && <CongTac nhan="Gợi ý hashtag bằng AI và gắn vào bài đăng" on={o.hashtags} set={(v) => set("hashtags", v)} />}
           {o.save_product && <CongTac nhan="Tạo ảnh bìa mới bằng AI" goiY="Gemini (dự phòng Meta AI) làm mới ảnh bìa gốc kèm tên thành phẩm" on={o.new_cover} set={(v) => set("new_cover", v)} />}
           {o.save_product && o.new_cover && (
-            <Field label="Kiểu ảnh bìa mới" className="col-span-2">
+            <Field label="Kiểu ảnh bìa mới" className="col-span-full">
               <Seg
                 value={o.cover_style ?? "goc"}
                 onChange={(v) => set("cover_style", v === "nhan_vat" ? "nhan_vat" : null)}
@@ -580,7 +580,7 @@ export function FormTuyChon({
               <Field label="Chờ bao nhiêu phút rồi mới bình luận (5–180)">
                 <So v={o.fb_binh_luan_cho ?? 15} min={5} max={180} set={(n) => set("fb_binh_luan_cho", Math.max(5, Math.min(180, Math.round(n) || 15)))} />
               </Field>
-              <Field label="Mẫu bình luận (mỗi dòng một mẫu, xoay vòng giữa các bài; phải có {link})" className="col-span-2">
+              <Field label="Mẫu bình luận (mỗi dòng một mẫu, xoay vòng giữa các bài; phải có {link})" className="col-span-full">
                 <textarea
                   className="o-nhap h-20 w-full"
                   value={(o.fb_binh_luan ?? []).join(XUONG_DONG)}
@@ -595,12 +595,12 @@ export function FormTuyChon({
               <So v={o.shorts_giay ?? 50} min={15} max={60} set={(n) => set("shorts_giay", Math.max(15, Math.min(60, Math.round(n) || 50)))} />
             </Field>
           )}
-          <p className="col-span-2 text-[11.5px] text-subtle">Quy trình chỉ xử lý video; việc đăng là của tầng Studio (Dây chuyền khép kín → Khép kín, hoặc Việc lịch → Studio).</p>
+          <p className="col-span-full text-[11.5px] text-subtle">Quy trình chỉ xử lý video; việc đăng là của tầng Studio (Dây chuyền khép kín → Khép kín, hoặc Việc lịch → Studio).</p>
         </Muc>
   
         <Muc ten="Nâng cao: toàn bộ tuỳ chọn (JSON)" tom="sửa trực tiếp mọi trường, kể cả giọng riêng từng giới, vùng che, chữ đè">
           <textarea
-            className="col-span-2 h-80 w-full rounded-md border border-line bg-surface-2 p-3 font-mono text-[11.5px] leading-5 focus:border-accent focus:outline-none"
+            className="col-span-full h-80 w-full rounded-md border border-line bg-surface-2 p-3 font-mono text-[11.5px] leading-5 focus:border-accent focus:outline-none"
             value={json}
             spellCheck={false}
             onChange={(e) => {
@@ -615,7 +615,7 @@ export function FormTuyChon({
               }
             }}
           />
-          {jsonLoi && <p className="col-span-2 text-[12px] text-err">JSON chưa hợp lệ: {jsonLoi}</p>}
+          {jsonLoi && <p className="col-span-full text-[12px] text-err">JSON chưa hợp lệ: {jsonLoi}</p>}
         </Muc>
   
       </>

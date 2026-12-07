@@ -90,7 +90,7 @@ function DuyetPhuDe({ hoi, onXong, onHuy }: { hoi: Hoi; onXong: (c: Cue[]) => vo
         </>
       }
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_300px] gap-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-2">
           <input className="o-nhap-nho w-full" placeholder="Lọc dòng theo chữ..." value={loc} onChange={(e) => setLoc(e.target.value)} />
           <div className="max-h-[58vh] overflow-y-auto rounded-lg border border-line">

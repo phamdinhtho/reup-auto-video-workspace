@@ -66,8 +66,10 @@ function khauDangChay(k: Khau, q: QuyTrinhLon): boolean {
 }
 const coKhauChay = (q: QuyTrinhLon) => q.khau.some((k) => khauDangChay(k, q));
 
-/** Lưới cột của bảng (tiêu đề và từng hàng dùng chung). */
-const LUOI = "grid-cols-[minmax(200px,1.1fr)_repeat(3,minmax(0,1fr))_180px_128px]";
+/** Lưới cột của bảng (tiêu đề và từng hàng dùng chung), chỉ từ xl (bảng cần ~880px). Hẹp hơn (điện thoại, máy tính bảng, 07/12/2026) mỗi quy trình là
+ * một thẻ 3 cột: tên cả hàng, 3 khâu, rồi Dự trữ (2 cột) + Tự động; tiêu đề cột ẩn, mỗi ô khâu tự ghi tên khâu (`NHAN_KHAU_NGAN`). */
+const LUOI = "grid-cols-3 xl:grid-cols-[minmax(200px,1.1fr)_repeat(3,minmax(0,1fr))_180px_128px]";
+const NHAN_KHAU_NGAN: Record<Khau["ma"], string> = { lay_video: "① Lấy video", xu_ly: "② Xử lý", dang: "③ Đăng" };
 
 /** Ô một khâu: trạng thái + số (lý do / tóm tắt là chú thích khi rê chuột). Khâu là ĐIỂM NGHẼN của hàng thì có nhãn và nút xử lý một chạm (gợi ý đầu tiên của
  * server). Khâu Đăng hiện ảnh đại diện các nơi đăng của việc đăng đang bật. */
@@ -78,6 +80,7 @@ function OKhau({ k, chay, nghen, noiDang, onTao, onSua }: { k: Khau; chay: boole
   return (
     // Nền surface-2 (không tô màu run): huy hiệu "đang chạy" đã có nền run riêng, chồng thêm nền run làm chữ dưới ngưỡng tương phản (đo 28/11/2026: 4,25:1)
     <div title={goiY} className={cn("min-w-0 border-l-2 pl-3", TONE_BORDER_L[tone], (chay || nghen) && "-my-1.5 rounded-r-md bg-surface-2 py-1.5 pr-2")}>
+      <div className="nhan-nho mb-1 xl:hidden">{NHAN_KHAU_NGAN[k.ma]}</div>
       <div className="mb-1 flex flex-wrap items-center gap-1.5">
         <Badge tone={tone} dot spin={chay} className={cn(chay && "font-semibold")}>
           {chay ? NHAN_CHAY[k.ma] : NHAN_KHAU[k.trang_thai]}
@@ -196,12 +199,12 @@ function HangQuyTrinh({ q, noiDang, onMo, onKhepKin, onTao, onSua }: {
       onClick={onMo}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onMo())}
       className={cn(
-        "group relative grid cursor-pointer items-start gap-4 px-4 py-3.5 transition-colors",
+        "group relative grid cursor-pointer items-start gap-3 px-4 py-3.5 transition-colors xl:gap-4",
         LUOI,
         chay ? "bg-run/5 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-run hover:bg-run/10" : "hover:bg-surface-2",
       )}
     >
-      <div className="min-w-0">
+      <div className="col-span-3 min-w-0 xl:col-span-1">
         <div className="flex items-center gap-2">
           {chay ? <Xoay className="-mx-[3px]" /> : <Dot tone={tone} />}
           <span className={cn("truncate text-[13.5px] font-semibold group-hover:text-accent-fg", chay ? "text-run" : "text-fg")}>{q.ten}</span>
@@ -216,7 +219,9 @@ function HangQuyTrinh({ q, noiDang, onMo, onKhepKin, onTao, onSua }: {
       {q.khau.map((k) => (
         <OKhau key={k.ma} k={k} chay={khauDangChay(k, q)} nghen={nghen === k.ma} noiDang={k.ma === "dang" ? noiDang : []} onTao={onTao} onSua={onSua} />
       ))}
-      <ODuTru q={q} />
+      <div className="col-span-2 min-w-0 xl:col-span-1">
+        <ODuTru q={q} />
+      </div>
       <div className="flex flex-col items-end gap-2">
         <Badge tone={q.tu_dong.du ? "ok" : "warn"}>{q.tu_dong.du ? "Đủ 3 khâu" : `Thiếu ${q.tu_dong.thieu.length} khâu`}</Badge>
         {!q.tu_dong.du ? (
@@ -451,8 +456,8 @@ export function DayChuyen() {
             </Empty>
           ) : (
             <>
-              {/* tiêu đề cột dính ngay dưới thanh trên (cao 57px) khi cuộn bảng dài */}
-              <div className={cn("sticky top-[57px] z-20 grid gap-4 border-b border-line bg-surface-2 px-4 py-2", LUOI)}>
+              {/* tiêu đề cột dính ngay dưới thanh trên (cao 57px) khi cuộn bảng dài; màn hẹp hơn xl không có (mỗi hàng là một thẻ) */}
+              <div className={cn("z-20 hidden gap-4 border-b border-line bg-surface-2 px-4 py-2 xl:sticky xl:top-[57px] xl:grid", LUOI)}>
                 <span className="nhan-nho">Quy trình</span>
                 {["① Lấy video vào Kho", "② Xử lý video", "③ Đăng thành phẩm"].map((t, i) => (
                   <span key={t} className="nhan-nho flex items-center gap-1.5">
