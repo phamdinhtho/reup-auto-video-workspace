@@ -404,8 +404,8 @@ export function ChinhSua() {
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(340px,1fr)]">
           <div className="space-y-3">
             <Card className="overflow-hidden">
-              <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
-                <span className="min-w-0 flex-1 truncate text-[13px] font-medium" title={nguon.title}>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-line px-4 py-2.5">
+                <span className="min-w-0 flex-1 truncate text-[13px] font-medium max-sm:basis-full" title={nguon.title}>
                   {nguon.title}
                 </span>
                 {kt && <Badge tone="idle">{kt.w}×{kt.h}</Badge>}
@@ -432,7 +432,7 @@ export function ChinhSua() {
                 />
                 {khungVe && (
                   <div
-                    className={cn("absolute", veVung ? "cursor-crosshair" : "pointer-events-none")}
+                    className={cn("absolute", veVung ? "cursor-crosshair touch-none" /* kéo bằng ngón tay là vẽ, không cuộn trang */ : "pointer-events-none")}
                     style={{ left: khungVe.left, top: khungVe.top, width: khungVe.w, height: khungVe.h }}
                     onPointerDown={(e) => {
                       if (!veVung) return;
@@ -516,7 +516,7 @@ export function ChinhSua() {
                   }}
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3 border-t border-line p-4">
+              <div className="grid grid-cols-1 gap-3 border-t border-line p-4 sm:grid-cols-2">
                 <Field label="Bắt đầu (giây)">
                   <div className="flex gap-1.5">
                     <input type="number" min={0} step={0.1} className="o-nhap so" value={batDau} onChange={(e) => setBatDau(Math.max(0, Number(e.target.value)))} />
@@ -533,7 +533,7 @@ export function ChinhSua() {
                     </Button>
                   </div>
                 </Field>
-                <p className="col-span-2 text-[12px] text-subtle">
+                <p className="col-span-full text-[12px] text-subtle">
                   <Scissors className="mr-1 inline size-3.5" />
                   Đoạn giữ lại: {dongHo(batDau)} → {ketThuc != null ? dongHo(ketThuc) : "hết"} ({dongHo((ketThuc ?? thoiLuong) - batDau)})
                 </p>
@@ -707,8 +707,8 @@ export function ChinhSua() {
                   />
                 )}
                 {logo && (
-                  <div className="grid grid-cols-3 gap-2">
-                    <select className="o-nhap-nho" value={logoCfg.position} onChange={(e) => setLogoCfg({ ...logoCfg, position: e.target.value as typeof logoCfg.position })}>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <select className="o-nhap-nho max-sm:col-span-full" value={logoCfg.position} onChange={(e) => setLogoCfg({ ...logoCfg, position: e.target.value as typeof logoCfg.position })}>
                       {GOC.map((g) => (
                         <option key={g.v} value={g.v}>
                           {g.nhan}

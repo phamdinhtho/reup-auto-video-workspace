@@ -2,8 +2,9 @@
 // tách dòng tại con trỏ, gộp với dòng sau, xoá, tìm & thay, dời cả bộ, chuẩn hoá, hoàn tác; bấm số dòng để tua video tới đoạn đó.
 // Cách dùng: `const hoi = useDuyetPhuDe()` → `const cues = await hoi.mo(cues, { tieuDe, video })` (ném "Đã huỷ" khi người dùng huỷ).
 import { useCallback, useRef, useState } from "react";
-import { Undo2 } from "lucide-react";
+import { ChevronDown, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/core";
+import { cn } from "@/lib/cn";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/feedback";
 import { chepCue, chuanHoa, CUE_NGAN_NHAT, doiGio, gopDong, tachDong, thayTatCa, type Cue } from "./cong-cu";
@@ -52,6 +53,7 @@ function DuyetPhuDe({ hoi, onXong, onHuy }: { hoi: Hoi; onXong: (c: Cue[]) => vo
   const [thay, setThay] = useState("");
   const [doi, setDoi] = useState(0);
   const [loc, setLoc] = useState("");
+  const [congCu, setCongCu] = useState(false);   // màn hẹp: công cụ tìm / thay / dời giờ gập lại
   const vid = useRef<HTMLVideoElement>(null);
   const oChu = useRef<Record<number, HTMLInputElement | null>>({});
   const dat = (moi: Cue[]) => {
@@ -63,6 +65,8 @@ function DuyetPhuDe({ hoi, onXong, onHuy }: { hoi: Hoi; onXong: (c: Cue[]) => vo
     if (!v) return;
     v.currentTime = Math.max(0, t);
     v.play().catch(() => {});
+    // màn hẹp: video nằm trên danh sách, có thể đã cuộn khuất
+    if (!matchMedia("(min-width: 1024px)").matches) v.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
   const k = loc.trim().toLowerCase();
   const hien = cues.map((c, i) => [c, i] as const).filter(([c]) => !k || c[2].toLowerCase().includes(k));
@@ -90,12 +94,18 @@ function DuyetPhuDe({ hoi, onXong, onHuy }: { hoi: Hoi; onXong: (c: Cue[]) => vo
         </>
       }
     >
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="min-w-0 space-y-2">
+      {/* Màn rộng: danh sách bên trái (chiếm 2 hàng), video + công cụ bên phải. Màn hẹp: video, danh sách, công cụ (gập) xếp dọc. */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-[auto_1fr]">
+        {hoi.video && <video ref={vid} src={hoi.video} controls preload="metadata" className="aspect-video w-full rounded-lg bg-black lg:col-start-2 lg:row-start-1" />}
+        <div className="min-w-0 space-y-2 lg:col-start-1 lg:row-span-2 lg:row-start-1">
           <input className="o-nhap-nho w-full" placeholder="Lọc dòng theo chữ..." value={loc} onChange={(e) => setLoc(e.target.value)} />
-          <div className="max-h-[58vh] overflow-y-auto rounded-lg border border-line">
+          <div className="max-h-[50dvh] overflow-y-auto rounded-lg border border-line lg:max-h-[58vh]">
             {hien.map(([c, i]) => (
-              <div key={i} className="grid grid-cols-[36px_74px_74px_minmax(0,1fr)_auto] items-center gap-1.5 border-b border-line px-2 py-1 last:border-b-0">
+              <div
+                key={i}
+                // màn hẹp: hàng trên số dòng + giờ + nút, ô chữ xuống hàng dưới chiếm cả bề rộng
+                className="grid grid-cols-[32px_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-1.5 border-b border-line px-2 py-1.5 last:border-b-0 md:grid-cols-[36px_74px_74px_minmax(0,1fr)_auto] md:py-1"
+              >
                 <button type="button" onClick={() => tua(c[0])} title="Xem đoạn này" className="so h-7 rounded text-[11.5px] text-subtle hover:bg-surface-2 hover:text-accent">
                   {i + 1}
                 </button>
@@ -132,7 +142,7 @@ function DuyetPhuDe({ hoi, onXong, onHuy }: { hoi: Hoi; onXong: (c: Cue[]) => vo
                   ref={(el) => {
                     oChu.current[i] = el;
                   }}
-                  className="o-nhap-nho h-7 min-w-0"
+                  className="o-nhap-nho h-7 min-w-0 max-md:col-span-full max-md:row-start-2 max-md:h-8"
                   key={`t${i}-${c[2]}`}
                   defaultValue={c[2]}
                   maxLength={300}
@@ -168,30 +178,34 @@ function DuyetPhuDe({ hoi, onXong, onHuy }: { hoi: Hoi; onXong: (c: Cue[]) => vo
             {!hien.length && <p className="p-4 text-center text-[12.5px] text-subtle">Không có dòng nào khớp.</p>}
           </div>
         </div>
-        <div className="space-y-4 text-[12.5px]">
-          {hoi.video && <video ref={vid} src={hoi.video} controls preload="metadata" className="aspect-video w-full rounded-lg bg-black" />}
-          <div className="space-y-1.5">
-            <h4 className="nhan-nho">Tìm và thay</h4>
-            <input className="o-nhap-nho w-full" placeholder="Tìm" value={tim} onChange={(e) => setTim(e.target.value)} />
-            <input className="o-nhap-nho w-full" placeholder="Thay bằng" value={thay} onChange={(e) => setThay(e.target.value)} />
-            <Button size="xs" disabled={!tim} onClick={() => { const r = thayTatCa(cues, tim, thay); if (!r.dem) return toast("Không có dòng nào chứa chữ này", "info"); dat(r.cues); toast(`Đã thay trong ${r.dem} dòng`, "ok"); }}>
-              Thay tất cả
-            </Button>
-          </div>
-          <div className="space-y-1.5">
-            <h4 className="nhan-nho">Dời cả bộ phụ đề</h4>
-            <div className="flex items-center gap-1.5">
-              <input type="number" step={0.1} className="o-nhap-nho so w-24" value={doi} onChange={(e) => setDoi(Number(e.target.value))} aria-label="Số giây dời" />
-              <span className="text-muted">giây</span>
-              <Button size="xs" disabled={!doi} onClick={() => dat(doiGio(cues, doi))}>
-                Dời
+        <div className={cn("space-y-4 text-[12.5px] lg:col-start-2", hoi.video ? "lg:row-start-2" : "lg:row-start-1")}>
+          <button type="button" onClick={() => setCongCu((x) => !x)} aria-expanded={congCu} className="flex items-center gap-1 text-[12.5px] font-medium text-muted hover:text-fg lg:hidden">
+            Tìm và thay, dời giờ, chuẩn hoá <ChevronDown className={cn("size-3.5 transition-transform", congCu && "rotate-180")} />
+          </button>
+          <div className={cn("space-y-4", !congCu && "max-lg:hidden")}>
+            <div className="space-y-1.5">
+              <h4 className="nhan-nho">Tìm và thay</h4>
+              <input className="o-nhap-nho w-full" placeholder="Tìm" value={tim} onChange={(e) => setTim(e.target.value)} />
+              <input className="o-nhap-nho w-full" placeholder="Thay bằng" value={thay} onChange={(e) => setThay(e.target.value)} />
+              <Button size="xs" disabled={!tim} onClick={() => { const r = thayTatCa(cues, tim, thay); if (!r.dem) return toast("Không có dòng nào chứa chữ này", "info"); dat(r.cues); toast(`Đã thay trong ${r.dem} dòng`, "ok"); }}>
+                Thay tất cả
               </Button>
             </div>
-            <p className="text-[11.5px] text-subtle">Số âm: sớm hơn; số dương: muộn hơn.</p>
+            <div className="space-y-1.5">
+              <h4 className="nhan-nho">Dời cả bộ phụ đề</h4>
+              <div className="flex items-center gap-1.5">
+                <input type="number" step={0.1} className="o-nhap-nho so w-24" value={doi} onChange={(e) => setDoi(Number(e.target.value))} aria-label="Số giây dời" />
+                <span className="text-muted">giây</span>
+                <Button size="xs" disabled={!doi} onClick={() => dat(doiGio(cues, doi))}>
+                  Dời
+                </Button>
+              </div>
+              <p className="text-[11.5px] text-subtle">Số âm: sớm hơn; số dương: muộn hơn.</p>
+            </div>
+            <Button size="xs" onClick={() => dat(chuanHoa(cues))} title="Bỏ khoảng trắng thừa, bỏ dấu cách trước dấu câu, viết hoa chữ đầu dòng">
+              Chuẩn hoá chữ
+            </Button>
           </div>
-          <Button size="xs" onClick={() => dat(chuanHoa(cues))} title="Bỏ khoảng trắng thừa, bỏ dấu cách trước dấu câu, viết hoa chữ đầu dòng">
-            Chuẩn hoá chữ
-          </Button>
         </div>
       </div>
     </Dialog>

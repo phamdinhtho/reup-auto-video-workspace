@@ -1,7 +1,7 @@
 // Timeline của trình Chỉnh sửa, port gọn features/editor/timeline.js: thước thời gian, đoạn giữ lại (kéo hai đầu để cắt),
 // đầu phát (bấm / kéo để tua), làn phụ đề (mỗi dòng một khối, bấm để tua tới dòng đó) và làn vùng che (đoạn áp dụng từng vùng).
 // Phím tắt khi đang trỏ vào timeline: I / O đặt điểm bắt đầu / kết thúc tại đầu phát.
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { dongHo } from "@/lib/format";
 import type { Cue } from "@/features/phu-de/cong-cu";
@@ -18,15 +18,25 @@ interface Props {
   onCat: (bd: number, kt: number | null) => void;
 }
 
-/** Bước vạch thước hợp lý cho độ dài video (khoảng 8 đến 16 vạch). */
-function buocVach(d: number) {
-  for (const s of [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]) if (d / s <= 14) return s;
+/** Bước vạch thước hợp lý cho độ dài video: tối đa `toiDa` vạch (14 ở khung rộng, ít hơn ở điện thoại để nhãn giờ không đè nhau). */
+function buocVach(d: number, toiDa: number) {
+  for (const s of [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]) if (d / s <= toiDa) return s;
   return 7200;
 }
 
 export function Timeline({ thoiLuong, tg, batDau, ketThuc, cues, vung, onTua, onCat }: Props) {
   const thanh = useRef<HTMLDivElement>(null);
   const keo = useRef<"dau" | "bd" | "kt" | null>(null);
+  // bề rộng thật của thanh: mỗi nhãn giờ cần ~56px
+  const [rong, setRong] = useState(0);
+  const coThanh = thoiLuong > 0;
+  useEffect(() => {
+    const el = thanh.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setRong(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [coThanh]);
   if (!thoiLuong) return null;
   const pct = (t: number) => `${(Math.min(thoiLuong, Math.max(0, t)) / thoiLuong) * 100}%`;
   const kt = ketThuc ?? thoiLuong;
@@ -34,13 +44,13 @@ export function Timeline({ thoiLuong, tg, batDau, ketThuc, cues, vung, onTua, on
     const r = thanh.current!.getBoundingClientRect();
     return Math.round(Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * thoiLuong * 10) / 10;
   };
-  const buoc = buocVach(thoiLuong);
+  const buoc = buocVach(thoiLuong, rong ? Math.max(3, Math.min(14, Math.floor(rong / 56))) : 14);
   const vach = Array.from({ length: Math.floor(thoiLuong / buoc) + 1 }, (_, i) => i * buoc);
   const datKt = (t: number) => onCat(batDau, t >= thoiLuong - 0.05 ? null : t);
 
   return (
     <div
-      className="space-y-1 px-4 pt-3 pb-2 select-none"
+      className="space-y-1 px-3 pt-3 pb-2 select-none sm:px-4"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === "i" || e.key === "I") onCat(Math.min(tg, kt - 0.1), ketThuc);
@@ -76,14 +86,14 @@ export function Timeline({ thoiLuong, tg, batDau, ketThuc, cues, vung, onTua, on
         <div className="absolute inset-x-0 top-0 h-4 border-b border-line">
           {vach.map((t) => (
             <span key={t} className="absolute top-0 h-full border-l border-line-strong/70 pl-1 text-[9.5px] leading-3 text-subtle" style={{ left: pct(t) }}>
-              {dongHo(t)}
+              {t <= thoiLuong * 0.94 && dongHo(t)} {/* vạch sát mép phải: chữ sẽ bị cắt, chỉ giữ vạch */}
             </span>
           ))}
         </div>
         {/* đoạn giữ lại */}
         <div className="absolute top-5 h-3 rounded-sm bg-accent/25 ring-1 ring-accent/60" style={{ left: pct(batDau), width: `calc(${pct(kt)} - ${pct(batDau)})` }}>
-          <span data-tay="bd" className="absolute -left-1.5 top-1/2 h-5 w-3 -translate-y-1/2 cursor-ew-resize rounded-sm bg-accent" title="Kéo để đổi điểm bắt đầu" />
-          <span data-tay="kt" className="absolute -right-1.5 top-1/2 h-5 w-3 -translate-y-1/2 cursor-ew-resize rounded-sm bg-accent" title="Kéo để đổi điểm kết thúc" />
+          <span data-tay="bd" className="absolute -left-1.5 top-1/2 h-5 w-3 -translate-y-1/2 cursor-ew-resize rounded-sm bg-accent pointer-coarse:-left-2.5 pointer-coarse:h-8 pointer-coarse:w-5" title="Kéo để đổi điểm bắt đầu" />
+          <span data-tay="kt" className="absolute -right-1.5 top-1/2 h-5 w-3 -translate-y-1/2 cursor-ew-resize rounded-sm bg-accent pointer-coarse:-right-2.5 pointer-coarse:h-8 pointer-coarse:w-5" title="Kéo để đổi điểm kết thúc" />
         </div>
         {/* làn phụ đề */}
         <div className="absolute inset-x-0 top-[34px] h-2">
@@ -104,7 +114,7 @@ export function Timeline({ thoiLuong, tg, batDau, ketThuc, cues, vung, onTua, on
           <span className="absolute -top-0.5 -left-[3px] size-[7px] rounded-full bg-fg" />
         </div>
       </div>
-      <div className="flex items-center gap-3 text-[11px] text-subtle">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-subtle">
         <span className="so text-fg">{dongHo(tg)}</span>
         <span className="flex items-center gap-1">
           <i className="inline-block h-2 w-3 rounded-sm bg-accent/40 ring-1 ring-accent/60" /> đoạn giữ lại
@@ -119,7 +129,7 @@ export function Timeline({ thoiLuong, tg, batDau, ketThuc, cues, vung, onTua, on
             <i className="inline-block h-2 w-3 rounded-sm bg-warn/60" /> vùng che <i className="ml-1 inline-block h-2 w-3 rounded-sm bg-ok/70" /> theo vật thể
           </span>
         )}
-        <span className="ml-auto">Phím I / O: đặt điểm đầu / cuối tại đầu phát</span>
+        <span className="ml-auto pointer-coarse:hidden">Phím I / O: đặt điểm đầu / cuối tại đầu phát</span>
       </div>
     </div>
   );
