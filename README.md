@@ -16,11 +16,19 @@ Project này CHỈ là giao diện. Mọi dữ liệu và thao tác đi qua API 
 ```bash
 npm install
 npm run dev          # http://127.0.0.1:5173 (tự mở trình duyệt; NO_OPEN=1 để không mở), /api → http://127.0.0.1:8000
+                     # + http://<IP Tailscale>:5180 cho điện thoại (chỉ đọc), xem mục "Xem trên điện thoại"
 npm run build        # kiểm tra kiểu TypeScript + đóng gói vào dist/
 npm run preview      # phục vụ bản dist/ (cùng proxy /api)
 ```
 
-Biến môi trường (xem `.env.example`): `AUTOREUP_API` (địa chỉ AutoReup), `WEB_PORT`, `AUTOREUP_READONLY=1` (chỉ đọc: proxy chặn mọi thao tác ghi, để xem hay chụp trên dữ liệu thật mà không sợ đăng nhầm).
+Biến môi trường (xem `.env.example`): `AUTOREUP_API` (địa chỉ AutoReup), `WEB_PORT`, `AUTOREUP_READONLY=1` (chỉ đọc: proxy chặn mọi thao tác ghi, để xem hay chụp trên dữ liệu thật mà không sợ đăng nhầm), `PHONE_PORT` / `PHONE_WRITE` / `PHONE` (cổng điện thoại, xem dưới).
+
+### Xem trên điện thoại (Tailscale)
+
+1. Cài Tailscale trên máy tính và điện thoại, đăng nhập cùng một tài khoản.
+2. `npm run dev` như thường: dòng `➜  Điện thoại (Tailscale): http://100.x.x.x:5180/` là địa chỉ mở trên điện thoại.
+
+Cổng này chỉ nghe trên IP Tailscale của máy (thiết bị trong mạng Tailscale của bạn vào được, Wi-Fi / LAN thì không) và mặc định **chỉ đọc** (mọi thao tác ghi trả 403, giao diện hiện nhãn "Chỉ đọc"). Muốn bấm thao tác từ điện thoại thì chạy với `PHONE_WRITE=1`. Đừng mở AutoReup ra Internet bằng cách mở cổng router hay đường hầm không mật khẩu: app không có đăng nhập, ai có địa chỉ là điều khiển được, kể cả đăng công khai.
 
 ## Các trang
 

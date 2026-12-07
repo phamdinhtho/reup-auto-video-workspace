@@ -254,7 +254,7 @@ function Topbar() {
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {CHI_DOC && (
-            <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-warn/30 bg-warn/10 px-2 text-[12px] font-medium text-warn" title="AUTOREUP_READONLY=1: proxy chặn mọi thao tác ghi">
+            <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-warn/30 bg-warn/10 px-2 text-[12px] font-medium text-warn" title="Chế độ chỉ đọc: mọi thao tác ghi bị chặn (AUTOREUP_READONLY=1, hoặc cổng điện thoại khi chưa đặt PHONE_WRITE=1)">
               <ShieldAlert className="size-3.5" /> Chỉ đọc
             </span>
           )}
