@@ -524,15 +524,15 @@ class _CuaSo:
 
     def __init__(self, nen_tang: str, kich_thuoc: str = "1280,900"):
         self.nen_tang, self.kich_thuoc = nen_tang, kich_thuoc
-        self.proc = self.cdp = self.sid = None
+        self.proc = self.cdp = self.sid = self.target = None
         self.khi_co_tien_do = None             # việc đang chạy đặt vào đây để đồng hồ canh được gia hạn khi còn tiến triển
         self.cho_tai_xong = False              # bộ đăng đặt True ngay trước khi bấm Đăng: video có thể còn tải lên ngầm, giữ cửa sổ tới khi xong (NEN_TANG_GIU_DEN_KHI_TAI_XONG)
 
     def __enter__(self):
         try:
             self.proc, self.cdp = chat_web._launch("about:blank", size=self.kich_thuoc, offscreen=AN_CUA_SO, profile=_thu_muc_ho_so(self.nen_tang))
-            target = self.cdp.call("Target.createTarget", {"url": "about:blank"})["targetId"]
-            self.sid = self.cdp.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+            self.target = self.cdp.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+            self.sid = self.cdp.call("Target.attachToTarget", {"targetId": self.target, "flatten": True})["sessionId"]
             self.cdp.call("Page.enable", session=self.sid)
         except chat_web.WebChatError as e:
             raise DangLoi(str(e))
@@ -570,6 +570,25 @@ class _CuaSo:
                     self.cdp.call("Page.handleJavaScriptDialog", {"accept": True}, session=self.sid, timeout=3)
                 except Exception:
                     pass
+
+    def tab_moi(self) -> None:
+        """Thay tab đang điều khiển bằng một tab MỚI (ở trình duyệt chung là một cửa sổ mới, cùng cỡ) rồi đóng tab cũ. Cho lỗi mà chỉ tab mới chữa
+        được: YouTube đã chuyển kênh mà Studio trong tab cũ vẫn báo không có quyền (xem `_yt_chuyen_kenh`). Tab cũ không đóng được (trang dở hỏi
+        "Rời khỏi trang?"...) thì để nó lại, không làm hỏng việc."""
+        cu = self.target
+        rong, cao = (self.kich_thuoc.split(",") + ["", ""])[:2]
+        p = {"url": "about:blank", "newWindow": True}     # DevTools chỉ nhận cỡ cho cửa sổ mới; trình duyệt chung vốn luôn mở cửa sổ mới
+        if rong.strip().isdigit() and cao.strip().isdigit():
+            p.update(width=int(rong), height=int(cao))   # cùng cỡ cửa sổ cũ: Studio thu gọn thanh bên khi cửa sổ hẹp
+        target = self.cdp.call("Target.createTarget", p)["targetId"]
+        self.sid = self.cdp.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+        self.target = target
+        self.cdp.call("Page.enable", session=self.sid)
+        if cu:
+            try:
+                self.cdp.call("Target.closeTarget", {"targetId": cu}, timeout=5)
+            except Exception:
+                pass
 
     def con_song(self) -> bool:
         """Cửa sổ còn đó và trang còn trả lời lệnh?"""
@@ -1050,6 +1069,12 @@ YT_JS_DS_KENH = ("(()=>{const n=[...document.querySelectorAll('ytd-account-item-
 YT_JS_TOA_DO_KENH = ("(()=>{const e=document.querySelectorAll('ytd-account-item-renderer')[%d];if(!e)return '';e.scrollIntoView({block:'center'});"
                      "const b=e.getBoundingClientRect();return JSON.stringify({x:b.left+b.width/2,y:b.top+b.height/2});})()")
 YT_CHUYEN_TOI_DA = 30           # giây chờ YouTube về Studio sau khi bấm một dòng kênh
+# Kênh CÓ trong danh sách của tài khoản (khớp tên) mà bấm chuyển xong YouTube vẫn báo không có quyền: thử thêm ngần này lần trước khi báo lỗi. Lần 2 bấm
+# lại trong tab cũ, lần cuối trong một tab MỚI. Lỗi thật 07/12/2026, kênh "AI Short Videos": hỏng lúc 06:02 và 08:39 (chẩn đoán: khớp tên, đã bấm đúng
+# dòng, YouTube về Studio mà vẫn báo không có quyền), cùng đường đó chạy lại lúc 09:12 thì được, và kênh đã đăng được 5 lần trong 3 ngày trước, nên đây là
+# lỗi đến rồi đi chứ không phải mất quyền. Tab mới: đo 02/11/2026, trong tab đã dùng chuyển kênh 0/6 lần được, tab mới 7/7.
+YT_CHUYEN_LAI = 2
+YT_NGHI_TRUOC_THU_LAI = 3       # giây nghỉ trước mỗi lần chuyển lại
 
 
 def _thu(cs: _CuaSo, bieu_thuc: str):
@@ -1060,30 +1085,35 @@ def _thu(cs: _CuaSo, bieu_thuc: str):
         return None
 
 
-def _yt_cho_studio(cs: _CuaSo, goc: str) -> bool:
-    """Sau khi bấm một dòng kênh: chờ Studio của kênh đích mở được (True) hoặc vẫn báo không có quyền (False). YouTube thường tự về `next`;
-    quá 12 giây vẫn ở youtube.com thì tự mở Studio."""
-    bat_dau, da_mo = time.time(), False
+def _yt_cho_studio(cs: _CuaSo, goc: str) -> tuple:
+    """Sau khi bấm một dòng kênh: chờ Studio của kênh đích mở được hoặc vẫn báo không có quyền. YouTube thường tự về `next`; quá 12 giây vẫn ở
+    youtube.com thì tự mở Studio. Trả (mở được?, diễn biến): diễn biến (rỗng khi mở được; ngắn vì lỗi chỉ giữ `LOI_TOI_DA` ký tự) cho đoạn chẩn đoán,
+    để biết YouTube có nhận cú bấm không (tự về Studio rồi mới báo không có quyền) hay bộ đăng phải tự mở lại Studio, và đã phải bấm "Tôi hiểu" chưa."""
+    bat_dau, da_mo, tb = time.time(), False, ""
     while time.time() < bat_dau + YT_CHUYEN_TOI_DA:
         if "studio.youtube.com" in (_thu(cs, "location.hostname") or ""):
             if _thu(cs, YT_JS_STUDIO_KENH):
-                return True
+                return True, ""
             if _thu(cs, YT_JS_SAI_KENH):
-                return False
+                cach = "không tự về Studio, 12 giây sau mở lại" if da_mo else f"tự về Studio sau {int(time.time() - bat_dau)} giây"
+                return False, cach + tb
         else:
-            _yt_tat_thong_bao(cs)                           # thông báo "Hoạt động cá nhân..." có thể hiện sau khi bấm kênh, chặn YouTube chuyển tiếp về Studio
+            if _yt_tat_thong_bao(cs):                       # thông báo "Hoạt động cá nhân..." có thể hiện sau khi bấm kênh, chặn YouTube chuyển tiếp về Studio
+                tb = ", đã bấm Tôi hiểu"
             if not da_mo and time.time() > bat_dau + 12:
                 cs.di_den(goc)
                 da_mo = True
         time.sleep(BUOC_NGHI)
-    return False
+    return False, f"quá {YT_CHUYEN_TOI_DA} giây chưa vào được Studio{tb}"
 
 
 def _yt_chuyen_kenh(cs: _CuaSo, ma_kenh: str, ten_kenh: str, buoc, ly_do: str = "") -> None:
     """Chuyển kênh đang hoạt động của phiên YouTube sang kênh `ma_kenh`. Biết tên kênh (`ten_kenh`) thì bấm đúng dòng trùng tên; không biết
     hoặc không khớp (kênh vừa đổi tên) thì thử lần lượt từng kênh, mỗi lần kiểm tra Studio của kênh đích đã mở được chưa. Bấm bằng chuột thật.
-    Không chuyển được thì DangLoi kèm đoạn chẩn đoán (`ly_do` phải chuyển, các kênh YouTube thấy được, dòng đã bấm, trang cuối) vì lỗi này
-    chỉ xảy ra ngoài đời và không có chẩn đoán thì không biết YouTube đã đổi giao diện hay tài khoản thiếu quyền."""
+    Kênh CÓ trong danh sách (khớp tên) mà bấm xong YouTube vẫn báo không có quyền thì chuyển lại thêm `YT_CHUYEN_LAI` lần (lần cuối trong tab mới),
+    được ở lần thử lại thì ghi "Lưu ý" để biết lỗi này xảy ra bao lâu một lần. Không chuyển được thì DangLoi kèm đoạn chẩn đoán (`ly_do` phải chuyển,
+    các kênh YouTube thấy được, dòng đã bấm, diễn biến từng lần bấm, trang cuối) vì lỗi này chỉ xảy ra ngoài đời và không có chẩn đoán thì không biết
+    YouTube đã đổi giao diện hay tài khoản thiếu quyền."""
     buoc("Đang chuyển sang kênh YouTube đã chọn...")
     goc = f"https://studio.youtube.com/channel/{ma_kenh}"
 
@@ -1096,20 +1126,52 @@ def _yt_chuyen_kenh(cs: _CuaSo, ma_kenh: str, ten_kenh: str, buoc, ly_do: str = 
     def chuan(s: str) -> str:
         return re.sub(r"\s+", " ", s or "").strip().casefold()
 
+    da_bam, dien_bien = [], []
+
+    def thu(cac_dong, mo_lai: bool) -> bool:
+        """Bấm lần lượt các dòng (mở lại danh sách trước mỗi dòng, trừ dòng đầu khi danh sách vừa mở); True khi Studio của kênh đích mở được."""
+        for lan, i in enumerate(cac_dong):
+            if lan or mo_lai:
+                mo_danh_sach()                              # lần trước bấm nhầm kênh hoặc YouTube vẫn từ chối: quay lại danh sách
+            vi_tri = json.loads(_thu(cs, YT_JS_TOA_DO_KENH % i) or "null")
+            if not vi_tri:
+                continue
+            da_bam.append(i)
+            cs.chuot(vi_tri["x"], vi_tri["y"])
+            ok, db = _yt_cho_studio(cs, goc)
+            if ok:
+                return True
+            dien_bien.append(f"lần {len(da_bam)}: {db}")    # chỉ in ra khi kênh khớp tên (xem cuối hàm)
+        return False
+
     ds = mo_danh_sach()
     khop = [i for i, t in enumerate(ds) if ten_kenh and chuan(t) == chuan(ten_kenh)]
-    da_bam = []
-    for lan, i in enumerate(khop or range(len(ds))):
-        if lan:
-            mo_danh_sach()                                  # lần trước bấm nhầm kênh: quay lại danh sách rồi thử kênh kế
-        vi_tri = json.loads(_thu(cs, YT_JS_TOA_DO_KENH % i) or "null")
-        if not vi_tri:
-            continue
-        da_bam.append(i)
-        cs.chuot(vi_tri["x"], vi_tri["y"])
-        if _yt_cho_studio(cs, goc):
+    if thu(khop or range(len(ds)), False):
+        return
+    tab_moi = False
+    for lan in range(YT_CHUYEN_LAI if khop else 0):
+        tab_moi = lan == YT_CHUYEN_LAI - 1
+        buoc(f"YouTube vẫn báo không có quyền xem kênh sau khi chuyển, đang chuyển lại{' trong tab mới' if tab_moi else ''} "
+             f"(lần {lan + 2}/{YT_CHUYEN_LAI + 1})...")
+        time.sleep(YT_NGHI_TRUOC_THU_LAI)
+        if tab_moi:
+            try:
+                cs.tab_moi()
+                dien_bien.append("mở tab mới")
+            except Exception as e:                          # không mở được tab mới: vẫn thử lại trong tab cũ
+                tab_moi = False
+                dien_bien.append(f"không mở được tab mới ({type(e).__name__})")
+        if thu(khop, True):
+            buoc(f"Lưu ý: lần chuyển kênh YouTube đầu bị báo không có quyền xem kênh, chuyển lại lần {lan + 2}"
+                 f"{' trong tab mới' if tab_moi else ''} thì được.")
             return
     trang_cuoi = f"{_thu(cs, 'location.hostname') or '?'}{_thu(cs, 'location.pathname') or ''}"
+    # Giữ cả câu dưới `LOI_TOI_DA` (Kho còn thêm "YouTube: " ở đầu) để đoạn diễn biến và trang cuối không bị cắt: khi khớp tên thì không kể lại cả danh sách kênh.
+    if khop and da_bam:                                     # kênh nằm trong danh sách của tài khoản, đã bấm được: không phải thiếu quyền mà YouTube từ chối nhất thời
+        raise DangLoi(f"YouTube vẫn báo không có quyền xem kênh này dù kênh có trong danh sách của tài khoản và đã chuyển sang nó {len(da_bam)} lần"
+                      f"{' (cả trong tab mới)' if tab_moi else ''}: thường là lỗi tạm thời, bấm Đăng lại sau ít phút; lặp lại mãi thì mở Studio bằng tay "
+                      f"kiểm tra quyền. [Chẩn đoán: lý do chuyển = {ly_do or 'không rõ'}; khớp tên ở dòng {khop} trong {len(ds)} kênh; "
+                      f"sau mỗi lần bấm = {' | '.join(dien_bien) or 'không có'}; trang cuối = {trang_cuoi}]")
     raise DangLoi("Đã thử chuyển kênh nhưng YouTube vẫn không cho mở kênh này: tài khoản đang đăng nhập không có quyền với kênh đó "
                   "(đăng nhập lại bằng tài khoản quản lý kênh) hoặc giao diện chuyển kênh của YouTube đã đổi. "
                   f"[Chẩn đoán: lý do chuyển = {ly_do or 'không rõ'}; kênh thấy được = {' | '.join(map(str, ds)) or 'không có'}; "
