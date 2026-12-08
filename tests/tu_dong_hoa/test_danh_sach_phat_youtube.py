@@ -403,10 +403,19 @@ class DsPhatChayViecTest(unittest.TestCase):
         self.assertEqual(job["viec"]["trang_thai"], "error")
 
     def test_series_da_co_danh_sach_tren_noi_dang_thi_bao_cho_bo_dang(self):
-        with mock.patch.object(dang.chuoi_phan, "co_ds_phat", return_value=True) as co:
+        with mock.patch.object(dang.chuoi_phan, "ten_ds_phat", return_value="Hành trình X") as co:
             goi, _, _, _ = self.chay(tra_cd={"chuoi_id": "c1", "ten": "Hành trình X"})
         co.assert_called_once_with("c1", self.dich["id"])
         self.assertTrue(goi[0]["danh_sach_phat"]["da_tao"])
+
+    def test_series_doi_ten_sau_khi_da_tao_danh_sach_thi_van_vao_danh_sach_cu(self):
+        """08/12/2026: đổi tên series "【Mùa 1-4】..." đã có danh sách phát trên YouTube. Tìm theo tên mới thì không thấy và (đã từng tạo) không tạo lại,
+        tức là các phần sau không vào danh sách nào; nay bộ đăng tìm đúng tên danh sách phát đã tạo."""
+        with mock.patch.object(dang.chuoi_phan, "ten_ds_phat", return_value="【Mùa 1-4】Tên cũ"):
+            goi, ghi, _, _ = self.chay(tra_cd={"chuoi_id": "c1", "ten": "Tên series mới"}, ket_qua="co")
+        self.assertEqual(goi[0]["danh_sach_phat"]["ten"], "【Mùa 1-4】Tên cũ")
+        self.assertTrue(goi[0]["danh_sach_phat"]["da_tao"])
+        ghi.assert_called_once_with("c1", self.dich["id"], "【Mùa 1-4】Tên cũ")
 
     def test_ket_qua_danh_sach_phat_luu_vao_dau_dang(self):
         """29/11/2026: Lưu ý của việc đăng chỉ nằm trong bộ nhớ (server nạp lại là mất), nên lỗi 28/11/2026 không còn gì để đối chiếu. Nay kết quả bước

@@ -121,6 +121,17 @@ def quy_tac_tien_te(target: str) -> str:
     )
 
 
+def quy_tac_phan(target: str) -> str:
+    """Lời dặn dịch 季 khi nó đánh số các phần của một bộ phim / truyện: tiếng Việt gọi là "Phần", không phải "Mùa" (người dùng 08/12/2026: "đây là phim
+    truyện không dịch thành Mùa được", về tên "【第1-4季】..." bị dịch thành "【Mùa 1-4】..."). Gắn cạnh `quy_tac_tien_te` ở các prompt dịch / viết lại
+    sang tiếng Việt. Rỗng với ngôn ngữ đích khác; kết thúc bằng một dấu cách."""
+    if target != "vi":
+        return ""
+    return ("Series numbering: when 季 numbers the seasons of a film, drama, animation or story series (第2季, 第一季, 第1-4季, 2季), write it in "
+            "Vietnamese as 'Phần' (第2季 = Phần 2, 第1-4季 = Phần 1-4), NEVER 'Mùa'; only a real season of the year (春季, 夏季, 雨季) stays "
+            "'mùa xuân', 'mùa hè', 'mùa mưa'. ")
+
+
 # Quy tắc biên tập phụ đề tiếng Việt: theo prompt người dùng gửi 16/11/2026 (so một bản dịch máy với bản đã biên tập: "bản sau khi đã biên tập lại hay hơn").
 # Phần "định dạng đầu ra" của prompt gốc (mốc thời gian, không hiện lại tiếng Trung) được thay bằng định dạng JSON cố định của code: mỗi phần tử vào là MỘT câu thoại.
 QUY_TAC_PHU_DE_VI = (
@@ -164,13 +175,13 @@ def _ai_instruction(target: str, genre=None, note=None, video: str | None = None
         "wordplay carried over by meaning and an engaging, concise title style. "
     )
     if target == "vi" and phu_de:
-        style = quy_tac_phu_de(target) + quy_tac_tien_te(target)
+        style = quy_tac_phu_de(target) + quy_tac_tien_te(target) + quy_tac_phan(target)
     elif target == "vi":
         style += (
             "Use everyday modern Vietnamese as used on social media; avoid stiff Sino-Vietnamese "
             "or word-order calques from Chinese/English, and fix awkward phrasing. "
         )
-        style += quy_tac_tien_te(target)
+        style += quy_tac_tien_te(target) + quy_tac_phan(target)
     if genre in GENRES:
         style += GENRES[genre][1] + " "
     note = re.sub(r"\s+", " ", (note or "")).strip()[:STYLE_NOTE_MAX]
@@ -1156,7 +1167,8 @@ def shorten_texts(items: list, target: str) -> list:
     return res
 
 
-META_TITLE_MAX = 100      # tên video tiếng Việt tối đa (ký tự, tính cả dấu cách)
+META_TITLE_MAX = 100      # tên video tiếng Việt tối đa (ký tự, tính cả dấu cách): trần cứng; AI được dặn viết 60–90 ký tự (người dùng 08/12/2026)
+TEN_SERIES_NEN = 90       # cả tiêu đề của một phần series (tên chung + " (Phần X/Y)") nên trong số ký tự này (khớp chuoi_phan.TEN_NEN)
 META_DESC_MAX = 1500
 HASHTAG_MAX = 4           # số hashtag giữ lại cho mỗi video
 HASHTAG_LEN = 30          # độ dài tối đa một hashtag (không tính dấu #)
@@ -1198,20 +1210,23 @@ def clip_text(text: str, limit: int, keep_lines: bool = False) -> str:
 
 
 def _loi_nhac_chuoi(chuoi) -> str:
-    """Đoạn lời nhắc thêm khi tên gốc có số phần ("Phần 1", "Part 2"...). `chuoi` = {"so_phan": N, "ten_series": tên series tiếng Việt đã có hoặc None}.
-    Số phần KHÔNG do AI viết: máy ghép "Phần N - <tên series>" (số phần đứng đầu) sau khi nhận kết quả (xem kho_video/services/chuoi_phan.py), nên AI chỉ viết phần tên chung."""
+    """Đoạn lời nhắc thêm khi tên gốc có số phần ("Phần 1", "Part 2"...). `chuoi` = {"so_phan": N, "ten_series": tên series tiếng Việt đã có hoặc None,
+    "nhan": nhãn phần do máy ghép}. Số phần KHÔNG do AI viết: máy ghép "<tên series> (<nhãn>)" (nhãn ở CUỐI, 08/12/2026) sau khi nhận kết quả (xem
+    kho_video/services/chuoi_phan.py), nên AI chỉ viết phần tên chung, ngắn đủ để cả tiêu đề vừa `chuoi_phan.TEN_NEN` ký tự."""
     if not chuoi or not chuoi.get("so_phan"):
         return ""
     n = int(chuoi["so_phan"])
-    nhan = str(chuoi.get("nhan") or f"Phần {n}")          # mảnh đã chia của video nhiều phần: "Phần 2 (1/3)"
+    nhan = str(chuoi.get("nhan") or f"Phần {n}")          # phần của video dài đã chia "Phần 2/3", mảnh đã chia của video nhiều phần "Phần 2 - 1/3"
     if chuoi.get("ten_series"):
         return (f" SERIES: this video is PART {n} of a multi-part series whose Vietnamese series title is already fixed: \"{chuoi['ten_series']}\". "
-                f"Return exactly that series title as the title (the app puts '{nhan} - ' in front of it itself; never write a part or episode number). "
+                f"Return exactly that series title as the title (the app appends ' ({nhan})' at the END of it itself; never write a part or episode number). "
                 f"Write the description so it continues the story from the previous part and does not introduce the whole story again.")
+    toi_da = TEN_SERIES_NEN - len(f" ({nhan})")
     return (f" SERIES: the original title marks this video as PART {n} of a multi-part series. Write the Vietnamese title WITHOUT any part, "
-            f"episode or order number (no 'Phần', 'Tập', 'P1', 'Part', digits marking order): the app puts '{nhan} - ' in front of it itself. "
-            "Because every part of the series will share this title, make it name the WHOLE story or series (its main character or premise), "
-            "not one single event of this part.")
+            f"episode, season or order number (no 'Phần', 'Tập', 'Mùa', 'P1', 'Part', digits marking order): the app appends ' ({nhan})' at the END "
+            f"of it itself. Because every part of the series will share this title, follow the title formula for the WHOLE story (its most gripping "
+            f"premise + the main character's special power or extraordinary event), not one single event of this part, and keep it at most {toi_da} "
+            f"characters so the full title with the part label stays within {TEN_SERIES_NEN} characters.")
 
 
 def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:
@@ -1229,16 +1244,21 @@ def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: l
     instruction = (
         "You write the metadata of a re-uploaded video for a Vietnamese audience, in the gripping style of Chinese audio-story channels "
         "(truyện audio: tiên hiệp, huyền huyễn, đô thị, lịch sử...; adapt it to the real genre of this video). Using the ORIGINAL title, "
-        "ORIGINAL description and TRANSCRIPT in the JSON below, write ONE Vietnamese title of AT MOST 100 characters (count spaces) and ONE "
-        "Vietnamese description of 2 to 5 short natural sentences that says what the video is about. "
+        "ORIGINAL description and TRANSCRIPT in the JSON below, write ONE Vietnamese title of 60 to 90 characters (count spaces; never more than "
+        "90 unless a note below gives a shorter limit) and ONE Vietnamese description of 2 to 5 short natural sentences that says what the video is about. "
+        "TITLE FORMULA: [curiosity-provoking situation or plot hook] + [the special ability, power or extraordinary event of the main character], "
+        "in one natural phrase, with the MOST gripping detail at the very beginning because Facebook Reels and YouTube Shorts only show the first "
+        "words (for example 'Cả thế giới mắc kẹt trên cáp treo sinh tồn, riêng cậu lên cấp là cáp treo tiến hóa'). "
         "TITLE RULES: keep the core content, the main events and the spirit of the video; do NOT copy the original title, use clearly different "
         "wording and structure; make it dramatic, powerful and curiosity-provoking so viewers want to click, with strong hooks typical of the "
         "genre (such as xuyên không, trọng sinh, nghịch tập, sảng văn, thăng cấp, vả mặt, the growth journey of the main character) but ONLY "
-        "when that content is really in the input, never invent plot, characters, powers or facts; natural, coherent, easy to understand and "
-        "not long-winded, ideally 40 to 70 characters; suitable for YouTube and Facebook; the title will also be printed on the thumbnail, so use "
-        "only Vietnamese words with correct diacritics, no emoji and no special symbols. "
+        "when that content is really in the input, never invent plot, characters, powers or facts; natural, coherent, easy to understand, a "
+        "complete phrase that never stops in the middle of an idea; drop the uploader's bracket tags of the original title (【第1-4季】, 【中字】, "
+        "[4K]...) and never write part, episode or season numbers in the title (the app adds the part label itself); suitable for YouTube and "
+        "Facebook; the title will also be printed on the thumbnail, so use only Vietnamese words with correct diacritics, no emoji and no special "
+        "symbols such as 【】. "
         "Use everyday modern Vietnamese in the description, do not translate word for word, do not copy channel names, watermarks or hashtags. "
-        + quy_tac_tien_te("vi").rstrip()
+        + quy_tac_tien_te("vi") + quy_tac_phan("vi").rstrip()
         + style + _loi_nhac_chuoi(chuoi) + " Also suggest " + _HASHTAG_GUIDE
         + " Reply with a JSON array of exactly three items: [title, description, hashtags] where title and description are strings "
         "and hashtags is an array of strings."

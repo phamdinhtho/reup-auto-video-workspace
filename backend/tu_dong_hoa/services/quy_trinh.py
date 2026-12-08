@@ -42,9 +42,10 @@ from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.phu_de.services.phu_de_youtube import lay_phu_de_youtube
 from backend.dung_video.services import anh_bia_moi, bien_tap, cat_shorts, chia_video_dai, doan_ket, tach_nhan_vat
 from backend.phu_de.services import cau_lap, che_phu_de, doc_chu, do_phu_loi, hieu_dinh, moc_phu_de, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
-from backend.ai.services import chatgpt_web, dich_som, grok_web, meta_web, chat_web, qwen_web
+from backend.ai.services import chatgpt_web, claude_code, dich_som, grok_web, meta_web, chat_web, qwen_web
 from backend.ai.services.dich import (
-    META_TITLE_MAX, clip_text, compose_meta_chatgpt, compose_meta_deepseek, guess_language, suggest_hashtags, translate_texts, video_context,
+    META_TITLE_MAX, clip_text, compose_meta_chatgpt, compose_meta_claude, compose_meta_deepseek, guess_language, suggest_hashtags, translate_texts,
+    video_context,
 )
 
 
@@ -233,22 +234,26 @@ def _bo_nhan_phan_cu(ten: str) -> str:
 
 
 def _nhan_phan(ten: str, item: dict) -> str:
-    """Tên thành phẩm của một PHẦN của video dài đã chia: thêm nhãn "Phần k/n" ở ĐẦU tên để người xem biết đây là phần mấy (`item["part_of"]`, xem
-    chia_video_dai.py; số phần đứng đầu tiêu đề theo lựa chọn của người dùng 20/11/2026). Tên đã có số phần riêng của video (series "Phần 32") thì chỉ thêm
-    "(k/n)" ở đầu cho khỏi nhầm hai số phần. Không phải một phần thì trả nguyên."""
+    """Tên thành phẩm của một PHẦN của video dài đã chia: thêm nhãn "(Phần k/n)" ở CUỐI tên để người xem biết đây là phần mấy (`item["part_of"]`, xem
+    chia_video_dai.py; người dùng chốt 08/12/2026 công thức "[tình tiết gây tò mò] + [năng lực/biến cố] + (Phần X/Y)", 20/11–08/12/2026 nhãn đứng đầu).
+    Tên đã mang nhãn của chính phần này (series ghép) thì giữ; tên kết thúc bằng nhãn số phần KHÁC "(Phần 12)" thì gộp "(Phần 12 - k/n)"; tên có số phần riêng
+    nằm trong chữ ("... Phần 32") thì chỉ thêm "(k/n)" cho khỏi hai chữ "Phần". Không phải một phần thì trả nguyên."""
     p = item.get("part_of") if isinstance(item, dict) else None
     if not isinstance(p, dict) or not p.get("so_phan"):
         return ten
-    goc = chuoi_phan.dua_phan_len_dau(_bo_nhan_phan_cu(ten))     # tên kiểu cũ "<tên> - Phần k" thì đưa số phần lên đầu trước khi xét
-    so = int(p["so_phan"])
-    if re.match(rf"phần {so}(?:/\d+)?(?:\s*[-–—:|]|$)", goc.lower()):
-        return goc                                       # tên đã mang nhãn "Phần k" do series ghép (`_ten_theo_chuoi_phan`): không thêm lần nữa
-    if re.match(rf"phần \d+ \({so}/{int(p['tong'])}\)(?:\s*[-–—:|]|$)", goc.lower()):
-        return goc                                       # mảnh của video Bilibili nhiều phần, series ghép "Phần p (k/n)" (`_ten_theo_bilibili`)
-    nhan = f"{so}/{int(p['tong'])}"
+    goc = chuoi_phan.dua_phan_xuong_cuoi(_bo_nhan_phan_cu(ten))     # tên kiểu cũ ("Phần k - <tên>", "<tên> - Phần k") thì đưa nhãn xuống cuối trước khi xét
+    so, tong = int(p["so_phan"]), int(p["tong"])
+    nhan = f"{so}/{tong}"
     if not goc:
         return f"Phần {nhan}"
-    return f"({nhan}) {goc}" if chuoi_phan.tach_phan(goc)[1] is not None else f"Phần {nhan} - {goc}"
+    cuoi = chuoi_phan.nhan_cuoi(goc)
+    if cuoi and (cuoi[0] == so or re.search(rf"[-–—]\s*{so}\s*/\s*{tong}$", cuoi[1])):
+        return goc                                       # đã mang nhãn của phần này: series ghép "(Phần k/n)" (`_ten_theo_chuoi_phan`) hay mảnh Bilibili "(Phần p - k/n)"
+    if cuoi and "/" not in cuoi[1]:
+        return goc[:goc.rfind("(")].rstrip() + f" ({cuoi[1]} - {nhan})"        # "(Phần 12)" là số phần riêng của video gốc: "(Phần 12 - k/n)"
+    if chuoi_phan.tach_phan(goc)[1] is not None:
+        return f"{goc} ({nhan})"
+    return chuoi_phan.ghep_ten(goc, so, nhan=f"Phần {nhan}")
 
 
 def _chia_cac_video_dai(sources: list, profiles: list, wf_id: str, opts: WorkflowOptions, run: dict, chi_ma: list | None = None) -> list:
@@ -715,7 +720,7 @@ def _split_for_translate(line: str, limit: int = 280) -> list:
 
 def _ten_theo_chuoi(item: dict, title: str, description: str, genre, note, cues: list | None = None) -> tuple:
     """`_translate_meta` có nhận diện series nhiều phần. Tên gốc không có số phần (Phần 1, Part 2, Tập 3, 第4集...) thì y như `_translate_meta`.
-    Có số phần: tìm series đã có của CÙNG kênh nguồn mà tên gốc (bỏ số phần) đủ giống; có thì AI nhận tên series đó và máy ghép "Phần N - <tên series>";
+    Có số phần: tìm series đã có của CÙNG kênh nguồn mà tên gốc (bỏ số phần) đủ giống; có thì AI nhận tên series đó và máy ghép "<tên series> (Phần N)";
     chưa có thì AI viết tên chung không mang số phần, máy ghép số phần của chính video này rồi tạo series mới. Ghi video vào bảng `chuoi_phan`.
     Lỗi cơ sở dữ liệu của series không bao giờ làm hỏng việc viết tên (rơi về cách cũ, tên vẫn giữ số phần). Trả (tên, mô tả, hashtag)."""
     bili = _phan_bilibili(item)
@@ -732,7 +737,7 @@ def _ten_theo_chuoi(item: dict, title: str, description: str, genre, note, cues:
     except Exception:                      # noqa: BLE001 - chỉ là gợi ý nối series
         chuoi = None
     ten_series = (chuoi or {}).get("ten_moi") or None
-    t, d, tags = _translate_meta(title, description, genre, note, cues, chuoi={"so_phan": so_phan, "ten_series": ten_series})
+    t, d, tags = _translate_meta(title, description, genre, note, cues, chuoi={"so_phan": so_phan, "ten_series": ten_series, "nhan": f"Phần {so_phan}"})
     ten_moi, _ = chuoi_phan.tach_phan(t)
     if not ten_series and chuoi_phan.do_giong(ten_moi, ten_goc) >= 1.0:
         return t, d, tags                  # không viết lại được (rơi về nguyên văn do lỗi): giữ nguyên để người gọi không lưu bản chưa dịch
@@ -746,11 +751,12 @@ def _ten_theo_chuoi(item: dict, title: str, description: str, genre, note, cues:
 
 
 def _ten_theo_chuoi_phan(item: dict, title: str, description: str, genre, note, cues, p: dict) -> tuple:
-    """`_ten_theo_chuoi` cho một PHẦN của video dài đã chia (`dung_video/chia_video_dai.py`): các phần của MỘT video gốc thành MỘT series riêng, tên "Phần k - <tên series>"; lúc đăng
+    """`_ten_theo_chuoi` cho một PHẦN của video dài đã chia (`dung_video/chia_video_dai.py`): các phần của MỘT video gốc thành MỘT series riêng, tên "<tên series> (Phần k/n)"; lúc đăng
     YouTube, bộ đăng lấy tên series làm tên DANH SÁCH PHÁT nên các phần tự vào một danh sách phát. Khác series thường: series tìm theo các mục anh em (cùng `part_of.source_id`),
     không theo độ giống tên (tên gốc của phần có thể là "Phần 32" của cả một bộ phim, sẽ khớp nhầm vào series của bộ phim); số phần là số phần của việc chia (k), tên series giữ nguyên
     số phần riêng của video gốc nếu có. Phần đầu được xử lý nhờ AI viết tên chung (không mang số phần), các phần sau dùng lại đúng tên đó. Lỗi series không làm hỏng việc viết tên."""
     so_phan = int(p["so_phan"])
+    nhan = f"Phần {so_phan}/{int(p['tong'])}" if p.get("tong") else f"Phần {so_phan}"
     ten_goc = _bo_nhan_phan_cu(title)
     try:
         anh_em = [m["id"] for m in lib.list_items() if (m.get("part_of") or {}).get("source_id") == p["source_id"]]       # gồm cả chính phần này: chạy lại thì dùng lại series của nó
@@ -758,13 +764,13 @@ def _ten_theo_chuoi_phan(item: dict, title: str, description: str, genre, note, 
     except Exception:                      # noqa: BLE001 - chỉ là gợi ý nối series
         anh_em, chuoi = None, None
     ten_series = (chuoi or {}).get("ten_moi") or None
-    t, d, tags = _translate_meta(ten_goc, description, genre, note, cues, chuoi={"so_phan": so_phan, "ten_series": ten_series})
+    t, d, tags = _translate_meta(ten_goc, description, genre, note, cues, chuoi={"so_phan": so_phan, "ten_series": ten_series, "nhan": nhan})
     if not ten_series:
         ten_moi, so = chuoi_phan.tach_phan(t)
         if chuoi_phan.do_giong(t, ten_goc) >= 1.0:
             return t, d, tags              # không viết lại được (rơi về nguyên văn do lỗi): giữ nguyên để người gọi không lưu bản chưa dịch
         ten_series = ten_moi if so == so_phan else t        # AI chèn đúng số phần của phần này thì bỏ; số phần riêng của video gốc (Phần 32) thì giữ
-    tieu_de = chuoi_phan.ghep_ten(ten_series, so_phan)
+    tieu_de = chuoi_phan.ghep_ten(ten_series, so_phan, nhan)
     if anh_em is not None:
         try:
             chuoi_phan.ghi_phan(item, f"chia:{p['source_id']}", so_phan, ten_series, tieu_de, anh_em=anh_em)
@@ -792,19 +798,24 @@ def _manh_cua(item: dict) -> dict | None:
 
 
 def _nhan_bilibili(item: dict, p: int) -> tuple:
-    """(số phần ghi trong bảng series, nhãn) của một phần video Bilibili nhiều phần: phần nguyên = (p, "Phần p"); mảnh k/n đã chia của phần p =
-    (p * HE_SO_MANH + k, "Phần p (k/n)")."""
+    """(số phần ghi trong bảng series, nhãn) của một phần video Bilibili nhiều phần: phần nguyên = (p, "Phần p/tổng số phần", không biết tổng thì "Phần p");
+    mảnh k/n đã chia của phần p = (p * HE_SO_MANH + k, "Phần p - k/n"). Nhãn đứng CUỐI tiêu đề trong ngoặc (`chuoi_phan.ghep_ten`, 08/12/2026)."""
     po = _manh_cua(item)
     if not po:
-        return int(p), f"Phần {int(p)}"
+        np_ = item.get("nhieu_phan") if isinstance(item, dict) else None
+        try:
+            tong = int((np_ or {}).get("tong") or 0) if isinstance(np_, dict) else 0
+        except (TypeError, ValueError):
+            tong = 0
+        return int(p), f"Phần {int(p)}/{tong}" if tong >= max(2, int(p)) else f"Phần {int(p)}"
     k, n = int(po["so_phan"]), int(po["tong"])
-    return int(p) * chuoi_phan.HE_SO_MANH + k, f"Phần {int(p)} ({k}/{n})"
+    return int(p) * chuoi_phan.HE_SO_MANH + k, f"Phần {int(p)} - {k}/{n}"
 
 
 def _ten_theo_bilibili(item: dict, title: str, description: str, genre, note, cues, bvid: str, p: int) -> tuple:
     """`_ten_theo_chuoi` cho một phần của video Bilibili NHIỀU PHẦN (分P, người dùng 27/11/2026: "gom các phần thành series / danh sách phát YouTube"):
     mọi phần của MỘT mã BV, kể cả các mảnh đã chia của từng phần (phần 1 dài gần 3 giờ thường bị chia), vào MỘT series khoá `bili:<BV>`, tên
-    "Phần p - <tên series>" hoặc "Phần p (k/n) - <tên series>" cho mảnh; lúc đăng YouTube bộ đăng lấy tên series làm tên danh sách phát nên chúng vào chung
+    "<tên series> (Phần p/tổng)" hoặc "<tên series> (Phần p - k/n)" cho mảnh; lúc đăng YouTube bộ đăng lấy tên series làm tên danh sách phát nên chúng vào chung
     một danh sách. Phần xử lý đầu tiên nhờ AI viết tên chung (tên gốc đã bỏ đuôi " pNN <tên phần>"), các phần sau dùng lại đúng tên đó.
     Dữ liệu cũ: mảnh đã nằm trong series chia (`chia:<mã phần>`) trước ngày này thì giữ cách đánh số cũ của series đó (`_ten_theo_chuoi_phan`) cho các mảnh
     cùng phần khỏi lệch nhau; phần khác của cùng BV mở series `bili:` nhưng mượn TÊN của series cũ nên vẫn vào cùng danh sách phát (chọn theo tên)."""
@@ -841,8 +852,8 @@ def _ten_theo_bilibili(item: dict, title: str, description: str, genre, note, cu
 
 
 def _ten_nho_bilibili(item: dict, title_vi: str) -> str:
-    """Tên nhớ từ lần chạy trước của một PHẦN NGUYÊN của video Bilibili nhiều phần: bản viết trước khi có series `bili:` (27/11/2026) chưa mang nhãn
-    "Phần p" thì ghép nhãn, và dùng tên series đã có (nếu có) để các phần đồng nhất. Mục khác (hoặc lỗi) trả nguyên tên nhớ."""
+    """Tên nhớ từ lần chạy trước của một PHẦN NGUYÊN của video Bilibili nhiều phần: ghép lại nhãn "(Phần p/tổng)" (bản viết trước khi có series `bili:`
+    27/11/2026 chưa có nhãn), và dùng tên series đã có (nếu có) để các phần đồng nhất. Mục khác (hoặc lỗi) trả nguyên tên nhớ."""
     try:
         bili = _phan_bilibili(item)
         if not bili or _manh_cua(item):
@@ -853,7 +864,7 @@ def _ten_nho_bilibili(item: dict, title_vi: str) -> str:
         chuoi = chuoi_phan.tim_chuoi(item, chuoi_phan.TIEN_TO_BILI + bvid, int(p), anh_em=[])
         if chuoi is not None and str(chuoi.get("ten_goc") or "").startswith(chuoi_phan.TIEN_TO_BILI):
             ten_series = chuoi.get("ten_moi") or ten_series
-        return chuoi_phan.ghep_ten(ten_series, int(p))
+        return chuoi_phan.ghep_ten(ten_series, int(p), _nhan_bilibili(item, int(p))[1])
     except Exception:                      # noqa: BLE001
         return title_vi
 
@@ -877,25 +888,32 @@ def _translate_meta(title: str, description: str, genre, note, cues: list | None
     """(Tên tối đa 100 ký tự, mô tả, hashtag) tiếng Việt của video. Ưu tiên nhờ AI VIẾT dựa trên tên, mô tả gốc và lời thoại (hashtag
     gợi ý trong cùng lần hỏi); AI chưa bật hoặc lỗi thì dịch từng đoạn bằng bộ dịch thường (giữ xuống dòng, lỗi dịch thì giữ nguyên văn)
     và hashtag rỗng (người gọi gợi ý bù bằng `_goi_y_hashtag`).
-    Thứ tự thử: ChatGPT (nếu bật công tắc "Dùng để dịch và viết nội dung", có lời thoại) → DeepSeek (nếu bật, có lời thoại) → dịch thường. Lỗi/hết lượt thì rơi tiếp."""
-    if chatgpt_web.van_ban_san_sang():
+    Thứ tự thử (giống `dich.compose_meta`): Claude (Claude Code CLI, nếu sẵn sàng) → ChatGPT (nếu bật công tắc "Dùng để dịch và viết nội dung") → DeepSeek
+    (nếu bật) → dịch thường. Lỗi/hết lượt thì rơi tiếp. Lỗi thật 08/12/2026: nhánh Claude bị thiếu nên máy chỉ bật Claude thì tên rơi thẳng xuống dịch thường
+    (dịch sát chữ tên gốc, "【Mùa 1-4】..." rồi bị cắt cụt ở 100 ký tự)."""
+    lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
+    for san_sang, viet in ((claude_code.san_sang, compose_meta_claude), (chatgpt_web.van_ban_san_sang, compose_meta_chatgpt),
+                           (chat_web.enabled, compose_meta_deepseek)):
         try:
-            lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
-            t, d, tags = compose_meta_chatgpt(title, description, lines, genre, note, chuoi)
+            if not san_sang():
+                continue
+            t, d, tags = viet(title, description, lines, genre, note, chuoi)
             if t:
                 return t, d, tags
         except Exception:
-            pass                                    # rơi về DeepSeek hoặc dịch thường bên dưới
-    if chat_web.enabled():
-        try:
-            lines = [c[2] for c in (cues or []) if len(c) > 2][:80]
-            t, d, tags = compose_meta_deepseek(title, description, lines, genre, note, chuoi)
-            if t:
-                return t, d, tags
-        except Exception:
-            pass                                    # rơi về dịch thường bên dưới
-    t, d = _translate_meta_plain(title, description, genre, note)
-    return clip_text(t, META_TITLE_MAX), d, []
+            pass                                    # rơi sang AI sau hoặc dịch thường bên dưới
+    goc = _bo_nhan_ngoac(title)
+    t, d = _translate_meta_plain(goc, description, genre, note)
+    if t == goc:
+        t = title                                   # dịch lỗi (giữ nguyên văn): trả ĐÚNG tên gốc để người gọi nhận ra chưa viết lại được, không lưu bản chưa dịch
+    return chuoi_phan.cat_gon(_bo_nhan_ngoac(t) if t != title else t, META_TITLE_MAX) or clip_text(t, META_TITLE_MAX), d, []
+
+
+def _bo_nhan_ngoac(ten: str) -> str:
+    """Bỏ các nhãn trong ngoặc 【...】 / 〖...〗 của tên kiểu Trung Quốc ("【第1-4季】", "【中字】"): là nhãn phân loại của người đăng, không phải tên, và tiêu đề
+    tiếng Việt (cũng in lên ảnh bìa) không dùng ký hiệu này. Bỏ hết mà không còn chữ thì giữ nguyên."""
+    gon = " ".join(re.sub(r"[【〖][^】〗]{0,30}[】〗]", " ", str(ten or "")).split())
+    return gon or str(ten or "")
 
 
 def _goi_y_hashtag(ten: str, mo_ta: str) -> list | None:
@@ -1583,11 +1601,11 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
         title_vi, desc_vi = title, desc
     else:
         said = [c[2] for c in cues if len(c) > 2][:80]       # lời thoại cũng là đầu vào của tên/mô tả nên nằm trong khoá lưu
-        mkey = hashlib.sha1(json.dumps(["v4", title, desc, opts.genre, opts.style_note, said], ensure_ascii=False).encode("utf-8")).hexdigest()   # v4: văn phong truyện audio (04/11/2026)
+        mkey = hashlib.sha1(json.dumps(["v5", title, desc, opts.genre, opts.style_note, said], ensure_ascii=False).encode("utf-8")).hexdigest()   # v5: công thức tên 08/12/2026 (v4: văn phong truyện audio)
         cached = lib.get_meta_vi(item["id"], mkey)           # đã dịch tên/mô tả ở lần chạy trước: dùng lại
         if cached:
             (title_vi, desc_vi), meta_cached = cached, True
-            title_vi = chuoi_phan.dua_phan_len_dau(title_vi)   # bản lưu trước 20/11/2026 có số phần ở cuối: đưa lên đầu như tên mới
+            title_vi = chuoi_phan.dua_phan_xuong_cuoi(title_vi)   # bản lưu kiểu cũ ("Phần N - <tên>", "<tên> - Phần N"): đổi sang "<tên> (Phần N)"
             title_vi = _ten_nho_bilibili(item, title_vi)
             _nho_chuoi(item, title, title_vi)
             hashtags = lib.get_meta_tags(item["id"], mkey)   # bản lưu từ trước khi có hashtag thì None
@@ -1658,11 +1676,11 @@ def _rewrite_meta(item: dict, opts: WorkflowOptions, st: dict) -> tuple:
     title, desc = item.get("title") or "video", item.get("description") or ""
     st.update(meta="running", stage="Đang viết lại tên và mô tả...")
     try:
-        mkey = hashlib.sha1(json.dumps(["v4", title, desc, opts.genre, opts.style_note, []], ensure_ascii=False).encode("utf-8")).hexdigest()   # v4: văn phong truyện audio (04/11/2026)
+        mkey = hashlib.sha1(json.dumps(["v5", title, desc, opts.genre, opts.style_note, []], ensure_ascii=False).encode("utf-8")).hexdigest()   # v5: công thức tên 08/12/2026 (v4: văn phong truyện audio)
         cached = lib.get_meta_vi(item["id"], mkey)           # đã viết lại ở lần chạy trước: dùng lại, không tốn lượt DeepSeek
         if cached:
             (new_title, new_desc), tags = cached, lib.get_meta_tags(item["id"], mkey)
-            new_title = chuoi_phan.dua_phan_len_dau(new_title)   # bản lưu trước 20/11/2026 có số phần ở cuối: đưa lên đầu như tên mới
+            new_title = chuoi_phan.dua_phan_xuong_cuoi(new_title)   # bản lưu kiểu cũ ("Phần N - <tên>", "<tên> - Phần N"): đổi sang "<tên> (Phần N)"
             new_title = _ten_nho_bilibili(item, new_title)
             _nho_chuoi(item, title, new_title)
         else:
@@ -2629,23 +2647,22 @@ def _loi_thoai_doan(source_id: str, tu: float, giay: float) -> list:
 
 def _tieu_de_shorts(title: str, source_id: str, tu: float, giay: float) -> tuple:
     """(tiêu đề, cách) của bản Shorts (28/11/2026, người dùng chọn cách A): AI viết câu gây tò mò về đúng đoạn được cắt (`dich.viet_tieu_de_shorts`) rồi nối nhãn
-    phần ("| Phần 2"); AI lỗi hoặc không có lời thoại thì dự phòng "<tên rút gọn> | trích Phần N". `cách` = "ai" | "du_phong"."""
-    m = chuoi_phan._NHAN_DAU.match(title or "")
-    nhan = m.group(1) if m else ""
-    goc = (title[m.end():] if m else title or "").strip(" -–—") or (title or "video")
-    duoi = f" | {nhan}" if nhan else ""
+    phần ở CUỐI như video dài ("<câu> (Phần 2)", 08/12/2026; trước đó "<câu> | Phần 2"); AI lỗi hoặc không có lời thoại thì dự phòng "<tên rút gọn> (trích Phần N)".
+    `cách` = "ai" | "du_phong"."""
+    goc, nhan = chuoi_phan.tach_nhan(title or "")
+    goc = goc.strip(" -–—") or (title or "video")
     loi = _loi_thoai_doan(source_id, tu, giay)
     if loi:
         try:
             from backend.ai.services import dich              # nhập muộn: quy_trinh nhập từng tên của dich ở đầu file
             moc = dich.viet_tieu_de_shorts(goc, loi)
             if moc:
-                return (moc + duoi)[:100], "ai"
+                return (chuoi_phan.ghep_ten(moc, 0, nhan) if nhan else moc[:100]), "ai"
         except Exception:
             pass
-    ngan = re.split(r"[,:;.!?]", goc)[0].strip() or goc
+    ngan = re.split(r"[,:;.!?]", _bo_nhan_ngoac(goc))[0].strip() or goc
     ngan = ngan if len(ngan) <= 55 else ngan[:55].rsplit(" ", 1)[0]
-    return (f"{ngan} | trích {nhan}" if nhan else f"{ngan} (trích đoạn)")[:100], "du_phong"
+    return (f"{ngan} (trích {nhan})" if nhan else f"{ngan} (trích đoạn)")[:100], "du_phong"
 
 
 def _make_shorts(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict) -> None:

@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from backend.ai.services import chatgpt_web, dich
+from backend.ai.services import chatgpt_web, claude_code, dich
 from backend.tu_dong_hoa.services import quy_trinh
 
 CUES = [[0.0, 2.0, "大家好"], [2.0, 2.0, "今天吃自助"]]
@@ -45,7 +45,7 @@ class ComposeMetaChatGptTest(unittest.TestCase):
         self.assertEqual(desc, "Mô tả ngắn.")
         self.assertEqual(tags, [])                       # AI không trả hashtag (mảng 2 mục): tên và mô tả vẫn dùng được
         prompt = ask.call_args.args[0]
-        for needle in ("标题", "说明", "大家好", "AT MOST 100 characters", "vlog", "giọng vui", "hashtags"):
+        for needle in ("标题", "说明", "大家好", "60 to 90 characters", "vlog", "giọng vui", "hashtags"):
             self.assertIn(needle, prompt)
 
     def test_title_prompt_asks_for_the_audio_story_style_with_guard_rails(self):
@@ -56,7 +56,10 @@ class ComposeMetaChatGptTest(unittest.TestCase):
         p = ask.call_args.args[0]
         for needle in ("Chinese audio-story channels", "tiên hiệp", "xuyên không", "trọng sinh", "nghịch tập", "sảng văn", "thăng cấp", "vả mặt",
                        "do NOT copy the original title", "ONLY when that content is really in the input", "never invent plot",
-                       "40 to 70 characters", "printed on the thumbnail", "no emoji"):
+                       "60 to 90 characters", "printed on the thumbnail", "no emoji",
+                       # công thức người dùng chốt 08/12/2026: [tình tiết gây tò mò] + [năng lực/biến cố], chi tiết hấp dẫn nhất đứng đầu
+                       "TITLE FORMULA", "curiosity-provoking situation", "special ability", "MOST gripping detail at the very beginning",
+                       "never write part, episode or season numbers", "【第1-4季】", "NEVER 'Mùa'"):
             self.assertIn(needle, p)
 
     def test_a_title_still_equal_to_the_original_is_asked_again_once(self):
@@ -157,6 +160,64 @@ class WorkflowMetaChatGptTest(unittest.TestCase):
     def test_everything_off_goes_straight_to_plain_translation(self):
         with mock.patch.object(quy_trinh, "_translate_meta_plain", return_value=("Tên", "Mô tả")):
             self.assertEqual(quy_trinh._translate_meta("标题", "说明", None, None), ("Tên", "Mô tả", []))
+
+
+class WorkflowMetaClaudeTest(unittest.TestCase):
+    """Lỗi thật 08/12/2026: `quy_trinh._translate_meta` thiếu nhánh Claude nên máy chỉ bật Claude thì tên rơi thẳng xuống dịch thường
+    ("【Mùa 1-4】Cả thế giới ..., bản thân và"). Nay thứ tự giống `dich.compose_meta`: Claude → ChatGPT → DeepSeek → dịch thường."""
+
+    def setUp(self):
+        for p in (mock.patch.object(claude_code, "san_sang", return_value=True), mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_claude_san_sang_thi_viet_bang_claude_truoc(self):
+        with mock.patch.object(quy_trinh, "compose_meta_claude", return_value=("Tên Claude", "Mô tả.", ["a"])) as cl, \
+                mock.patch.object(quy_trinh, "compose_meta_chatgpt", side_effect=AssertionError("không được gọi")):
+            self.assertEqual(quy_trinh._translate_meta("标题", "说明", None, None, CUES, {"so_phan": 1}), ("Tên Claude", "Mô tả.", ["a"]))
+        self.assertEqual(cl.call_args.args[2], ["大家好", "今天吃自助"])
+        self.assertEqual(cl.call_args.args[5], {"so_phan": 1}, "lời nhắc series đi theo")
+
+    def test_claude_loi_thi_sang_chatgpt(self):
+        with mock.patch.object(quy_trinh, "compose_meta_claude", side_effect=RuntimeError("hết lượt")), \
+                mock.patch.object(quy_trinh, "compose_meta_chatgpt", return_value=("Tên ChatGPT", "d", [])):
+            self.assertEqual(quy_trinh._translate_meta("标题", "说明", None, None, CUES)[0], "Tên ChatGPT")
+
+    def test_dich_thuong_bo_nhan_ngoac_va_khong_cat_cut_giua_y(self):
+        with mock.patch.object(claude_code, "san_sang", return_value=False), mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=False), \
+                mock.patch.object(quy_trinh, "_translate_meta_plain", return_value=(
+                    "【Phần 1-4】Cả thế giới xuyên không vào cáp treo sinh tồn, mỗi lần lên cấp, bản thân và cáp treo đều được chọn một trong ba cơ hội", "d")) as tr:
+            t, _, _ = quy_trinh._translate_meta("【第1-4季】全民穿越缆车求生", "说明", None, None)
+        self.assertEqual(tr.call_args.args[0], "全民穿越缆车求生", "nhãn 【】 của người đăng bị bỏ trước khi dịch")
+        self.assertLessEqual(len(t), dich.META_TITLE_MAX)
+        self.assertFalse(t.startswith("【"))
+        self.assertFalse(t.endswith((" và", ",")), t)
+
+    def test_dich_loi_giu_nguyen_ten_goc_de_nguoi_goi_biet_chua_viet_lai(self):
+        with mock.patch.object(claude_code, "san_sang", return_value=False), mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=False), \
+                mock.patch.object(quy_trinh, "_translate_meta_plain", side_effect=lambda t, d, g, n: (t, d)):
+            self.assertEqual(quy_trinh._translate_meta("【第1-4季】全民穿越", "说明", None, None)[0], "【第1-4季】全民穿越")
+
+    def test_bo_nhan_ngoac(self):
+        self.assertEqual(quy_trinh._bo_nhan_ngoac("【第1-4季】全民 〖中字〗 穿越"), "全民 穿越")
+        self.assertEqual(quy_trinh._bo_nhan_ngoac("【中字】"), "【中字】", "bỏ hết mà không còn chữ thì giữ nguyên")
+        self.assertEqual(quy_trinh._bo_nhan_ngoac(None), "")
+
+
+class QuyTacPhanTest(unittest.TestCase):
+    """Người dùng 08/12/2026: "đây là phim truyện không dịch thành Mùa được": 第N季 của phim / truyện là "Phần N"."""
+
+    def test_chi_tieng_viet(self):
+        self.assertIn("NEVER 'Mùa'", dich.quy_tac_phan("vi"))
+        self.assertIn("第1-4季 = Phần 1-4", dich.quy_tac_phan("vi"))
+        self.assertEqual(dich.quy_tac_phan("en"), "")
+
+    def test_co_trong_loi_dan_dich_va_viet_ten(self):
+        self.assertIn("NEVER 'Mùa'", dich._ai_instruction("vi"))
+        with mock.patch.object(chatgpt_web, "van_ban_san_sang", return_value=True), \
+             mock.patch.object(chatgpt_web, "ask", return_value=_ask('["Tên mới", "Mô tả."]')) as ask:
+            dich.compose_meta_chatgpt("【第1-4季】标题", "说明", ["c"])
+        self.assertIn("NEVER 'Mùa'", ask.call_args.args[0])
 
 
 if __name__ == "__main__":

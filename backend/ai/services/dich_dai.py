@@ -22,7 +22,7 @@ import time
 from backend.ai.services import chat_web, chatgpt_web
 from backend.ai.services.dich import (
     GENRES, STYLE_NOTE_MAX, TARGET_NAMES, TRANSLATE_BATCH, TRANSLATE_MAX_CHARS,
-    _ai_instruction, _translate_chatgpt, _translate_claude, _translate_dong, _translate_web, ghi_loi_trinh, quy_tac_phu_de, quy_tac_tien_te, ten_trinh,
+    _ai_instruction, _translate_chatgpt, _translate_claude, _translate_dong, _translate_web, ghi_loi_trinh, quy_tac_phan, quy_tac_phu_de, quy_tac_tien_te, ten_trinh,
     translate_texts, trinh_web_san_sang,
 )
 
@@ -331,7 +331,7 @@ def _polish_system(target, genre, note, glossary: dict, context: list, video: st
         "address identical everywhere, remove word-for-word phrasing and calques from the source language, and fix awkward wording. "
         "Keep each line's meaning, tone and numbers, never add information, never merge or split lines, and keep every line no longer "
         "than its draft because it is read aloud in a fixed time slot. If a draft is already good, return it unchanged. " + OCR_NOTE
-        + quy_tac_phu_de(target) + _style(genre, note) + quy_tac_tien_te(target)
+        + quy_tac_phu_de(target) + _style(genre, note) + quy_tac_tien_te(target) + quy_tac_phan(target)
     )
     if video:
         s += "Background of the video (context only, do not output it): " + video + ". "

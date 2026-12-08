@@ -42,24 +42,67 @@ class TachPhanTest(unittest.TestCase):
         self.assertEqual(chuoi_phan.tach_phan("Tập 5"), ("Tập 5", 5))
 
     def test_ghep_ten_gioi_han_do_dai_va_giu_so_phan(self):
-        self.assertEqual(chuoi_phan.ghep_ten("Đại chiến", 2), "Phần 2 - Đại chiến")              # số phần đứng ĐẦU tiêu đề (20/11/2026)
+        self.assertEqual(chuoi_phan.ghep_ten("Đại chiến", 2), "Đại chiến (Phần 2)")              # nhãn phần ở CUỐI trong ngoặc (08/12/2026)
+        self.assertEqual(chuoi_phan.ghep_ten("Đại chiến", 2, "Phần 2/3"), "Đại chiến (Phần 2/3)")
         dai = chuoi_phan.ghep_ten("x" * 300, 12)
         self.assertEqual(len(dai), chuoi_phan.TEN_TOI_DA)
-        self.assertTrue(dai.startswith("Phần 12 - x"))
-        self.assertEqual(chuoi_phan.ghep_ten("  - Đại chiến -  ", 3), "Phần 3 - Đại chiến")
+        self.assertTrue(dai.endswith("x (Phần 12)"))
+        self.assertEqual(chuoi_phan.ghep_ten("  - Đại chiến -  ", 3), "Đại chiến (Phần 3)")
         self.assertEqual(chuoi_phan.ghep_ten("", 3), "Phần 3")
 
+    def test_ghep_ten_dai_cat_o_ranh_gioi_y(self):
+        """Lỗi thật 08/12/2026: tên bị cắt cụt "..., bản thân và". Tên dài được cắt ở dấu ngắt câu, nhãn phần luôn còn nguyên ở cuối."""
+        ten = "Cả thế giới xuyên không vào cáp treo sinh tồn, mỗi lần lên cấp, bản thân và cáp treo đều được chọn một trong ba cơ hội quyết định sống chết"
+        kq = chuoi_phan.ghep_ten(ten, 1, "Phần 1 - 2/2")
+        self.assertLessEqual(len(kq), chuoi_phan.TEN_TOI_DA)
+        self.assertTrue(kq.endswith(" (Phần 1 - 2/2)"))
+        self.assertFalse(kq[: -len(" (Phần 1 - 2/2)")].endswith((" và", ",", " của")))
+
+    def test_cat_gon(self):
+        c = chuoi_phan.cat_gon
+        self.assertEqual(c("  ngắn   gọn ", 50), "ngắn gọn")
+        self.assertEqual(c("Cả thế giới xuyên không vào cáp treo sinh tồn, mỗi lần lên cấp, bản thân", 60),
+                         "Cả thế giới xuyên không vào cáp treo sinh tồn", "ưu tiên dấu phẩy khi còn giữ được từ 60% độ dài")
+        self.assertEqual(c("Một câu dài với từ nối và", 20), "Một câu dài", "bỏ từ nối treo ở cuối")
+        self.assertEqual(c("x" * 30, 20), "x" * 20, "không có chỗ ngắt thì cắt đúng độ dài")
+        self.assertEqual(c(None, 10), "")
+
+    def test_nhan_cuoi_va_tach_nhan(self):
+        self.assertEqual(chuoi_phan.nhan_cuoi("Đại chiến (Phần 2)"), (2, "Phần 2"))
+        self.assertEqual(chuoi_phan.nhan_cuoi("Tên (Phần 2/3)"), (2, "Phần 2/3"))
+        self.assertEqual(chuoi_phan.nhan_cuoi("Cháu (Phần 1 - 2/2)"), (1, "Phần 1 - 2/2"))
+        for khong in ["Tên phim", "Phần 2 - Đại chiến", "Mã (2024)", "", None]:
+            self.assertIsNone(chuoi_phan.nhan_cuoi(khong))
+        t = chuoi_phan.tach_nhan
+        self.assertEqual(t("Đại chiến (Phần 2)"), ("Đại chiến", "Phần 2"))
+        self.assertEqual(t("Cháu (Phần 1 - 2/2)"), ("Cháu", "Phần 1 - 2/2"))
+        self.assertEqual(t("Phần 2 - Đại chiến"), ("Đại chiến", "Phần 2"), "kiểu 20/11–08/12/2026 vẫn đọc được")
+        self.assertEqual(t("Phần 1 (2/2) - Cháu"), ("Cháu", "Phần 1 - 2/2"))
+        self.assertEqual(t("Mã (2024)"), ("Mã (2024)", ""))
+        self.assertEqual(t(""), ("", ""))
+
+    def test_ten_series_toi_da_chua_cho_nhan(self):
+        self.assertEqual(chuoi_phan.ten_series_toi_da("Phần 1"), chuoi_phan.TEN_NEN - len(" (Phần 1)"))
+        self.assertEqual(chuoi_phan.ten_series_toi_da("x" * 80), 40, "không bao giờ dưới 40 ký tự")
+
     def test_ten_kieu_moi_van_tach_dung_so_phan(self):
-        """Tên series có số phần RIÊNG của bộ phim: kiểu mới đặt số phần của video lên đầu nên `tach_phan` (lấy chỗ khớp đầu tiên) đọc đúng."""
-        self.assertEqual(chuoi_phan.tach_phan("Phần 2 - Đại chiến"), ("Đại chiến", 2))
+        """Tên series có số phần RIÊNG của bộ phim: nhãn phần của video nằm trong ngoặc ở cuối nên `tach_phan` đọc đúng số của video, không nhầm số của phim."""
+        self.assertEqual(chuoi_phan.tach_phan("Đại chiến (Phần 2)"), ("Đại chiến", 2))
+        self.assertEqual(chuoi_phan.tach_phan("Đại chiến (Phần 2/3)"), ("Đại chiến", 2))
+        self.assertEqual(chuoi_phan.tach_phan("Cháu (Phần 1 - 2/2)"), ("Cháu", 1))
+        self.assertEqual(chuoi_phan.tach_phan("Phần 2 - Đại chiến"), ("Đại chiến", 2), "kiểu 20/11–08/12/2026 vẫn đọc được")
         self.assertEqual(chuoi_phan.tach_phan(chuoi_phan.ghep_ten("Tro Tàn Cửu Châu Phần 32", 1)), ("Tro Tàn Cửu Châu Phần 32", 1))
 
-    def test_dua_phan_len_dau_doi_ten_kieu_cu(self):
-        d = chuoi_phan.dua_phan_len_dau
-        self.assertEqual(d("Đại chiến - Phần 2"), "Phần 2 - Đại chiến")
-        self.assertEqual(d("Tro Tàn Cửu Châu Phần 32 - Phần 1"), "Phần 1 - Tro Tàn Cửu Châu Phần 32")
-        self.assertEqual(d("Tên phim – Phần 2/3"), "Phần 2/3 - Tên phim")
-        for giu in ["Phần 2 - Đại chiến", "Tro Tàn Cửu Châu Phần 32", "Một video bình thường", "Chuyện năm 2024", "", "Phần 2"]:
+    def test_dua_phan_xuong_cuoi_doi_ten_kieu_cu(self):
+        d = chuoi_phan.dua_phan_xuong_cuoi
+        self.assertEqual(d("Đại chiến - Phần 2"), "Đại chiến (Phần 2)", "kiểu trước 20/11/2026")
+        self.assertEqual(d("Phần 2 - Đại chiến"), "Đại chiến (Phần 2)", "kiểu 20/11–08/12/2026")
+        self.assertEqual(d("Tro Tàn Cửu Châu Phần 32 - Phần 1"), "Tro Tàn Cửu Châu Phần 32 (Phần 1)")
+        self.assertEqual(d("Phần 1 - Tro Tàn Cửu Châu Phần 32"), "Tro Tàn Cửu Châu Phần 32 (Phần 1)")
+        self.assertEqual(d("Tên phim – Phần 2/3"), "Tên phim (Phần 2/3)")
+        self.assertEqual(d("Phần 2/3 - Tên phim"), "Tên phim (Phần 2/3)")
+        self.assertEqual(d("Phần 1 (2/2) - Cháu Hoàng Đế"), "Cháu Hoàng Đế (Phần 1 - 2/2)")
+        for giu in ["Đại chiến (Phần 2)", "Tro Tàn Cửu Châu Phần 32", "Một video bình thường", "Chuyện năm 2024", "", "Phần 2"]:
             self.assertEqual(d(giu), giu)
         self.assertEqual(d(None), "")
 
@@ -291,6 +334,29 @@ class LoiNhacTest(unittest.TestCase):
         self.assertNotIn("SERIES", loi_nhac[0])
 
 
+class SuaTenPhanTest(NenSeries):
+    """Thành phẩm được đổi tên tay (`kho.doi_tieu_de`, 08/12/2026) thì tên đầy đủ của phần đó ở bảng series đổi theo; tên series giữ nguyên."""
+
+    def test_sua_dung_dong_khi_ten_cu_khop(self):
+        chuoi_phan.ghi_phan(self.muc("v1"), "Truyện X - Phần 1", 1, "Hành trình X", "Phần 1 - Hành trình X")
+        self.assertEqual(chuoi_phan.sua_ten_phan("v1", "Tên mới (Phần 1)", "tên khác"), 0, "tên cũ không khớp thì không sửa")
+        self.assertEqual(chuoi_phan.sua_ten_phan("v1", "Tên mới (Phần 1)", "Phần 1 - Hành trình X"), 1)
+        self.assertEqual(self.sql("SELECT ten_moi_day_du FROM chuoi_phan_muc"), [("Tên mới (Phần 1)",)])
+        self.assertEqual(self.sql("SELECT ten_moi FROM chuoi_phan"), [("Hành trình X",)])
+        self.assertEqual(chuoi_phan.sua_ten_phan("khong-co", "x"), 0)
+
+    def test_ten_danh_sach_phat_da_tao_giu_qua_lan_doi_ten_series(self):
+        chuoi_phan.ghi_phan(self.muc("v1"), "Truyện X - Phần 1", 1, "Tên cũ", "Tên cũ (Phần 1)")
+        cid = self.sql("SELECT id FROM chuoi_phan")[0][0]
+        self.assertIsNone(chuoi_phan.ten_ds_phat(cid, "d1"))
+        self.assertFalse(chuoi_phan.co_ds_phat(cid, "d1"))
+        chuoi_phan.ghi_ds_phat(cid, "d1", "Tên cũ")
+        self.assertTrue(chuoi_phan.doi_ten(cid, "Tên mới"))
+        self.assertEqual(chuoi_phan.ten_ds_phat(cid, "d1"), "Tên cũ", "danh sách phát đã tạo trên YouTube giữ tên cũ")
+        self.assertTrue(chuoi_phan.co_ds_phat(cid, "d1"))
+        self.assertIsNone(chuoi_phan.ten_ds_phat(cid, "d2"))
+
+
 class NoiVaoBuocVietTenTest(NenSeries):
     def chay(self, item, tieu_de, ai_tra):
         """Gọi `_ten_theo_chuoi` với AI giả; trả (kết quả, tham số `chuoi` đã đưa cho AI)."""
@@ -311,20 +377,20 @@ class NoiVaoBuocVietTenTest(NenSeries):
 
     def test_phan_1_giu_so_phan_va_luu_bang_roi_phan_2_noi_tiep_ten(self):
         kq, chuoi = self.chay(self.muc("v1"), "斗罗大陆 第1集", ("Đấu La Tái Xuất", "Mô tả 1", ["dauLa"]))
-        self.assertEqual(kq, ("Phần 1 - Đấu La Tái Xuất", "Mô tả 1", ["dauLa"]))
-        self.assertEqual(chuoi, {"so_phan": 1, "ten_series": None})
+        self.assertEqual(kq, ("Đấu La Tái Xuất (Phần 1)", "Mô tả 1", ["dauLa"]))
+        self.assertEqual(chuoi, {"so_phan": 1, "ten_series": None, "nhan": "Phần 1"})
         self.assertEqual(self.sql("SELECT ten_goc, ten_moi FROM chuoi_phan"), [("斗罗大陆", "Đấu La Tái Xuất")])
 
         kq, chuoi = self.chay(self.muc("v2"), "斗罗大陆 第2集", ("Một tên AI tự bịa khác", "Mô tả 2", []))
-        self.assertEqual(chuoi, {"so_phan": 2, "ten_series": "Đấu La Tái Xuất"})          # AI được báo tên series đã có
-        self.assertEqual(kq[0], "Phần 2 - Đấu La Tái Xuất")                                # tên cuối cùng luôn là tên series + số phần của chính video này
+        self.assertEqual(chuoi, {"so_phan": 2, "ten_series": "Đấu La Tái Xuất", "nhan": "Phần 2"})          # AI được báo tên series đã có
+        self.assertEqual(kq[0], "Đấu La Tái Xuất (Phần 2)")                                # tên cuối cùng luôn là tên series + số phần của chính video này
         self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 1)
         self.assertEqual(self.sql("SELECT so_phan, ten_moi_day_du FROM chuoi_phan_muc ORDER BY so_phan"),
-                         [(1, "Phần 1 - Đấu La Tái Xuất"), (2, "Phần 2 - Đấu La Tái Xuất")])
+                         [(1, "Đấu La Tái Xuất (Phần 1)"), (2, "Đấu La Tái Xuất (Phần 2)")])
 
     def test_ai_lo_viet_phan_n_vao_ten_thi_bi_go_roi_ghep_lai(self):
         kq, _ = self.chay(self.muc("v1"), "Truyện X Phần 1", ("Hành trình X - Phần 1", "d", []))
-        self.assertEqual(kq[0], "Phần 1 - Hành trình X")
+        self.assertEqual(kq[0], "Hành trình X (Phần 1)")
         self.assertEqual(self.sql("SELECT ten_moi FROM chuoi_phan")[0][0], "Hành trình X")
 
     def test_khong_viet_lai_duoc_thi_giu_nguyen_va_khong_ghi_series(self):
@@ -336,12 +402,12 @@ class NoiVaoBuocVietTenTest(NenSeries):
         with mock.patch.object(chuoi_phan, "tim_chuoi", side_effect=sqlite3.OperationalError("hỏng")), \
                 mock.patch.object(chuoi_phan, "ghi_phan", side_effect=sqlite3.OperationalError("hỏng")):
             kq, chuoi = self.chay(self.muc("v1"), "Truyện X Phần 2", ("Hành trình X", "d", []))
-        self.assertEqual(kq[0], "Phần 2 - Hành trình X")
-        self.assertEqual(chuoi, {"so_phan": 2, "ten_series": None})
+        self.assertEqual(kq[0], "Hành trình X (Phần 2)")
+        self.assertEqual(chuoi, {"so_phan": 2, "ten_series": None, "nhan": "Phần 2"})
 
 
 class SeriesCuaCacPhanTest(NenSeries):
-    """Các phần của MỘT video dài đã chia tự động (`part_of`) thành một series riêng, tên "Phần k - <tên series>" (danh sách phát YouTube lấy tên series)."""
+    """Các phần của MỘT video dài đã chia tự động (`part_of`) thành một series riêng, tên "<tên series> (Phần k/n)" (danh sách phát YouTube lấy tên series)."""
 
     def setUp(self):
         super().setUp()
@@ -367,13 +433,13 @@ class SeriesCuaCacPhanTest(NenSeries):
     def test_cac_phan_cung_mot_series_rieng_va_phan_sau_dung_lai_ten_cua_phan_dau(self):
         p1, p2, p3 = self.phan("p1", 1), self.phan("p2", 2), self.phan("p3", 3)
         kq, chuoi = self.chay(p1, "Phim dài tập trọn bộ", ("Hành trình báo thù", "Mô tả", ["a"]))
-        self.assertEqual(kq[0], "Phần 1 - Hành trình báo thù")
-        self.assertEqual(chuoi, {"so_phan": 1, "ten_series": None})
+        self.assertEqual(kq[0], "Hành trình báo thù (Phần 1/3)")
+        self.assertEqual(chuoi, {"so_phan": 1, "ten_series": None, "nhan": "Phần 1/3"})
         kq, chuoi = self.chay(p2, "Phim dài tập trọn bộ", ("Một tên khác AI bịa", "Mô tả", []))
-        self.assertEqual(chuoi, {"so_phan": 2, "ten_series": "Hành trình báo thù"})
-        self.assertEqual(kq[0], "Phần 2 - Hành trình báo thù")
+        self.assertEqual(chuoi, {"so_phan": 2, "ten_series": "Hành trình báo thù", "nhan": "Phần 2/3"})
+        self.assertEqual(kq[0], "Hành trình báo thù (Phần 2/3)")
         kq, _ = self.chay(p3, "Phim dài tập trọn bộ", ("Lại tên khác", "Mô tả", []))
-        self.assertEqual(kq[0], "Phần 3 - Hành trình báo thù")
+        self.assertEqual(kq[0], "Hành trình báo thù (Phần 3/3)")
         self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 1)
         self.assertEqual(self.sql("SELECT ten_goc FROM chuoi_phan"), [("chia:a1",)])
         self.assertEqual(self.sql("SELECT so_phan, muc_id FROM chuoi_phan_muc ORDER BY so_phan"), [(1, "p1"), (2, "p2"), (3, "p3")])
@@ -383,8 +449,8 @@ class SeriesCuaCacPhanTest(NenSeries):
         self.chay(p1, "Phim", ("Tên series", "d", []))
         self.chay(p2, "Phim", ("x", "d", []))
         kq, chuoi = self.chay(p1, "Phim", ("Tên khác nữa", "d", []))
-        self.assertEqual(chuoi, {"so_phan": 1, "ten_series": "Tên series"})
-        self.assertEqual(kq[0], "Phần 1 - Tên series")
+        self.assertEqual(chuoi, {"so_phan": 1, "ten_series": "Tên series", "nhan": "Phần 1/2"})
+        self.assertEqual(kq[0], "Tên series (Phần 1/2)")
         self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 1)
 
     def test_hai_video_dai_cung_kenh_cung_ten_gan_giong_van_la_hai_series(self):
@@ -393,25 +459,28 @@ class SeriesCuaCacPhanTest(NenSeries):
         self.chay(a1, "Phim dài", ("Phim Alpha", "d", []))
         self.chay(a2, "Phim dài", ("x", "d", []))
         kq, chuoi = self.chay(b1, "Phim dài 2", ("Phim Beta", "d", []))
-        self.assertEqual(chuoi, {"so_phan": 1, "ten_series": None}, "không nhập nhầm vào series của video dài khác")
-        self.assertEqual(kq[0], "Phần 1 - Phim Beta")
+        self.assertEqual(chuoi, {"so_phan": 1, "ten_series": None, "nhan": "Phần 1/2"}, "không nhập nhầm vào series của video dài khác")
+        self.assertEqual(kq[0], "Phim Beta (Phần 1/2)")
         self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 2)
 
     def test_tien_to_phan_cua_chinh_video_goc_duoc_giu_va_khong_nhap_vao_series_phim(self):
-        """Video gốc tên "... Phần 32": phần chia k đứng ĐẦU tên series, số 32 của bộ phim vẫn giữ."""
+        """Video gốc tên "... Phần 32": nhãn phần chia "(Phần k/n)" ở CUỐI, số 32 của bộ phim vẫn giữ trong tên series."""
         self.chay(self.muc("v32", kenh="Kênh A", nen_tang="Bilibili"), "Cửu Châu Phần 32", ("Tro Tàn Cửu Châu - Phần 32", "d", []))       # series thường của bộ phim
         p1 = self.phan("p1", 1, tong=2)
         kq, chuoi = self.chay(p1, "Cửu Châu Phần 32", ("Tro Tàn Cửu Châu Phần 32", "d", []))
-        self.assertEqual(chuoi, {"so_phan": 1, "ten_series": None}, "series của phim không bị dùng cho các phần chia")
-        self.assertEqual(kq[0], "Phần 1 - Tro Tàn Cửu Châu Phần 32")
+        self.assertEqual(chuoi, {"so_phan": 1, "ten_series": None, "nhan": "Phần 1/2"}, "series của phim không bị dùng cho các phần chia")
+        self.assertEqual(kq[0], "Tro Tàn Cửu Châu Phần 32 (Phần 1/2)")
         self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 2)
 
     def test_nhan_phan_khong_them_lan_nua_khi_ten_da_mang_phan_k(self):
         p = {"part_of": {"source_id": "a1", "so_phan": 2, "tong": 3}}
-        self.assertEqual(quy_trinh._nhan_phan("Phần 2 - Hành trình", p), "Phần 2 - Hành trình")
-        self.assertEqual(quy_trinh._nhan_phan("Hành trình - Phần 2", p), "Phần 2 - Hành trình", "tên kiểu cũ (số phần ở cuối) được đưa số phần lên đầu")
-        self.assertEqual(quy_trinh._nhan_phan("Phần 12 - Hành trình", p), "(2/3) Phần 12 - Hành trình", "Phần 12 không phải Phần 2")
-        self.assertEqual(quy_trinh._nhan_phan("Phần 1 - Hành trình", p), "(2/3) Phần 1 - Hành trình", "chỉ bỏ qua khi đúng số phần của chính nó; số phần khác là số phần riêng của video gốc nên theo quy tắc cũ")
+        self.assertEqual(quy_trinh._nhan_phan("Hành trình (Phần 2)", p), "Hành trình (Phần 2)")
+        self.assertEqual(quy_trinh._nhan_phan("Hành trình (Phần 2 - 2/3)", p), "Hành trình (Phần 2 - 2/3)")
+        self.assertEqual(quy_trinh._nhan_phan("Phần 2 - Hành trình", p), "Hành trình (Phần 2)", "tên kiểu 20/11–08/12/2026 được đưa nhãn xuống cuối")
+        self.assertEqual(quy_trinh._nhan_phan("Hành trình - Phần 2", p), "Hành trình (Phần 2)", "tên kiểu trước 20/11/2026")
+        self.assertEqual(quy_trinh._nhan_phan("Phần 12 - Hành trình", p), "Hành trình (Phần 12 - 2/3)", "Phần 12 không phải Phần 2: số phần riêng kèm phân số của việc chia")
+        self.assertEqual(quy_trinh._nhan_phan("Hành trình (Phần 12)", p), "Hành trình (Phần 12 - 2/3)")
+        self.assertEqual(quy_trinh._nhan_phan("Phần 1 - Hành trình", p), "Hành trình (Phần 1 - 2/3)", "chỉ bỏ qua khi đúng số phần của chính nó")
 
     def test_quet_kho_bo_qua_cac_phan_va_video_goc_da_chia(self):
         muc = [dict(self.muc("p2"), title="Phim Phần 2 (1/2)", meta_vi={"title": "Tên Phim Phần 2"}, part_of={"source_id": "a1", "so_phan": 1, "tong": 2}),
@@ -474,12 +543,12 @@ class SeriesBilibiliNhieuPhanTest(NenSeries):
     def test_cac_phan_cung_mot_series_ten_phan_sau_dung_lai(self):
         p1, p2 = self.p("p1", 1), self.p("p2", 2, ten_phan="第二季")
         kq, da = self.chay(p1, ("Cháu Hoàng Đế Xuyên Không", "Mô tả", ["a"]))
-        self.assertEqual(kq[0], "Phần 1 - Cháu Hoàng Đế Xuyên Không")
+        self.assertEqual(kq[0], "Cháu Hoàng Đế Xuyên Không (Phần 1/3)")
         self.assertEqual(da["title"], "穿越成皇帝外甥", "AI nhận tên chung đã bỏ đuôi ' p01 <tên phần>'")
-        self.assertEqual(da["chuoi"], {"so_phan": 1, "ten_series": None, "nhan": "Phần 1"})
+        self.assertEqual(da["chuoi"], {"so_phan": 1, "ten_series": None, "nhan": "Phần 1/3"})
         kq, da = self.chay(p2, ("Tên khác AI bịa", "Mô tả", []))
         self.assertEqual(da["chuoi"]["ten_series"], "Cháu Hoàng Đế Xuyên Không")
-        self.assertEqual(kq[0], "Phần 2 - Cháu Hoàng Đế Xuyên Không")
+        self.assertEqual(kq[0], "Cháu Hoàng Đế Xuyên Không (Phần 2/3)")
         self.assertEqual(self.sql("SELECT ten_goc FROM chuoi_phan"), [("bili:" + self.BV,)])
         self.assertEqual(self.sql("SELECT so_phan, muc_id FROM chuoi_phan_muc ORDER BY so_phan"), [(1, "p1"), (2, "p2")])
 
@@ -488,16 +557,17 @@ class SeriesBilibiliNhieuPhanTest(NenSeries):
         m1, m2 = self.manh("m1", "p1", 1, 2), self.manh("m2", "p1", 2, 2)
         p2 = self.p("p2", 2, moi=False)
         kq, da = self.chay(m2, ("Cháu Hoàng Đế", "d", []))
-        self.assertEqual(kq[0], "Phần 1 (2/2) - Cháu Hoàng Đế")
-        self.assertEqual(da["chuoi"]["nhan"], "Phần 1 (2/2)")
+        self.assertEqual(kq[0], "Cháu Hoàng Đế (Phần 1 - 2/2)")
+        self.assertEqual(da["chuoi"]["nhan"], "Phần 1 - 2/2")
         self.assertEqual(da["title"], "穿越成皇帝外甥", "bỏ cả nhãn (k/n) của mảnh lẫn đuôi pNN")
-        self.assertEqual(self.chay(m1, ("x", "d", []))[0][0], "Phần 1 (1/2) - Cháu Hoàng Đế")
-        self.assertEqual(self.chay(p2, ("y", "d", []))[0][0], "Phần 2 - Cháu Hoàng Đế")
+        self.assertEqual(self.chay(m1, ("x", "d", []))[0][0], "Cháu Hoàng Đế (Phần 1 - 1/2)")
+        self.assertEqual(self.chay(p2, ("y", "d", []))[0][0], "Cháu Hoàng Đế (Phần 2)")
         self.assertEqual(self.sql("SELECT COUNT(*) FROM chuoi_phan")[0][0], 1)
         self.assertEqual(self.sql("SELECT so_phan, muc_id FROM chuoi_phan_muc ORDER BY so_phan"), [(2, "p2"), (1001, "m1"), (1002, "m2")])
         phan = chuoi_phan.danh_sach_phat()[0]["series"][0]["phan"]
-        self.assertEqual([(x["nhan"], x["p"]) for x in phan], [("Phần 2", 2), ("Phần 1 (1/2)", 1), ("Phần 1 (2/2)", 1)])
-        self.assertEqual(quy_trinh._nhan_phan("Phần 1 (2/2) - Cháu Hoàng Đế", m2), "Phần 1 (2/2) - Cháu Hoàng Đế", "lúc lưu thành phẩm không thêm nhãn lần nữa")
+        self.assertEqual([(x["nhan"], x["p"]) for x in phan], [("Phần 2", 2), ("Phần 1 - 1/2", 1), ("Phần 1 - 2/2", 1)])
+        self.assertEqual(quy_trinh._nhan_phan("Cháu Hoàng Đế (Phần 1 - 2/2)", m2), "Cháu Hoàng Đế (Phần 1 - 2/2)", "lúc lưu thành phẩm không thêm nhãn lần nữa")
+        self.assertEqual(chuoi_phan.nhan_cua_phan(1002, "Phần 1 (2/2) - Cháu Hoàng Đế"), "Phần 1 - 2/2", "tên kiểu cũ trong bảng vẫn ra nhãn đúng")
         self.assertEqual(chuoi_phan.ten_danh_sach_phat({"id": "tp", "product": {"source_id": "m1"}})["ten"], "Cháu Hoàng Đế", "thành phẩm của mảnh vào danh sách phát của series")
 
     def test_du_lieu_cu_manh_da_o_series_chia_thi_giu_cach_danh_so_cu(self):
@@ -505,11 +575,11 @@ class SeriesBilibiliNhieuPhanTest(NenSeries):
         m1, m2 = self.manh("m1", "p1", 1, 2), self.manh("m2", "p1", 2, 2)
         chuoi_phan.ghi_phan(m2, "chia:p1", 2, "Tên cũ", "Phần 2 - Tên cũ", anh_em=["m1", "m2"])       # đã xử lý trước khi có series bili
         kq, _ = self.chay(m1, ("x", "d", []))
-        self.assertEqual(kq[0], "Phần 1 - Tên cũ", "mảnh cùng phần giữ cách đánh số của series chia cũ")
+        self.assertEqual(kq[0], "Tên cũ (Phần 1/2)", "mảnh cùng phần giữ cách đánh số của series chia cũ")
         p2 = self.p("p2", 2, moi=False)
         kq, da = self.chay(p2, ("y", "d", []))
         self.assertEqual(da["chuoi"]["ten_series"], "Tên cũ", "phần khác mượn tên series cũ nên vào cùng danh sách phát")
-        self.assertEqual(kq[0], "Phần 2 - Tên cũ")
+        self.assertEqual(kq[0], "Tên cũ (Phần 2)")
         self.assertEqual(sorted(r[0] for r in self.sql("SELECT ten_goc FROM chuoi_phan")), ["bili:" + self.BV, "chia:p1"])
 
     def test_khong_viet_lai_duoc_thi_giu_nguyen_khong_ghi(self):
@@ -522,7 +592,7 @@ class SeriesBilibiliNhieuPhanTest(NenSeries):
         p1, p2 = self.p("p1", 1), self.p("p2", 2)
         self.chay(p1, ("Tên series", "d", []))
         ten = quy_trinh._ten_nho_bilibili(p2, "Tên AI viết hồi trước")
-        self.assertEqual(ten, "Phần 2 - Tên series", "tên nhớ cũ chưa có nhãn: dùng tên series để đồng nhất")
+        self.assertEqual(ten, "Tên series (Phần 2/3)", "tên nhớ cũ chưa có nhãn: dùng tên series để đồng nhất")
         quy_trinh._nho_chuoi(p2, p2["title"], ten)
         self.assertEqual(quy_trinh._ten_nho_bilibili({"id": "x", "platform": "Bilibili", "title": "Video thường"}, "Tên"), "Tên", "video khác giữ nguyên tên nhớ")
         self.assertEqual(self.sql("SELECT so_phan, muc_id FROM chuoi_phan_muc ORDER BY so_phan"), [(1, "p1"), (2, "p2")])

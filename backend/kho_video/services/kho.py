@@ -1936,6 +1936,44 @@ def set_src_lang(item_id: str, lang: str | None) -> bool:
         return True
 
 
+TIEU_DE_TOI_DA = 100      # khớp dich.META_TITLE_MAX (YouTube nhận tối đa 100 ký tự)
+
+
+def doi_tieu_de(item_id: str, tieu_de: str) -> dict:
+    """Đổi tiêu đề (tên sẽ đăng) của một THÀNH PHẨM chưa gửi đi đăng (08/12/2026, người dùng: "sửa lại tên" các thành phẩm mang tên dịch sát chữ
+    "Phần 1 (2/2) - 【Mùa 1-4】..."). Ghi cả `flow.title_vi` của thành phẩm, và của video gốc khi nó đang mang đúng tên cũ (trang Quy trình / Kết quả hiện tên đó).
+    Không đổi tên file, không đổi ảnh bìa. 404 không có mục; 400 không phải thành phẩm (tên video gốc là tên trên nền tảng nguồn) hoặc tên rỗng;
+    409 thành phẩm đã Hoàn thành / đã gửi đi đăng (đổi ở Kho không đổi được bài đã lên). Trả {cu, moi, source_id, phu}."""
+    require_library()
+    moi = " ".join(re.sub(r"[\x00-\x1f\x7f<>]", " ", str(tieu_de or "")).split())
+    if not moi:
+        raise HTTPException(400, "Tên không được để trống.")
+    if len(moi) > TIEU_DE_TOI_DA:
+        raise HTTPException(400, f"Tên dài {len(moi)} ký tự, tối đa {TIEU_DE_TOI_DA}.")
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            raise HTTPException(404, "Không tìm thấy mục trong kho")
+        sp = item.get("product") if isinstance(item.get("product"), dict) else None
+        if not sp:
+            raise HTTPException(400, "Chỉ đổi tên được thành phẩm; tên video gốc là tên trên nền tảng nguồn.")
+        if item.get("completed") or item.get("archived"):
+            raise HTTPException(409, "Thành phẩm đã Hoàn thành: đổi tên ở Kho không đổi được bài đã đăng.")
+        if item.get("publish"):
+            raise HTTPException(409, "Thành phẩm đã được gửi đi đăng: đổi tên ở Kho không đổi được bài đã lên (sửa tiêu đề trên nền tảng).")
+        cu = item.get("title") or ""
+        item["title"] = moi
+        if isinstance(item.get("flow"), dict) and item["flow"].get("title_vi"):
+            item["flow"]["title_vi"] = moi[:TITLE_VI_MAX]
+        nguon = next((i for i in items if i.get("id") == sp.get("source_id")), None) if sp.get("source_id") else None
+        f = (nguon or {}).get("flow")
+        if isinstance(f, dict) and f.get("title_vi") and f["title_vi"] == cu:
+            f["title_vi"] = moi[:TITLE_VI_MAX]
+        _save_index(items)
+    return {"cu": cu, "moi": moi, "source_id": sp.get("source_id"), "phu": kieu_phu(item)}
+
+
 # Thông số mô tả chính video gốc (4 cái đầu) và param xử lý riêng của video (`gender`, `genre`: ghi đè form, xem quy_trinh.effective_options)
 VIDEO_PARAMS = ("src_lang", "hard_subs", "hard_sub_lang", "hard_sub_pos", "gender", "genre")
 

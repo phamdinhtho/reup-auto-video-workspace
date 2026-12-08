@@ -2884,11 +2884,11 @@ def _chay_viec(job: dict) -> None:
             except Exception:                                      # bảng series hỏng không được chặn việc đăng
                 cd = None
             if cd:
-                try:                                               # series đã từng có danh sách phát trên nơi đăng này: không thấy thì không tạo lại (chống trùng)
-                    da_tao = chuoi_phan.co_ds_phat(cd["chuoi_id"], dich["id"])
+                try:                                               # series đã từng có danh sách phát trên nơi đăng này: không thấy thì không tạo lại (chống trùng),
+                    ten_da_co = chuoi_phan.ten_ds_phat(cd["chuoi_id"], dich["id"])     # và tìm ĐÚNG tên đã tạo dù series đổi tên sau đó (08/12/2026)
                 except Exception:
-                    da_tao = False
-                ds_phat = {"ten": cd["ten"], "chuoi_id": cd["chuoi_id"], "ket_qua": None, "da_tao": da_tao}
+                    ten_da_co = None
+                ds_phat = {"ten": ten_da_co or cd["ten"], "chuoi_id": cd["chuoi_id"], "ket_qua": None, "da_tao": ten_da_co is not None}
 
         if not chay_thu:                                           # đếm lượt thử và nhớ nơi đăng; đặt lại cờ "đã bấm Đăng" của lần trước
             try:

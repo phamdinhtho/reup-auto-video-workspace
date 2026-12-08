@@ -90,6 +90,10 @@ class ChuoiPhanDoiTen(BaseModel):
     ten: str = Field(min_length=1, max_length=100)
 
 
+class LibraryTieuDe(BaseModel):
+    title: str = Field(min_length=1, max_length=300)      # kiểm độ dài thật (sau khi gộp khoảng trắng, tối đa 100) ở `kho.doi_tieu_de`
+
+
 class LibraryTrackRegions(BaseModel):
     regions: list[EditRegion] = Field(default_factory=list, max_length=6)       # chỉ nhận vùng đã theo dõi vật thể (mỗi vùng có `track`)
 

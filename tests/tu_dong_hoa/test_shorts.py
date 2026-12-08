@@ -324,7 +324,8 @@ class BuPhuNgoaiGioiHanTest(unittest.TestCase):
 class TieuDeShortsTest(unittest.TestCase):
     """Tiêu đề riêng cho Shorts (28/11/2026, cách A): AI viết câu gây tò mò về ĐÚNG đoạn được cắt + nhãn phần; AI lỗi thì công thức dự phòng."""
     CUES = ("zh", [[1800.0, 4.0, "原文一"], [1805.0, 5.0, "原文二"], [1900.0, 3.0, "原文三"]])
-    TEN = "Phần 2 - Toàn Dân Đối Đầu Trò Chơi Kinh Dị, Cao Thủ Đại Hạ Dùng Dị Đàm Trấn Áp Chư Quốc"
+    TEN = "Toàn Dân Đối Đầu Trò Chơi Kinh Dị, Cao Thủ Đại Hạ Dùng Dị Đàm Trấn Áp Chư Quốc (Phần 2)"
+    TEN_CU = "Phần 2 - Toàn Dân Đối Đầu Trò Chơi Kinh Dị, Cao Thủ Đại Hạ Dùng Dị Đàm Trấn Áp Chư Quốc"          # kiểu 20/11–08/12/2026
 
     def setUp(self):
         for p in (mock.patch.object(lib, "get_cues", return_value=self.CUES), mock.patch.object(lib, "get_item", return_value={"id": "g1"}),
@@ -339,13 +340,17 @@ class TieuDeShortsTest(unittest.TestCase):
         from backend.ai.services import dich
         with mock.patch.object(dich, "viet_tieu_de_shorts", return_value="Cao thủ ra tay, cả thế giới câm lặng") as viet:
             ten, cach = quy_trinh._tieu_de_shorts(self.TEN, "g1", 1802.0, 50.0)
-        self.assertEqual((ten, cach), ("Cao thủ ra tay, cả thế giới câm lặng | Phần 2", "ai"))
+            ten_cu = quy_trinh._tieu_de_shorts(self.TEN_CU, "g1", 1802.0, 50.0)
+        self.assertEqual((ten, cach), ("Cao thủ ra tay, cả thế giới câm lặng (Phần 2)", "ai"))       # nhãn ở CUỐI như video dài (08/12/2026)
+        self.assertEqual(ten_cu, (ten, cach), "tên video dài kiểu cũ cũng ra nhãn ở cuối")
         self.assertEqual(viet.call_args[0], ("Toàn Dân Đối Đầu Trò Chơi Kinh Dị, Cao Thủ Đại Hạ Dùng Dị Đàm Trấn Áp Chư Quốc", ["Câu một", "Câu hai"]))
 
     def test_ai_loi_thi_du_phong(self):
         from backend.ai.services import dich
         with mock.patch.object(dich, "viet_tieu_de_shorts", side_effect=RuntimeError("hết lượt")):
-            self.assertEqual(quy_trinh._tieu_de_shorts(self.TEN, "g1", 1802.0, 50.0), ("Toàn Dân Đối Đầu Trò Chơi Kinh Dị | trích Phần 2", "du_phong"))
+            self.assertEqual(quy_trinh._tieu_de_shorts(self.TEN, "g1", 1802.0, 50.0), ("Toàn Dân Đối Đầu Trò Chơi Kinh Dị (trích Phần 2)", "du_phong"))
+            self.assertEqual(quy_trinh._tieu_de_shorts("【第1-4季】Cáp treo sinh tồn, lên cấp (Phần 1 - 2/2)", "g1", 1802.0, 50.0),
+                             ("Cáp treo sinh tồn (trích Phần 1 - 2/2)", "du_phong"), "bỏ nhãn ngoặc 【】 của người đăng")
         self.assertEqual(quy_trinh._tieu_de_shorts("Bỏ 167 tệ đi ăn một bữa ở Thành Đô", "g1", 0.0, 10.0),
                          ("Bỏ 167 tệ đi ăn một bữa ở Thành Đô (trích đoạn)", "du_phong"), "không có lời thoại trong đoạn: khỏi hỏi AI")
 

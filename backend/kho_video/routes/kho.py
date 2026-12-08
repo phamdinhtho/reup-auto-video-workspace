@@ -10,9 +10,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
 from backend.shared.constants.cau_hinh import THU_MUC_GOC
-from backend.kho_video.models.kho import LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCues, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow, LibraryXoaFile
+from backend.kho_video.models.kho import LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCues, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTieuDe, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow, LibraryXoaFile
 from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
-from backend.kho_video.services import don_kho, link_kho
+from backend.kho_video.services import chuoi_phan, don_kho, link_kho
 from backend.he_thong.services import uoc_tinh
 from backend.kho_video.services import kho as lib
 from backend.kho_video.services import trang_kho
@@ -518,6 +518,19 @@ async def api_library_stage_rerun(item_id: str, key: str):
         raise HTTPException(409, "Video đang trong quy trình, hãy tạm dừng hoặc huỷ trước.")
     kq = quy_trinh.lam_lai_tu_buoc(item_id, key)
     return {"ok": True, **kq}
+
+
+@router.put("/api/library/{item_id}/tieu-de")
+async def api_library_tieu_de(item_id: str, body: LibraryTieuDe):
+    """Đổi tiêu đề (tên sẽ đăng) của một thành phẩm chưa gửi đi đăng (`kho.doi_tieu_de`). Thành phẩm chính thì sửa luôn tên đầy đủ của phần đó ở bảng series
+    (bản Shorts / rút gọn không có dòng series riêng); tên series (tên danh sách phát) đổi riêng bằng PATCH /api/series/{id}."""
+    kq = await run_in_threadpool(lib.doi_tieu_de, item_id, body.title)
+    if not kq.get("phu") and kq.get("source_id"):
+        try:
+            await run_in_threadpool(chuoi_phan.sua_ten_phan, kq["source_id"], kq["moi"], kq["cu"])
+        except Exception:                  # noqa: BLE001 - tên ở bảng series chỉ để hiển thị
+            pass
+    return {"ok": True, "title": kq["moi"], "cu": kq["cu"]}
 
 
 @router.put("/api/library/{item_id}/src-lang")

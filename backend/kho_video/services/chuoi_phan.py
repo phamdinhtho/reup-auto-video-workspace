@@ -2,7 +2,8 @@
 
 Quy tắc (người dùng chốt 11/11/2026):
 - Tên gốc có số phần (Phần 1, Part 2, Tập 3, P4, 第5集...): GIỮ số phần, tên mới viết như bình thường nhưng KHÔNG mang số phần; số phần do máy
-  ghép lại (`ghep_ten`, dạng "Phần N - <tên series>": số phần đứng ĐẦU tiêu đề, người dùng chọn 20/11/2026) để mọi phần cùng một cách viết.
+  ghép lại (`ghep_ten`, dạng "<tên series> (Phần N)": số phần ở CUỐI trong ngoặc, người dùng chốt 08/12/2026 theo công thức
+  "[tình tiết gây tò mò] + [năng lực/biến cố đặc biệt] + (Phần X/Y)"; từ 20/11 tới 08/12/2026 là "Phần N - <tên series>") để mọi phần cùng một cách viết.
 - Phần đầu tiên của một series gặp được thì tạo series mới (tên series = tên mới đã bỏ số phần) và lưu phần đó.
 - Các phần sau của CÙNG kênh nguồn: so tên gốc (đã bỏ số phần) với các series đã có, đủ giống (`NGUONG_GIONG`) thì dùng lại TÊN SERIES và chỉ đổi
   số phần; không giống thì mở series mới. Mỗi series là một danh sách phát của kênh đó (`danh_sach_phat`).
@@ -21,10 +22,11 @@ from backend.tai_ve.services import bilibili_nhieu_phan as bnp
 
 NGUONG_GIONG = 0.75        # tỉ lệ giống (0..1, difflib) của hai tên gốc đã bỏ số phần mới coi là cùng một series
 TEN_TOI_DA = 100           # tên video tối đa (khớp dich.META_TITLE_MAX)
+TEN_NEN = 90               # cả tiêu đề (kể cả nhãn phần) NÊN trong 60–90 ký tự (Reels / Shorts, người dùng 08/12/2026): trần cho tên series AI viết, xem `ten_series_toi_da`
 SO_PHAN_TOI_DA = 999
 # Series của MỘT video Bilibili nhiều phần (分P, 27/11/2026): khoá `bili:<mã BV>`; các phần (và các mảnh đã chia của từng phần) vào chung một series,
 # nên lúc đăng YouTube chúng vào chung một danh sách phát. Mảnh k của phần p ghi số phần `p * HE_SO_MANH + k` (số trong bảng phải khác nhau),
-# tên hiển thị "Phần p (k/n)" lấy từ tên đã ghép (`nhan_cua_phan`).
+# nhãn hiển thị "Phần p - k/n" lấy từ tên đã ghép (`nhan_cua_phan`).
 TIEN_TO_BILI = "bili:"
 HE_SO_MANH = 1000
 _KHOA_MAY = ("chia:", TIEN_TO_BILI)   # khoá series do máy đặt (không phải tên thật): tra đúng khoá, không tra theo độ giống tên
@@ -54,8 +56,11 @@ def _so_trung(s: str) -> int | None:
 
 
 _TU_PHAN = r"(?:ph[ầa]n|part|pt|t[ậa]p|episode|ep|vol|season)"
-# Thứ tự thử: dạng có chữ ("Phần 2", "Part 2", "EP02", "第2集") trước, rồi số trần ở CUỐI tên ("(2)", "#2", "P2")
+# Thứ tự thử: nhãn do MÁY ghép trước ("<tên> (Phần 2/3)", "<tên> (Phần 1 - 2/3)"; kiểu 20/11–08/12/2026 "Phần 1 (2/3) - <tên>"), để tên series có số phần
+# riêng ("Tro Tàn Cửu Châu Phần 32 (Phần 1)") đọc đúng số phần của video; rồi dạng có chữ ("Phần 2", "Part 2", "EP02", "第2集"), rồi số trần ở CUỐI tên ("(2)", "#2", "P2")
 _MAU = (
+    re.compile(r"\(\s*Phần\s+(\d{1,3})(?:\s*/\s*\d{1,3})?(?:\s*[-–—]\s*\d{1,3}\s*/\s*\d{1,3})?\s*\)\s*$", re.I),
+    re.compile(r"^Phần\s+(\d{1,3})(?:\s*/\s*\d{1,3})?(?:\s*\(\s*\d{1,3}\s*/\s*\d{1,3}\s*\))?(?=\s*[-–—]\s*\S)", re.I),
     re.compile(r"第\s*([0-9零〇一二两兩三四五六七八九十百]{1,4})\s*[集部期话話章篇季回]"),
     re.compile(r"(?<![\w])(?:" + _TU_PHAN + r")\s*[#.:\-]?\s*(\d{1,3})(?:\s*/\s*\d{1,3})?(?!\d)", re.I),
     re.compile(r"(?<![A-Za-z0-9])P\s?(\d{1,3})(?![A-Za-z0-9])"),
@@ -83,21 +88,50 @@ def tach_phan(tieu_de) -> tuple:
     return goc, None
 
 
+# Từ nối không được đứng cuối một tên bị cắt ("..., bản thân và" là lỗi thật 08/12/2026): cắt xong thì bỏ dần các từ này ở cuối.
+_TU_NOI_CUOI = {"và", "của", "với", "cùng", "thì", "là", "mà", "để", "cho", "bị", "được", "khi", "rồi", "nhưng", "hay", "hoặc", "lẫn", "từ", "tới",
+                "đến", "vào", "ra", "trong", "ngoài", "trên", "dưới", "các", "những", "một", "mỗi", "này", "nên", "vì", "do", "nếu", "càng", "đều"}
+_DAU_NGAT = ",;:.!?，。；：！？|–—"
+
+
+def cat_gon(ten, toi_da: int) -> str:
+    """Tên gọn trong `toi_da` ký tự mà không đứt giữa ý: ưu tiên cắt ở dấu ngắt câu (phẩy, chấm...) nếu còn giữ được từ 60% độ dài, không thì ở dấu cách;
+    sau đó bỏ từ nối treo ở cuối ("và", "của", "với"...) và dấu câu thừa. Tên đã đủ ngắn thì chỉ gộp khoảng trắng."""
+    ten = " ".join(str(ten or "").split())
+    if len(ten) <= toi_da:
+        return ten
+    cat = ten[:toi_da]
+    dau = max(cat.rfind(c) for c in _DAU_NGAT)
+    if dau >= toi_da * 0.6:
+        cat = cat[:dau]
+    elif (sp := cat.rfind(" ")) >= toi_da * 0.6:
+        cat = cat[:sp]
+    tu = cat.rstrip(" -–—:|,;.").split(" ")
+    while len(tu) > 1 and tu[-1].lower().strip(",;:.") in _TU_NOI_CUOI:
+        tu.pop()
+    return " ".join(tu).rstrip(" -–—:|,;.(【[")
+
+
 def _ghep_nhan(ten: str, nhan: str) -> str:
-    """"<nhãn> - <tên>": nhãn số phần đứng ĐẦU tên, cắt phần tên cho vừa `TEN_TOI_DA` ký tự (nhãn luôn giữ nguyên)."""
-    dau = f"{nhan} - "
+    """"<tên> (<nhãn>)": nhãn số phần ở CUỐI trong ngoặc (người dùng chốt 08/12/2026), tên cắt gọn (`cat_gon`) cho cả tiêu đề vừa `TEN_TOI_DA` ký tự,
+    nhãn luôn giữ nguyên."""
+    duoi = f" ({nhan})"
     ten = " ".join(str(ten or "").split()).strip(" -–—:|,;")
     if not ten:
         return nhan
-    if len(dau) + len(ten) > TEN_TOI_DA:
-        ten = ten[:max(1, TEN_TOI_DA - len(dau))].rstrip(" -–—:|,;")
-    return dau + ten
+    return cat_gon(ten, max(1, TEN_TOI_DA - len(duoi))) + duoi
 
 
 def ghep_ten(ten_series: str, so_phan: int, nhan: str | None = None) -> str:
-    """"Phần N - <tên series>" (người dùng chọn 20/11/2026: số phần đứng ĐẦU tiêu đề; trước đó là "<tên series> - Phần N").
-    Cắt phần tên series cho vừa `TEN_TOI_DA` ký tự, số phần luôn giữ nguyên. `nhan` thay nhãn mặc định (mảnh đã chia của video nhiều phần: "Phần 2 (1/3)")."""
+    """"<tên series> (Phần N)": số phần ở CUỐI (người dùng chốt 08/12/2026, công thức "[tình tiết gây tò mò] + [năng lực/biến cố] + (Phần X/Y)";
+    20/11–08/12/2026 là "Phần N - <tên series>", trước đó "<tên series> - Phần N"). Cắt gọn tên series cho vừa `TEN_TOI_DA` ký tự, số phần luôn giữ nguyên.
+    `nhan` thay nhãn mặc định: phần của video dài đã chia "Phần k/n", mảnh đã chia của video Bilibili nhiều phần "Phần p - k/n"."""
     return _ghep_nhan(ten_series, nhan or f"Phần {int(so_phan)}")
+
+
+def ten_series_toi_da(nhan: str) -> int:
+    """Độ dài tối đa của tên series (AI viết) để cả tiêu đề "<tên> (<nhãn>)" nằm trong `TEN_NEN` ký tự."""
+    return max(40, TEN_NEN - len(f" ({nhan})"))
 
 
 def phan_bilibili(item) -> tuple | None:
@@ -123,30 +157,60 @@ def phan_bilibili(item) -> tuple | None:
     return bv, (p or int(m.group(1)))
 
 
-_NHAN_DAU = re.compile(r"^(Phần\s+\d+(?:\s*\(\s*\d+\s*/\s*\d+\s*\))?)\s*[-–—]", re.I)
+# Nhãn do máy ghép: kiểu mới ở cuối "(Phần p - k/n)", kiểu 20/11–08/12/2026 ở đầu "Phần p (k/n) - " (đọc lại dữ liệu cũ)
+_NHAN_MANH_CUOI = re.compile(r"\(\s*Phần\s+(\d+)\s*[-–—]\s*(\d+)\s*/\s*(\d+)\s*\)\s*$", re.I)
+_NHAN_MANH_DAU = re.compile(r"^Phần\s+(\d+)\s*\(\s*(\d+)\s*/\s*(\d+)\s*\)\s*[-–—]", re.I)
 
 
 def nhan_cua_phan(so_phan: int, ten_moi_day_du: str = "") -> str:
-    """Nhãn hiển thị của một phần trong series: "Phần N", hoặc "Phần p (k/n)" cho mảnh đã chia của video nhiều phần (số trong bảng >= `HE_SO_MANH`;
-    lấy từ tên đã ghép, không có thì "Phần p.k")."""
+    """Nhãn hiển thị của một phần trong series: "Phần N", hoặc "Phần p - k/n" cho mảnh đã chia của video nhiều phần (số trong bảng >= `HE_SO_MANH`;
+    lấy từ tên đã ghép, kiểu mới hay kiểu cũ đều được, không có thì "Phần p.k")."""
     so = int(so_phan or 0)
     if so < HE_SO_MANH:
         return f"Phần {so}"
-    m = _NHAN_DAU.match(str(ten_moi_day_du or "").strip())
-    return " ".join(m.group(1).split()) if m else f"Phần {so // HE_SO_MANH}.{so % HE_SO_MANH}"
+    ten = " ".join(str(ten_moi_day_du or "").split())
+    m = _NHAN_MANH_CUOI.search(ten) or _NHAN_MANH_DAU.match(ten)
+    return f"Phần {m.group(1)} - {m.group(2)}/{m.group(3)}" if m else f"Phần {so // HE_SO_MANH}.{so % HE_SO_MANH}"
 
 
-_SO_PHAN_CUOI = re.compile(r"^(.*\S)\s*[-–—]\s*Phần\s+(\d{1,3}(?:\s*/\s*\d{1,3})?)$", re.I)
+_SO_PHAN_CUOI_CU = re.compile(r"^(.*\S)\s*[-–—]\s*Phần\s+(\d{1,3}(?:\s*/\s*\d{1,3})?)$", re.I)                         # trước 20/11/2026: "<tên> - Phần N"
+_SO_PHAN_DAU_CU = re.compile(r"^Phần\s+(\d{1,3})(?:\s*/\s*(\d{1,3}))?(?:\s*\(\s*(\d{1,3})\s*/\s*(\d{1,3})\s*\))?\s*[-–—]\s*(\S.*)$", re.I)   # 20/11–08/12/2026
 
 
-def dua_phan_len_dau(ten) -> str:
-    """Tên kiểu CŨ do máy ghép, số phần ở cuối ("<tên> - Phần N", "<tên> - Phần k/n"; còn trong bộ nhớ tên đã viết của các lần chạy trước
-    20/11/2026) thành kiểu mới "Phần N - <tên>". Tên khác giữ nguyên văn."""
+def dua_phan_xuong_cuoi(ten) -> str:
+    """Tên do máy ghép theo kiểu CŨ (còn trong bộ nhớ tên đã viết `meta_vi` của các lần chạy trước) thành kiểu mới "<tên> (Phần ...)":
+    "<tên> - Phần N" (trước 20/11/2026) và "Phần N - <tên>", "Phần k/n - <tên>", "Phần p (k/n) - <tên>" (20/11–08/12/2026). Tên khác giữ nguyên văn."""
     goc = str(ten or "")
-    m = _SO_PHAN_CUOI.match(" ".join(goc.split()))
-    if not m:
-        return goc
-    return _ghep_nhan(m.group(1), "Phần " + m.group(2).replace(" ", ""))
+    gon = " ".join(goc.split())
+    m = _SO_PHAN_DAU_CU.match(gon)
+    if m:
+        so, tong, k, n, phan_ten = m.groups()
+        nhan = f"Phần {so}" + (f"/{tong}" if tong else "") + (f" - {k}/{n}" if k else "")
+        return _ghep_nhan(phan_ten, nhan)
+    m = _SO_PHAN_CUOI_CU.match(gon)
+    if m:
+        return _ghep_nhan(m.group(1), "Phần " + m.group(2).replace(" ", ""))
+    return goc
+
+
+def nhan_cuoi(ten) -> tuple | None:
+    """(số phần, nhãn) nếu tên kết thúc bằng nhãn phần do máy ghép "(Phần N)", "(Phần k/n)", "(Phần p - k/n)"; None nếu không. Số phần là số ĐẦU của nhãn."""
+    m = re.search(r"\(\s*(Phần\s+(\d{1,3})(?:\s*/\s*\d{1,3})?(?:\s*[-–—]\s*\d{1,3}\s*/\s*\d{1,3})?)\s*\)\s*$", " ".join(str(ten or "").split()), re.I)
+    return (int(m.group(2)), " ".join(m.group(1).split())) if m else None
+
+
+def tach_nhan(ten) -> tuple:
+    """(tên đã bỏ nhãn phần do máy ghép, nhãn): nhãn kiểu mới ở cuối "(Phần ...)" hoặc kiểu 20/11–08/12/2026 ở đầu "Phần ... - " (nhãn trả theo cách viết
+    mới, "Phần p (k/n)" thành "Phần p - k/n"). Không có nhãn thì (tên, "")."""
+    gon = " ".join(str(ten or "").split())
+    c = nhan_cuoi(gon)
+    if c:
+        return gon[:gon.rfind("(")].rstrip(" -–—|,;:"), c[1]
+    m = _SO_PHAN_DAU_CU.match(gon)
+    if m:
+        so, tong, k, n, phan_ten = m.groups()
+        return phan_ten.strip(), f"Phần {so}" + (f"/{tong}" if tong else "") + (f" - {k}/{n}" if k else "")
+    return gon, ""
 
 
 def _chuan(s) -> str:
@@ -284,6 +348,19 @@ def ghi_phan(item: dict, ten_goc_day_du: str, so_phan: int, ten_series: str, ten
             db.close()
 
 
+def sua_ten_phan(muc_id: str, ten_moi_day_du: str, ten_cu: str | None = None) -> int:
+    """Sửa tên đầy đủ đã ghép của MỘT phần trong series (thành phẩm được đổi tên tay, `kho.doi_tieu_de`). `ten_cu` có thì chỉ sửa khi dòng đang mang đúng
+    tên đó. Không đổi tên series. Trả số dòng đã sửa."""
+    db = csdl_chinh.ket_noi()
+    try:
+        sql, ts = "UPDATE chuoi_phan_muc SET ten_moi_day_du = ? WHERE muc_id = ?", [str(ten_moi_day_du or "")[:300], muc_id]
+        if ten_cu is not None:
+            sql, ts = sql + " AND ten_moi_day_du = ?", ts + [str(ten_cu)[:300]]
+        return db.execute(sql, ts).rowcount
+    finally:
+        db.close()
+
+
 def dang_ky_tu_ban_luu(item: dict, ten_goc_day_du: str, ten_moi_da_luu: str) -> None:
     """Video đã viết tên từ lần chạy trước (dùng lại bản nhớ): bảo đảm nó có trong series để các phần sau nối tiếp được. Không tìm được số phần
     trong tên gốc thì không làm gì. Nếu tên đã lưu chưa có "Phần N" (viết trước khi có tính năng này) thì lấy nguyên tên đó làm tên series."""
@@ -331,13 +408,21 @@ def ghi_ds_phat(chuoi_id: str, dich_id: str, ten: str) -> None:
         db.close()
 
 
-def co_ds_phat(chuoi_id: str, dich_id: str) -> bool:
-    """Series này đã từng có danh sách phát trên nơi đăng `dich_id` chưa (bộ đăng YouTube dùng để không tạo trùng)."""
+def ten_ds_phat(chuoi_id: str, dich_id: str) -> str | None:
+    """Tên danh sách phát series này ĐÃ CÓ trên nơi đăng `dich_id` (None = chưa từng có). Bộ đăng YouTube tìm đúng tên này, không theo tên series hiện tại:
+    series đổi tên sau khi đã tạo danh sách phát (08/12/2026: đổi tên series "【Mùa 1-4】..." đã có danh sách phát trên YouTube) thì các phần sau vẫn vào
+    danh sách cũ; tìm theo tên mới sẽ không thấy và (vì đã từng tạo) không tạo lại, tức là bỏ sót."""
     db = csdl_chinh.ket_noi()
     try:
-        return db.execute("SELECT 1 FROM chuoi_phan_ds_phat WHERE chuoi_id = ? AND dich_id = ?", (chuoi_id, dich_id)).fetchone() is not None
+        r = db.execute("SELECT ten FROM chuoi_phan_ds_phat WHERE chuoi_id = ? AND dich_id = ?", (chuoi_id, dich_id)).fetchone()
+        return (r[0] or "") if r else None
     finally:
         db.close()
+
+
+def co_ds_phat(chuoi_id: str, dich_id: str) -> bool:
+    """Series này đã từng có danh sách phát trên nơi đăng `dich_id` chưa."""
+    return ten_ds_phat(chuoi_id, dich_id) is not None
 
 
 def _dem(db) -> tuple:
