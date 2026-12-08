@@ -388,7 +388,7 @@ AutoReup tự mở Edge/Chrome (hồ sơ riêng `data/login/dang-<nền tảng>/
 
 **Hashtag:** ở bước "Viết lại tên, mô tả và hashtag" của quy trình, AI (ChatGPT, dự phòng DeepSeek) gợi ý luôn tối đa 4 hashtag cùng lần viết tên; video không có hashtag sau lần đó (video tiếng Việt giữ tên gốc, dịch thường dự phòng, bản lưu cũ) thì AI gợi ý riêng ngay trong bước này. Hashtag lưu cùng thành phẩm và **nối vào cuối mô tả/caption khi đăng** (cắt mô tả trước, giữ nguyên hashtag). Bước đăng không gọi AI: thành phẩm chưa có hashtag (làm trước 20/11/2026, quy trình tắt Viết lại tên, AI chưa bật hoặc lỗi) thì đăng không có hashtag.
 
-**Lưu ý:** TikTok để bài ở trạng thái "đang xét duyệt" và quyền riêng tư tạm "Chỉ mình tôi" trong danh sách cho tới khi duyệt xong. YouTube xếp video dọc ngắn vào tab Shorts. Facebook/TikTok/YouTube đổi giao diện thì bước đăng có thể báo lỗi rõ chỗ kẹt, cần chỉnh bộ chọn (xem `backend/AGENTS.md`). Báo lỗi mà video thực ra đã lên thì kiểm tra trên nền tảng rồi dùng `da-dang`, đừng bắt đăng lại (sẽ trùng).
+**Lưu ý:** TikTok để bài ở trạng thái "đang xét duyệt" và quyền riêng tư tạm "Chỉ mình tôi" trong danh sách cho tới khi duyệt xong. YouTube xếp video dọc ngắn vào tab Shorts. Facebook/TikTok/YouTube đổi giao diện thì bước đăng có thể báo lỗi rõ chỗ kẹt, cần chỉnh bộ chọn (xem `backend/tu_dong_hoa/AGENTS.md`). Báo lỗi mà video thực ra đã lên thì kiểm tra trên nền tảng rồi dùng `da-dang`, đừng bắt đăng lại (sẽ trùng).
 
 ## Tác vụ nền (khung ở góc phải dưới)
 

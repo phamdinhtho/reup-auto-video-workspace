@@ -20,7 +20,7 @@ Dò chữ ở góc (8 phút OCR) chạy song song lúc dịch, ngoài đường 
 - **Sàn của thời gian thật = tổng việc CPU.** Muốn xuống dưới ~90 phút thì phải GIẢM việc CPU, không phải xếp lại thứ tự.
 - Giả định dùng để ước tính: mã hoá video ≈ libx264 `veryfast` ~70%, bộ lọc ~15%, giải mã ~15% (lần 2 giải mã H.264 mà vẫn mất 23 phút, ngang lần 1, nên nút thắt KHÔNG phải giải mã HEVC); trình duyệt chat tiêu ~10 đến 15% CPU khi chạy.
 - Phụ thuộc dữ liệu thật: hình video chỉ cần chữ CUỐI (sau rút gọn dòng) + vùng che + video nguồn, không cần tiếng; hình chờ tiếng chỉ vì rút gọn dòng (`long_tieng._work`, đoạn `_fit_available()`) chạy sau đọc giọng và đổi chữ phụ đề. Ba nơi chờ mạng dùng ba trình duyệt khác nhau (Grok, DeepSeek, ChatGPT) nên chạy chồng được, trừ khi Grok lỗi và rơi về DeepSeek (cùng một khoá trình duyệt).
-- **Hiển thị:** thẻ "Chỉnh sửa tự động" từng báo ~63 phút "không rõ đi đâu"; thực ra là thời gian chờ lúc lồng tiếng và dựng chạy (63p04s = 40p12s + 22p52s), không phải thời gian chết. Từ A1, bản ghi công đoạn có `work` / `overlap` và trang Kết quả tính phần trăm cùng nhãn "Chậm nhất" theo `work − overlap` (chi tiết ở `backend/AGENTS.md`, mục "Giây làm việc thật").
+- **Hiển thị:** thẻ "Chỉnh sửa tự động" từng báo ~63 phút "không rõ đi đâu"; thực ra là thời gian chờ lúc lồng tiếng và dựng chạy (63p04s = 40p12s + 22p52s), không phải thời gian chết. Từ A1, bản ghi công đoạn có `work` / `overlap` và trang Kết quả tính phần trăm cùng nhãn "Chậm nhất" theo `work − overlap` (chi tiết ở `backend/giong_noi/AGENTS.md`, mục "Giây làm việc thật").
 
 ## Trạng thái các hạng mục (cộng dồn ước tính: 114 → ~75 phút)
 

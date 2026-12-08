@@ -92,7 +92,7 @@ Người dùng: "Dọn video Hoàn thành sau 7 ngày giảm xuống còn 1 ngà
 
 Người dùng: "có, làm thêm tự lấy đủ mọi phần" (sau khi thấy BV1sCy2zvEAY có p2 mà Kho chỉ có p1).
 - **Đã đo:** yt-dlp với `noplaylist` và link `/video/<BV>` (không `?p=`) chỉ trả phần 1, id `<BV>_p1`, tiêu đề đuôi " p01 <tên phần>", `duration` là của ĐÚNG phần 1 (khớp `pagelist`); danh sách kênh (cả API wbi) mỗi BV một mục nên các phần sau không bao giờ được lưu. Khoá Kho cũ bỏ mất `?p=` nên link `?p=2` bị coi là trùng phần 1.
-- **Đã làm:** mỗi phần là một video gốc riêng (khoá `?p=N` với N ≥ 2, phần 1 giữ khoá cũ), lưu tay thì xếp lô các phần còn thiếu, quét kênh chèn chúng ngay sau phần vừa lưu và bù phần thiếu của video đã có ở đầu lượt, theo đúng giới hạn tồn Kho; chi tiết ở `backend/AGENTS.md`, mục "File CỤT và video Bilibili NHIỀU PHẦN".
+- **Đã làm:** mỗi phần là một video gốc riêng (khoá `?p=N` với N ≥ 2, phần 1 giữ khoá cũ), lưu tay thì xếp lô các phần còn thiếu, quét kênh chèn chúng ngay sau phần vừa lưu và bù phần thiếu của video đã có ở đầu lượt, theo đúng giới hạn tồn Kho; chi tiết ở `backend/kho_video/AGENTS.md`, mục "File CỤT và video Bilibili NHIỀU PHẦN".
 - **Giới hạn Bilibili 412:** chỉ gọi `pagelist` cho video yt-dlp đã nhận ra nhiều phần (yt-dlp vốn đã gọi API này trong lúc phân tích), hoặc mục cũ có đuôi tiêu đề " pNN", qua `_bilibili_json` + cache 6 giờ, kết quả ghi vào mục (`nhieu_phan`) để không hỏi lại.
 - **Chưa làm:** gom các phần thành series / danh sách phát (series hiện chỉ cho phần do AutoReup tự chia, `part_of`); nhãn "Phần k/N" ở giao diện Kho (server đã trả `nhieu_phan` trong `public_item`).
 

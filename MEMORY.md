@@ -1,6 +1,6 @@
 # MEMORY.md — AutoReup
 
-Mục lục memory của project. Memory lưu trong repo (không dùng `~/.claude/projects/.../memory`): chỉ giữ quyết định đã chốt với người dùng, giới hạn đã đo, "đừng làm X" và bẫy. Chi tiết cách làm nằm ở [AGENTS.md](AGENTS.md), [backend/AGENTS.md](backend/AGENTS.md), [public/AGENTS.md](public/AGENTS.md) và [docs/](docs/README.md). Khi memory mâu thuẫn với phần mô tả cách làm thì theo memory.
+Mục lục memory của project. Memory lưu trong repo (không dùng `~/.claude/projects/.../memory`): chỉ giữ quyết định đã chốt với người dùng, giới hạn đã đo, "đừng làm X" và bẫy. Chi tiết cách làm nằm ở [AGENTS.md](AGENTS.md), [backend/AGENTS.md](backend/AGENTS.md) (cộng `AGENTS.md` của từng module ở `backend/<module>/`), [public/AGENTS.md](public/AGENTS.md) và [docs/](docs/README.md). Khi memory mâu thuẫn với phần mô tả cách làm thì theo memory.
 
 **Cách dùng:** file này được nạp vào mọi phiên nên chỉ giữ quy tắc luôn áp dụng và mục lục. Trước khi sửa một mảng, **đọc file chủ đề tương ứng ở `docs/memory/`**. Ghi mục mới vào cuối file chủ đề phù hợp (không thêm vào file này), giữ ngắn, nêu lý do (Why) và cách áp dụng (How to apply), ghi ngày `dd/mm/yyyy`. Mục đã bị thay thế hay gỡ code thì rút gọn thành vài dòng "đã thay bằng X, đừng làm lại", đừng giữ nhật ký chi tiết. Bản cũ nằm trong lịch sử git.
 
@@ -30,7 +30,8 @@ Mục lục memory của project. Memory lưu trong repo (không dùng `~/.claud
 
 ## Cấu trúc tài liệu của repo
 
-- `AGENTS.md` là nội dung chính của mỗi thư mục có tài liệu cho agent (gốc, `backend/`); `CLAUDE.md` cùng thư mục chỉ chứa `@AGENTS.md`. Đừng viết nội dung vào `CLAUDE.md`.
+- `AGENTS.md` là nội dung chính của mỗi thư mục có tài liệu cho agent (gốc, `backend/`, từng module `backend/<module>/`); `CLAUDE.md` cùng thư mục chỉ chứa `@AGENTS.md`. Đừng viết nội dung vào `CLAUDE.md`.
+- **Backend mỗi module một `AGENTS.md` (09/12/2026, người dùng: "backend mỗi module là 1 file AGENTS.md ví dụ trong backend/ai/AGENTS.md"):** `backend/AGENTS.md` chỉ giữ cấu trúc và quy ước chung; thành phần, hàm, bẫy của một module ghi vào `backend/<module>/AGENTS.md` (10 domain, `database/`, `shared/`). Mục chạm nhiều module đặt ở module chứa hàm chính, không chép sang nhiều file. Thêm module mới thì tạo kèm `AGENTS.md` + `CLAUDE.md` (`@AGENTS.md`) và thêm một dòng vào bảng ở `backend/AGENTS.md`. **Why:** file chung đã 205 KB; Claude Code nạp `CLAUDE.md` của thư mục đang làm việc, tách theo module thì chỉ nạp phần cần.
 - `docs/` là tài liệu cho người dùng và người bảo trì (tính năng, API, cài đặt, kiến trúc); [docs/README.md](docs/README.md) là mục lục. `docs/chua-lam.md` giữ việc đã cân nhắc nhưng chưa làm, kèm điều kiện để làm lại.
 - Tài liệu kế hoạch (lộ trình, plan) chỉ tồn tại khi còn việc: làm xong thì chuyển phần giá trị lâu dài (số liệu, bẫy, "đừng làm X") vào `docs/memory/`, việc còn mở vào `docs/chua-lam.md`, rồi XOÁ file kế hoạch (người dùng yêu cầu 14/11/2026, lộ trình tối ưu quy trình là ví dụ đầu tiên).
 - Tài liệu phải khớp code: mỗi tên file, hàm, endpoint nhắc trong tài liệu phải còn tồn tại; gỡ code thì sửa hay xoá phần tài liệu nhắc tới nó cùng lúc.
