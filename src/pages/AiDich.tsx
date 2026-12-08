@@ -31,7 +31,7 @@ function ThuTuDich() {
   const qc = useQueryClient();
   const toast = useToast();
   const st = useQuery({ queryKey: ["dich-trang-thai"], queryFn: ({ signal }) => get<{ chain: MatXich[]; current_name: string; warning: string | null }>("/api/translate/status", signal), refetchInterval: 15_000 });
-  const claude = useQuery({ queryKey: ["claude-cli"], queryFn: ({ signal }) => get<{ enabled: boolean; model: string; nguong: number; cli: string | null; han_muc?: { cua_so?: Record<string, { ti_le: number; reset: number }> } }>("/api/translate/claude", signal) });
+  const claude = useQuery({ queryKey: ["claude-cli"], queryFn: ({ signal }) => get<{ enabled: boolean; model: string; nguong: number; kiem_anh_bia?: boolean; cli: string | null; han_muc?: { cua_so?: Record<string, { ti_le: number; reset: number }> } }>("/api/translate/claude", signal) });
   const [thu, setThu] = useState<Record<string, { ok: boolean; text: string } | "dang">>({});
   const chain = st.data?.chain ?? [];
   const dungDuoc = chain.filter((c) => c.state !== "off").length;
@@ -174,6 +174,28 @@ function ThuTuDich() {
               ))}
               {!claude.data.cli && <div className="text-err">Không thấy Claude Code CLI trên máy.</div>}
             </div>
+          </div>
+          <div className="flex items-start justify-between gap-4 border-t border-line px-4 py-3">
+            <div className="min-w-0">
+              <div className="text-[13px] font-medium">Claude kiểm ảnh bìa</div>
+              <p className="text-[12px] text-subtle" title="Claude lỗi hay hết hạn mức thì ảnh đi tiếp không kiểm, không chặn dây chuyền.">
+                Xem ảnh bìa AI vừa tạo (chữ Trung sót, sai dấu, chữ bị cắt, logo...), chưa đạt thì AI vẽ lại một lần. Vẫn chưa đạt: quy trình báo lỗi để làm lại sau, nút ở Kho giữ ảnh kèm lỗi.
+              </p>
+              {claude.data.kiem_anh_bia && !claude.data.enabled && <p className="mt-0.5 text-[12px] text-warn">Chỉ chạy khi Claude đang bật (công tắc ở Thứ tự dịch).</p>}
+            </div>
+            <Switch
+              checked={!!claude.data.kiem_anh_bia}
+              label={claude.data.kiem_anh_bia ? "Tắt Claude kiểm ảnh bìa" : "Bật Claude kiểm ảnh bìa"}
+              onChange={async (on) => {
+                try {
+                  await put("/api/translate/claude", { kiem_anh_bia: on });
+                  toast(on ? "Đã bật Claude kiểm ảnh bìa" : "Đã tắt Claude kiểm ảnh bìa", "ok");
+                } catch (er) {
+                  toast(er instanceof Error ? er.message : String(er), "err");
+                }
+                lamMoi();
+              }}
+            />
           </div>
         </Card>
       )}

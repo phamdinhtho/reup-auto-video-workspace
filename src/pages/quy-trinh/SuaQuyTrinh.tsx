@@ -545,7 +545,7 @@ export function FormTuyChon({
               />
             </Field>
           )}
-          {o.save_product && !o.new_cover && <CongTac nhan="Ảnh bìa tiếng Việt (thay chữ Trung trên ảnh bìa gốc)" on={o.thumb_vi} set={(v) => set("thumb_vi", v)} />}
+          {o.save_product && !o.new_cover && <CongTac nhan="Ảnh bìa tiếng Việt bằng AI (thay chữ Trung trên ảnh bìa gốc)" on={o.thumb_vi} set={(v) => set("thumb_vi", v)} />}
           {o.save_product && (
             <CongTac
               nhan="Cắt thêm bản Shorts để đăng YouTube"

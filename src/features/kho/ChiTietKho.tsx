@@ -550,7 +550,7 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
                   </Button>
                 )}
                 {m.has_thumb && (
-                  <Button size="xs" icon={<ImagePlus className="size-3.5" />} onClick={() => setAnhBia(m)} title="Xem, tạo ảnh bìa mới bằng AI hoặc thay chữ Trung trên ảnh bìa bằng tiếng Việt">
+                  <Button size="xs" icon={<ImagePlus className="size-3.5" />} onClick={() => setAnhBia(m)} title="Xem ảnh bìa, tạo ảnh bìa mới bằng AI">
                     {m.has_thumb_vi ? "Ảnh bìa Việt ✓" : "Ảnh bìa Việt"}
                   </Button>
                 )}

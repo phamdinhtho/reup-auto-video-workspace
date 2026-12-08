@@ -1,9 +1,10 @@
 // Ảnh bìa tiếng Việt của một mục Kho, port pages/library/thumbvi.js:
 // - "Tạo ảnh bìa mới bằng AI" (POST thumb/new, Gemini rồi Meta AI): làm mới ảnh bìa gốc cho khác ảnh gốc + chữ mới; kiểu "nhan_vat" cắt nhân vật từ video rồi ghép;
-// - "Thay chữ Trung bằng tiếng Việt" (POST thumb/localize): đọc chữ tại máy hoặc nhờ Gemini;
-// - Gemini còn lượt chưa lấy được ảnh (thumb_pending) hoặc chờ quá 20 giây: nút "Kiểm tra kết quả" (POST thumb/check) mở lại cuộc trò chuyện để lấy ảnh;
+//   bật "Claude kiểm ảnh bìa" (AI & hệ thống › Thứ tự dịch) thì Claude xem ảnh vừa tạo, chưa đạt thì AI vẽ lại một lần; nút bấm tay vẫn GIỮ ảnh chưa đạt và báo lỗi Claude thấy
+//   (`kiem`, `kiem_mo_ta`; quy trình thì chặn). Nút "Thay chữ Trung bằng tiếng Việt" (thumb/localize, đọc chữ tại máy) đã gỡ 09/12/2026: ảnh bìa luôn do AI làm;
+// - Gemini còn lượt chưa lấy được ảnh (thumb_pending): nút "Kiểm tra kết quả" (POST thumb/check) mở lại cuộc trò chuyện để lấy ảnh;
 // bản Việt lưu cạnh ảnh gốc (không ghi đè), xoá được (DELETE thumb/vi).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, ImageOff, Trash2 } from "lucide-react";
 import { del, enc, get, post } from "@/lib/api";
@@ -12,10 +13,10 @@ import type { MucKho } from "@/api/types";
 import { Button } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 
-interface KetQuaViet {
-  engine?: string;
-  phrases?: { zh: string; vi: string }[];
-  skipped?: number;
+interface KiemAnhBia {
+  trang_thai: "dat" | "chua_dat" | "bo_qua";
+  loi: string[];
+  ly_do: string;
 }
 interface KetQuaMoi {
   nguon?: string;
@@ -25,19 +26,29 @@ interface KetQuaMoi {
   so_nhan_vat?: number;
   khac?: number;
   note?: string;
+  kiem?: KiemAnhBia | null;
+  kiem_mo_ta?: string;
+}
+const TONE_KIEM = { dat: "text-ok", chua_dat: "text-warn", bo_qua: "text-muted" } as const;
+
+// `note` của server đã chứa câu kiểm khi chưa đạt / chưa kiểm được: bỏ ra để không lặp với dòng kết quả kiểm riêng.
+function boCauKiem(note: string, cau?: string) {
+  if (!cau) return note;
+  return note
+    .split("; ")
+    .filter((p) => p !== cau)
+    .join("; ");
 }
 
 export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => void }) {
   const qc = useQueryClient();
-  const [dang, setDang] = useState<"" | "viet" | "moi" | "nhan_vat">("");
+  const [dang, setDang] = useState<"" | "moi" | "nhan_vat">("");
   const [kiemTra, setKiemTra] = useState(false);
-  const [treo, setTreo] = useState(false);
   const [cho, setCho] = useState(false);
   const [ghiChu, setGhiChu] = useState("");
-  const [cum, setCum] = useState<{ zh: string; vi: string }[]>([]);
+  const [kiem, setKiem] = useState<{ trang_thai: KiemAnhBia["trang_thai"]; cau: string } | null>(null);
   const [coViet, setCoViet] = useState(false);
   const [phienBan, setPhienBan] = useState(0);
-  const hen = useRef<number>(0);
   const id = m?.id ?? "";
   // danh sách Kho không mang cờ thumb_pending, chỉ chi tiết của mục có
   const ct = useQuery({ queryKey: ["kho-muc", id], enabled: !!id, queryFn: ({ signal }) => get<MucKho>(`/api/library/${enc(id)}`, signal) });
@@ -45,8 +56,7 @@ export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => vo
   useEffect(() => {
     setDang("");
     setGhiChu("");
-    setCum([]);
-    setTreo(false);
+    setKiem(null);
     setCoViet(!!m?.has_thumb_vi);
     setCho(false);
     setPhienBan(Date.now());
@@ -54,7 +64,6 @@ export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => vo
   useEffect(() => {
     if (ct.data) setCho(!!ct.data.thumb_pending);
   }, [ct.data]);
-  useEffect(() => () => window.clearTimeout(hen.current), []);
 
   if (!m) return null;
   const lamMoi = () => {
@@ -67,34 +76,9 @@ export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => vo
     lamMoi();
   };
 
-  const thayChu = async () => {
-    setDang("viet");
-    setCum([]);
-    setTreo(false);
-    setGhiChu("Đang tạo ảnh bìa tiếng Việt (đọc chữ tại máy khoảng 10 đến 20 giây, nhờ Gemini khoảng 20 đến 60 giây)...");
-    hen.current = window.setTimeout(() => setTreo(true), 20_000);
-    try {
-      const d = await post<KetQuaViet>(`/api/library/${enc(id)}/thumb/localize`);
-      setCho(false);
-      setCum(d.phrases ?? []);
-      setGhiChu(
-        d.engine === "gemini"
-          ? "Gemini đã tạo ảnh bìa tiếng Việt. Xem lại rồi tải về."
-          : `Đã thay ${(d.phrases ?? []).length} cụm chữ${d.skipped ? `, giữ nguyên ${d.skipped} cụm chữ cách điệu hoặc trên nền phức tạp` : ""}. Xem lại rồi tải về.`,
-      );
-      coAnh();
-    } catch (e) {
-      setCho(true);
-      if (!kiemTra) setGhiChu(e instanceof Error ? e.message : String(e));
-    }
-    window.clearTimeout(hen.current);
-    setTreo(false);
-    setDang("");
-  };
-
   const taoMoi = async (kieu?: "nhan_vat") => {
     setDang(kieu ?? "moi");
-    setCum([]);
+    setKiem(null);
     setGhiChu(kieu ? "Đang tìm và cắt nhân vật từ video (khoảng 20 giây), rồi nhờ AI hài hoà ảnh (khoảng 20 đến 60 giây)..." : "Đang nhờ AI làm mới ảnh bìa gốc (khoảng 20 đến 60 giây)...");
     try {
       const d = await post<KetQuaMoi>(`/api/library/${enc(id)}/thumb/new`, kieu ? { kieu } : {});
@@ -105,7 +89,9 @@ export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => vo
           : d.ai
             ? `${ten} đã làm mới từ ${d.nen === "anh_goc" ? "ảnh bìa gốc" : "khung hình của video"}`
             : `khung hình ở giây ${d.giay}`;
-      setGhiChu(`Đã tạo ảnh bìa mới: ${cach}${typeof d.khac === "number" ? `, khác ảnh gốc ${Math.round(d.khac * 100)}%` : ""}.${d.note ? ` Lưu ý: ${d.note}.` : ""} Xem lại rồi tải về.`);
+      const note = boCauKiem(d.note ?? "", d.kiem_mo_ta);
+      setGhiChu(`Đã tạo ảnh bìa mới: ${cach}${typeof d.khac === "number" ? `, khác ảnh gốc ${Math.round(d.khac * 100)}%` : ""}.${note ? ` Lưu ý: ${note}.` : ""} Xem lại rồi tải về.`);
+      setKiem(d.kiem && d.kiem_mo_ta ? { trang_thai: d.kiem.trang_thai, cau: d.kiem_mo_ta } : null);
       coAnh();
     } catch (e) {
       setGhiChu(e instanceof Error ? e.message : String(e));
@@ -136,7 +122,7 @@ export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => vo
     try {
       await del(`/api/library/${enc(id)}/thumb/vi`);
       setCoViet(false);
-      setCum([]);
+      setKiem(null);
       setGhiChu("Đã xoá bản tiếng Việt (ảnh gốc vẫn còn).");
       lamMoi();
     } catch {
@@ -170,10 +156,7 @@ export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => vo
         <Button loading={dang === "nhan_vat"} disabled={ban} onClick={() => taoMoi("nhan_vat")} title="Tự cắt nhân vật từ video rồi ghép, AI chỉ hài hoà và vẽ chữ (không vẽ lại mặt)">
           Ghép nhân vật từ video + AI
         </Button>
-        <Button loading={dang === "viet"} disabled={ban} onClick={thayChu} title="Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt; cụm chữ cách điệu trên nền phức tạp được giữ nguyên">
-          {coViet ? "Làm lại bản thay chữ Việt" : "Thay chữ Trung bằng tiếng Việt"}
-        </Button>
-        {(cho || (dang === "viet" && treo)) && (
+        {cho && (
           <Button variant="subtle" loading={kiemTra} disabled={kiemTra} onClick={kiemTraKetQua} title="Gemini còn lượt chưa lấy được ảnh: mở lại cuộc trò chuyện để lấy">
             Kiểm tra kết quả
           </Button>
@@ -194,14 +177,11 @@ export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => vo
         )}
       </div>
       {ghiChu && <p className="mt-3 text-[12.5px] text-muted">{ghiChu}</p>}
-      {cum.length > 0 && (
-        <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-0.5 text-[12px] text-subtle">
-          {cum.map((p, i) => (
-            <li key={i}>
-              {p.zh} → <span className="text-fg">{p.vi}</span>
-            </li>
-          ))}
-        </ul>
+      {kiem && (
+        <p className={`mt-1 text-[12.5px] ${TONE_KIEM[kiem.trang_thai]}`}>
+          {kiem.cau}
+          {kiem.trang_thai === "chua_dat" && ". Ảnh vẫn được giữ để bạn tự xem: chưa ưng thì bấm tạo lại."}
+        </p>
       )}
     </Dialog>
   );
