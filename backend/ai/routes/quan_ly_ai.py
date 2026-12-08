@@ -113,8 +113,9 @@ async def lay_trang_thai_claude():
 
 @bo_dinh_tuyen.put("/api/translate/claude")
 async def cap_nhat_claude(yeu_cau: CapNhatClaudeCode):
-    """Bật/tắt, đổi model (sonnet | opus | haiku; Fable bị chặn: 400), đổi ngưỡng tự nghỉ (% hạn mức). Trả trạng thái dịch (như GET /api/translate/status). Không tìm thấy CLI thì 409."""
-    return await run_in_threadpool(tr.set_dich_claude, yeu_cau.enabled, yeu_cau.model, yeu_cau.nguong)
+    """Bật/tắt, đổi model (sonnet | opus | haiku; Fable bị chặn: 400), đổi ngưỡng tự nghỉ (% hạn mức), bật/tắt Claude kiểm ảnh bìa (`kiem_anh_bia`).
+    Trả trạng thái dịch (như GET /api/translate/status). Không tìm thấy CLI thì 409."""
+    return await run_in_threadpool(tr.set_dich_claude, yeu_cau.enabled, yeu_cau.model, yeu_cau.nguong, yeu_cau.kiem_anh_bia)
 
 
 @bo_dinh_tuyen.post("/api/translate/claude/test")

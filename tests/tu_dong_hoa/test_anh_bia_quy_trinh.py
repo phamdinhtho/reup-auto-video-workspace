@@ -312,7 +312,7 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
         info = {"giay": 5.0, "khac": 0.3, "ai": True, "ai_loi": None, "ghi_chu": None, "ai_nen": "ghep", "ai_khac": 0.4, "ai_nguon": "gemini", "so_nhan_vat": 3}
         with mock.patch.object(quy_trinh.lib, "require_library"), mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value=info) as tao, mock.patch.object(quy_trinh, "mark_cover"):
             out = self._goi_route(kieu="nhan_vat")
-        tao.assert_called_once_with("m1", kieu="nhan_vat", tieu_de=None)
+        tao.assert_called_once_with("m1", kieu="nhan_vat", tieu_de=None, khi_chua_dat="giu")    # bấm tay: Claude thấy chưa đạt thì vẫn giữ ảnh
         self.assertEqual((out["nen"], out["so_nhan_vat"], out["nguon"]), ("ghep", 3, "gemini"))
 
     def test_route_returns_summary_and_marks_the_cover_stage(self):
@@ -320,9 +320,18 @@ class AnhBiaMoiThuCongTest(unittest.TestCase):
                 mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value={"giay": 31.4, "khac": 0.42, "ai": True, "ai_loi": None, "ghi_chu": None}) as tao, \
                 mock.patch.object(quy_trinh, "mark_cover") as mark:
             out = self._goi_route(ai=False)                          # body.ai bị bỏ qua: luôn bằng AI
-        tao.assert_called_once_with("m1", kieu=None, tieu_de=None)    # không chọn kiểu ghép nhân vật, không gửi tiêu đề: AI làm mới ảnh bìa gốc như cũ
+        tao.assert_called_once_with("m1", kieu=None, tieu_de=None, khi_chua_dat="giu")    # không chọn kiểu ghép nhân vật, không gửi tiêu đề: AI làm mới ảnh bìa gốc như cũ
         mark.assert_called_once_with("m1")
-        self.assertEqual(out, {"ok": True, "giay": 31, "khac": 0.42, "ai": True, "nen": None, "nguon": None, "note": "", "so_nhan_vat": None})
+        self.assertEqual(out, {"ok": True, "giay": 31, "khac": 0.42, "ai": True, "nen": None, "nguon": None, "note": "", "so_nhan_vat": None,
+                               "kiem": None, "kiem_mo_ta": ""})
+
+    def test_route_bao_ket_qua_claude_kiem(self):
+        kiem = {"trang_thai": "chua_dat", "loi": ["Sai dấu"], "sua": "Fix it.", "ly_do": "", "giay": 7.0}
+        info = {"giay": 9.0, "khac": 0.3, "ghi_chu": "Claude kiểm ảnh bìa: CHƯA ĐẠT, Sai dấu", "kiem": kiem, "kiem_mo_ta": "Claude kiểm ảnh bìa: CHƯA ĐẠT, Sai dấu"}
+        with mock.patch.object(quy_trinh.lib, "require_library"), mock.patch.object(quy_trinh, "mark_cover"),                 mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value=info):
+            out = self._goi_route()
+        self.assertEqual(out["kiem"], {"trang_thai": "chua_dat", "loi": ["Sai dấu"], "ly_do": ""}, "không trả lời dặn sửa tiếng Anh ra giao diện")
+        self.assertIn("CHƯA ĐẠT", out["note"])
 
     def test_route_passes_an_explicit_title_to_print_on_the_cover(self):
         with mock.patch.object(quy_trinh.lib, "require_library"), mock.patch.object(quy_trinh, "mark_cover"), \

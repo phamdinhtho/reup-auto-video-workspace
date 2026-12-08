@@ -6,7 +6,7 @@ Pillow
 # PO token cho YouTube (plugin yt-dlp, chạy bằng script Node): thiếu nó thì tải YouTube bị 403 hoặc chỉ có 360p. Phiên bản PHẢI khớp thẻ của
 # script (docs/cai-dat.md, mục "YouTube 1080p"); chưa cài script thì plugin không làm gì, không gây lỗi
 bgutil-ytdlp-pot-provider==2.0.2
-# Đọc chữ Trung trên ảnh bìa để thay bằng tiếng Việt (services/thumbtext.py); chạy tại máy, nhập muộn
+# Đọc chữ trên hình tại máy (che chữ theo nội dung: dung_video/services/tim_chu_can_che.py; OpenCV còn dùng cho dò phụ đề cứng, che theo vật thể...); nhập muộn
 rapidocr
 onnxruntime
 opencv-python-headless

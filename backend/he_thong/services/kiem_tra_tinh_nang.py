@@ -24,7 +24,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
-from backend.ai.services import chat_web, chatgpt_web, chu_anh_bia, dich, gemini_web, meta_web
+from backend.ai.services import chat_web, chatgpt_web, dich, gemini_web, meta_web
 from backend.giong_noi.services import giong_vieneu, long_tieng, nhan_dang_giong
 from backend.he_thong.services import nhat_ky_loi
 from backend.shared.tac_vu import co_so_tac_vu
@@ -146,7 +146,7 @@ def _kt_du_lieu_json(_):
 @_dang_ky("thu_vien", "he_thong", "Thư viện Python")
 def _kt_thu_vien(_):
     can = {"PIL": "Pillow (phụ đề cứng, watermark)", "numpy": "numpy (ghép tiếng, dò chữ)", "edge_tts": "edge-tts (giọng đọc)"}
-    tuy_chon = {"cv2": "OpenCV (ảnh bìa Việt)", "rapidocr": "RapidOCR (ảnh bìa Việt)"}
+    tuy_chon = {"cv2": "OpenCV (che chữ, dò phụ đề)", "rapidocr": "RapidOCR (che chữ trên hình)"}
     thieu_can = [ten for mod, ten in can.items() if importlib.util.find_spec(mod) is None]
     thieu_tuy = [ten for mod, ten in tuy_chon.items() if importlib.util.find_spec(mod) is None]
     if thieu_can:
@@ -400,10 +400,11 @@ def _kt_nhan_dang(_):
     return OK, f"whisper.cpp + {mo_hinh.name}"
 
 
-@_dang_ky("ocr", "giong", "Đọc chữ trên ảnh (ảnh bìa Việt)")
+@_dang_ky("ocr", "giong", "Đọc chữ trên hình (che chữ theo nội dung)")
 def _kt_ocr(_):
-    san_sang, ly_do = chu_anh_bia.san_sang()
-    return (OK, "RapidOCR và font đều có.") if san_sang else (CANH_BAO, ly_do, "Chạy: pip install -r requirements-local.txt")
+    from backend.dung_video.services import tim_chu_can_che
+    san_sang, ly_do = tim_chu_can_che.san_sang()
+    return (OK, "RapidOCR, OpenCV và numpy đều có.") if san_sang else (CANH_BAO, ly_do, "Chạy: pip install -r requirements-local.txt")
 
 
 # ---------------------------------------------------------------- kho và tự động hoá

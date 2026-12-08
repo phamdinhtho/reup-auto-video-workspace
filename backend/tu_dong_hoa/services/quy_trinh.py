@@ -33,7 +33,7 @@ from backend.kho_video.services import chuoi_phan
 from backend.giong_noi.services import long_tieng, nhan_dien_gioi_tinh
 from backend.he_thong.services import uoc_tinh
 from backend.dung_video.services import quy_trinh_chuan
-from backend.ai.services import anh_bia_viet, gemini_web, lam_moi_thumbnail
+from backend.ai.services import anh_bia_viet, gemini_web, kiem_anh_bia, lam_moi_thumbnail
 from backend.giong_noi.services.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
 from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
 from backend.kho_video.services.kenh import _load_profiles
@@ -462,15 +462,15 @@ def _buoc_thieu(item: dict, opts: WorkflowOptions, products: list | None = None)
 
 def _buoc_doi_ai_anh(thieu) -> list:
     """Các công đoạn ảnh bìa trong `thieu` mà AI tạo ảnh lúc này CHẮC CHẮN không làm được, nên việc tự bù phải ĐỢI (không thử, không tốn lượt `bu_buoc`):
-    Gemini đang nghỉ vì hết hạn mức và không có Meta AI dự phòng thì cả `cover` lẫn `newcover` (ảnh bìa tiếng Việt cũng do AI làm khi có AI); chưa có AI nào
-    thì chỉ `newcover` (ảnh bìa tiếng Việt còn đường OCR tại máy). Trước 06/12/2026 hai lần bù thử trong lúc Gemini nghỉ là hết lượt, thành phẩm kẹt cổng Studio
+    Gemini đang nghỉ vì hết hạn mức mà không có Meta AI dự phòng, hoặc chưa có AI nào, thì cả `cover` lẫn `newcover` (ảnh bìa tiếng Việt cũng chỉ do AI làm:
+    đường thay chữ Trung tại máy bằng OCR đã gỡ 09/12/2026). Trước 06/12/2026 hai lần bù thử trong lúc Gemini nghỉ là hết lượt, thành phẩm kẹt cổng Studio
     mãi dù hôm sau Gemini đã tạo ảnh lại được."""
     if not {"cover", "newcover"} & set(thieu):
         return []
     try:
-        if lam_moi_thumbnail.dang_nghi():
+        if lam_moi_thumbnail.dang_nghi() or not lam_moi_thumbnail.san_sang():
             return [k for k in thieu if k in ("cover", "newcover")]
-        return ["newcover"] if "newcover" in thieu and not lam_moi_thumbnail.san_sang() else []
+        return []
     except Exception:                                            # không đọc được cấu hình AI: cứ thử như trước
         return []
 
@@ -1718,7 +1718,7 @@ LY_DO_CHUA_BAT_GEMINI = lam_moi_thumbnail.LY_DO_KHONG_CO_AI       # tên cũ gi�
 
 
 def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, nguon_id: str | None = None, anh_goc: tuple | None = None, kieu: str | None = None,
-                    luu_vao: Path | None = None, khung_ra: tuple | None = None) -> dict:
+                    luu_vao: Path | None = None, khung_ra: tuple | None = None, khi_chua_dat: str = "chan") -> dict:
     """Tạo ảnh bìa MỚI cho mục Kho `muc_id` rồi lưu cạnh file thành `<tên>.vi.jpg` (ô `thumb_vi_rel`, thay ảnh bìa tiếng Việt đang có); chữ trên ảnh do AI viết lại,
     máy không in gì (`anh_bia_moi.tao`). Dùng chung cho quy trình (`_make_new_cover`) và nút "Tạo ảnh bìa mới" ở Kho.
     `nguon_id`: mục để lấy ảnh bìa GỐC làm mốc "khác ảnh cũ" (mặc định: video nguồn của thành phẩm, mục thường thì chính nó). `tieu_de`: tên tiếng Việt MỚI của video (người gọi chỉ truyền khi tên đã được viết lại, không bao giờ truyền
@@ -1731,7 +1731,9 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
     của ảnh AI so với ảnh gốc; ném `anh_bia_moi.LoiAnhBia` (hoặc HTTPException của Kho) khi không làm được.
     `kieu="nhan_vat"` (11/11/2026): thay vì nhờ AI làm mới ảnh bìa gốc (AI vẽ lại cả nhân vật), tự CẮT 2 đến 3 nhân vật KHÁC NHAU, rõ mặt từ chính video nguồn, ghép thành ảnh thô (`tach_nhan_vat`)
     rồi nhờ AI hài hoà và vẽ chữ nhưng GIỮ NGUYÊN mặt, trang phục (`lam_moi_thumbnail.soan_prompt(kieu="ghep")`). Thiếu mô hình hoặc không có nhân vật dùng được thì `LoiAnhBia`, KHÔNG tự đổi sang kiểu thường. Trả thêm
-    `so_nhan_vat`, `giay_nhan_vat`."""
+    `so_nhan_vat`, `giay_nhan_vat`.
+    Claude kiểm ảnh (09/12/2026, `kiem_anh_bia`, khi đã bật Claude): `khi_chua_dat` = "chan" (quy trình) thì ảnh vẫn chưa đạt sau khi vẽ lại là LoiAnhBia, KHÔNG
+    ghi ảnh; "giu" (nút ở Kho) thì giữ ảnh và nêu lỗi trong `ghi_chu`. Trả thêm `kiem` (kết quả kiểm lần cuối hoặc None), `kiem_lan_dau`, `kiem_mo_ta`."""
     prod = lib.get_item(muc_id)
     if not prod:
         raise anh_bia_moi.LoiAnhBia("Không tìm thấy mục trong Kho.")
@@ -1763,11 +1765,12 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
             with tempfile.TemporaryDirectory(prefix="ghep-") as t:
                 ghep = Path(t) / "ghep.jpg"
                 gh = tach_nhan_vat.ghep_tu_video(Path(lib.source_path(muc_nguon["id"])[0]), muc_nguon.get("duration"), ghep, kich_thuoc)
-                kq_ai.update(lam_moi_thumbnail.lam_moi(ghep, dst, key=muc_id, anh_goc=goc_ai, kieu="ghep", khung=kich_thuoc, **them), nen="ghep",
+                kq_ai.update(lam_moi_thumbnail.lam_moi(ghep, dst, key=muc_id, anh_goc=goc_ai, kieu="ghep", khung=kich_thuoc, khi_chua_dat=khi_chua_dat, **them), nen="ghep",
                              so_nhan_vat=gh["so_nhan_vat"], giay_nhan_vat=gh["giay"], kho=lam_moi_thumbnail.ti_le_chu(*kich_thuoc))
             return
         nen = goc_ai or khung                                   # ưu tiên làm mới từ ảnh bìa gốc (cắt giữa về khung nếu lệch ít); không dùng được thì từ khung hình đã chọn
-        kq_ai.update(lam_moi_thumbnail.lam_moi(nen, dst, key=muc_id, anh_goc=goc_ai, khung=kich_thuoc, **them), nen="anh_goc" if goc_ai else "khung_hinh",
+        kq_ai.update(lam_moi_thumbnail.lam_moi(nen, dst, key=muc_id, anh_goc=goc_ai, khung=kich_thuoc, khi_chua_dat=khi_chua_dat, **them),
+                     nen="anh_goc" if goc_ai else "khung_hinh",
                      kho=lam_moi_thumbnail.ti_le_chu(*kich_thuoc) if kich_thuoc else None)
     video = Path(lib.source_path(muc_id)[0])
     goc = lib._thumb_path(src) if src else None                  # mốc "khác ảnh cũ" khi chọn khung hình (không phụ thuộc hướng ảnh)
@@ -1784,9 +1787,13 @@ def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, ng
         ghi_chu = f"AI làm mới nhưng ảnh còn giống ảnh gốc (khác {round((kq_ai.get('khac') or 0) * 100)}%)"
     if kq_ai.get("khung_chinh") == "nen_mo":                     # AI trả ảnh sai khổ hẳn: báo để người dùng xem lại ảnh (chữ không bị cắt nhưng có dải nền mờ)
         ghi_chu = (ghi_chu + "; " if ghi_chu else "") + f"AI trả ảnh sai khổ nên đã đặt vừa khung {kq_ai.get('kho') or 'video'} trên nền mờ"
+    kiem = kq_ai.get("kiem")
+    kiem_mo_ta = kiem_anh_bia.mo_ta(kiem, kq_ai.get("kiem_lan_dau"))
+    if kiem and kiem["trang_thai"] != "dat":                     # chưa kiểm được / chưa đạt (chỉ khi giữ ảnh): là lưu ý; đạt thì nằm trong mô tả ảnh (`_mo_ta_anh_bia`)
+        ghi_chu = (ghi_chu + "; " if ghi_chu else "") + kiem_mo_ta
     return {**info, "ghi_chu": ghi_chu, "ai_nen": kq_ai.get("nen"), "ai_khac": kq_ai.get("khac"), "ai_nguon": kq_ai.get("nguon"),
             "so_nhan_vat": kq_ai.get("so_nhan_vat"), "giay_nhan_vat": kq_ai.get("giay_nhan_vat"), "kho": kq_ai.get("kho"),
-            "khung_chinh": kq_ai.get("khung_chinh")}
+            "khung_chinh": kq_ai.get("khung_chinh"), "kiem": kiem, "kiem_lan_dau": kq_ai.get("kiem_lan_dau"), "kiem_mo_ta": kiem_mo_ta}
 
 
 def _khoa_anh_bia_moi(tieu_de_anh: str | None, kieu: str | None) -> str:
@@ -1876,7 +1883,26 @@ def _mo_ta_anh_bia(info: dict) -> str:
         mo_mo_ta = "AI làm mới từ " + ("ảnh bìa gốc" if info.get("ai_nen") == "anh_goc" else "khung hình của video")
     return (mo_mo_ta + (f", khác ảnh gốc {round(khac * 100)}%" if khac is not None else "")
             + (f", khổ {info['kho']} theo khung video" if info.get("kho") else "")
-            + (" (bằng Meta AI)" if info.get("ai_nguon") == "meta" else ""))
+            + (" (bằng Meta AI)" if info.get("ai_nguon") == "meta" else "")
+            + (f" · {info['kiem_mo_ta']}" if (info.get("kiem") or {}).get("trang_thai") == "dat" else ""))
+
+
+def _buoc_kiem_bia(kiem: dict | None, lan_dau: dict | None = None) -> list:
+    """Bước con "Claude kiểm ảnh bìa" (09/12/2026) cho trang Kết quả video: [] khi không kiểm (Claude chưa bật / tắt công tắc kiểm)."""
+    if not kiem:
+        return []
+    trang_thai = {"dat": "done", "bo_qua": "skip"}.get(kiem.get("trang_thai"), "error")
+    giay = (kiem.get("giay") or 0) + ((lan_dau or {}).get("giay") or 0)
+    return [_buoc("Claude kiểm ảnh bìa", trang_thai, kiem_anh_bia.mo_ta(kiem, lan_dau), giay)]
+
+
+def _kiem_cua_loi(e: BaseException) -> dict | None:
+    """Kết quả Claude kiểm ảnh mang theo lỗi `lam_moi_thumbnail.AnhBiaChuaDat` (có thể bị `anh_bia_moi.tao` bọc thành LoiAnhBia), hoặc None."""
+    while e is not None:
+        if isinstance(e, lam_moi_thumbnail.AnhBiaChuaDat):
+            return e.kiem
+        e = e.__cause__
+    return None
 
 
 def _ten_thanh_pham(meta: dict, item: dict) -> tuple:
@@ -1935,11 +1961,12 @@ def _anh_bia_moi_som(item: dict, opts: WorkflowOptions, tieu_de_anh: str | None,
                     raise RuntimeError("Không lưu được ảnh bìa mới ở video gốc")
             chi_tiet = mo_ta + (f" · {info['ghi_chu']}" if info.get("ghi_chu") else "") + " · tạo sớm, song song lúc dịch / lồng tiếng / dựng video"
             _mark(sid, opts, "success", ("newcover",),
-                  steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "done", chi_tiet, time.time() - t_ai)]})
+                  steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "done", chi_tiet, time.time() - t_ai),
+                                         *_buoc_kiem_bia(info.get("kiem"), info.get("kiem_lan_dau"))]})
         except Exception as e:
             loi = _error_text(e)[:200] or "Không tạo được ảnh bìa mới"
             _mark(sid, opts, "failed", ("newcover",), error=loi + " (sẽ thử lại lúc lưu thành phẩm)",
-                  steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "error", loi, time.time() - t_ai)]})
+                  steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "error", loi, time.time() - t_ai), *_buoc_kiem_bia(_kiem_cua_loi(e))]})
     except Exception:
         pass
 
@@ -2021,12 +2048,14 @@ def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowO
         lib.save_anh_bia_moi(source_id, lib._thumb_vi_path(lib.get_item(product_id) or {}),
                              {"khoa": _khoa_anh_bia_moi(tieu_de_anh, opts.cover_style), "kieu": opts.cover_style, "tay": False, "mo_ta": mo_ta})
         _mark(source_id, opts, "success", ("newcover",),
-              steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "done", chi_tiet, time.time() - t_ai)]})
+              steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "done", chi_tiet, time.time() - t_ai),
+                                     *_buoc_kiem_bia(info.get("kiem"), info.get("kiem_lan_dau"))]})
     except Exception as e:
         # `cover_tam_thoi`: xét trên thông báo ĐẦY ĐỦ (bản cắt 200 ký tự có thể mất phần lỗi của Meta AI), để `_bu_bia` không tính lượt cho lỗi tạm thời phía AI
         st.update(cover="error", cover_error=_error_text(e)[:200] or "Không tạo được ảnh bìa mới", cover_tam_thoi=lam_moi_thumbnail.loi_tam_thoi(_error_text(e)))
         _mark(source_id, opts, "failed", ("newcover",), error=st["cover_error"],
-              steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "error", st["cover_error"], time.time() - t_ai)]})
+              steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "error", st["cover_error"], time.time() - t_ai),
+                                     *_buoc_kiem_bia(_kiem_cua_loi(e))]})
 
 
 def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
@@ -2533,9 +2562,9 @@ def _chep_anh_vao_thanh_pham(goc: Path, product_id: str) -> None:
 def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict, tieu_de: str | None = None) -> None:
     """Tạo ảnh bìa tiếng Việt cho video nguồn (đã có rồi thì dùng lại), rồi chép sang cạnh thành phẩm `st["product_id"]` để bộ đăng và Kho thấy ở cả hai
     (`tieu_de` = tên tiếng Việt MỚI của video, chỉ truyền khi đã được viết lại: chữ duy nhất trên ảnh là tiêu đề đó)
-    (`_chep_anh_bia_sang_thanh_pham`). Lỗi (chưa cài OCR, dịch lỗi, Gemini lỗi) chỉ ghi chú: không làm hỏng việc xử lý video, và Studio vẫn nhận video
-    với ảnh bìa mặc định. Ảnh bìa KHÔNG có chữ Trung để thay (422) không phải lỗi: công đoạn ghi "success" (ghi lỗi thì công đoạn đăng phía sau bị coi
-    là cần làm lại) và bài dùng ảnh bìa gốc."""
+    (`_chep_anh_bia_sang_thanh_pham`). Ảnh luôn do AI làm (`anh_bia_viet.viet_hoa_muc` → `lam_moi_thumbnail.lam_moi`; đường thay chữ Trung tại máy bằng OCR đã gỡ
+    09/12/2026) và được Claude kiểm nếu đã bật (bước con "Claude kiểm ảnh bìa"). Lỗi (chưa có AI tạo ảnh, AI lỗi, Claude thấy chưa đạt cả sau khi vẽ lại) ghi công đoạn
+    `cover` là lỗi và ghi chú: không làm hỏng việc xử lý video; cổng Studio chặn thành phẩm cho tới khi ảnh được bù (`_bu_bia`)."""
     if not opts.thumb_vi:
         return
     src = lib.get_item(source_id)
@@ -2544,23 +2573,23 @@ def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict, tieu_de: str
         _mark(source_id, opts, "success", ("cover",))          # không có ảnh gốc để làm lại thì không phải lỗi: ghi "success" (để trống thì công đoạn kẹt "chưa làm" mãi và cổng Studio chặn)
         st["note"] = ((st.get("note") or "") + " Ảnh bìa tiếng Việt: video gốc không có ảnh bìa.").strip()
         return
+    buoc_kiem = []
     try:
         if lib._thumb_vi_path(src) is None:
             kq = anh_bia_viet.viet_hoa_muc(source_id, tieu_de=tieu_de) if tieu_de else anh_bia_viet.viet_hoa_muc(source_id)
             if isinstance(kq, dict) and kq.get("con_giong") is True:       # Gemini trả ảnh còn giống ảnh gốc: vẫn dùng, nhưng nói cho người dùng biết
                 st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: AI làm mới nhưng ảnh còn giống ảnh gốc (khác {round((kq.get('khac') or 0) * 100)}%).").strip()
+            if isinstance(kq, dict):
+                buoc_kiem = _buoc_kiem_bia(kq.get("kiem"), kq.get("kiem_lan_dau"))
+                if (kq.get("kiem") or {}).get("trang_thai") == "bo_qua":
+                    st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: {kiem_anh_bia.mo_ta(kq['kiem'])}.").strip()
     except Exception as e:
-        if isinstance(e, anh_bia_viet.LoiAnhBiaViet) and e.status == 422:
-            st["thumb_vi"] = "skip"
-            _mark(source_id, opts, "success", ("cover",))
-            st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: {_error_text(e)[:100]} (giữ ảnh bìa gốc).").strip()
-            return
         st.update(thumb_vi="error", thumb_vi_tam_thoi=lam_moi_thumbnail.loi_tam_thoi(_error_text(e)))   # xem `cover_tam_thoi` ở `_make_new_cover`
-        _mark(source_id, opts, "failed", ("cover",), error=_error_text(e))
+        _mark(source_id, opts, "failed", ("cover",), error=_error_text(e), steps_by={"cover": _buoc_kiem_bia(_kiem_cua_loi(e))} if _kiem_cua_loi(e) else None)
         st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: {_error_text(e)[:120]}").strip()
         return
     st["thumb_vi"] = "ok"
-    _mark(source_id, opts, "success", ("cover",))
+    _mark(source_id, opts, "success", ("cover",), steps_by={"cover": buoc_kiem} if buoc_kiem else None)
     try:
         _chep_anh_bia_sang_thanh_pham(source_id, st.get("product_id"))
     except Exception as e:                                       # ảnh đã tạo xong; chỉ là thành phẩm chưa có bản riêng nên bộ đăng dùng ảnh mặc định

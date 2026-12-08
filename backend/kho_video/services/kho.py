@@ -379,7 +379,7 @@ def _thumb_path(item: dict) -> Path | None:
 
 
 def _thumb_vi_path(item: dict) -> Path | None:
-    """Ảnh bìa đã thay chữ Trung bằng tiếng Việt (ai/services/chu_anh_bia.py), nằm cạnh ảnh gốc."""
+    """Ảnh bìa tiếng Việt / ảnh bìa mới do AI làm (`.vi.jpg`, `ai/services/anh_bia_viet.py`, `quy_trinh.tao_anh_bia_moi`), nằm cạnh ảnh gốc."""
     rel = item.get("thumb_vi_rel")
     if not rel:
         return None

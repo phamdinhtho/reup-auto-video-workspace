@@ -87,9 +87,11 @@ class KeHoachBuBiaTest(unittest.TestCase):
         self.assertIsNone(self._plan(["cover"], nghi=True)[0])                  # ảnh bìa tiếng Việt cũng do AI làm khi có AI
         self.assertEqual(self._plan(["cover", "shorts"], nghi=True)[0], "bu_bia")   # việc không cần AI tạo ảnh vẫn làm
 
-    def test_chua_co_ai_nao_thi_chi_doi_anh_bia_moi(self):
+    def test_chua_co_ai_nao_thi_doi_ca_hai_anh_bia(self):
+        """09/12/2026: đường thay chữ Trung tại máy (OCR) đã gỡ, ảnh bìa tiếng Việt cũng chỉ do AI làm nên cũng phải đợi."""
         self.assertIsNone(self._plan(["newcover"], san_sang=False)[0])
-        self.assertEqual(self._plan(["cover"], san_sang=False)[0], "bu_bia")    # ảnh bìa tiếng Việt còn đường OCR tại máy
+        self.assertIsNone(self._plan(["cover"], san_sang=False)[0])
+        self.assertEqual(self._plan(["cover", "shorts"], san_sang=False)[0], "bu_bia")   # việc không cần AI tạo ảnh vẫn làm
 
     def test_doi_ai_khong_che_het_luot_cua_buoc_khac(self):
         item = _goc(bu_buoc={"newcover": wfs.BU_BUOC_TOI_DA})

@@ -835,9 +835,9 @@ def set_dich_web_khac(trinh: str, on: bool) -> dict:
     return translate_status()
 
 
-def set_dich_claude(on: bool | None = None, model: str | None = None, nguong: int | None = None) -> dict:
-    """Bật/tắt Claude (Claude Code), đổi model hoặc ngưỡng tự nghỉ (phần trăm hạn mức). Trả trạng thái dịch (như GET /api/translate/status)."""
-    claude_code.cap_nhat(on, model, nguong)
+def set_dich_claude(on: bool | None = None, model: str | None = None, nguong: int | None = None, kiem_anh_bia: bool | None = None) -> dict:
+    """Bật/tắt Claude (Claude Code), đổi model, ngưỡng tự nghỉ (phần trăm hạn mức) hoặc công tắc Claude kiểm ảnh bìa. Trả trạng thái dịch (như GET /api/translate/status)."""
+    claude_code.cap_nhat(on, model, nguong, kiem_anh_bia)
     if on:
         ghi_loi_trinh("claude", None)
     return translate_status()
@@ -970,7 +970,7 @@ def translator_chain() -> dict:
         # Claude: ghi chú LUÔN hiện (mức đã dùng của gói khi đang chạy, lý do khi chưa dùng được); lỗi gần nhất lấy cả từ lần gọi ngoài chuỗi dịch (gắn nhãn, viết tên...)
         {"id": "claude", "label": f"Claude {cl['model'].capitalize()} qua Claude Code (dịch và viết nội dung, hạn mức gói)", "ready": "claude" in web_ok,
          "note": cl_note, "test": bool(cl["cli"] and cl["enabled"]), "switch": {"on": bool(cl["enabled"]), "can": bool(cl["cli"])},
-         "error": cl_last.get("message") if cl_last.get("ok") is False else None},
+         "error": cl_last.get("message") if cl_last.get("ok") is False else None, "kiem_anh_bia": cl.get("kiem_anh_bia") is not False},
         {"id": "chatgpt", "label": f"{gpt['label']} (dịch và viết nội dung)", "ready": cgpt,
          "note": "" if cgpt else ("Đang tắt." if gpt["logged_in_at"] else "Chưa đăng nhập."),
          "switch": {"on": cgpt_on, "can": bool(gpt["logged_in_at"])}},

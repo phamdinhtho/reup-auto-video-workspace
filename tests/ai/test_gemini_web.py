@@ -546,13 +546,11 @@ class LocalizeEngineTest(unittest.TestCase):
 
     def test_gemini_on_uses_gemini_only(self):
         with mock.patch.object(anh_bia_viet.gemini_web, "enabled", return_value=True), \
-                mock.patch.object(anh_bia_viet.gemini_web, "generate_cover") as gen, \
-                mock.patch.object(anh_bia_viet.chu_anh_bia, "viet_hoa") as ocr:
+                mock.patch.object(anh_bia_viet.gemini_web, "generate_cover") as gen:
             r = anh_bia_viet.viet_hoa_muc("a")
         gen.assert_called_once()
         self.assertEqual(gen.call_args.args[0], self.src)
         self.assertEqual(gen.call_args.args[1].name, "a.vi.jpg")
-        ocr.assert_not_called()
         self.assertEqual(r["engine"], "gemini")
         self.assertTrue(r["has_thumb_vi"])
         self.set_vi.assert_called_once_with("a", "a.vi.jpg")
@@ -560,13 +558,12 @@ class LocalizeEngineTest(unittest.TestCase):
     def test_gemini_error_is_reported_without_falling_back(self):
         with mock.patch.object(anh_bia_viet.gemini_web, "enabled", return_value=True), \
                 mock.patch.object(anh_bia_viet.gemini_web, "generate_cover",
-                                  side_effect=gemini_web.GeminiWebError("Gemini hết lượt")), \
-                mock.patch.object(anh_bia_viet.chu_anh_bia, "viet_hoa") as ocr:
+                                  side_effect=gemini_web.GeminiWebError("Gemini hết lượt")):
             with self.assertRaises(anh_bia_viet.LoiAnhBiaViet) as cm:
                 anh_bia_viet.viet_hoa_muc("a")
         self.assertEqual(cm.exception.status, 502)
         self.assertIn("hết lượt", str(cm.exception))
-        ocr.assert_not_called()
+        self.assertIsInstance(cm.exception.__cause__, gemini_web.GeminiWebError, "giữ lỗi gốc để quy trình đọc được kết quả Claude kiểm")
         self.set_vi.assert_not_called()
 
     def test_gemini_run_passes_the_item_id_so_the_result_can_be_checked_later(self):
@@ -599,15 +596,16 @@ class LocalizeEngineTest(unittest.TestCase):
         self.assertEqual(cm.exception.status, 502)
         self.set_vi.assert_not_called()
 
-    def test_gemini_off_uses_ocr(self):
+    def test_khong_co_ai_thi_503_khong_lam_tai_may(self):
+        """09/12/2026: đường thay chữ Trung tại máy (OCR + Pillow) đã gỡ, ảnh bìa luôn do AI làm."""
         with mock.patch.object(anh_bia_viet.gemini_web, "enabled", return_value=False), \
-                mock.patch.object(anh_bia_viet.gemini_web, "generate_cover") as gen, \
-                mock.patch.object(anh_bia_viet.chu_anh_bia, "san_sang", return_value=(True, "")), \
-                mock.patch.object(anh_bia_viet.chu_anh_bia, "viet_hoa", return_value={"phrases": [], "skipped": 0}) as ocr:
-            r = anh_bia_viet.viet_hoa_muc("a")
+                mock.patch.object(anh_bia_viet.gemini_web, "generate_cover") as gen:
+            with self.assertRaises(anh_bia_viet.LoiAnhBiaViet) as cm:
+                anh_bia_viet.viet_hoa_muc("a")
+        self.assertEqual(cm.exception.status, 503)
+        self.assertEqual(str(cm.exception), anh_bia_viet.lam_moi_thumbnail.LY_DO_KHONG_CO_AI)
         gen.assert_not_called()
-        ocr.assert_called_once()
-        self.assertEqual(r["engine"], "ocr")
+        self.set_vi.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -1,10 +1,10 @@
 """Ảnh bìa tiếng Việt (`thumb_vi`) đi từ video nguồn sang thành phẩm rồi tới bộ đăng (tu_dong_hoa/services/quy_trinh.py: `_make_thumb_vi`,
 `_process_original`, `_save_product`). Quy trình không đăng: bộ đăng của tầng Studio lấy ảnh này khi đăng (tests/tang/test_lich_tang.py).
 
-Chạy trên Kho tạm với ffmpeg và OCR thật; chỉ giả bộ dịch và các bước gửi đi (Studio, xếp hàng đăng), không đụng dữ liệu thật."""
+Chạy trên Kho tạm với ffmpeg thật; AI tạo ảnh là Gemini GIẢ (Meta AI tắt, Claude kiểm chưa bật), không đụng dữ liệu thật. Từ 09/12/2026 ảnh bìa tiếng Việt
+luôn do AI làm (đường thay chữ Trung tại máy bằng OCR đã gỡ)."""
 
 from pathlib import Path
-import os
 import shutil
 import subprocess
 import tempfile
@@ -13,13 +13,12 @@ from unittest import mock
 
 from backend.tu_dong_hoa.models.dang_bai import DangTrinhDuyet
 from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
-from backend.ai.services import anh_bia_viet, chu_anh_bia
+from backend.ai.services import anh_bia_viet, gemini_web, kiem_anh_bia
 from backend.dung_video.services import anh_bia_moi, quy_trinh_chuan
 from backend.kho_video.services import kho as lib
 from backend.tu_dong_hoa.services import quy_trinh
 
 FFMPEG = shutil.which("ffmpeg")
-FONT_HAN = r"C:\Windows\Fonts\msyhbd.ttc"
 DICH = ["0123456789ab"]
 
 
@@ -39,19 +38,15 @@ def _nen(w=1280, h=720):
     return anh
 
 
-def _bia_chu_trung(duong_dan: Path) -> None:
-    from PIL import ImageDraw, ImageFont
-    anh = _nen()
-    ImageDraw.Draw(anh).text((110, 270), "人上人的一天", font=ImageFont.truetype(FONT_HAN, 150), fill=(255, 255, 255), stroke_width=9, stroke_fill=(0, 0, 0))
-    anh.save(duong_dan, quality=92)
-
-
-def _bia_khong_chu(duong_dan: Path) -> None:
+def _bia(duong_dan: Path) -> None:
     _nen().save(duong_dan, quality=92)
 
 
-def _dich_gia(cum):
-    return [{"text": "Một ngày của người trên người", "src": "zh-CN"} for _ in cum]
+def _ve_gia(src, dst, prompt=None, key=None):
+    """Gemini GIẢ: "làm mới" ảnh bằng cách lật ngược ảnh nguồn."""
+    from PIL import Image
+    with Image.open(src) as a:
+        a.convert("RGB").transpose(Image.Transpose.FLIP_TOP_BOTTOM).save(dst, "JPEG", quality=90)
 
 
 @unittest.skipUnless(FFMPEG, "cần ffmpeg")
@@ -63,15 +58,15 @@ class KhoTamTest(unittest.TestCase):
         self.root.mkdir()
         for p in (mock.patch.object(lib, "LIBRARY_DIR", self.root), mock.patch.object(lib, "INDEX_FILE", self.root / "index.json"),
                   mock.patch.object(lib, "_index_cache", None),
-                  mock.patch.object(anh_bia_viet.gemini_web, "enabled", return_value=False),          # OCR tại máy, không gọi Gemini
-                  # Meta AI cũng phải tắt: `lam_moi_thumbnail.san_sang()` coi Meta AI đã đăng nhập là "có AI", nên máy nào đã đăng nhập Meta AI thì test đi đường AI THẬT (mất cả phút mỗi ảnh,
-                  # tốn lượt tạo ảnh) thay vì OCR, và hai test của lớp ChayThuTrongQuyTrinhTest lỗi (đã gặp 11/11/2026)
+                  mock.patch.object(anh_bia_viet.gemini_web, "enabled", return_value=True),
+                  mock.patch.object(anh_bia_viet.gemini_web, "generate_cover", side_effect=_ve_gia),
+                  # Meta AI phải tắt: máy đã đăng nhập Meta AI thì lỗi Gemini giả rơi sang Meta AI THẬT (mất cả phút mỗi ảnh, tốn lượt tạo ảnh; đã gặp 11/11/2026)
                   mock.patch.object(anh_bia_viet.lam_moi_thumbnail, "meta_san_sang", return_value=False),
-                  mock.patch.object(anh_bia_viet, "translate_texts", side_effect=lambda cum, dich: _dich_gia(cum))):
+                  mock.patch.object(kiem_anh_bia, "dang_bat", return_value=False)):
             p.start()
             self.addCleanup(p.stop)
 
-    def _nguon(self, bia=_bia_chu_trung, thumb_vi: bool = False) -> dict:
+    def _nguon(self, bia=_bia, thumb_vi: bool = False) -> dict:
         thu_muc = self.root / "YouTube" / "Kenh"
         thu_muc.mkdir(parents=True, exist_ok=True)
         video = thu_muc / "goc.mp4"
@@ -94,9 +89,9 @@ class KhoTamTest(unittest.TestCase):
         return lib._thumb_vi_path(muc) if muc else None
 
 
-@unittest.skipUnless(FFMPEG and os.path.exists(FONT_HAN) and chu_anh_bia.san_sang()[0], "cần ffmpeg, font Hán và OCR")
+@unittest.skipUnless(FFMPEG, "cần ffmpeg")
 class ChayThuTrongQuyTrinhTest(KhoTamTest):
-    """Chạy thật `_process_original` và `_save_product` với ảnh bìa chữ Trung."""
+    """Chạy thật `_process_original` và `_save_product`, AI tạo ảnh giả."""
 
     def _chay_original(self, **kw):
         st = {}
@@ -125,24 +120,40 @@ class ChayThuTrongQuyTrinhTest(KhoTamTest):
         lib.delete_item(st["product_id"])
         self.assertTrue(goc.is_file())
 
-    def test_cover_without_chinese_text_is_skipped_not_failed(self):
-        self._nguon(bia=_bia_khong_chu)
-        st = {"product_id": self._thanh_pham()["id"]}
-        opts = _opts()
-        quy_trinh._make_thumb_vi("s1", opts, st)
-        self.assertEqual(st["thumb_vi"], "skip")
-        self.assertIn("giữ ảnh bìa gốc", st["note"])
-        self.assertIsNone(self._co_anh(st["product_id"]))
-        trang_thai = {d["key"]: d["state"] for d in quy_trinh_chuan.describe(lib.get_item("s1"), quy_trinh.signature_options(lib.get_item("s1"), opts))}
-        self.assertEqual(trang_thai["cover"], "done")                                       # không có gì để thay không phải lỗi
-
-    def test_translation_error_is_still_an_error(self):
+    def test_khong_co_ai_la_loi_khong_lam_tai_may(self):
+        """Không còn đường thay chữ Trung tại máy: không có AI tạo ảnh thì công đoạn ảnh bìa lỗi (cổng Studio chặn), không có ảnh nào."""
         self._nguon()
         st = {"product_id": self._thanh_pham()["id"]}
-        with mock.patch.object(anh_bia_viet, "translate_texts", side_effect=lambda cum, dich: [{"text": "", "error": True} for _ in cum]):
+        with mock.patch.object(anh_bia_viet.gemini_web, "enabled", return_value=False):
+            quy_trinh._make_thumb_vi("s1", _opts(), st)
+        self.assertEqual(st["thumb_vi"], "error")
+        self.assertIn("Gemini chưa bật", st["note"])
+        self.assertEqual(lib.get_item("s1")["stages"]["cover"]["status"], "failed")
+        self.assertIsNone(self._co_anh(st["product_id"]))
+
+    def test_ai_error_is_still_an_error(self):
+        self._nguon()
+        st = {"product_id": self._thanh_pham()["id"]}
+        with mock.patch.object(anh_bia_viet.gemini_web, "generate_cover", side_effect=gemini_web.GeminiWebError("Gemini hết lượt tạo ảnh")):
             quy_trinh._make_thumb_vi("s1", _opts(), st)
         self.assertEqual(st["thumb_vi"], "error")
         self.assertEqual(lib.get_item("s1")["stages"]["cover"]["status"], "failed")
+        self.assertIsNone(self._co_anh(st["product_id"]))
+
+    def test_claude_van_chua_dat_thi_khong_co_anh_va_cong_doan_loi(self):
+        """Claude kiểm (09/12/2026): ảnh chưa đạt cả sau khi AI vẽ lại thì quy trình không dùng ảnh đó."""
+        self._nguon()
+        st = {"product_id": self._thanh_pham()["id"]}
+        chua_dat = {"trang_thai": "chua_dat", "loi": ["Còn chữ Trung"], "sua": "Remove the Chinese text.", "ly_do": "", "giay": 5.0}
+        with mock.patch.object(kiem_anh_bia, "dang_bat", return_value=True),                 mock.patch.object(kiem_anh_bia, "kiem", return_value=chua_dat),                 mock.patch.object(anh_bia_viet.gemini_web, "generate_cover", side_effect=_ve_gia) as ve:
+            quy_trinh._make_thumb_vi("s1", _opts(), st)
+        self.assertEqual(ve.call_count, 2, "vẽ lại đúng một lần theo lời dặn của Claude")
+        self.assertIn("Remove the Chinese text.", ve.call_args_list[1].kwargs["prompt"])
+        self.assertEqual(st["thumb_vi"], "error")
+        self.assertIn("Còn chữ Trung", st["note"])
+        cong_doan = lib.get_item("s1")["stages"]["cover"]
+        self.assertEqual(cong_doan["status"], "failed")
+        self.assertIsNone(self._co_anh("s1"), "ảnh chưa đạt không được gắn vào video gốc")
         self.assertIsNone(self._co_anh(st["product_id"]))
 
 

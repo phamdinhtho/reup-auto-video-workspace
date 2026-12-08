@@ -17,8 +17,12 @@ dụng limit tuần chứ không phải API)", rồi "nếu Claude CLI lỗi th�
 - Lỗi khác (không tìm thấy CLI, chưa đăng nhập, treo, CLI báo lỗi): ghi vào bảng lỗi AI web (nguồn "claude", trừ các loại bảng đó bỏ qua) và TẠM BỎ QUA Claude
   `TAM_NGHI_LOI` giây (`san_sang()` False), để các lô sau đi thẳng sang ChatGPT → DeepSeek → ... thay vì lô nào cũng thử Claude rồi mới chuyển. Nút Dịch thử vẫn gọi được
   trong lúc tạm bỏ qua, dịch thử được thì hết tạm bỏ qua. Lỗi "sai định dạng" không tạm bỏ qua (Claude vẫn chạy, chỉ trả lời lệch).
+- Gửi kèm ẢNH (09/12/2026, cho bước Claude kiểm ảnh bìa `kiem_anh_bia`): `hoi(..., anh=[(bytes, "image/jpeg")])` chạy thêm `--input-format stream-json` và đưa
+  MỘT tin người dùng dạng JSON (khối ảnh base64 + khối chữ) vào stdin thay cho chữ thuần. Công tắc riêng `kiem_anh_bia` (mặc định bật) trong cùng file cấu hình:
+  chỉ có tác dụng khi Claude đã bật.
 """
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -48,6 +52,7 @@ TAM_NGHI_LOI = 600                              # giây tạm bỏ qua Claude sa
 NGHI_KHI_KHONG_RO_GIO = 3600                    # bị từ chối vì hết hạn mức mà CLI không báo giờ reset
 GOI_CUNG_LUC = 2                                # số lần gọi CLI chạy song song (các quy trình song song)
 TIM_CLI_LAI = 60                                # giây giữ kết quả tìm CLI
+LOAI_ANH = ("image/jpeg", "image/png", "image/webp", "image/gif")
 
 # Biến môi trường làm Claude Code dùng API key / nhà cung cấp khác thay vì đăng nhập gói, hoặc làm nó tưởng đang chạy lồng trong một phiên Claude Code khác
 _BIEN_BO = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_CUSTOM_HEADERS",
@@ -130,9 +135,16 @@ def nguong() -> float:
     return min(1.0, max(0.1, x))
 
 
-def cap_nhat(enabled_: bool | None = None, model_: str | None = None, nguong_phan_tram: int | None = None) -> dict:
-    """Bật/tắt, đổi model (sonnet | opus | haiku; KHÔNG Fable), đổi ngưỡng tự nghỉ (phần trăm, 10..100). Trả `status()`."""
+def kiem_anh_bia_bat() -> bool:
+    """Công tắc "Claude kiểm ảnh bìa" (mặc định BẬT: chỉ chạy khi chính Claude đã bật, nên máy chưa bật Claude không gọi gì)."""
+    return _read_config().get("kiem_anh_bia") is not False
+
+
+def cap_nhat(enabled_: bool | None = None, model_: str | None = None, nguong_phan_tram: int | None = None, kiem_anh_bia: bool | None = None) -> dict:
+    """Bật/tắt, đổi model (sonnet | opus | haiku; KHÔNG Fable), đổi ngưỡng tự nghỉ (phần trăm, 10..100), bật/tắt Claude kiểm ảnh bìa. Trả `status()`."""
     doi = {}
+    if kiem_anh_bia is not None:
+        doi["kiem_anh_bia"] = bool(kiem_anh_bia)
     if model_ is not None:
         m = str(model_).strip().lower()
         if m not in MODEL_HOP_LE:
@@ -276,7 +288,8 @@ def status() -> dict:
     cli = tim_cli()
     return {"label": LABEL, "enabled": cfg.get("enabled") is True, "cli": cli or "", "model": model(), "nguong": round(nguong() * 100),
             "han_muc": cfg.get("han_muc") or {}, "nghi_con": con_nghi_giay(), "nghi_ly_do": str(cfg.get("nghi_ly_do") or ""),
-            "tam_nghi_con": con_tam_nghi_giay(), "tam_nghi_loi": str(cfg.get("tam_nghi_loi") or ""), "last": cfg.get("last") or {}}
+            "tam_nghi_con": con_tam_nghi_giay(), "tam_nghi_loi": str(cfg.get("tam_nghi_loi") or ""), "last": cfg.get("last") or {},
+            "kiem_anh_bia": cfg.get("kiem_anh_bia") is not False}
 
 
 def canh_bao_han_muc(bay_gio: float | None = None) -> dict | None:
@@ -335,19 +348,35 @@ def _thu_muc_chay() -> str:
     return str(d)
 
 
-def _lenh(cli: str) -> list:
-    return [cli, "-p", "--output-format", "stream-json", "--verbose", "--model", model(), "--effort", EFFORT,
+def _lenh(cli: str, co_anh: bool = False) -> list:
+    lenh = [cli, "-p", "--output-format", "stream-json", "--verbose", "--model", model(), "--effort", EFFORT,
             "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", "--disable-slash-commands",
             "--no-chrome", "--system-prompt", _HE_THONG]
+    return lenh + ["--input-format", "stream-json"] if co_anh else lenh
 
 
-def _chay(prompt: str, timeout: float) -> str:
-    """Chạy CLI MỘT lần (lời nhờ qua stdin, không vướng giới hạn độ dài dòng lệnh của Windows), trả chữ trả lời. Lỗi là ClaudeCodeLoi / ClaudeCodeHetLuot."""
+def _dau_vao(prompt: str, anh: list | None) -> bytes:
+    """Thứ ghi vào stdin: chữ thuần, hoặc (có ảnh) MỘT dòng JSON tin người dùng của `--input-format stream-json`: các khối ảnh base64 rồi khối chữ."""
+    if not anh:
+        return prompt.encode("utf-8")
+    noi_dung = []
+    for du_lieu, loai in anh:
+        if loai not in LOAI_ANH:
+            raise ClaudeCodeLoi(f"Loại ảnh không gửi được cho Claude: {loai}")
+        noi_dung.append({"type": "image", "source": {"type": "base64", "media_type": loai, "data": base64.b64encode(du_lieu).decode("ascii")}})
+    noi_dung.append({"type": "text", "text": prompt})
+    return (json.dumps({"type": "user", "message": {"role": "user", "content": noi_dung}}, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _chay(prompt: str, timeout: float, anh: list | None = None) -> str:
+    """Chạy CLI MỘT lần (lời nhờ qua stdin, không vướng giới hạn độ dài dòng lệnh của Windows), trả chữ trả lời. Lỗi là ClaudeCodeLoi / ClaudeCodeHetLuot.
+    `anh`: [(bytes, loại MIME)] gửi kèm (xem `_dau_vao`)."""
     cli = tim_cli()
     if not cli:
         raise ClaudeCodeLoi(KHONG_CO_CLI)
+    dau_vao = _dau_vao(prompt, anh)
     try:
-        proc = subprocess.Popen(_lenh(cli), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=_thu_muc_chay(),
+        proc = subprocess.Popen(_lenh(cli, True) if anh else _lenh(cli), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=_thu_muc_chay(),
                                 env=_moi_truong(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError as e:
         _cli["luc"] = 0.0                                                  # tìm lại CLI ở lần sau (extension vừa cập nhật, thư mục cũ đã xoá)
@@ -387,7 +416,7 @@ def _chay(prompt: str, timeout: float) -> str:
     t_doc.start()
     t_loi.start()
     try:
-        proc.stdin.write(prompt.encode("utf-8"))
+        proc.stdin.write(dau_vao)
         proc.stdin.close()
     except OSError:
         pass                                                               # CLI đã thoát (bị giết vì sai nguồn đăng nhập...): xử lý ở dưới
@@ -439,9 +468,11 @@ def _chay(prompt: str, timeout: float) -> str:
     return tra_loi
 
 
-def hoi(prompt: str, done=None, timeout: float | None = None, bo_qua_tam_nghi: bool = False) -> str:
+def hoi(prompt: str, done=None, timeout: float | None = None, bo_qua_tam_nghi: bool = False, anh: list | None = None,
+        thao_tac: str = "gọi Claude Code CLI (dịch / viết nội dung)") -> str:
     """Gửi MỘT lời nhờ (mỗi lần là một phiên mới, không giữ ngữ cảnh giữa các lần gọi), trả chữ trả lời.
     `done` (cùng quy ước với AI web chat) chỉ để giữ cùng chữ ký: CLI trả trọn câu trả lời một lần, người gọi tự đọc và tự hỏi lại phần thiếu.
+    `anh`: [(bytes, loại MIME)] gửi kèm lời nhờ; `thao_tac`: tên việc ghi ở bảng lỗi AI web.
     Lỗi luôn là ClaudeCodeLoi (họ WebChatError); lỗi không phải hết hạn mức thì được ghi vào bảng lỗi AI web và Claude bị tạm bỏ qua `TAM_NGHI_LOI` giây."""
     if not enabled():
         raise ClaudeCodeLoi("Claude (Claude Code) đang tắt ở trang AI dịch.")
@@ -455,16 +486,16 @@ def hoi(prompt: str, done=None, timeout: float | None = None, bo_qua_tam_nghi: b
     with _goi_khoa:
         try:
             try:
-                tra_loi = _chay(prompt, han)
+                tra_loi = _chay(prompt, han, anh)
             except ClaudeTraLoiRong as e:
                 if e.tu_choi:
                     raise
-                tra_loi = _chay(prompt, max(HOI_LAI_TOI_THIEU, han - (time.perf_counter() - t0)))      # lỗi #113: rỗng một lần thì hỏi lại ngay một lần
+                tra_loi = _chay(prompt, max(HOI_LAI_TOI_THIEU, han - (time.perf_counter() - t0)), anh)      # lỗi #113: rỗng một lần thì hỏi lại ngay một lần
         except ClaudeCodeLoi as e:
             _set_last(False, str(e), time.perf_counter() - t0)
             if not e.het_luot:
                 _tam_nghi(e)
-                loi_ai_web.ghi_loi("claude", "gọi Claude Code CLI (dịch / viết nội dung)", e)
+                loi_ai_web.ghi_loi("claude", thao_tac, e)
             raise
     _set_last(True, "", time.perf_counter() - t0)
     _het_tam_nghi()

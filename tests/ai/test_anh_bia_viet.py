@@ -126,18 +126,41 @@ class WorkflowThumbViTest(unittest.TestCase):
         self.assertEqual(st["thumb_vi"], "error")
         self.assertTrue(st["thumb_vi_tam_thoi"])
 
-    def test_nothing_to_replace_is_a_skip_not_a_failure(self):
-        """Ảnh bìa không có chữ Trung đủ lớn (video tiếng Việt...) là chuyện bình thường: không ghi công đoạn lỗi."""
+    def test_claude_kiem_dat_thi_ghi_buoc_con(self):
+        """09/12/2026: Claude kiểm ảnh vừa vẽ; kết quả là một bước con của công đoạn `cover` (trang Kết quả video)."""
         st = {}
-        err = anh_bia_viet.LoiAnhBiaViet(422, "Không thấy chữ Trung đủ lớn")
+        kq = {"engine": "gemini", "khac": 0.3, "con_giong": False, "kiem_lan_dau": None,
+              "kiem": {"trang_thai": "dat", "loi": [], "sua": "", "ly_do": "", "giay": 9.0}}
+        with mock.patch.object(quy_trinh.lib, "get_item", return_value={"thumb_rel": "x.jpg"}), \
+                mock.patch.object(quy_trinh.lib, "_thumb_vi_path", return_value=None), \
+                mock.patch.object(quy_trinh.anh_bia_viet, "viet_hoa_muc", return_value=kq), \
+                mock.patch.object(quy_trinh, "_mark") as mark:
+            quy_trinh._make_thumb_vi("a", _opts(), st)
+        self.assertEqual(st["thumb_vi"], "ok")
+        self.assertEqual(mark.call_args.args[2:4], ("success", ("cover",)))
+        buoc = mark.call_args.kwargs["steps_by"]["cover"]
+        self.assertEqual([(b["name"], b["status"]) for b in buoc], [("Claude kiểm ảnh bìa", "done")])
+
+    def test_claude_kiem_van_chua_dat_la_loi_va_ghi_buoc_con(self):
+        """Claude vẫn thấy chưa đạt sau khi AI vẽ lại: công đoạn lỗi (cổng Studio chặn, bù ảnh bìa tính lượt), bước con nêu lỗi Claude thấy."""
+        st = {}
+        kiem = {"trang_thai": "chua_dat", "loi": ["Sai dấu chữ Phần"], "sua": "", "ly_do": "", "giay": 8.0}
+        try:
+            raise anh_bia_viet.lam_moi_thumbnail.AnhBiaChuaDat("Claude kiểm ảnh bìa vẫn thấy chưa đạt sau khi vẽ lại: Sai dấu chữ Phần", kiem)
+        except Exception as goc:
+            err = anh_bia_viet.LoiAnhBiaViet(502, str(goc))
+            err.__cause__ = goc
         with mock.patch.object(quy_trinh.lib, "get_item", return_value={"thumb_rel": "x.jpg"}), \
                 mock.patch.object(quy_trinh.lib, "_thumb_vi_path", return_value=None), \
                 mock.patch.object(quy_trinh.anh_bia_viet, "viet_hoa_muc", side_effect=err), \
                 mock.patch.object(quy_trinh, "_mark") as mark:
             quy_trinh._make_thumb_vi("a", _opts(), st)
-        self.assertEqual(st["thumb_vi"], "skip")
-        self.assertIn("giữ ảnh bìa gốc", st["note"])
-        self.assertEqual(mark.call_args.args[2:4], ("success", ("cover",)))
+        self.assertEqual(st["thumb_vi"], "error")
+        self.assertFalse(st["thumb_vi_tam_thoi"])
+        self.assertEqual(mark.call_args.args[2:4], ("failed", ("cover",)))
+        buoc = mark.call_args.kwargs["steps_by"]["cover"]
+        self.assertEqual(buoc[0]["status"], "error")
+        self.assertIn("Sai dấu chữ Phần", buoc[0]["detail"])
 
     def test_source_without_cover_is_noted(self):
         st = {}

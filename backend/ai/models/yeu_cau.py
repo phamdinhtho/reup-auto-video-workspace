@@ -43,6 +43,7 @@ class CapNhatClaudeCode(BaseModel):
     enabled: bool | None = None
     model: str | None = Field(None, pattern=r"^[a-z]{3,12}$")          # sonnet | opus | haiku (kiểm danh sách ở service; Fable bị chặn)
     nguong: int | None = Field(None, ge=10, le=100)                     # % hạn mức (5 giờ / tuần) đã dùng thì tự nghỉ tới giờ reset
+    kiem_anh_bia: bool | None = None                                    # Claude xem ảnh bìa AI vừa tạo, chưa đạt thì nhờ AI vẽ lại (ai/services/kiem_anh_bia.py)
 
 
 class NhapCookieGrok(BaseModel):

@@ -506,17 +506,15 @@ class ChungVoiVietHoaTest(unittest.TestCase):
         self.assertTrue(r["con_giong"])
         self.assertLess(r["khac"], lm.KHAC_TOI_THIEU)
 
-    def test_viet_hoa_gemini_loi_van_la_loi_502_khong_doi_sang_ocr(self):
+    def test_viet_hoa_gemini_loi_van_la_loi_502(self):
         with tempfile.TemporaryDirectory() as tmp:
             nguon = _ve(Path(tmp) / "goc.jpg", (320, 180))
             with mock.patch.object(anh_bia_viet, "_duong_dan_anh", return_value=(nguon, Path(tmp) / "goc.vi.jpg")), \
                     mock.patch.object(anh_bia_viet.gemini_web, "enabled", return_value=True), \
-                    mock.patch.object(anh_bia_viet.gemini_web, "generate_cover", side_effect=gemini_web.GeminiWebError("hết lượt")), \
-                    mock.patch.object(anh_bia_viet.chu_anh_bia, "viet_hoa") as ocr:
+                    mock.patch.object(anh_bia_viet.gemini_web, "generate_cover", side_effect=gemini_web.GeminiWebError("hết lượt")):
                 with self.assertRaises(anh_bia_viet.LoiAnhBiaViet) as cm:
                     anh_bia_viet.viet_hoa_muc("a")
         self.assertEqual(cm.exception.status, 502)
-        ocr.assert_not_called()
 
 
 

@@ -306,25 +306,13 @@ async def api_library_stage_result(item_id: str, key: str):
 
 @router.get("/api/library/{item_id}/thumb")
 async def api_library_thumb(item_id: str, lang: str = Query("", pattern="^(vi)?$")):
-    """Ảnh bìa; lang=vi là bản đã thay chữ Trung bằng tiếng Việt."""
+    """Ảnh bìa; lang=vi là ảnh bìa tiếng Việt / ảnh bìa mới do AI làm (`.vi.jpg`)."""
     lib.require_library()
     item = lib.get_item(item_id)
     thumb = (lib._thumb_vi_path(item) if lang == "vi" else lib._thumb_path(item)) if item else None
     if thumb is None:
         raise HTTPException(404, "Không có ảnh xem trước")
     return FileResponse(thumb, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
-
-
-@router.post("/api/library/{item_id}/thumb/localize")
-async def api_library_thumb_localize(item_id: str):
-    """Thay chữ Trung lớn trên ảnh bìa bằng tiếng Việt. Ảnh mới lưu cạnh ảnh gốc (`.vi.jpg`), không ghi đè ảnh gốc."""
-    lib.require_library()
-    try:
-        result = await run_in_threadpool(anh_bia_viet.viet_hoa_muc, item_id)
-    except anh_bia_viet.LoiAnhBiaViet as e:
-        raise HTTPException(e.status, str(e))
-    quy_trinh.mark_cover(item_id)                # công đoạn "Ảnh bìa" hiện là xong ở dải công đoạn
-    return result
 
 
 @router.get("/api/library/{item_id}/split-long")
@@ -352,21 +340,25 @@ async def api_library_thumb_new(item_id: str, body: LibraryNewCover):
     """Tạo ảnh bìa MỚI bằng tay (cùng bước với quy trình giữ video gốc): AI (Gemini, dự phòng Meta AI) làm mới ảnh bìa gốc cho khác ảnh gốc,
     viết lại chữ trên ảnh (hoặc in `tieu_de` nếu gửi kèm), bỏ logo, tên kênh gốc; `ai` bị bỏ qua (luôn AI) (`nen`: "anh_goc" | "khung_hinh"
     = ảnh AI làm mới từ đâu). Lưu cạnh video thành `.vi.jpg` (thay ảnh bìa tiếng Việt đang có); bộ đăng dùng ảnh này làm
-    thumbnail khi đăng (YouTube, TikTok, Facebook Page)."""
+    thumbnail khi đăng (YouTube, TikTok, Facebook Page). Claude kiểm ảnh nếu đã bật (`kiem`: {trang_thai: dat | chua_dat | bo_qua, loi, ly_do}, `kiem_mo_ta`):
+    bấm tay thì ảnh chưa đạt cả sau khi vẽ lại vẫn được GIỮ và nêu trong `note` để người dùng tự xem."""
     lib.require_library()
     if not lib.get_item(item_id):
         raise HTTPException(404, "Không tìm thấy mục trong kho")
     try:
         info = await run_in_threadpool(quy_trinh.tao_anh_bia_moi, item_id, kieu=body.kieu,          # luôn bằng AI: `body.ai` bị bỏ qua; `kieu="nhan_vat"`: ghép nhân vật cắt từ video
-                                       tieu_de=" ".join((body.tieu_de or "").split()) or None)       # `tieu_de`: chữ duy nhất in lên ảnh (không có thì AI viết lại chữ sẵn có)
+                                       tieu_de=" ".join((body.tieu_de or "").split()) or None,       # `tieu_de`: chữ duy nhất in lên ảnh (không có thì AI viết lại chữ sẵn có)
+                                       khi_chua_dat="giu")
     except anh_bia_moi.LoiAnhBia as e:
         raise HTTPException(422, str(e))
     quy_trinh.mark_cover(item_id)
     quy_trinh.ghi_anh_bia_moi_tay(item_id, body.kieu)     # thành phẩm: lưu cả ở video gốc để lần dựng lại sau giữ đúng ảnh người dùng vừa chọn
     ai = True
     khac = info.get("ai_khac") if info.get("ai_khac") is not None else info.get("khac")        # độ khác là của ảnh AI so với ảnh gốc
+    kiem = info.get("kiem")
     return {"ok": True, "giay": round(info["giay"]), "khac": khac, "ai": ai, "nen": info.get("ai_nen"), "nguon": info.get("ai_nguon"), "note": info.get("ghi_chu") or "",
-            "so_nhan_vat": info.get("so_nhan_vat")}
+            "so_nhan_vat": info.get("so_nhan_vat"),
+            "kiem": {"trang_thai": kiem["trang_thai"], "loi": kiem["loi"], "ly_do": kiem["ly_do"]} if kiem else None, "kiem_mo_ta": info.get("kiem_mo_ta") or ""}
 
 
 @router.post("/api/library/{item_id}/thumb/check")

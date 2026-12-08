@@ -9,6 +9,10 @@ Hai phần, luôn đi cùng nhau:
 
 AI chính là Gemini; hết hạn mức, chưa bật hoặc lỗi thì chuyển sang Meta AI (phụ) nếu đã đăng nhập. Chỉ có LỜI NHỜ, việc chọn ảnh nền và việc chọn AI nằm ở đây; tạo ảnh vẫn do
 `gemini_web.generate_cover` / `meta_web.generate_cover` (cửa sổ trình duyệt, khoá).
+
+Claude KIỂM ảnh vừa vẽ (09/12/2026, `kiem_anh_bia`): đã bật Claude và công tắc kiểm thì `lam_moi` nhờ Claude xem ảnh; chưa đạt thì nhờ AI vẽ lại MỘT lần với lời dặn
+sửa của Claude (`them_loi_sua`), rồi kiểm lại. Vẫn chưa đạt: quy trình (`khi_chua_dat="chan"`) ném `AnhBiaChuaDat` (công đoạn lỗi, cổng Studio chặn, bù ảnh bìa tự làm
+lại sau); nút ở Kho (`"giu"`) giữ ảnh và báo lỗi Claude thấy. Claude nghỉ / lỗi thì bỏ qua bước kiểm, không chặn ảnh.
 """
 
 import os
@@ -16,7 +20,7 @@ import re
 import time
 from pathlib import Path
 
-from backend.ai.services import gemini_web, meta_web
+from backend.ai.services import gemini_web, kiem_anh_bia, meta_web
 from backend.ai.services.dich import TY_GIA_TE_VND
 from backend.kho_video.services import chuoi_phan, kho
 
@@ -190,15 +194,24 @@ def so_dong_chu(tieu_de: str, huong: str | None = None) -> tuple:
     return min(dong, max(1, len(tieu_de.split()))), f"{cao}%"
 
 
+def chu_tren_anh(tieu_de: str | None) -> tuple:
+    """(dòng tiêu đề, số phần hoặc None) mà lời nhờ dặn AI vẽ lên ảnh cho `tieu_de`: tiêu đề có số phần ("Phần 2 - ...") thì dòng tiêu đề chỉ còn tên chung và số phần
+    thành nhãn riêng "PHẦN N"; bỏ hậu tố " | <chuyên mục>". ("", None) khi không có tiêu đề. Dùng chung cho lời nhờ vẽ và lời nhờ kiểm."""
+    t = chuan_hoa_tieu_de(tieu_de)
+    if not t:
+        return "", None
+    ten, so_phan = chuoi_phan.tach_phan(t)
+    co_phan = so_phan is not None and ten != t                # không có số phần, hoặc tiêu đề chỉ gồm "Tập 5" (bỏ số thì hết chữ): giữ cách cũ
+    return bo_hau_to(chuan_hoa_tieu_de(ten) if co_phan else t), (so_phan if co_phan else None)
+
+
 def soan_prompt(tieu_de: str | None = None, kieu: str | None = None, khung: tuple | None = None) -> str:
     """MỘT lời nhờ chuẩn cho mọi thumbnail, hai việc ngang nhau: chữ trên ảnh và ảnh khác ảnh gốc (cho đổi cả nhân vật, trang phục, bối cảnh).
     Không có `tieu_de`: AI viết lại mọi chữ trên ảnh thành tiếng Việt với câu chữ khác bản gốc (ảnh không chữ thì không thêm chữ), kèm quy tắc đổi tệ sang đồng
     (biển giá "3元" thành "11k", không "3 tệ"). Có `tieu_de` (tên tiếng Việt MỚI của video): bỏ hết chữ cũ, chữ duy nhất trên ảnh là tiêu đề đó (bỏ hậu tố " | ..."),
     kiểu chữ học từ page khác, AI tự ngắt dòng. `khung` = (rộng, cao) của ảnh cần ra: chỉ dùng để biết HƯỚNG khung (số dòng chữ, lề an toàn); không truyền thì như khung ngang."""
-    t = chuan_hoa_tieu_de(tieu_de)
-    ten, so_phan = chuoi_phan.tach_phan(t) if t else (t, None)
-    co_phan = so_phan is not None and ten != t                # tiêu đề có số phần ("Phần 2 - ..."): dòng tiêu đề chỉ còn tên chung, số phần thành nhãn riêng
-    ten = bo_hau_to(chuan_hoa_tieu_de(ten) if co_phan else t) if t else ""      # không có số phần, hoặc tiêu đề chỉ gồm "Tập 5" (bỏ số thì hết chữ): giữ cách cũ
+    ten, so_phan = chu_tren_anh(tieu_de)
+    co_phan = so_phan is not None                             # tiêu đề có số phần ("Phần 2 - ..."): dòng tiêu đề chỉ còn tên chung, số phần thành nhãn riêng
     huong = _huong(*khung) if khung and all(khung) else None
     if ten:
         dong, tren = so_dong_chu(ten, huong)
@@ -341,6 +354,22 @@ def loi_dan_khung(rong: int, cao: int, co_dem: bool) -> str:
     return cau
 
 
+def them_loi_sua(prompt: str, kiem: dict) -> str:
+    """Chèn lời dặn sửa của Claude (`kiem_anh_bia.kiem` chưa đạt) vào lời nhờ, ngay trước câu kết, để AI vẽ lại tránh đúng lỗi đó."""
+    sua = kiem.get("sua") or "; ".join(kiem.get("loi") or [])
+    dan = (f"CORRECTION: a reviewer rejected your previous attempt at this thumbnail. Fix this in the new image while still following every instruction above: {sua} ")
+    return prompt[: -len(_CUOI)] + dan + _CUOI if prompt.endswith(_CUOI) else prompt + dan
+
+
+class AnhBiaChuaDat(gemini_web.GeminiWebError):
+    """Claude kiểm ảnh bìa vẫn thấy chưa đạt sau khi đã nhờ AI vẽ lại (chỉ khi `lam_moi(khi_chua_dat="chan")`). Cùng họ lỗi AI tạo ảnh nên mọi chỗ đang bắt lỗi
+    `lam_moi` (công đoạn ảnh bìa lỗi, bù ảnh bìa sau) xử lý như cũ. `kiem`: kết quả kiểm lần cuối."""
+
+    def __init__(self, thong_bao: str, kiem: dict | None = None):
+        super().__init__(thong_bao)
+        self.kiem = kiem
+
+
 def them_loi_dan_khung(prompt: str, rong: int, cao: int, co_dem: bool = False) -> str:
     """Chèn `loi_dan_khung` vào lời nhờ chuẩn, ngay trước câu kết "Reply with only the edited image." (lời nhờ chuẩn `soan_prompt` không đổi)."""
     dan = loi_dan_khung(rong, cao, co_dem)
@@ -384,14 +413,37 @@ def do_khac_anh(a: Path, b: Path) -> float | None:
         return None
 
 
+def _tao(gui: Path, dst: Path, prompt: str, key: str | None) -> tuple:
+    """Nhờ AI vẽ: Gemini trước, Meta AI dự phòng. Trả (nguồn "gemini" | "meta", lỗi Gemini khi đã thử Gemini mà phải dùng Meta, hoặc None)."""
+    loi_gemini = None
+    if gemini_web.enabled():
+        try:
+            gemini_web.generate_cover(gui, Path(dst), prompt=prompt, key=key)
+            return "gemini", None
+        except gemini_web.GeminiWebError as e:
+            if not meta_san_sang():
+                raise
+            loi_gemini = str(e)
+    if not meta_san_sang():
+        raise gemini_web.GeminiWebError(LY_DO_KHONG_CO_AI)
+    try:
+        meta_web.generate_cover(gui, Path(dst), prompt, key)
+    except meta_web.MetaWebError as e:
+        raise gemini_web.GeminiWebError((f"Gemini: {loi_gemini}. " if loi_gemini else "") + f"Meta AI: {e}") from None
+    return "meta", loi_gemini
+
+
 def lam_moi(anh_nen: Path, dst: Path, key: str | None = None, anh_goc: Path | None = None, tieu_de: str | None = None, kieu: str | None = None,
-            khung: tuple | None = None) -> dict:
+            khung: tuple | None = None, khi_chua_dat: str | None = "chan") -> dict:
     """Nhờ AI làm mới `anh_nen` rồi lưu ra `dst` (JPEG) bằng CÙNG MỘT lời nhờ (`soan_prompt`; `tieu_de` = tên tiếng Việt mới của video thì chữ duy nhất trên ảnh là tiêu đề đó). Thử Gemini trước; Gemini chưa bật, hết hạn mức hoặc lỗi thì chuyển sang
     Meta AI (phụ) nếu đã đăng nhập. `anh_goc`: ảnh bìa gốc để đo độ khác (mặc định chính `anh_nen`). `key` (mã mục Kho): lần sau còn lấy được ảnh Gemini bằng
     `gemini_web.check_result` khi lượt treo (Meta AI không có). `khung` = (rộng, cao) của khung hình thành phẩm: AI DỰNG ảnh theo đúng khổ đó, hệ thống không cắt: ảnh nền
     lệch khổ được đặt TRỌN vào khung đúng khổ (nền mờ đệm), lời nhờ thêm `loi_dan_khung` (khổ phải ra, dựng tiếp cảnh cho kín phần đệm); ảnh AI trả về chỉ được kiểm
     (`ep_kho`). Trả {"khac", "con_giong", "nguon": "gemini" | "meta", "ly_do_doi": vì sao không dùng Gemini (khi `nguon` = "meta" mà Gemini đã thử và lỗi), hoặc None,
-    "khung_chinh": None | "nen_mo" (AI trả sai khổ hẳn nên ảnh được đặt vào khung trên nền mờ)}.
+    "khung_chinh": None | "nen_mo" (AI trả sai khổ hẳn nên ảnh được đặt vào khung trên nền mờ), "kiem": kết quả Claude kiểm lần cuối (`kiem_anh_bia.kiem`) hoặc None khi
+    không kiểm, "kiem_lan_dau": kết quả lần đầu khi ảnh đã được vẽ lại theo lời dặn của Claude, hoặc None}.
+    `khi_chua_dat`: Claude kiểm thấy chưa đạt cả sau khi vẽ lại thì "chan" ném `AnhBiaChuaDat` (quy trình), "giu" giữ ảnh và báo trong "kiem" (nút ở Kho),
+    None = không nhờ Claude kiểm. Claude chưa bật / tắt công tắc kiểm thì không kiểm.
     Ném `gemini_web.GeminiWebError` khi không AI nào tạo được ảnh (người gọi quyết định; KHÔNG có đường làm tại máy)."""
     prompt = soan_prompt(tieu_de, kieu, khung)               # `kieu="ghep"`: `anh_nen` là ảnh ghép nhân vật, không được vẽ lại nhân vật
     gui = Path(anh_nen)
@@ -412,24 +464,24 @@ def lam_moi(anh_nen: Path, dst: Path, key: str | None = None, anh_goc: Path | No
         except Exception:                                    # không đọc được ảnh nền: gửi nguyên như cũ, vẫn dặn khổ cần ra
             gui = Path(anh_nen)
         prompt = them_loi_dan_khung(prompt, *khung, co_dem)
+    kiem = lan_dau = None
     try:
-        nguon, loi_gemini = None, None
-        if gemini_web.enabled():
-            try:
-                gemini_web.generate_cover(gui, Path(dst), prompt=prompt, key=key)
-                nguon = "gemini"
-            except gemini_web.GeminiWebError as e:
-                if not meta_san_sang():
-                    raise
-                loi_gemini = str(e)
-        if nguon is None:
-            if not meta_san_sang():
-                raise gemini_web.GeminiWebError(LY_DO_KHONG_CO_AI)
-            try:
-                meta_web.generate_cover(gui, Path(dst), prompt, key)
-                nguon = "meta"
-            except meta_web.MetaWebError as e:
-                raise gemini_web.GeminiWebError((f"Gemini: {loi_gemini}. " if loi_gemini else "") + f"Meta AI: {e}") from None
+        nguon, loi_gemini = _tao(gui, Path(dst), prompt, key)
+        if khi_chua_dat and kiem_anh_bia.dang_bat():         # Claude xem ảnh AI vừa vẽ (trước khi ép khổ: nền mờ do máy đặt không phải lỗi của AI)
+            ten, so_phan = chu_tren_anh(tieu_de)
+            kiem = kiem_anh_bia.kiem(Path(dst), ten or None, so_phan)
+            if kiem["trang_thai"] == "chua_dat":
+                lan_dau = kiem
+                try:
+                    nguon, loi_gemini = _tao(gui, Path(dst), them_loi_sua(prompt, kiem), key)
+                except gemini_web.GeminiWebError as e:      # vẽ lại lỗi: ảnh lần đầu còn nguyên ở `dst`
+                    if khi_chua_dat == "chan":
+                        raise AnhBiaChuaDat(f"Claude kiểm ảnh bìa thấy chưa đạt ({'; '.join(kiem['loi'])}) và vẽ lại lỗi: {e}", kiem) from None
+                    lan_dau = None
+                else:
+                    kiem = kiem_anh_bia.kiem(Path(dst), ten or None, so_phan)
+                if kiem["trang_thai"] == "chua_dat" and khi_chua_dat == "chan":
+                    raise AnhBiaChuaDat(f"Claude kiểm ảnh bìa vẫn thấy chưa đạt sau khi vẽ lại: {'; '.join(kiem['loi'])}", kiem)
     finally:
         if tam is not None:
             tam.unlink(missing_ok=True)
@@ -441,4 +493,4 @@ def lam_moi(anh_nen: Path, dst: Path, key: str | None = None, anh_goc: Path | No
             pass
     khac = do_khac_anh(Path(anh_goc or anh_nen), Path(dst))
     return {"khac": khac, "con_giong": khac is not None and khac < KHAC_TOI_THIEU, "nguon": nguon, "ly_do_doi": loi_gemini if nguon == "meta" else None,
-            "khung_chinh": khung_chinh}
+            "khung_chinh": khung_chinh, "kiem": kiem, "kiem_lan_dau": lan_dau}

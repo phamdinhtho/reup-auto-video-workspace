@@ -1381,7 +1381,7 @@ class HashtagTest(unittest.TestCase):
         from pathlib import Path
         goc = Path(__file__).resolve().parents[2] / "backend"
         cam = ("suggest_hashtags", "compose_meta", "translate_texts", "_translate_meta", "chatgpt_web", "gemini_web", "grok_web", "meta_web",
-               "qwen_web", "claude_web", "lam_moi_thumbnail", "chu_anh_bia", "chat_web.ask", "chat_web.enabled", "viet_hoa_muc", "dich_som",
+               "qwen_web", "claude_web", "lam_moi_thumbnail", "kiem_anh_bia", "chat_web.ask", "chat_web.enabled", "viet_hoa_muc", "dich_som",
                "dich_dai", "hieu_dinh", "chinh_sua_bai_dang")
         for tep in ("tu_dong_hoa/services/dang_trinh_duyet.py", "tu_dong_hoa/services/gui_studio.py", "tang/services/tang_studio.py"):
             ma = (goc / tep).read_text(encoding="utf-8")

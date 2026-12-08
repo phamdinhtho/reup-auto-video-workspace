@@ -99,6 +99,51 @@ def _giong(doc: str, can: str) -> tuple:
     return difflib.SequenceMatcher(None, doc, can).ratio() >= nguong, -1
 
 
+def _co_the_gop(a: dict, b: dict) -> bool:
+    """Hai dòng chữ OCR là một cụm: cùng cỡ chữ và nằm cạnh nhau trên một hàng, hoặc chồng lên nhau theo chiều dọc với khoảng cách nhỏ."""
+    ax0, ay0, ax1, ay1 = a["x"], a["y"], a["x"] + a["w"], a["y"] + a["h"]
+    bx0, by0, bx1, by1 = b["x"], b["y"], b["x"] + b["w"], b["y"] + b["h"]
+    hmin, hmax = min(a["h"], b["h"]), max(a["h"], b["h"])
+    if hmax > 1.6 * hmin:
+        return False
+    chenh_doc = min(ay1, by1) - max(ay0, by0)
+    khoang_ngang = max(bx0 - ax1, ax0 - bx1, 0)
+    if chenh_doc >= 0.5 * hmin and khoang_ngang <= 0.6 * hmax:
+        return True
+    chenh_ngang = min(ax1, bx1) - max(ax0, bx0)
+    khoang_doc = max(by0 - ay1, ay0 - by1, 0)
+    return chenh_ngang >= 0.4 * min(a["w"], b["w"]) and khoang_doc <= 0.5 * hmin
+
+
+def nhom_dong(cac_dong: list) -> list:
+    """cac_dong: [{text, x, y, w, h}] -> các cụm [{text, x, y, w, h, lines}], đọc theo thứ tự trên xuống, trái sang phải. (Chuyển từ `ai/services/chu_anh_bia.py`
+    khi gỡ đường thay chữ Trung trên ảnh bìa tại máy, 09/12/2026.) Không dùng `g` trong `key=` của `g.sort` (danh sách tạm rỗng lúc sort)."""
+    cha = list(range(len(cac_dong)))
+
+    def tim_goc(i):
+        while cha[i] != i:
+            cha[i] = cha[cha[i]]
+            i = cha[i]
+        return i
+
+    for i in range(len(cac_dong)):
+        for j in range(i + 1, len(cac_dong)):
+            if _co_the_gop(cac_dong[i], cac_dong[j]):
+                cha[tim_goc(i)] = tim_goc(j)
+    nhom: dict = {}
+    for i, dong in enumerate(cac_dong):
+        nhom.setdefault(tim_goc(i), []).append(dong)
+    ket_qua = []
+    for g in nhom.values():
+        chieu_cao_dong = max(1, min(x["h"] for x in g))
+        g.sort(key=lambda b: (round(b["y"] / chieu_cao_dong), b["x"]))
+        x0, y0 = min(b["x"] for b in g), min(b["y"] for b in g)
+        x1, y1 = max(b["x"] + b["w"] for b in g), max(b["y"] + b["h"] for b in g)
+        ket_qua.append({"text": "".join(b["text"] for b in g), "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "lines": len(g)})
+    ket_qua.sort(key=lambda p: (p["y"], p["x"]))
+    return ket_qua
+
+
 def _giao(a, b) -> float:
     ix = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
     iy = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
@@ -125,7 +170,6 @@ def tim_trong(dong: list, can: str) -> list:
         else:
             them((x, y, w, h))
     if len(dong) > 1:
-        from backend.ai.services.chu_anh_bia import nhom_dong
         for p in nhom_dong([{"text": c, "x": x, "y": y, "w": w, "h": h} for c, x, y, w, h, _ in dong]):
             if p["lines"] >= 2 and _giong(chuan_hoa(p["text"]), can)[0]:
                 them((p["x"], p["y"], p["w"], p["h"]))
@@ -399,7 +443,6 @@ def doc_cac_goc(anh, cac_o: list, doc) -> list:
     """Đọc chữ trong các ô góc của `anh` (bgr): ghép các ô thành MỘT ảnh (xếp dọc, cách nhau một khe đen) rồi đọc một lần, thay vì đọc cả khung hoặc từng ô.
     Trả các hộp (x, y, w, h) theo pixel của `anh`: mỗi cụm dòng chữ sát nhau trong cùng một ô là một hộp, đã kẹp trong ô."""
     import numpy as np
-    from backend.ai.services.chu_anh_bia import nhom_dong
 
     rong = max(o[3] for o in cac_o)
     cao = sum(o[4] for o in cac_o) + KHE_GIUA_CAC_O * (len(cac_o) - 1)
