@@ -46,6 +46,12 @@ class ChanDoanTest(unittest.TestCase):
         self.assertNotIn("token", gon)
         self.assertIn("còn", gon)                       # còn nút Dừng
         self.assertIn("2096x1184", gon)
+        self.assertIn("KHÔNG khớp RE_CHAT", gon, "đường dẫn /prompt/ sai mẫu thì không bao giờ được tải lại: chẩn đoán phải nói ra")
+
+    def test_duong_dan_dung_mau_va_dien_bien(self):
+        gon = meta_web._chan_doan({"path": "/prompt/aaaaaaaa-1111-2222-3333-444444444444", "stop": False}, them="đã tải lại 2 lần")
+        self.assertNotIn("KHÔNG khớp", gon)
+        self.assertTrue(gon.endswith(", đã tải lại 2 lần"))
 
 
 class GenerateCoverTest(unittest.TestCase):
@@ -176,7 +182,7 @@ class GenerateCoverTest(unittest.TestCase):
                 meta_web.generate_cover(self.src, self.dst, "p")
         self.luu.assert_not_called()                                                   # còn đang tạo thì chưa lấy ảnh
         self.assertIn("không tạo xong ảnh", str(cm.exception))
-        self.assertIn("Chẩn đoán", str(cm.exception))                                  # lỗi hết giờ nêu trạng thái trang để biết vì sao
+        self.assertIn("nút Dừng còn", cm.exception.chan_doan)                         # lỗi hết giờ nêu trạng thái trang để biết vì sao (dòng "Chẩn đoán" của bảng lỗi)
 
     def test_tra_loi_bang_chu_thay_vi_anh_la_loi_ro_rang(self):
         self.trang["text"] = "Mình không thể tạo ảnh này vì đã hết lượt tạo ảnh hôm nay."
@@ -277,7 +283,7 @@ class GenerateCoverTest(unittest.TestCase):
             with self.assertRaises(meta_web.MetaWebError) as cm:
                 meta_web.generate_cover(self.src, self.dst, "p")
         self.assertEqual(self.dieu_huong, [])
-        self.assertIn("1 đoạn chat ở thanh bên", str(cm.exception))        # chẩn đoán nói trang đứng ở "/" và có mấy đoạn chat
+        self.assertIn("1 đoạn chat ở thanh bên", cm.exception.chan_doan)   # chẩn đoán nói trang đứng ở "/" và có mấy đoạn chat
 
     def test_bo_qua_lien_ket_sai_dang(self):
         self.hrefs_sau = ["https://evil.example/prompt/bbbbbbbb-1111-2222-3333-444444444444", "/settings", "/prompt/xx", "/prompt/../../etc"]
@@ -304,6 +310,9 @@ class GenerateCoverTest(unittest.TestCase):
                 meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
         self.assertIn("không tạo xong ảnh", str(cm.exception))
         self.assertNotIn("trả lời bằng chữ", str(cm.exception))
+        self.assertNotIn("Chẩn đoán", str(cm.exception), "chẩn đoán đi vào thuộc tính, để lỗi trùng gộp một dòng (#121 và #124 từng thành hai dòng)")
+        self.assertIn("nút Dừng hết", cm.exception.chan_doan)
+        self.assertIn("đã tải lại 0 lần", cm.exception.chan_doan)
 
     def test_chua_tra_loi_thi_tai_lai_doan_chat_va_lay_duoc_anh(self):
         self.trang.update(path=self.CHAT_MOI, text=self.TRANG_CHUA_TRA_LOI)
@@ -358,6 +367,51 @@ class GenerateCoverTest(unittest.TestCase):
         self.assertEqual(len(self.dieu_huong), meta_web.GEN_TAI_LAI_TOI_DA)
         self.luu.assert_called_once()
         self.assertTrue(meta_web._last["ok"])
+
+    def test_loi_124_qua_han_tu_luc_gui_thi_bao_khong_phan_hoi_du_chua_tai_lai_lan_nao(self):
+        """Lỗi AI web #124 (08/12/2026): có bản sửa #121 mà vẫn chờ đủ 240 giây, vì báo "không phản hồi" chỉ xảy ra sau khi ĐẾM đủ số lần tải lại.
+        Nay quá `GEN_KHONG_PHAN_HOI_SAU` kể từ lúc gửi là báo, dù chưa tải lại lần nào; chẩn đoán kể số lần tải lại."""
+        self.trang.update(path=self.CHAT_MOI, text=self.TRANG_CHUA_TRA_LOI)
+        with mock.patch.object(meta_web, "GEN_TAI_LAI_SAU", 10 ** 6), mock.patch.object(meta_web, "GEN_KHONG_PHAN_HOI_SAU", 0), \
+                mock.patch.object(meta_web, "GENERATE_TIMEOUT", 5):
+            with self.assertRaises(meta_web.MetaKhongPhanHoi) as cm:
+                meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
+        self.assertEqual(self.dieu_huong, [], "chưa tới giờ tải lại")
+        self.assertEqual(meta_web._open_chat.call_count, 1 + meta_web.GEN_THU_LAI_LOI_META, "vẫn thử lại một lần ở đoạn chat mới")
+        self.assertIn("kể cả sau 0 lần tải lại", str(cm.exception))
+        self.assertIn("đã tải lại 0 lần", cm.exception.chan_doan)
+        self.assertIn("thấy nút Dừng 0 giây", cm.exception.chan_doan)
+        self.luu.assert_not_called()
+        self.assertFalse(meta_web._browser_lock.locked())
+
+    def test_loi_124_chu_giao_dien_doi_mai_van_bao_khong_phan_hoi_khi_qua_han(self):
+        """Chữ trang đổi liên tục mà không có câu trả lời (chữ giao diện nhảy): trước đây không bao giờ "đứng yên" nên không tải lại, không báo, chờ đủ 240 giây."""
+        dem = [0]
+        goc = meta_web.chat_web._eval.side_effect
+
+        def doc_va_doi_chu(cdp, sid, js, timeout=20):
+            if "const subido" in js:
+                dem[0] += 1
+                self.trang["text"] = self.TRANG_CHUA_TRA_LOI.replace("Hỏi Meta AI...", "Hỏi Meta AI…" if dem[0] % 2 else "Hỏi Meta AI...")
+            return goc(cdp, sid, js, timeout)
+        meta_web.chat_web._eval.side_effect = doc_va_doi_chu
+        self.trang.update(path=self.CHAT_MOI)
+        with mock.patch.object(meta_web, "GEN_SETTLE", 10 ** 6), mock.patch.object(meta_web, "GEN_KHONG_PHAN_HOI_SAU", 0), \
+                mock.patch.object(meta_web, "GENERATE_TIMEOUT", 5):
+            with self.assertRaises(meta_web.MetaKhongPhanHoi) as cm:
+                meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
+        self.assertNotIn("trả lời bằng chữ", str(cm.exception))
+        self.luu.assert_not_called()
+
+    def test_loi_124_meta_dang_viet_chu_thi_cho_dung_yen_chu_khong_bao_khong_phan_hoi(self):
+        """Quá hạn mà Meta còn đang viết câu trả lời bằng chữ (chữ sau tin vừa gửi còn đổi): không báo "không phản hồi", chờ đứng yên như cũ."""
+        self.trang.update(path=self.CHAT_MOI, text=self.LOI_NHO.split("\n")[-1] + "\nMình đang")
+        with mock.patch.object(meta_web, "GEN_SETTLE", 10 ** 6), mock.patch.object(meta_web, "GEN_KHONG_PHAN_HOI_SAU", 0), \
+                mock.patch.object(meta_web, "GENERATE_TIMEOUT", 0.05):
+            with self.assertRaises(meta_web.MetaWebError) as cm:
+                meta_web.generate_cover(self.src, self.dst, self.LOI_NHO)
+        self.assertNotIsInstance(cm.exception, meta_web.MetaKhongPhanHoi)
+        self.assertIn("không tạo xong ảnh", str(cm.exception))
 
     def test_tra_loi_that_sau_tin_vua_gui_van_bao_loi_va_trich_dung_cau_tra_loi(self):
         self.trang.update(path=self.CHAT_MOI, text="FRAME: keep this 9:16 portrait frame. Reply with only the edited image.\nMình không thể sửa ảnh này.\nHôm nay\nHỏi Meta AI...\nTức thì")

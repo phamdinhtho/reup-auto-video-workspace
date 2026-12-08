@@ -1125,6 +1125,12 @@ GEN_SETTLE = 3.0           # giây ảnh kết quả đứng yên (và hết nú
 GEN_KHONG_ANH_SAU = 25.0   # giây sau khi gửi mà hết nút Dừng, vẫn không có ảnh, chữ đứng yên: Meta AI từ chối/hỏi lại thay vì tạo ảnh
 GEN_TAI_LAI_SAU = 45.0     # giây không thấy câu trả lời nào (trang chỉ có tin vừa gửi) thì tải lại đoạn chat để lấy kết quả; lượt bình thường ra ảnh khoảng 35 giây
 GEN_TAI_LAI_TOI_DA = 3     # số lần tải lại tối đa trong một lượt
+# Hạn tính từ lúc GỬI (09/12/2026, lỗi AI web #124, 08/12: vẫn chờ đủ 240 giây "nút Dừng hết, ảnh: không" dù đã có bản sửa #121): bản sửa #121 chỉ báo
+# `MetaKhongPhanHoi` sau khi ĐẾM đủ `GEN_TAI_LAI_TOI_DA` lần tải lại, mà mỗi lần tải lại cần chữ trang đứng yên, đường dẫn khớp `RE_CHAT` và cách lần trước
+# `GEN_TAI_LAI_SAU` giây; thiếu một điều kiện là không bao giờ tới bước báo lỗi. Nay quá hạn này mà đoạn chat vẫn chưa có câu trả lời nào (không ảnh, không chữ,
+# không còn nút Dừng) thì báo luôn, dù đã tải lại mấy lần và chữ giao diện có đứng yên hay không. Nguyên nhân thật của #124 CHƯA biết: chẩn đoán nay kèm số lần
+# tải lại, số giây thấy nút Dừng và số lần chữ trang đổi (`_chan_doan(..., them=)`).
+GEN_KHONG_PHAN_HOI_SAU = 180.0
 # Chữ giao diện nằm sau tin cuối trong `innerText` (nhóm ngày ở thanh bên, chữ mờ của ô nhập, chế độ trả lời): không phải câu trả lời của Meta AI (lỗi AI web #72, #73)
 _CUOI_GIAO_DIEN = re.compile(r"(?:\s*(?:Hôm nay|Hôm qua|Hỏi Meta AI(?:\.\.\.|…)?|Ask Meta AI(?:\.\.\.|…)?|Tức thì|Today|Yesterday|Instant))+\s*$")
 # Nhóm ngày của thanh bên ĐỨNG TRƯỚC câu trả lời (đoạn chat vừa được đẩy lên nhóm "Hôm nay"): lỗi AI web #98, chữ trích là “Hôm nay Đã xảy ra lỗi. Vui lòng thử lại.”
@@ -1190,12 +1196,16 @@ def _chup_anh(cdp, sid, src: str) -> bytes | None:
         return None
 
 
-def _chan_doan(st: dict) -> str:
-    """Mô tả ngắn trạng thái trang lúc hết giờ (đường dẫn, còn nút Dừng không, các ảnh lớn đang thấy, đuôi chữ): chỉ dữ liệu giao diện, không có URL ảnh hay mã đăng nhập."""
+def _chan_doan(st: dict, them: str = "") -> str:
+    """Mô tả ngắn trạng thái trang lúc hết giờ (đường dẫn, còn nút Dừng không, các ảnh lớn đang thấy, đuôi chữ): chỉ dữ liệu giao diện, không có URL ảnh hay mã đăng nhập.
+    `them`: diễn biến của lượt (số lần tải lại, giây thấy nút Dừng, số lần chữ đổi), nối vào cuối."""
     if not st:
-        return "không đọc được trang"
+        return "không đọc được trang" + (f", {them}" if them else "")
     anh = [f"{i.get('w')}x{i.get('h')} alt={str(i.get('alt') or '')[:24]!r}" for i in (st.get("imgs") or [])[:4]]
-    return f"đường dẫn {str(st.get('path') or '')[:12]}, {len(st.get('hrefs') or [])} đoạn chat ở thanh bên, nút Dừng {'còn' if st.get('stop') else 'hết'}, ảnh: {anh or 'không'}, đuôi chữ: {' '.join(str(st.get('text') or '').split())[-110:]!r}"
+    duong_dan = str(st.get("path") or "")
+    return (f"đường dẫn {duong_dan[:12]}{'' if RE_CHAT.match(duong_dan) or not duong_dan.startswith('/prompt') else ' (KHÔNG khớp RE_CHAT)'}, "
+            f"{len(st.get('hrefs') or [])} đoạn chat ở thanh bên, nút Dừng {'còn' if st.get('stop') else 'hết'}, ảnh: {anh or 'không'}, "
+            f"đuôi chữ: {' '.join(str(st.get('text') or '').split())[-110:]!r}" + (f", {them}" if them else ""))
 
 
 def _chu_tra_loi(text: str, prompt: str, chac: bool = False) -> str:
@@ -1269,6 +1279,11 @@ def _tao_anh_mot_luot(src: Path | None, dst: Path, prompt: str, key: str | None 
         t_gui = time.time()
         last_src, doi_tu, text_cu, text_doi, st_cuoi, da_mo = "", t_gui, "", t_gui, {}, False
         so_tai_lai, tai_lai_luc = 0, t_gui
+        giay_dung, so_lan_doi_chu, luc_doc_truoc = 0.0, 0, t_gui        # diễn biến của lượt, cho chẩn đoán (lỗi #124)
+
+        def dien_bien(luc: float) -> str:
+            return (f"đã tải lại {so_tai_lai} lần, thấy nút Dừng {int(giay_dung)} giây, chữ trang đổi {so_lan_doi_chu} lần "
+                    f"(lần cuối cách {int(luc - text_doi)} giây), {int(luc - t_gui)} giây sau khi gửi")
         while time.time() - t_gui < GENERATE_TIMEOUT:
             time.sleep(1.0)
             try:
@@ -1277,6 +1292,9 @@ def _tao_anh_mot_luot(src: Path | None, dst: Path, prompt: str, key: str | None 
                 continue
             now = time.time()
             st_cuoi = st
+            if st.get("stop"):
+                giay_dung += now - luc_doc_truoc
+            luc_doc_truoc = now
             if not da_mo and not str(st.get("path") or "").startswith("/prompt") and now - t_gui >= MO_CHAT_SAU:
                 moi = [h for h in (st.get("hrefs") or []) if RE_CHAT.match(str(h)) and h not in truoc]
                 if moi:                                # trang không tự chuyển: mở đoạn chat mới nhất (đầu danh sách), ảnh được tạo ở đó
@@ -1289,6 +1307,7 @@ def _tao_anh_mot_luot(src: Path | None, dst: Path, prompt: str, key: str | None 
                 cac_anh = [i for i in cac_anh if str(i.get("alt") or "").startswith("gallery/")]
             anh = chon_anh_ket_qua(cac_anh)
             if st.get("text") != text_cu:
+                so_lan_doi_chu += 1 if text_cu else 0                 # lần đọc đầu (sau khi gửi / tải lại) không tính là đổi
                 text_cu, text_doi = st.get("text"), now
             if anh:
                 if anh["src"] != last_src:
@@ -1307,26 +1326,34 @@ def _tao_anh_mot_luot(src: Path | None, dst: Path, prompt: str, key: str | None 
                         _session["used"] = time.time()
                     return
                 continue
-            if not st.get("stop") and now - t_gui >= GEN_KHONG_ANH_SAU and now - text_doi >= GEN_SETTLE and str(st.get("path") or "").startswith("/prompt"):
+            if not st.get("stop") and now - t_gui >= GEN_KHONG_ANH_SAU and str(st.get("path") or "").startswith("/prompt"):
+                yen = now - text_doi >= GEN_SETTLE
+                het_han = now - t_gui >= GEN_KHONG_PHAN_HOI_SAU
+                if not yen and not het_han:
+                    continue
                 gon = _chu_tra_loi(st.get("text"), prompt, chac=da_mo or so_tai_lai > 0)
+                if gon and not yen:
+                    continue                                   # Meta đang viết chữ: chờ chữ đứng yên rồi mới xét
                 if gon and _meta_bao_loi(gon):
                     raise MetaLoiPhiaMeta(f"{LABEL} báo lỗi thay vì tạo ảnh: “{gon}” (lỗi phía máy chủ Meta).")
                 if gon:
                     raise MetaWebError(f"{LABEL} không tạo ảnh mà trả lời bằng chữ: “{gon[-220:]}”")
                 duong_dan = str(st.get("path") or "")     # chưa có câu trả lời nào: trang có thể không tự cập nhật kết quả, tải lại đúng đoạn chat này
-                if so_tai_lai < GEN_TAI_LAI_TOI_DA and now - tai_lai_luc >= GEN_TAI_LAI_SAU and RE_CHAT.match(duong_dan):
+                if not het_han and so_tai_lai < GEN_TAI_LAI_TOI_DA and now - tai_lai_luc >= GEN_TAI_LAI_SAU and RE_CHAT.match(duong_dan):
                     so_tai_lai += 1
                     cdp.call("Page.navigate", {"url": URL.rstrip("/") + duong_dan}, session=sid, timeout=PAGE_TIMEOUT)
                     tai_lai_luc = time.time()
                     last_src, doi_tu, text_cu, text_doi = "", tai_lai_luc, "", tai_lai_luc
-                elif so_tai_lai >= GEN_TAI_LAI_TOI_DA and now - tai_lai_luc >= GEN_TAI_LAI_SAU:
-                    # Đã tải lại đủ lần mà đoạn chat vẫn chỉ có tin vừa gửi: Meta đã lưu tin mà không trả lời (#121), chờ tiếp tới hết GENERATE_TIMEOUT không
-                    # giúp gì; báo sớm để `generate_cover` thử lại ở đoạn chat mới.
+                elif het_han or (so_tai_lai >= GEN_TAI_LAI_TOI_DA and now - tai_lai_luc >= GEN_TAI_LAI_SAU):
+                    # Đã tải lại đủ lần (#121) hoặc đã quá `GEN_KHONG_PHAN_HOI_SAU` (#124) mà đoạn chat vẫn chỉ có tin vừa gửi: Meta đã lưu tin mà không trả lời,
+                    # chờ tiếp tới hết GENERATE_TIMEOUT không giúp gì; báo sớm để `generate_cover` thử lại ở đoạn chat mới.
                     e = MetaKhongPhanHoi(f"{LABEL} không phản hồi lời nhờ tạo ảnh: đoạn chat chỉ có tin vừa gửi, kể cả sau {so_tai_lai} lần tải lại "
                                          f"({int(now - t_gui)} giây).")
-                    e.chan_doan = _chan_doan(st)
+                    e.chan_doan = _chan_doan(st, dien_bien(now))
                     raise e
-        raise MetaWebError(f"{LABEL} không tạo xong ảnh sau {GENERATE_TIMEOUT} giây. [Chẩn đoán: {_chan_doan(st_cuoi)}]")
+        e = MetaWebError(f"{LABEL} không tạo xong ảnh sau {GENERATE_TIMEOUT} giây.")
+        e.chan_doan = _chan_doan(st_cuoi, dien_bien(time.time()))      # thuộc tính, không vào thông báo: lỗi trùng gộp một dòng ở bảng lỗi AI web
+        raise e
     except MetaWebError as e:
         _set_last(False, str(e))
         raise
