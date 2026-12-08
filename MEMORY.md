@@ -1,6 +1,6 @@
 # MEMORY.md — AutoReup
 
-Mục lục memory của project. Memory lưu trong repo (không dùng `~/.claude/projects/.../memory`): chỉ giữ quyết định đã chốt với người dùng, giới hạn đã đo, "đừng làm X" và bẫy. Chi tiết cách làm nằm ở [AGENTS.md](AGENTS.md), [backend/AGENTS.md](backend/AGENTS.md) (cộng `AGENTS.md` của từng module ở `backend/<module>/`), [public/AGENTS.md](public/AGENTS.md) và [docs/](docs/README.md). Khi memory mâu thuẫn với phần mô tả cách làm thì theo memory.
+Mục lục memory của project. Memory lưu trong repo (không dùng `~/.claude/projects/.../memory`): chỉ giữ quyết định đã chốt với người dùng, giới hạn đã đo, "đừng làm X" và bẫy. Chi tiết cách làm nằm ở [AGENTS.md](AGENTS.md), [backend/AGENTS.md](backend/AGENTS.md) (cộng `AGENTS.md` của từng module ở `backend/<module>/`) và [docs/](docs/README.md); quy ước giao diện ở `autoreup-web/AGENTS.md`. Khi memory mâu thuẫn với phần mô tả cách làm thì theo memory.
 
 **Cách dùng:** file này được nạp vào mọi phiên nên chỉ giữ quy tắc luôn áp dụng và mục lục. Trước khi sửa một mảng, **đọc file chủ đề tương ứng ở `docs/memory/`**. Ghi mục mới vào cuối file chủ đề phù hợp (không thêm vào file này), giữ ngắn, nêu lý do (Why) và cách áp dụng (How to apply), ghi ngày `dd/mm/yyyy`. Mục đã bị thay thế hay gỡ code thì rút gọn thành vài dòng "đã thay bằng X, đừng làm lại", đừng giữ nhật ký chi tiết. Bản cũ nằm trong lịch sử git.
 
