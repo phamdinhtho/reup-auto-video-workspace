@@ -322,7 +322,7 @@ def _phien_ai(ds: list, hien_tai: float) -> list:
         tieu_de = f"{ten} cần đăng nhập lại" if can_dang_nhap else f"{ten} không mở được trang chat"
         chi_tiet = (f"Lần kiểm lúc {_gio(x['luc'], hien_tai)}: {loi[:220].rstrip(' .')}. " if loi else f"Lần kiểm lúc {_gio(x['luc'], hien_tai)} không qua. ") \
             + f"Các bước dùng {ten} sẽ lỗi hoặc chuyển sang AI khác cho tới khi sửa; đăng nhập lại rồi bấm Kiểm tra ở thẻ {ten}."
-        ket_qua.append(_muc_chu_y("ai-phien:" + x["ma"], LOI, tieu_de, chi_tiet, x.get("href") or "ai.html", "Mở trang AI"))
+        ket_qua.append(_muc_chu_y("ai-phien:" + x["ma"], LOI, tieu_de, chi_tiet, x.get("href") or "ai.html?tab=web", "Mở Quản lý AI"))
     return ket_qua
 
 
@@ -422,11 +422,11 @@ def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
         return []
     if x["kieu"] == "nghi":
         return [_muc_chu_y("claude-han-muc:nghi", CANH_BAO, f"Claude đang nghỉ tới {_gio(x['den'], hien_tai)} vì hạn mức gói",
-                           f"Lý do: {x['ly_do']}. Trong lúc đó dịch, viết tên và mô tả đi AI kế tiếp (ChatGPT, DeepSeek, Meta AI...): xem các AI đó còn "
-                           "đăng nhập tốt không ở trang AI.", "ai.html", "Mở trang AI")]
+                           f"Lý do: {x['ly_do']}. Trong lúc đó dịch, viết tên và mô tả chỉ chạy tiếp nếu có AI dự phòng đang bật (Quản lý AI › "
+                           "Dịch & điều phối); không có thì các bước đó báo lỗi và chờ Claude.", "ai.html?tab=dich", "Mở Quản lý AI")]
     return [_muc_chu_y("claude-han-muc:tuan", CANH_BAO, f"Claude đã dùng {round(x['ti_le'] * 100)}% hạn mức {x['cua_so']}",
-                       f"Tới {round(x['nguong'] * 100)}% sẽ tự nghỉ tới lúc hạn mức đặt lại ({_gio(x['reset'], hien_tai)}); khi đó dịch, viết tên và mô tả đi AI "
-                       "kế tiếp. Nên kiểm trước ChatGPT / DeepSeek đã đăng nhập tốt, hoặc nâng ngưỡng tự nghỉ ở khối «Đang dịch bằng».", "ai.html", "Mở trang AI")]
+                       f"Tới {round(x['nguong'] * 100)}% sẽ tự nghỉ tới lúc hạn mức đặt lại ({_gio(x['reset'], hien_tai)}); khi đó dịch, viết tên và mô tả "
+                       "chỉ chạy tiếp nếu có AI dự phòng đang bật. Còn nhiều việc thì nâng ngưỡng tự nghỉ ở Quản lý AI › Dịch & điều phối.", "ai.html?tab=dich", "Mở Quản lý AI")]
 
 
 def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None,

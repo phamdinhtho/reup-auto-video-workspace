@@ -85,7 +85,7 @@ class ChayTest(Base):
         luu = kp.ket_qua_da_luu()
         self.assertEqual(luu["gemini"]["kq"], kp.LOI)
         self.assertEqual(luu["meta"]["kq"], kp.OK)
-        self.assertEqual(luu["gemini"]["href"], "ai.html")
+        self.assertEqual(luu["gemini"]["href"], "ai.html?tab=web")
         # kết quả của lần chạy không được có khoá mà giao diện hiểu theo loại việc khác ("ok"/"failed", "luu", "xep", "don")
         for khoa in ("ok", "failed", "luu", "xep", "don"):
             self.assertNotIn(khoa, kq)

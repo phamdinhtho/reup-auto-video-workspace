@@ -29,14 +29,14 @@ CHO_TOI_DA = 180              # giây một lần kiểm; quá thì tính là l�
 
 OK, LOI, BAN, NGHI = "ok", "loi", "ban", "nghi"
 
-# (mã, tên, module, AI có đang được dây chuyền dùng không, trang để đăng nhập lại)
+# (mã, tên, module, AI có đang được dây chuyền dùng không, trang để đăng nhập lại: tab AI web chat của trang Quản lý AI)
 _AI = (
-    ("chatgpt", "ChatGPT", "chatgpt_web", lambda m: m.van_ban_enabled() or m.enabled(), "ai.html"),
-    ("webchat", "DeepSeek", "chat_web", lambda m: m.enabled(), "ai.html"),
-    ("gemini", "Gemini", "gemini_web", lambda m: m.enabled(), "ai.html"),
-    ("meta", "Meta AI", "meta_web", lambda m: m.da_dang_nhap(), "ai.html"),
-    ("grok", "Grok", "grok_web", lambda m: m.da_dang_nhap(), "ai.html"),
-    ("qwen", "Qwen", "qwen_web", lambda m: m.da_dang_nhap(), "ai.html"),
+    ("chatgpt", "ChatGPT", "chatgpt_web", lambda m: m.van_ban_enabled() or m.enabled(), "ai.html?tab=web"),
+    ("webchat", "DeepSeek", "chat_web", lambda m: m.enabled(), "ai.html?tab=web"),
+    ("gemini", "Gemini", "gemini_web", lambda m: m.enabled(), "ai.html?tab=web"),
+    ("meta", "Meta AI", "meta_web", lambda m: m.da_dang_nhap(), "ai.html?tab=web"),
+    ("grok", "Grok", "grok_web", lambda m: m.da_dang_nhap(), "ai.html?tab=web"),
+    ("qwen", "Qwen", "qwen_web", lambda m: m.da_dang_nhap(), "ai.html?tab=web"),
 )
 _THEO_MA = {a[0]: a for a in _AI}
 _NGHI_HET_LUOT = ("webchat", "grok", "qwen")      # các module có `dang_het_luot()`

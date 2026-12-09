@@ -40,7 +40,7 @@ def _thoi_diem(chu) -> float | None:
 
 
 # ---------------------------------------------------------------- AI
-def _ai_mot(ma: str, ten: str, st: dict, vai_tro: list, bat: bool, loi_moi: int, nghi: int = 0, href: str = "ai.html") -> dict:
+def _ai_mot(ma: str, ten: str, st: dict, vai_tro: list, bat: bool, loi_moi: int, nghi: int = 0, href: str = "ai.html?tab=web") -> dict:
     da_dn = bool(st.get("logged_in_at") or st.get("cookies_at"))
     last = st.get("last") or {}
     gan = last.get("at") and time.time() - float(last["at"]) < GIAY_LOI_GAN
@@ -80,7 +80,7 @@ def ai() -> list:
     vt = (["Dịch (đang dùng)"] if dang_dich("claude") else ["Dịch (dự phòng)"] if du_phong_dich("claude") else []) \
         + (["Tên, mô tả, hashtag, rút gọn dòng", "Cảm xúc giọng đọc"] if st["enabled"] else [])
     muc = _ai_mot("claude_code", f"Claude Code ({st['model']})", {"logged_in_at": "CLI" if st["cli"] else "", "last": st["last"]}, vt, bool(st["enabled"]), 0,
-                  st["nghi_con"] or st["tam_nghi_con"])
+                  st["nghi_con"] or st["tam_nghi_con"], href="ai.html?tab=dich")
     if st["enabled"] and not st["cli"]:
         muc["ly_do"] = claude_code.KHONG_CO_CLI
     elif st["enabled"] and not st["nghi_con"] and st["tam_nghi_con"]:
@@ -123,7 +123,7 @@ def ai() -> list:
                "lan_cuoi": {"ok": None if not api.get("error") else False, "luc": None, "loi": str(api.get("error") or "")[:200]},
                "loi_moi": 0, "trang_thai": ("loi" if api.get("error") else "san_sang") if co_key else "tat",
                "ly_do": (f"Lỗi gần nhất: {str(api['error'])[:160]}" if api.get("error") else str(api.get("label") or "Sẵn sàng")) if co_key else "Chưa có key hoặc đang tắt",
-               "href": "ai.html"})
+               "href": "ai.html?tab=key"})
     return ra
 
 
