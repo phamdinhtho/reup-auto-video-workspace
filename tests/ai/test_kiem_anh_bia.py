@@ -1,4 +1,5 @@
-"""Claude kiểm ảnh bìa (09/12/2026, ai/services/kiem_anh_bia.py) và bước vẽ lại theo lời dặn của Claude trong `lam_moi_thumbnail.lam_moi`.
+"""Claude kiểm ảnh bìa (09/12/2026, ai/services/kiem_anh_bia.py) và bước vẽ lại theo lời dặn của Claude trong `lam_moi_thumbnail.lam_moi`; dấu lấp lánh AI Claude
+thấy thì máy gỡ (`lam_moi_thumbnail.kiem_va_go`, gỡ bằng `xoa_logo_gemini` thật trên ảnh có logo tự trộn), không nhờ AI vẽ lại.
 
 CLI ở đây là script Python GIẢ chạy bằng subprocess thật (không bao giờ gọi Claude thật); Gemini / Meta AI cũng giả (Meta tắt), nên test không tốn hạn mức nào."""
 
@@ -14,6 +15,7 @@ from unittest import mock
 from backend.ai.services import claude_code, gemini_web, kiem_anh_bia, lam_moi_thumbnail as lm, loi_ai_web
 from backend.dung_video.services import anh_bia_moi
 from backend.tu_dong_hoa.services import quy_trinh
+from tests.ai.test_xoa_logo_gemini import lech, nen, tron_logo
 
 _LENH_THAT = claude_code._lenh
 
@@ -38,8 +40,8 @@ def _ve(duong_dan: Path, mau=(40, 90, 160), co=(640, 360)) -> Path:
     return duong_dan
 
 
-def _kq(trang_thai: str, loi=None, sua: str = "", ly_do: str = "") -> dict:
-    return {"trang_thai": trang_thai, "loi": list(loi or []), "sua": sua, "ly_do": ly_do, "giay": 1.0}
+def _kq(trang_thai: str, loi=None, sua: str = "", ly_do: str = "", lap_lanh: bool = False) -> dict:
+    return {"trang_thai": trang_thai, "loi": list(loi or []), "sua": sua, "ly_do": ly_do, "lap_lanh": lap_lanh, "giay": 1.0}
 
 
 class CoCliGia(unittest.TestCase):
@@ -153,7 +155,32 @@ class KiemTest(CoCliGia):
 class DocKetQuaTest(unittest.TestCase):
     def test_doc_duoc_khi_co_chu_thua_va_khoi_ma(self):
         self.assertEqual(kiem_anh_bia.doc_ket_qua(CHUA_DAT)["dat"], False)
-        self.assertEqual(kiem_anh_bia.doc_ket_qua(DAT), {"dat": True, "loi": [], "sua": ""})
+        self.assertEqual(kiem_anh_bia.doc_ket_qua(DAT), {"dat": True, "loi": [], "sua": "", "lap_lanh": False})
+
+    def test_dau_lap_lanh_la_truong_rieng_khong_phai_loi(self):
+        kq = kiem_anh_bia.doc_ket_qua('{"pass": true, "issues": [], "fix": "", "sparkle": true}')
+        self.assertEqual((kq["dat"], kq["lap_lanh"]), (True, True))
+        self.assertFalse(kiem_anh_bia.doc_ket_qua('{"pass": true, "issues": [], "fix": "", "sparkle": "yes"}')["lap_lanh"], "chỉ nhận true thật")
+
+    def test_claude_van_liet_dau_lap_lanh_vao_loi_thi_gat_ra(self):
+        """Ảnh c2b631bb5894: Claude đánh rớt hai lần chỉ vì "dấu lấp lánh AI (sparkle) ở góc dưới bên phải"."""
+        for loi in ("Còn dấu lấp lánh AI (sparkle) ở góc dưới bên phải", "Có biểu tượng ngôi sao nhỏ ở góc phải dưới", "Còn logo Gemini"):
+            with self.subTest(loi=loi):
+                kq = kiem_anh_bia.doc_ket_qua(json.dumps({"pass": False, "issues": [loi], "fix": "Remove the AI sparkle in the bottom-right corner."}))
+                self.assertEqual((kq["dat"], kq["loi"], kq["sua"], kq["lap_lanh"]), (True, [], "", True), "chỉ vì dấu lấp lánh thì coi như đạt")
+        kq = kiem_anh_bia.doc_ket_qua('{"pass": false, "issues": [], "fix": "", "sparkle": true}')
+        self.assertEqual((kq["dat"], kq["lap_lanh"]), (True, True))
+
+    def test_loi_khac_van_giu_bo_cau_ve_dau_lap_lanh_khoi_loi_dan(self):
+        kq = kiem_anh_bia.doc_ket_qua(json.dumps({"pass": False, "issues": ["Sai dấu chữ PHẦN", "Dấu lấp lánh AI ở góc", "Mặt ngôi sao bóng đá bị méo"],
+                                                  "fix": "Fix the diacritics of PHẦN. Remove the sparkle mark. Redraw the face.", "sparkle": False}))
+        self.assertFalse(kq["dat"])
+        self.assertTrue(kq["lap_lanh"])
+        self.assertEqual(kq["loi"], ["Sai dấu chữ PHẦN", "Mặt ngôi sao bóng đá bị méo"], "\"ngôi sao\" không ở góc là người, không phải dấu AI")
+        self.assertEqual(kq["sua"], "Fix the diacritics of PHẦN. Redraw the face.")
+
+    def test_khong_noi_ly_do_va_khong_thay_dau_thi_van_chua_dat(self):
+        self.assertFalse(kiem_anh_bia.doc_ket_qua('{"pass": false, "issues": [], "fix": ""}')["dat"])
 
     def test_sai_dang_thi_loi(self):
         for chu in ("", "không", '{"issues": []}', '{"pass": "yes"}', "[1, 2]"):
@@ -173,6 +200,13 @@ class LoiNhoTest(unittest.TestCase):
         self.assertNotIn("PHẦN", kiem_anh_bia.soan_loi_nho("Tên Phim"))
         self.assertNotIn("title text must read", kiem_anh_bia.soan_loi_nho(None), "không có tiêu đề thì không đòi tiêu đề")
 
+    def test_dau_lap_lanh_khong_nam_trong_danh_sach_loi(self):
+        chu = kiem_anh_bia.soan_loi_nho("Tên Phim")
+        danh_sach = chu[chu.index("1. "):chu.index("Do NOT fail")]
+        self.assertNotIn("sparkle", danh_sach)
+        self.assertIn('"sparkle": true', chu)
+        self.assertIn("never fail the image for it", chu)
+
     def test_chu_tren_anh_khop_loi_nho_ve(self):
         """Lời nhờ kiểm đòi đúng dòng tiêu đề mà lời nhờ vẽ đã dặn (bỏ hậu tố " | ..."), không đòi tên đăng nguyên văn."""
         for t in ("Sống Chậm Lại | TRIẾT LÝ CUỘC SỐNG", "Thợ Sửa Xe Cứu Nữ Tổng Tài"):
@@ -187,10 +221,11 @@ class LoiNhoTest(unittest.TestCase):
         self.assertIn("đã vẽ lại", kiem_anh_bia.mo_ta(_kq("dat"), _kq("chua_dat", ["sai dấu"])))
         self.assertIn("CHƯA ĐẠT, sai dấu", kiem_anh_bia.mo_ta(_kq("chua_dat", ["sai dấu"])))
         self.assertIn("đang nghỉ", kiem_anh_bia.mo_ta(_kq("bo_qua", ly_do="Claude đang nghỉ vì hạn mức gói")))
+        self.assertEqual(kiem_anh_bia.mo_ta({**_kq("dat"), "da_go_lap_lanh": True}), "Claude kiểm ảnh bìa: đạt, máy đã xoá dấu lấp lánh AI")
 
 
-class LamMoiKiemTest(unittest.TestCase):
-    """`lam_moi`: Claude kiểm ảnh AI vừa vẽ; chưa đạt thì vẽ lại MỘT lần với lời dặn của Claude; vẫn chưa đạt thì chặn (quy trình) hoặc giữ ảnh (nút ở Kho)."""
+class CoAnhGia(unittest.TestCase):
+    """Gemini giả vẽ ảnh một màu (mỗi lần một màu), Meta tắt, Claude kiểm bật; `chay` thay `kiem_anh_bia.kiem` bằng danh sách kết quả."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -212,6 +247,10 @@ class LamMoiKiemTest(unittest.TestCase):
     def chay(self, ket_qua_kiem, **kw):
         with mock.patch.object(kiem_anh_bia, "kiem", side_effect=ket_qua_kiem) as kiem:
             return lm.lam_moi(self.goc, self.dst, key="a", **kw), kiem
+
+
+class LamMoiKiemTest(CoAnhGia):
+    """`lam_moi`: Claude kiểm ảnh AI vừa vẽ; chưa đạt thì vẽ lại MỘT lần với lời dặn của Claude; vẫn chưa đạt thì chặn (quy trình) hoặc giữ ảnh (nút ở Kho)."""
 
     def test_khong_bat_thi_khong_kiem(self):
         with mock.patch.object(kiem_anh_bia, "dang_bat", return_value=False):
@@ -282,6 +321,73 @@ class LamMoiKiemTest(unittest.TestCase):
         r, kiem = self.chay([], khi_chua_dat=None)
         kiem.assert_not_called()
         self.assertIsNone(r["kiem"])
+
+
+class LamMoiLapLanhTest(CoAnhGia):
+    """Claude thấy dấu lấp lánh AI: máy gỡ (`xoa_logo_gemini` thật) rồi kiểm lại; không bao giờ vẽ lại vì dấu đó (AI tạo ảnh luôn thêm lại)."""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.dict(os.environ, {"GEMINI_XOA_LOGO": "1"})
+        p.start()
+        self.addCleanup(p.stop)
+        self.nen = nen(1024, 572, chu=False)
+
+    def ve_co_logo(self):
+        def ve(src, dst, prompt=None, key=None):
+            self.lan_ve.append(prompt)
+            tron_logo(self.nen).save(dst, "JPEG", quality=92)      # như ảnh Gemini mà tự gỡ lúc lưu bỏ sót logo
+        return mock.patch.object(lm.gemini_web, "generate_cover", side_effect=ve)
+
+    def test_may_go_roi_kiem_lai_khong_ve_lai(self):
+        with self.ve_co_logo():
+            r, kiem = self.chay([_kq("dat", lap_lanh=True), _kq("dat")])
+        self.assertEqual(len(self.lan_ve), 1, "không nhờ Gemini vẽ lại vì dấu lấp lánh")
+        self.assertEqual(kiem.call_count, 2, "gỡ xong nhờ Claude kiểm lại một lần")
+        self.assertEqual(r["kiem"]["trang_thai"], "dat")
+        self.assertTrue(r["kiem"]["da_go_lap_lanh"])
+        from PIL import Image
+        with Image.open(self.dst) as a:
+            self.assertLess(lech(a.convert("RGB"), self.nen, 1024, 572)[0], 3.0, "ảnh lưu ra đã sạch logo")
+
+    def test_kiem_lai_bi_bo_qua_thi_giu_ket_luan_lan_dau(self):
+        with self.ve_co_logo():
+            r, _ = self.chay([_kq("dat", lap_lanh=True), _kq("bo_qua", ly_do="Claude đang nghỉ vì hạn mức gói")])
+        self.assertEqual((r["kiem"]["trang_thai"], r["kiem"]["lap_lanh"], r["kiem"]["da_go_lap_lanh"]), ("dat", False, True))
+
+    def test_may_khong_tim_thay_logo_thi_chan_ma_khong_ve_lai(self):
+        with self.assertRaises(lm.AnhBiaChuaDat) as cm:
+            self.chay([_kq("dat", lap_lanh=True)])                  # ảnh giả của setUp không có logo
+        self.assertEqual(len(self.lan_ve), 1)
+        self.assertIn(kiem_anh_bia.LOI_CON_LAP_LANH, str(cm.exception))
+        self.assertIn("không nhờ AI vẽ lại", str(cm.exception))
+        self.lan_ve.clear()
+        r, kiem = self.chay([_kq("dat", lap_lanh=True)], khi_chua_dat="giu")
+        self.assertEqual((len(self.lan_ve), kiem.call_count), (1, 1))
+        self.assertEqual((r["kiem"]["trang_thai"], r["kiem"]["loi"]), ("chua_dat", [kiem_anh_bia.LOI_CON_LAP_LANH]))
+        self.assertIsNone(r["kiem_lan_dau"])
+
+    def test_go_roi_claude_van_thay_dau(self):
+        with self.ve_co_logo(), self.assertRaises(lm.AnhBiaChuaDat) as cm:
+            self.chay([_kq("dat", lap_lanh=True), _kq("dat", lap_lanh=True)])
+        self.assertEqual(len(self.lan_ve), 1)
+        self.assertEqual(cm.exception.kiem["loi"], [kiem_anh_bia.LOI_XOA_CHUA_SACH])
+
+    def test_con_loi_khac_thi_ve_lai_vi_loi_do_va_go_ca_dau_moi(self):
+        with self.ve_co_logo():
+            r, kiem = self.chay([_kq("chua_dat", ["sai dấu"], "Fix the diacritics.", lap_lanh=True), _kq("chua_dat", ["sai dấu"], "Fix the diacritics."),
+                                 _kq("dat", lap_lanh=True), _kq("dat")])
+        self.assertEqual(len(self.lan_ve), 2, "vẽ lại MỘT lần vì lỗi chữ")
+        self.assertIn("Fix the diacritics.", self.lan_ve[1])
+        self.assertEqual(kiem.call_count, 4, "mỗi ảnh: kiểm, gỡ dấu, kiểm lại")
+        self.assertEqual(r["kiem"]["trang_thai"], "dat")
+        self.assertTrue(r["kiem"]["da_go_lap_lanh"])
+        self.assertEqual(r["kiem_lan_dau"]["loi"], ["sai dấu"])
+
+    def test_loi_khac_bo_loi_lap_lanh_khoi_loi_dan_ve_lai(self):
+        kq = _kq("chua_dat", ["sai dấu", kiem_anh_bia.LOI_CON_LAP_LANH])
+        self.assertEqual(lm.loi_khac(kq), ["sai dấu"])
+        self.assertNotIn("lấp lánh", lm.them_loi_sua(lm.soan_prompt(None), kq))
 
 
 class QuyTrinhGhiBuocKiemTest(unittest.TestCase):

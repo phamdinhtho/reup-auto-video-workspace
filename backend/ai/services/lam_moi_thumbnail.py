@@ -13,6 +13,8 @@ AI chính là Gemini; hết hạn mức, chưa bật hoặc lỗi thì chuyển 
 Claude KIỂM ảnh vừa vẽ (09/12/2026, `kiem_anh_bia`): đã bật Claude và công tắc kiểm thì `lam_moi` nhờ Claude xem ảnh; chưa đạt thì nhờ AI vẽ lại MỘT lần với lời dặn
 sửa của Claude (`them_loi_sua`), rồi kiểm lại. Vẫn chưa đạt: quy trình (`khi_chua_dat="chan"`) ném `AnhBiaChuaDat` (công đoạn lỗi, cổng Studio chặn, bù ảnh bìa tự làm
 lại sau); nút ở Kho (`"giu"`) giữ ảnh và báo lỗi Claude thấy. Claude nghỉ / lỗi thì bỏ qua bước kiểm, không chặn ảnh.
+Dấu lấp lánh AI (logo ngôi sao Gemini) Claude thấy thì MÁY gỡ (`kiem_va_go` → `xoa_logo_gemini.xoa(rong=True)`) rồi kiểm lại, không bao giờ là lý do vẽ lại: AI tạo
+ảnh luôn thêm lại dấu này. Máy không gỡ được mà không còn lỗi nào khác thì không vẽ lại, `"chan"` ném `AnhBiaChuaDat` luôn.
 """
 
 import os
@@ -354,9 +356,14 @@ def loi_dan_khung(rong: int, cao: int, co_dem: bool) -> str:
     return cau
 
 
+def loi_khac(kiem: dict) -> list:
+    """Các lỗi Claude thấy mà AI vẽ lại có thể sửa: bỏ lỗi "còn dấu lấp lánh AI" (máy gỡ dấu đó, AI tạo ảnh luôn thêm lại)."""
+    return [x for x in kiem.get("loi") or [] if x not in (kiem_anh_bia.LOI_CON_LAP_LANH, kiem_anh_bia.LOI_XOA_CHUA_SACH)]
+
+
 def them_loi_sua(prompt: str, kiem: dict) -> str:
     """Chèn lời dặn sửa của Claude (`kiem_anh_bia.kiem` chưa đạt) vào lời nhờ, ngay trước câu kết, để AI vẽ lại tránh đúng lỗi đó."""
-    sua = kiem.get("sua") or "; ".join(kiem.get("loi") or [])
+    sua = kiem.get("sua") or "; ".join(loi_khac(kiem))
     dan = (f"CORRECTION: a reviewer rejected your previous attempt at this thumbnail. Fix this in the new image while still following every instruction above: {sua} ")
     return prompt[: -len(_CUOI)] + dan + _CUOI if prompt.endswith(_CUOI) else prompt + dan
 
@@ -411,6 +418,40 @@ def do_khac_anh(a: Path, b: Path) -> float | None:
             return anh_bia_moi.do_khac(x.convert("RGB"), y.convert("RGB"))
     except Exception:
         return None
+
+
+def go_lap_lanh(dst: Path) -> dict:
+    """Máy gỡ dấu lấp lánh AI (logo ngôi sao Gemini) mà Claude đã THẤY trên ảnh `dst`: `xoa_logo_gemini.xoa(rong=True)` (ngưỡng nới và dò rộng vì đã biết có
+    logo), gỡ được thì ghi đè `dst`. Trả thông tin của `xoa` ({"xoa": bool, ...}); không bao giờ ném lỗi."""
+    try:
+        from PIL import Image
+        from backend.ai.services import xoa_logo_gemini
+        with Image.open(dst) as a:
+            anh = a.convert("RGB")
+        ra, tt = xoa_logo_gemini.xoa(anh, rong=True)
+        if tt.get("xoa"):
+            ra.save(dst, "JPEG", quality=92)
+        return tt
+    except Exception as e:
+        return {"xoa": False, "ly_do": f"lỗi khi gỡ ({type(e).__name__})"}
+
+
+def kiem_va_go(dst: Path, ten: str | None, so_phan: int | None) -> dict:
+    """Claude kiểm ảnh (`kiem_anh_bia.kiem`); thấy dấu lấp lánh AI thì MÁY gỡ (`go_lap_lanh`) rồi nhờ Claude kiểm lại MỘT lần, KHÔNG nhờ AI vẽ lại vì dấu
+    này (09/12/2026, người dùng: "ảnh lấp lánh thì dùng kỹ thuật xoá chứ Gemini không xoá được"). Kiểm lại bị bỏ qua (Claude nghỉ / lỗi) thì giữ kết luận lần
+    đầu về các lỗi khác. Vẫn còn dấu (máy không tìm thấy, hoặc gỡ rồi Claude vẫn thấy) thì chưa đạt với lỗi riêng `LOI_CON_LAP_LANH` / `LOI_XOA_CHUA_SACH`.
+    Gỡ được thì kết quả có `da_go_lap_lanh` = True."""
+    kq = kiem_anh_bia.kiem(dst, ten, so_phan)
+    if not kq.get("lap_lanh"):
+        return kq
+    if not go_lap_lanh(dst).get("xoa"):
+        return dict(kq, trang_thai="chua_dat", loi=[*kq["loi"], kiem_anh_bia.LOI_CON_LAP_LANH])
+    lai = kiem_anh_bia.kiem(dst, ten, so_phan)
+    kq = dict(kq, lap_lanh=False) if lai["trang_thai"] == "bo_qua" else lai
+    kq["da_go_lap_lanh"] = True
+    if kq.get("lap_lanh"):
+        return dict(kq, trang_thai="chua_dat", loi=[*kq["loi"], kiem_anh_bia.LOI_XOA_CHUA_SACH])
+    return kq
 
 
 def _tao(gui: Path, dst: Path, prompt: str, key: str | None) -> tuple:
@@ -469,8 +510,8 @@ def lam_moi(anh_nen: Path, dst: Path, key: str | None = None, anh_goc: Path | No
         nguon, loi_gemini = _tao(gui, Path(dst), prompt, key)
         if khi_chua_dat and kiem_anh_bia.dang_bat():         # Claude xem ảnh AI vừa vẽ (trước khi ép khổ: nền mờ do máy đặt không phải lỗi của AI)
             ten, so_phan = chu_tren_anh(tieu_de)
-            kiem = kiem_anh_bia.kiem(Path(dst), ten or None, so_phan)
-            if kiem["trang_thai"] == "chua_dat":
+            kiem = kiem_va_go(Path(dst), ten or None, so_phan)    # dấu lấp lánh AI: máy gỡ ngay ở đây
+            if kiem["trang_thai"] == "chua_dat" and loi_khac(kiem):   # chỉ vẽ lại vì lỗi AI sửa được: còn mỗi dấu lấp lánh thì vẽ lại AI lại thêm dấu
                 lan_dau = kiem
                 try:
                     nguon, loi_gemini = _tao(gui, Path(dst), them_loi_sua(prompt, kiem), key)
@@ -479,9 +520,12 @@ def lam_moi(anh_nen: Path, dst: Path, key: str | None = None, anh_goc: Path | No
                         raise AnhBiaChuaDat(f"Claude kiểm ảnh bìa thấy chưa đạt ({'; '.join(kiem['loi'])}) và vẽ lại lỗi: {e}", kiem) from None
                     lan_dau = None
                 else:
-                    kiem = kiem_anh_bia.kiem(Path(dst), ten or None, so_phan)
-                if kiem["trang_thai"] == "chua_dat" and khi_chua_dat == "chan":
+                    kiem = kiem_va_go(Path(dst), ten or None, so_phan)
+            if kiem["trang_thai"] == "chua_dat" and khi_chua_dat == "chan":
+                if lan_dau:
                     raise AnhBiaChuaDat(f"Claude kiểm ảnh bìa vẫn thấy chưa đạt sau khi vẽ lại: {'; '.join(kiem['loi'])}", kiem)
+                raise AnhBiaChuaDat(f"Claude kiểm ảnh bìa thấy chưa đạt: {'; '.join(kiem['loi'])} (không nhờ AI vẽ lại: AI tạo ảnh luôn thêm dấu này, "
+                                    "chỉ máy xoá được)", kiem)
     finally:
         if tam is not None:
             tam.unlink(missing_ok=True)
