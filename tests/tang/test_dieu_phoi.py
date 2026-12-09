@@ -82,6 +82,18 @@ class KhauLayVideoTest(Nen):
         self.assertIn("chưa có trong Kênh đã lưu", k["ly_do"][0])
         self.assertFalse(k["tu_dong"])
 
+    def test_kenh_nguon_cu_chua_luu_ma_kenh_khac_van_tu_lay_thi_chi_ghi_chu(self):
+        """Đã gặp 09/12/2026 («Thơ Phạm Review»): kênh nguồn cũ đã xoá khỏi Kênh đã lưu (video của nó xử lý và dọn hết), kênh mới vẫn tự lấy video, mà
+        khâu Lấy video vẫn "Đang chờ" và quy trình "Thiếu 1 khâu"."""
+        w = qt(sources=["Bilibili/Kênh A", "Bilibili/Kênh cũ"])
+        k = self.khau(w=w)
+        self.assertEqual((k["trang_thai"], k["tu_dong"], k["hanh_dong"]), ("tot", True, []))
+        self.assertIn("Bilibili/Kênh cũ không có trong Kênh đã lưu", k["ly_do"][0])
+        k = self.khau(w=w, luu_tru=[viec("c1", "crawl_mot_kenh", {"profile_id": "pa"}, bat=False)])     # không còn kênh nào tự lấy: Đang chờ như cũ
+        self.assertEqual((k["trang_thai"], k["tu_dong"]), ("cho", False))
+        self.assertTrue(any("Kênh Bilibili/Kênh cũ chưa có trong Kênh đã lưu" in x for x in k["ly_do"]))
+        self.assertEqual([h["nhan"] for h in k["hanh_dong"]].count("Mở Kênh đã lưu"), 1)
+
     def test_lan_chay_loi_thi_loi(self):
         k = self.khau(luu_tru=[viec("c1", "crawl_mot_kenh", {"profile_id": "pa"}, lan=lan("loi", loi="412 Bilibili chặn"))])
         self.assertEqual(k["trang_thai"], "loi")
@@ -160,6 +172,15 @@ class KhauXuLyTest(Nen):
         self.assertIn("chạy kế tiếp", k["tom_tat"])                                             # giờ chạy kế tiếp lấy từ việc lịch
         self.assertEqual([v["id"] for v in k["viec"]], ["x1"])                                   # không còn dòng "lịch riêng của quy trình"
 
+    def test_tam_dung_ghi_tu_luc_nao_khong_ghi_chay_ke_tiep(self):
+        # Trước 09/12/2026 quy trình tạm dừng vẫn ghi "chạy kế tiếp 11:57" dù tới giờ việc lịch không xử lý gì
+        k = self.khau(qt(tam_dung={"luc": 1_900_000_000}))
+        self.assertEqual(k["trang_thai"], "cho")
+        self.assertTrue(k["so"]["tam_dung"])
+        self.assertIn("tạm dừng từ", k["tom_tat"])
+        self.assertNotIn("chạy kế tiếp", k["tom_tat"])
+        self.assertFalse(self.khau(qt())["so"]["tam_dung"])
+
 
 class KhauDangTest(Nen):
     def khau(self, studio, tp=None):
@@ -211,6 +232,21 @@ class QuyTrinhLonTest(Nen):
         self.assertEqual(q["trang_thai"], "cho")
         self.assertTrue(q["ly_do"].startswith("Lấy video vào Kho: Chưa có việc lấy video"))
         self.assertEqual(q["tu_dong"]["thieu"], ["Lấy video vào Kho"])
+
+    def test_khau_nghen_gan_dau_ra_truoc_loi_truoc_cho_bo_khau_dang_chay(self):
+        """Đã gặp 09/12/2026: «Thơ Phạm Review» tạm dừng (9 video chờ, 0 chờ đăng) mà nhãn "Điểm nghẽn" và lý do của quy trình nằm ở khâu Lấy video."""
+        d = self.du()
+        q = self.danh_gia(qt(sources=["Bilibili/Chưa lưu"], tam_dung={"luc": 1_900_000_000}), **d)   # Lấy video và Xử lý cùng Đang chờ
+        self.assertEqual([k["trang_thai"] for k in q["khau"]], ["cho", "cho", "tot"])
+        self.assertEqual(q["nghen"], "xu_ly")
+        self.assertTrue(q["ly_do"].startswith("Xử lý video: Quy trình đang tạm dừng"))
+        loi = {**d, "luu_tru": [viec("c1", "crawl_mot_kenh", {"profile_id": "pa"}, lan=lan("loi", loi="412"))]}
+        q = self.danh_gia(qt(tam_dung={"luc": 1}), **loi)                                       # Lỗi thắng Đang chờ dù ở khâu trước
+        self.assertEqual((q["trang_thai"], q["nghen"]), ("loi", "lay_video"))
+        q = self.danh_gia(qt(tam_dung={"luc": 1}, run={"status": "running", "items": []}), **d)
+        self.assertEqual((q["trang_thai"], q["nghen"]), ("cho", None))                          # khâu đang chạy không là điểm nghẽn
+        self.assertTrue(q["ly_do"].startswith("Xử lý video: Quy trình đang tạm dừng"))           # nhưng vẫn là lý do của cả quy trình
+        self.assertEqual(self.danh_gia(qt(), **d)["nghen"], None)
 
     def test_bang_xep_loi_truoc_dem_va_viec_le(self):
         w_loi = qt(id="w2", name="B lỗi", stats={"pending": 1, "failed": 1})
