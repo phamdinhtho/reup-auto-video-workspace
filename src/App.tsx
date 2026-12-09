@@ -24,7 +24,7 @@ const TRANG = {
   TaiVideo: trang(() => import("@/pages/TaiVideo"), "TaiVideo"),
   KhamPha: trang(() => import("@/pages/KhamPha"), "KhamPha"),
   KenhDaLuu: trang(() => import("@/pages/KenhDaLuu"), "KenhDaLuu"),
-  AiDich: trang(() => import("@/pages/AiDich"), "AiDich"),
+  QuanLyAi: trang(() => import("@/pages/QuanLyAi"), "QuanLyAi"),
   NoiDung: trang(() => import("@/pages/noi-dung/NoiDung"), "NoiDung"),
   QuyTrinh: trang(() => import("@/pages/quy-trinh/QuyTrinh"), "QuyTrinh"),
   ChayThuCong: trang(() => import("@/pages/ChayThuCong"), "ChayThuCong"),
@@ -64,7 +64,7 @@ export function App() {
         <Route path="tai-video" element={<T.TaiVideo />} />
         <Route path="kham-pha" element={<T.KhamPha />} />
         <Route path="kenh" element={<T.KenhDaLuu />} />
-        <Route path="ai" element={<T.AiDich />} />
+        <Route path="ai" element={<T.QuanLyAi />} />
         <Route path="noi-dung" element={<T.NoiDung />} />
         <Route path="quy-trinh" element={<T.QuyTrinh />} />
         <Route path="chay-thu-cong" element={<T.ChayThuCong />} />

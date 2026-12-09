@@ -108,7 +108,7 @@ function Sidebar({ onTim, mo, onDong, manRong }: { onTim: () => void; mo: boolea
   const dem: Record<string, Dem> = {
     "/day-chuyen": loiDp ? { n: loiDp, tone: "err" } : choDp ? { n: choDp, tone: "warn" } : null,
     "/ket-qua": loiKq ? { n: loiKq, tone: "err" } : null,
-    "/he-thong": loiAi ? { n: loiAi, tone: "warn" } : null,
+    "/ai": loiAi ? { n: loiAi, tone: "warn" } : null,
     "/cai-dat": cookieHet ? { n: cookieHet, tone: "err" } : cookieSapHet ? { n: cookieSapHet, tone: "warn" } : null,
   };
   // số liệu từng trạm ngay trên tiêu đề nhóm: nhìn thanh bên là biết dây chuyền đang dồn ở đâu

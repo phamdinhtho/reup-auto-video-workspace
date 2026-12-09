@@ -1,6 +1,6 @@
 // Ảnh bìa tiếng Việt của một mục Kho, port pages/library/thumbvi.js:
 // - "Tạo ảnh bìa mới bằng AI" (POST thumb/new, Gemini rồi Meta AI): làm mới ảnh bìa gốc cho khác ảnh gốc + chữ mới; kiểu "nhan_vat" cắt nhân vật từ video rồi ghép;
-//   bật "Claude kiểm ảnh bìa" (AI & hệ thống › Thứ tự dịch) thì Claude xem ảnh vừa tạo, chưa đạt thì AI vẽ lại một lần; nút bấm tay vẫn GIỮ ảnh chưa đạt và báo lỗi Claude thấy
+//   bật "Claude kiểm ảnh bìa" (Quản lý AI › Dịch & điều phối) thì Claude xem ảnh vừa tạo, chưa đạt thì AI vẽ lại một lần; nút bấm tay vẫn GIỮ ảnh chưa đạt và báo lỗi Claude thấy
 //   (`kiem`, `kiem_mo_ta`; quy trình thì chặn). Nút "Thay chữ Trung bằng tiếng Việt" (thumb/localize, đọc chữ tại máy) đã gỡ 09/12/2026: ảnh bìa luôn do AI làm;
 // - Gemini còn lượt chưa lấy được ảnh (thumb_pending): nút "Kiểm tra kết quả" (POST thumb/check) mở lại cuộc trò chuyện để lấy ảnh;
 // bản Việt lưu cạnh ảnh gốc (không ghi đè), xoá được (DELETE thumb/vi).

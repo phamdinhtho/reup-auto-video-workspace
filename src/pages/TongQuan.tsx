@@ -739,7 +739,7 @@ function HieuSuatYoutubeKhoi({ hs }: { hs: HieuSuatYoutube }) {
   );
 }
 
-/** Bản tin buổi sáng (28/11/2026): những gì dây chuyền làm được từ bản tin trước; cài giờ / bật tắt ở trang AI & hệ thống. */
+/** Bản tin buổi sáng (28/11/2026): những gì dây chuyền làm được từ bản tin trước; cài giờ / bật tắt ở trang Hệ thống. */
 function BanTinSang() {
   const bt = useBanTin();
   const tt = useThaoTac();
@@ -757,7 +757,7 @@ function BanTinSang() {
       <CardHeader
         icon={<Sunrise className="size-4" />}
         title="Bản tin sáng"
-        sub={bt.data ? (bt.data.bat ? (g ? `Từ ${gio(g.tu)} đến ${gio(g.den)}` : `Lần tới ${gio(bt.data.ke_tiep)}`) : "Đang tắt: bật ở trang AI & hệ thống") : undefined}
+        sub={bt.data ? (bt.data.bat ? (g ? `Từ ${gio(g.tu)} đến ${gio(g.den)}` : `Lần tới ${gio(bt.data.ke_tiep)}`) : "Đang tắt: bật ở trang Hệ thống") : undefined}
         actions={
           bt.data ? (
             <Button size="xs" variant="subtle" onClick={() => tt.taoBanTinNgay()} title="Tạo bản tin từ bản tin trước tới giờ; bản tin sáng hôm sau sẽ tính từ lúc này">

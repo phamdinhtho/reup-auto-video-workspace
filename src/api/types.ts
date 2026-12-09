@@ -790,3 +790,48 @@ export interface NgonNguLongTieng {
   code: string;
   name: string;
 }
+
+/** Một AI trong chuỗi dịch (`GET /api/translate/status` `chain`): Claude CLI → ChatGPT → DeepSeek → Meta AI → Grok → Qwen → API key. */
+export interface MatXichDich {
+  id: string;
+  label: string;
+  ten: string;
+  state: "active" | "ready" | "off";
+  note?: string;
+  error?: string;
+  switch: { on: boolean; can: boolean };
+  test: boolean;
+}
+export interface TrangThaiDich {
+  chain: MatXichDich[];
+  current_name: string;
+  warning: string | null;
+}
+/** `GET /api/translate/claude`: Claude qua Claude Code CLI (dịch và điều phối). `nghi_con` / `tam_nghi_con` tính bằng giây. */
+export interface ClaudeCli {
+  enabled: boolean;
+  model: string;
+  nguong: number;
+  kiem_anh_bia?: boolean;
+  cli: string | null;
+  nghi_con?: number;
+  nghi_ly_do?: string;
+  tam_nghi_con?: number;
+  tam_nghi_loi?: string;
+  han_muc?: { cua_so?: Record<string, { ti_le: number; reset: number; status?: string }>; luc?: number };
+  last?: { ok: boolean | null; message?: string; at?: number; giay?: number };
+}
+/** `GET /api/loi-goc/nguon`: các nguồn lấy lời gốc bật / tắt, kèm tình trạng đăng nhập của AI nghe. */
+export interface NguonLoiGoc {
+  moc_phu_de: boolean;
+  moc_ocr: boolean;
+  meta_nghe: boolean;
+  grok_nghe: boolean;
+  qwen_nghe: boolean;
+  ocr_ai: boolean;
+  deepseek_cuoi: boolean;
+  meta_dang_nhap?: boolean;
+  grok_dang_nhap?: boolean;
+  qwen_dang_nhap?: boolean;
+  deepseek_bat?: boolean;
+}

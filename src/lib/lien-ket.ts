@@ -19,10 +19,14 @@ export function chuyenLienKet(href: string | null | undefined): { to?: string; h
     return { to: wf ? `/lich?tang=xu_ly&mo=${encodeURIComponent(wf)}` : "/lich?tang=xu_ly" };
   }
   if (trang === "saved.html") return { to: "/kenh" };
-  // trang "Nhật ký lỗi" đã gộp vào AI & hệ thống (29/11/2026): `?tab=ai` / `#ai` là lỗi AI web
-  if (trang === "log.html") return { to: `/he-thong?tab=${u.searchParams.get("tab") === "ai" || u.hash === "#ai" ? "loi_ai" : "loi"}` };
+  // trang "Nhật ký lỗi" cũ: lỗi xử lý ở Hệ thống, lỗi AI web (`?tab=ai` / `#ai`) ở Quản lý AI (09/12/2026)
+  if (trang === "log.html") return { to: u.searchParams.get("tab") === "ai" || u.hash === "#ai" ? "/ai?tab=loi_ai" : "/he-thong?tab=loi" };
   if (trang === "health.html") return { to: "/kiem-tra" };
-  if (trang === "ai.html") return { to: "/he-thong?tab=thu_tu" };   // trang "AI dịch" đã gộp vào AI & hệ thống (29/11/2026)
+  if (trang === "ai.html") {
+    // trang Quản lý AI (09/12/2026): server gợi ý `ai.html?tab=dich | web | key | loi_goc`; `thu_tu` cũ trang đó tự chuyển sang dich
+    const tab = u.searchParams.get("tab");
+    return { to: tab && /^[a-z_]+$/.test(tab) ? `/ai?tab=${tab}` : "/ai" };
+  }
   if (trang === "reels.html") return { to: "/reels" };
   if (trang === "noi-dung.html") return { to: "/noi-dung" };
   if (trang === "flow.html") return { to: "/chay-thu-cong" };

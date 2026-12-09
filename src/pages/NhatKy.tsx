@@ -1,4 +1,4 @@
-// Nhật ký lỗi, nay là hai tab của trang AI & hệ thống (gộp 29/11/2026, người dùng gửi link /nhat-ky ngay sau "gộp /ai vào quản lý chung luôn"):
+// Nhật ký lỗi, nay là tab "Lỗi xử lý" của trang Hệ thống và tab "Lỗi AI web" của Quản lý AI (09/12/2026); ban đầu là hai tab của trang AI & hệ thống (gộp 29/11/2026, người dùng gửi link /nhat-ky ngay sau "gộp /ai vào quản lý chung luôn"):
 // (1) `LoiXuLy`: lỗi xử lý gom từ Kho, quy trình, lịch, lưu kênh, Studio (GET /api/errors) kèm khối chẩn đoán để sao chép;
 // (2) `LoiAiWeb`: lỗi AI web chat (DeepSeek, ChatGPT, Claude, Gemini, Grok, Qwen, Meta AI): sao chép gửi Claude sửa, đánh dấu đã sửa, xoá.
 // Mỗi lỗi xử lý hai dòng (giờ + loại cùng một hàng, nguồn nối sau tiêu đề, lý do 2 dòng), bấm lý do để xem đủ.
@@ -248,8 +248,8 @@ export function LoiAiWeb() {
   );
 }
 
-/** /nhat-ky (trang "Nhật ký lỗi" cũ, link server `log.html`): chuyển sang tab lỗi của trang AI & hệ thống (gộp 29/11/2026). */
+/** /nhat-ky (trang "Nhật ký lỗi" cũ, link server `log.html`): lỗi xử lý ở Hệ thống (gộp 29/11/2026), lỗi AI web ở Quản lý AI (09/12/2026). */
 export function NhatKy() {
   const [sp] = useSearchParams();
-  return <Navigate to={`/he-thong?tab=${sp.get("tab") === "ai" ? "loi_ai" : "loi"}`} replace />;
+  return <Navigate to={sp.get("tab") === "ai" ? "/ai?tab=loi_ai" : "/he-thong?tab=loi"} replace />;
 }

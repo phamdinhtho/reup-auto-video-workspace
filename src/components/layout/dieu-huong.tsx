@@ -14,6 +14,7 @@ import {
   PlayCircle,
   Scissors,
   Send,
+  ServerCog,
   Settings,
   Star,
   Stethoscope,
@@ -80,7 +81,8 @@ export const NAV: NhomNav[] = [
     ma: "he-thong",
     ten: "Hệ thống",
     muc: [
-      { to: "/he-thong", nhan: "AI & hệ thống", icon: <Bot />, tu: "may trinh duyet csdl ai dich translate key api web chat loi goc nhat ky loi log" },
+      { to: "/ai", nhan: "Quản lý AI", icon: <Bot />, tu: "ai dich dieu phoi claude cli translate key api web chat loi goc nghe meta grok qwen phu de loi ai" },
+      { to: "/he-thong", nhan: "Hệ thống", icon: <ServerCog />, tu: "may trinh duyet csdl sao luu thong bao ban tin nhat ky loi log" },
       { to: "/kiem-tra", nhan: "Kiểm tra tính năng", icon: <Stethoscope />, tu: "health" },
       { to: "/cai-dat", nhan: "Cài đặt", icon: <Settings />, tu: "setting settings cookie dang nhap tai video snapwc bilibili sao luu backup khoi phuc restore" },
     ],

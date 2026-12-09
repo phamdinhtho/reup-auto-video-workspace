@@ -30,6 +30,11 @@ const CANH_BAO_DANG = h(
   h("p", null, "Chỉ bật khi đã chạy thử và chắc chắn đúng kênh, đúng quy trình."),
 );
 
+/** Công tắc của từng AI trong chuỗi dịch (`GET /api/translate/status` `chain[].id`); Meta AI / Grok / Qwen chỉ tắt phần DỊCH, vẫn nghe lời gốc được. */
+const urlCongTacDich = (id: string) =>
+  ({ claude: "/api/translate/claude", chatgpt: "/api/translate/chatgpt", webchat: "/api/translate/web", api: "/api/translate/api" })[id] ?? `/api/translate/web-khac/${enc(id)}`;
+const KHOA_DICH = ["dich-trang-thai", "claude-cli", "quan-tri", "ai-web"];
+
 export function useThaoTac() {
   const qc = useQueryClient();
   const toast = useToast();
@@ -376,5 +381,54 @@ export function useThaoTac() {
     [chay, confirm, qc],
   );
 
-  return { batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, khoiPhucCauHinh, lamMoi, chay };
+  // ---------------------------------------------------------------- Quản lý AI (09/12/2026: dịch và điều phối chỉ dùng Claude CLI, AI khác là dự phòng, mặc định tắt)
+  /** Bật / tắt một AI trong chuỗi dịch. `hoiTruoc` (tắt Claude CLI khi không còn dự phòng...) thì hỏi xác nhận trước. */
+  const batTatAiDich = useCallback(
+    async (m: { id: string; ten: string }, bat: boolean, hoiTruoc?: { title: string; body: string }) => {
+      if (hoiTruoc && !(await confirm({ ...hoiTruoc, confirm: bat ? `Bật ${m.ten}` : `Tắt ${m.ten}`, danger: !bat }))) return;
+      return chay(() => put(urlCongTacDich(m.id), { enabled: bat }), bat ? `Đã bật ${m.ten}` : `Đã tắt ${m.ten}`, KHOA_DICH);
+    },
+    [chay, confirm],
+  );
+
+  /** Tắt mọi AI dịch dự phòng đang bật, để dịch chỉ còn Claude CLI. ChatGPT / DeepSeek: công tắc ở đây tắt luôn các việc khác của chúng, nên nói rõ. */
+  const tatHetDuPhongDich = useCallback(
+    async (ds: { id: string; ten: string }[]) => {
+      if (!ds.length) return;
+      const khac = ds.filter((m) => m.id === "chatgpt" || m.id === "webchat");
+      const ok = await confirm({
+        title: `Tắt ${ds.length} AI dịch dự phòng?`,
+        body: `Tắt ${ds.map((m) => m.ten).join(", ")}: dịch chỉ còn Claude CLI; Claude lỗi hay đang nghỉ vì hạn mức thì bước dịch báo lỗi và chờ Claude.${
+          khac.length ? ` ${khac.map((m) => m.ten).join(" và ")} tắt luôn cả việc chữ khác của chúng (viết tên / mô tả dự phòng, cảm xúc giọng, hiệu đính chữ trên hình).` : ""
+        }`,
+        confirm: "Tắt hết",
+      });
+      if (!ok) return;
+      const r = await chay(
+        async () => {
+          for (const m of ds) await put(urlCongTacDich(m.id), { enabled: false });
+        },
+        `Đã tắt ${ds.map((m) => m.ten).join(", ")}: dịch chỉ dùng Claude CLI`,
+        KHOA_DICH,
+      );
+      if (r === undefined) lamMoi(...KHOA_DICH);   // lỗi giữa chừng: vài AI đã tắt, làm mới để thấy đúng
+      return r;
+    },
+    [chay, confirm, lamMoi],
+  );
+
+  /** Đổi model / ngưỡng tự nghỉ / Claude kiểm ảnh bìa (server chỉ đổi khoá có gửi). */
+  const caiDatClaude = useCallback(
+    (thayDoi: { model?: string; nguong?: number; kiem_anh_bia?: boolean }, ok: string) => chay(() => put("/api/translate/claude", thayDoi), ok, KHOA_DICH),
+    [chay],
+  );
+
+  /** Bật / tắt nguồn lấy lời gốc (`PUT /api/loi-goc/nguon`, chỉ đổi khoá có gửi). */
+  const caiDatLoiGoc = useCallback(
+    (thayDoi: Partial<Record<"moc_phu_de" | "moc_ocr" | "meta_nghe" | "grok_nghe" | "qwen_nghe" | "ocr_ai" | "deepseek_cuoi", boolean>>, ok: string) =>
+      chay(() => put("/api/loi-goc/nguon", thayDoi), ok, ["loi-goc-nguon", "quan-tri"]),
+    [chay],
+  );
+
+  return { batTatAiDich, tatHetDuPhongDich, caiDatClaude, caiDatLoiGoc, batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, khoiPhucCauHinh, lamMoi, chay };
 }

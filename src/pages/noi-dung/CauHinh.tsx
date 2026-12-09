@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn";
 import { Badge, Button, Card, CardHeader, Dot, Empty, Field, SkeletonRows, Switch, Tag } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 import { useConfirm, useToast } from "@/components/ui/feedback";
-import { TheAiWeb } from "@/pages/AiDich";
+import { TheAiWeb } from "@/pages/QuanLyAi";
 import { LOAI_VIEC, ND, TT_BAI, useTongQuanNd, type LanChayNd, type Trang } from "./chung";
 
 function useLam() {

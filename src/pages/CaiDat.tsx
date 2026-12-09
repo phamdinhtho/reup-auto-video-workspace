@@ -333,7 +333,7 @@ function SaoLuuCauHinh() {
       <CardHeader
         icon={<HardDriveDownload className="size-4" />}
         title="Sao lưu cấu hình"
-        goiY="Một file JSON gồm kênh đã lưu, quy trình (không có lịch sử chạy), lịch lấy video cũ và cấu hình gửi Studio, để chuyển sang máy khác hay quay lại bản trước. Không có cookie, khoá API, video, việc lịch, nơi đăng và Nội dung. Cơ sở dữ liệu chính còn được sao lưu tự động mỗi ngày (xem AI & hệ thống)."
+        goiY="Một file JSON gồm kênh đã lưu, quy trình (không có lịch sử chạy), lịch lấy video cũ và cấu hình gửi Studio, để chuyển sang máy khác hay quay lại bản trước. Không có cookie, khoá API, video, việc lịch, nơi đăng và Nội dung. Cơ sở dữ liệu chính còn được sao lưu tự động mỗi ngày (xem Hệ thống)."
       />
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
         <Button icon={<Download className="size-3.5" />} loading={dangTao} onClick={taiBanSao}>
@@ -484,10 +484,10 @@ function NgheThuGiong() {
 
 // ---------------------------------------------------------------- Lối tắt
 const LOI_TAT: { to: string; nhan: string; phu: string; icon: ReactNode }[] = [
-  { to: "/he-thong?tab=thu_tu", nhan: "Thứ tự dịch", phu: "AI nào dịch trước, bật / tắt từng AI", icon: <Languages /> },
-  { to: "/he-thong?tab=web", nhan: "AI web chat", phu: "Đăng nhập các AI chạy trong trình duyệt", icon: <Bot /> },
-  { to: "/he-thong?tab=key", nhan: "API key", phu: "Key AI dịch qua API", icon: <KeyRound /> },
-  { to: "/he-thong?tab=loi_goc", nhan: "Lấy lời từ video", phu: "Nguồn nghe lời gốc, đọc phụ đề trên hình", icon: <Mic /> },
+  { to: "/ai", nhan: "Dịch & điều phối", phu: "Claude CLI: dịch, tên / mô tả, cảm xúc giọng, kiểm ảnh bìa", icon: <Languages /> },
+  { to: "/ai?tab=loi_goc", nhan: "Lấy lời gốc", phu: "Máy đọc phụ đề trên hình; AI nghe Meta AI → Grok → Qwen", icon: <Mic /> },
+  { to: "/ai?tab=web", nhan: "AI web chat", phu: "Đăng nhập các AI chạy trong trình duyệt", icon: <Bot /> },
+  { to: "/ai?tab=key", nhan: "API key", phu: "Key AI dịch qua API (dự phòng)", icon: <KeyRound /> },
   { to: "/he-thong", nhan: "Thông báo và sao lưu CSDL", phu: "Thông báo Windows, bản tin sáng", icon: <Bell /> },
   { to: "/dang", nhan: "Nơi đăng", phu: "Kênh / Page đăng bài, đăng nhập để đăng", icon: <Send /> },
   { to: "/lich?tang=xu_ly", nhan: "Quy trình", phu: "Giọng đọc, phụ đề, đầu ra", icon: <Workflow /> },

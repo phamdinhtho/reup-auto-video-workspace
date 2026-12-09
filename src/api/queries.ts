@@ -3,7 +3,7 @@
 // và ô người dùng đang gõ (state cục bộ) không bị mất như kiểu "xoá rồi dựng lại cả khung" của giao diện cũ.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { enc, get } from "@/lib/api";
-import type { BanTin, BinhLuanFb, ChuYPhanHoi, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, GiongDoc, HangChoDang, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, NgonNguLongTieng, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiSnapwc, TrinhDuyet } from "./types";
+import type { BanTin, BinhLuanFb, ChuYPhanHoi, ClaudeCli, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, GiongDoc, HangChoDang, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, NgonNguLongTieng, NguonLoiGoc, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiDich, TrangThaiSnapwc, TrinhDuyet } from "./types";
 
 export const khoa = {
   quanTri: (n: number) => ["quan-tri", n] as const,
@@ -32,6 +32,9 @@ export const khoa = {
   cookie: ["cookie"] as const,
   dangNhapCookie: ["cookie-dang-nhap"] as const,
   snapwc: ["snapwc"] as const,
+  dichTrangThai: ["dich-trang-thai"] as const,
+  claudeCli: ["claude-cli"] as const,
+  loiGocNguon: ["loi-goc-nguon"] as const,
 };
 
 /** Cookie đăng nhập để tải video của từng nền tảng (số lượng, hạn; không có giá trị). Thanh bên cũng đọc để báo cookie hết hạn. */
@@ -230,3 +233,15 @@ export const useLoiAiTomTat = () =>
     queryFn: ({ signal }) => get<{ moi: number; theo_nguon: Record<string, number> }>("/api/ai-errors/summary", signal),
     refetchInterval: 20_000,
   });
+
+/** Chuỗi AI dịch (trang Quản lý AI › Dịch & điều phối). */
+export const useTrangThaiDich = () =>
+  useQuery({ queryKey: khoa.dichTrangThai, queryFn: ({ signal }) => get<TrangThaiDich>("/api/translate/status", signal), refetchInterval: 15_000 });
+
+/** Claude CLI: model, ngưỡng tự nghỉ, hạn mức gói đã dùng, lần gọi gần nhất. */
+export const useClaudeCli = () =>
+  useQuery({ queryKey: khoa.claudeCli, queryFn: ({ signal }) => get<ClaudeCli>("/api/translate/claude", signal), refetchInterval: 30_000 });
+
+/** Nguồn lấy lời gốc (trang Quản lý AI › Lấy lời gốc). */
+export const useNguonLoiGoc = () =>
+  useQuery({ queryKey: khoa.loiGocNguon, queryFn: ({ signal }) => get<NguonLoiGoc>("/api/loi-goc/nguon", signal), refetchInterval: 60_000 });

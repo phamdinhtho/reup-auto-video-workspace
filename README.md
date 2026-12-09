@@ -49,10 +49,10 @@ Cổng này chỉ nghe trên IP Tailscale của máy (thiết bị trong mạng 
 | Đăng & nơi đăng | `/dang` | Đăng nhập từng nền tảng, thêm / làm mới / xoá nơi đăng, việc đăng tự động, hàng đợi đăng bằng trình duyệt (dừng việc) |
 | Reels · đăng tay | `/reels` | Chọn nơi đăng mỗi nền tảng, chọn thành phẩm đủ điều kiện, đăng thật (gõ ĐĂNG) hoặc chạy thử |
 | Nội dung | `/noi-dung?tab=&page=` | Kế hoạch bài đăng cho từng Page: bài theo ngày, viết / tạo ảnh hàng loạt, hộp thoại bài (sửa chữ, ảnh, phiên bản, đăng Facebook), Page, Prompt, Kết nối & lịch, Nhật ký |
-| AI & hệ thống | `/he-thong` | Từng AI (vai trò, đăng nhập, lần gọi, đang nghỉ), máy và công cụ, trình duyệt dùng chung, sao lưu CSDL, lỗi gần đây |
-| AI dịch | `/ai?tab=` | Thứ tự dịch (bật/tắt, dịch thử, Claude CLI), 6 AI web chat (đăng nhập, kiểm tra, dọn chat cũ), API key, nguồn lấy lời gốc |
+| Hệ thống | `/he-thong?tab=loi` | Từng AI (vai trò, đăng nhập, lần gọi, đang nghỉ), máy và công cụ, trình duyệt dùng chung, sao lưu CSDL, thông báo Windows, bản tin sáng, lỗi xử lý |
+| Quản lý AI | `/ai?tab=` | Dịch & điều phối (Claude CLI: dịch, tên / mô tả, cảm xúc giọng, kiểm ảnh bìa; AI dịch dự phòng mặc định tắt), lấy lời gốc (máy đọc phụ đề trên hình, AI nghe Meta AI → Grok → Qwen), 6 AI web chat (đăng nhập, kiểm tra, dọn chat cũ), API key, lỗi AI web |
 | Kiểm tra tính năng | `/kiem-tra` | Chạy thử mọi tính năng song song, so với lần trước, video mẫu từng nền tảng, sao chép báo cáo |
-| Nhật ký lỗi | `/nhat-ky?tab=ai` | Lỗi xử lý (lọc, tìm, sao chép chẩn đoán) và lỗi AI web chat (đã sửa / mở lại / xoá) |
+| Nhật ký lỗi (chuyển tiếp) | `/nhat-ky?tab=ai` | Chuyển sang Hệ thống › Lỗi xử lý, hoặc Quản lý AI › Lỗi AI web (`?tab=ai`) |
 
 Thanh trên cùng của mọi trang là **trạng thái dây chuyền**: chờ xử lý → đang xử lý → chờ đăng → hoàn thành, số việc đang chạy, số việc cần chú ý, số AI sẵn sàng.
 

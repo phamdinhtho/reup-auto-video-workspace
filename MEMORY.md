@@ -282,9 +282,13 @@ Người dùng gửi link `/he-thong` (cùng loạt "nhiều chữ quá"). 1787 
 
 ## Trang "AI dịch" gộp vào AI & hệ thống (29/11/2026)
 
+**Đã đảo lại 09/12/2026:** các tab AI tách ra trang Quản lý AI (`/ai`), xem mục "Quản lý AI tách khỏi Hệ thống". Đoạn dưới là lịch sử.
+
 Người dùng: "gộp /ai vào quản lý chung luôn". `HeThong.tsx` có hàng tab "Tổng quan | Thứ tự dịch | AI web chat | API key | Lấy lời từ video" (`?tab=` thu_tu | web | key | loi_goc, không có = Tổng quan); nội dung các tab AI là `NoiDungAi` của `pages/AiDich.tsx` (tách khỏi trang cũ, `CAC_TAB_AI`, `laTabAi`). `/ai` (component `AiDich`) chỉ còn chuyển tiếp sang `/he-thong?tab=<tab cũ hoặc thu_tu>`; link server `ai.html` → `/he-thong?tab=thu_tu` (trước là tab mặc định của trang cũ). Mục "AI dịch" ở thanh bên đã gỡ; tìm trang (Ctrl K) bằng "ai dich", "key", "web chat" ra AI & hệ thống.
 
 ## Trang "Nhật ký lỗi" gộp vào AI & hệ thống (29/11/2026)
+
+**Từ 09/12/2026:** tab "Lỗi AI web" nằm ở Quản lý AI (`/ai?tab=loi_ai`), "Lỗi xử lý" vẫn ở Hệ thống (`/he-thong?tab=loi`).
 
 Người dùng gửi link `/nhat-ky` ngay sau "gộp /ai vào quản lý chung luôn" (hiểu là gộp tương tự). AI & hệ thống thêm hai tab "Lỗi xử lý" (`?tab=loi`) và "Lỗi AI web" (`?tab=loi_ai`, có số lỗi mới màu vàng trên tab), nội dung là `LoiXuLy` / `LoiAiWeb` của `pages/NhatKy.tsx`; `/nhat-ky` (component `NhatKy`) chỉ còn chuyển tiếp (`?tab=ai` → loi_ai, còn lại → loi), link server `log.html` (`?tab=ai` / `#ai` → loi_ai). Mục "Nhật ký lỗi" ở thanh bên đã gỡ, số lỗi AI web mới chuyển sang mục AI & hệ thống; dòng "Lỗi AI web chưa xem" của Máy và công cụ (server trỏ `log.html` trơn) mở thẳng tab Lỗi AI web. Mỗi lỗi xử lý gọn còn hai dòng (giờ + loại một hàng, nguồn nối sau tiêu đề, lý do 2 dòng, bấm lý do để xem đủ).
 - **Bẫy khi kiểm:** `TRANG` của `kiem-giao-dien` tách bằng DẤU CÁCH (`TRANG="/a /b"`), dấu phẩy làm cả chuỗi thành một trang và chỉ kiểm trang đầu.
@@ -357,3 +361,13 @@ Người dùng (ngay sau khi mở được giao diện trên điện thoại qua
 
 Người dùng: "gắn Claude vào dây chuyền để kiểm ảnh bìa và bỏ (Thay chữ Trung bằng tiếng Việt ... OCR + Pillow ...) vì luôn luôn sử dụng AI". Backend (repo autoreup, `kiem_anh_bia`) gỡ `POST thumb/localize`. Ở đây: hộp Ảnh bìa (`features/kho/AnhBiaViet.tsx`) bỏ nút "Thay chữ Trung bằng tiếng Việt" và danh sách cụm chữ; sau "Tạo ảnh bìa mới" hiện một dòng kết quả Claude kiểm (`kiem_mo_ta`: xanh đạt / vàng chưa đạt kèm "Ảnh vẫn được giữ" / xám chưa kiểm), bỏ câu đó khỏi `note` để không lặp (`boCauKiem`). Thẻ "Claude qua Claude Code CLI" (AI & hệ thống › Thứ tự dịch) có công tắc "Claude kiểm ảnh bìa" (`PUT /api/translate/claude {kiem_anh_bia}`, chỉ gửi đúng khoá đó), nhắc vàng khi bật mà Claude đang tắt.
 - **Đã kiểm:** `npm run build`, `kiem-giao-dien` `/he-thong?tab=thu_tu` và `/kho` (sáng / tối, 1440 và 390px, 0 lỗi). CHƯA bấm thật nút tạo ảnh (tốn lượt AI, ghi đè ảnh bìa của mục thật).
+
+## Quản lý AI tách khỏi Hệ thống; dịch và điều phối chỉ dùng Claude CLI (09/12/2026)
+
+Người dùng: "sửa lại giao diện dịch là chỉ dùng Claude CLI (còn lại off) thêm 1 màn hình lấy lời gốc nếu có phụ đề trên hình thì dùng tại máy còn lại lấy lời gốc bằng nghe âm thanh thì Meta AI -> Grok -> Qwen có on off", "tách ra menu quản lý AI riêng", "dịch và điều phối thì dùng Claude CLI".
+- **Trang `pages/QuanLyAi.tsx` (`/ai`, đổi tên từ `AiDich.tsx`), mục "Quản lý AI" ở nhóm Hệ thống của thanh bên (số lỗi AI web mới chuyển sang mục này).** Tab `?tab=`: `dich` (mặc định, không ghi) "Dịch & điều phối", `loi_goc`, `web`, `key`, `loi_ai`; `thu_tu` cũ tự chuyển sang `dich`. Trang `/he-thong` đổi tên "Hệ thống", chỉ còn Tổng quan + Lỗi xử lý (bảng "AI đang dùng" vẫn ở đây, có link "Quản lý AI"); `?tab=` AI cũ của nó `<Navigate>` sang `/ai`.
+- **Dịch & điều phối:** thẻ Claude Code CLI là chính (trạng thái, đường dẫn CLI, dịch thử, model, ngưỡng tự nghỉ, hạn mức, "Claude làm: ..." , kiểm ảnh bìa); lỗi lần gọi gần nhất hiện kèm GIỜ và câu "sửa xong bấm Dịch thử để kiểm lại" (lỗi chỉ xoá khi có lần gọi mới: người dùng từng thấy lỗi OAuth của 01:19 lúc 10:45 và tưởng Claude đang hỏng). Thẻ "AI dịch dự phòng" gập sẵn, chỉ hiện dải vàng + nút "Tắt hết dự phòng" khi còn AI dự phòng đang bật (`tatHetDuPhongDich`; ChatGPT / DeepSeek tắt luôn việc chữ khác của chúng, hộp xác nhận nói rõ).
+- **Lấy lời gốc:** ① có phụ đề in trên hình → máy đọc (một công tắc = `moc_phu_de` + `moc_ocr`; `moc_ocr` tắt thì cảnh báo "Meta AI điền chữ"), ② không có → AI nghe Meta AI → Grok → Qwen (mỗi AI một công tắc, huy hiệu đăng nhập, chưa đăng nhập thì link sang tab AI web chat); "Cách khác" (`ocr_ai`, `deepseek_cuoi`) nên để tắt.
+- **Thao tác ghi** mới ở `useThaoTac`: `batTatAiDich`, `tatHetDuPhongDich`, `caiDatClaude`, `caiDatLoiGoc`; truy vấn `useTrangThaiDich`, `useClaudeCli`, `useNguonLoiGoc` (khoá `dich-trang-thai`, `claude-cli`, `loi-goc-nguon`). Thẻ AI web chat và API key vẫn gọi `post/put` trực tiếp (code cũ chuyển nguyên).
+- **Link server:** `ai.html?tab=<tab>` → `/ai?tab=<tab>` (server autoreup trỏ đúng tab từ 09/12/2026: `?tab=web` cho lỗi đăng nhập AI web, `dich` cho Claude, `key` cho API key), `log.html?tab=ai` → `/ai?tab=loi_ai`.
+- **Đã kiểm:** `npm run build`, `kiem-giao-dien` 8 trang sáng / tối 1440px và 4 trang 390px, 0 lỗi. Công tắc CHƯA bấm qua giao diện (chỉ đọc); cùng ngày đã tắt dịch dự phòng Meta AI / Grok / Qwen của AutoReup thật bằng API theo yêu cầu "còn lại off" (ChatGPT, DeepSeek vốn tắt; API key chưa có key nên công tắc khoá: trang không tính nó là "đang bật", nếu không dải cảnh báo hiện mãi mà không tắt được).
