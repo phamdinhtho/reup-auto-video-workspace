@@ -381,7 +381,12 @@ export function TheAiWeb({ c }: { c: CauHinhWeb }) {
             <div>
               Lần dùng gần nhất: {d.last?.at ? `${tuongDoi(d.last.at)} · ${d.last.ok ? "tốt" : "lỗi"}` : "chưa có (từ lúc server chạy)"}
             </div>
-            {d.last?.ok === false && d.last.message && <p className="line-clamp-3 text-err/90">{d.last.message}</p>}
+            {d.xac_minh && !cho && (
+              <p className="rounded-md bg-err/8 px-2.5 py-1.5 text-err">
+                Cách xử lý: bấm «Đăng nhập lại», tick ô xác minh trong cửa sổ vừa mở rồi đóng cửa sổ đó (mỗi lần một AI). AutoReup tự kiểm tra lại.
+              </p>
+            )}
+            {d.last?.ok === false && d.last.message && !d.xac_minh && <p className="line-clamp-3 text-err/90">{d.last.message}</p>}
             {(d.nghi_giay ?? 0) > 0 && <p className="text-warn">Đang nghỉ vì hết lượt, còn {Math.ceil(d.nghi_giay! / 60)} phút.</p>}
             {(d.het_luot_con ?? 0) > 0 && <p className="text-warn">Đang nghỉ vì hết lượt, còn {Math.ceil(d.het_luot_con! / 60)} phút.</p>}
             {(d.tai_len_hong_con ?? 0) > 0 && <p className="text-warn">Tạm bỏ qua vì tải file lên lỗi: {d.tai_len_hong_loi}</p>}
@@ -408,7 +413,7 @@ export function TheAiWeb({ c }: { c: CauHinhWeb }) {
             Huỷ đăng nhập
           </Button>
         ) : (
-          <Button size="xs" variant={d?.logged_in_at ? "secondary" : "primary"} icon={<LogIn className="size-3" />} loading={ban === "login"} onClick={() => lam("login", () => post(`${c.base}/login`), () => "Đã mở cửa sổ đăng nhập trên máy chạy AutoReup")}>
+          <Button size="xs" variant={d?.logged_in_at && !d.xac_minh ? "secondary" : "primary"} icon={<LogIn className="size-3" />} loading={ban === "login"} onClick={() => lam("login", () => post(`${c.base}/login`), () => "Đã mở cửa sổ đăng nhập trên máy chạy AutoReup")}>
             {d?.logged_in_at ? "Đăng nhập lại" : "Đăng nhập"}
           </Button>
         )}
