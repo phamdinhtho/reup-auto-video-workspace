@@ -154,6 +154,8 @@ export interface QuyTrinhLon {
   kenh: string[];
   trang_thai: "loi" | "cho" | "tot";
   ly_do: string;
+  /** Khâu cần sửa trước (server từ 09/12/2026, `dieu_phoi.khau_nghen`): Lỗi trước Đang chờ, cùng mức thì khâu gần đầu ra trước, bỏ khâu đang chạy; null = không có. */
+  nghen?: Khau["ma"] | null;
   tu_dong: { du: boolean; thieu: string[] };
   dang_chay: boolean;
   khau: Khau[];

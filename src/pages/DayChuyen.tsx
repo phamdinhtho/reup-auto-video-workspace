@@ -2,6 +2,7 @@
 // Bấm hàng mở ngăn chi tiết: lý do từng khâu, gợi ý sửa của server, việc lịch của khâu (bật / chạy / sửa), nút Khép kín.
 // 29/11/2026 (người dùng: "làm nhóm 1 cho trang dây chuyền"): ô khâu chỉ còn trạng thái + số (lý do là chú thích khi rê chuột), điểm nghẽn của hàng có nút xử lý
 // một chạm, ảnh đại diện nơi đăng, cột Dự trữ, tiêu đề cột dính khi cuộn, sắp xếp "cần xem trước / sắp cạn / tên" (nhớ ở localStorage).
+// 09/12/2026 (người dùng: "trạng thái đang gặp vấn đề"): điểm nghẽn lấy từ server (`q.nghen`), khâu Xử lý của quy trình tạm dừng ghi "Tạm dừng".
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ArrowRight, ChevronRight, Link2, Play, Plus, RotateCcw, Workflow } from "lucide-react";
@@ -65,6 +66,9 @@ function khauDangChay(k: Khau, q: QuyTrinhLon): boolean {
   return k.viec.some((v) => (laLichQuyTrinh(v) ? v.dang_chay : v.lan_cuoi?.trang_thai === "chay"));
 }
 const coKhauChay = (q: QuyTrinhLon) => q.khau.some((k) => khauDangChay(k, q));
+/** Khâu Xử lý của quy trình đang tạm dừng (server từ 09/12/2026 ghi `so.tam_dung`). */
+const tamDung = (k: Khau) => k.ma === "xu_ly" && k.so.tam_dung === true;
+const nhanKhau = (k: Khau, chay: boolean) => (chay ? NHAN_CHAY[k.ma] : tamDung(k) ? "Tạm dừng" : NHAN_KHAU[k.trang_thai]);
 
 /** Lưới cột của bảng (tiêu đề và từng hàng dùng chung), chỉ từ xl (bảng cần ~880px). Hẹp hơn (điện thoại, máy tính bảng, 07/12/2026) mỗi quy trình là
  * một thẻ 3 cột: tên cả hàng, 3 khâu, rồi Dự trữ (2 cột) + Tự động; tiêu đề cột ẩn, mỗi ô khâu tự ghi tên khâu (`NHAN_KHAU_NGAN`). */
@@ -83,7 +87,7 @@ function OKhau({ k, chay, nghen, noiDang, onTao, onSua }: { k: Khau; chay: boole
       <div className="nhan-nho mb-1 xl:hidden">{NHAN_KHAU_NGAN[k.ma]}</div>
       <div className="mb-1 flex flex-wrap items-center gap-1.5">
         <Badge tone={tone} dot spin={chay} className={cn(chay && "font-semibold")}>
-          {chay ? NHAN_CHAY[k.ma] : NHAN_KHAU[k.trang_thai]}
+          {nhanKhau(k, chay)}
         </Badge>
         {nghen && <span className={cn("text-[11px] font-semibold", k.trang_thai === "loi" ? "text-err" : "text-warn")}>Điểm nghẽn</span>}
         {!k.tu_dong && !nghen && <Tag title="Khâu này chưa có việc lịch nào đang bật">Chưa tự động</Tag>}
@@ -149,6 +153,8 @@ function ODuTru({ q }: { q: QuyTrinhLon }) {
   const n = q.nhip;
   const d = duTru(q);
   if (!n) return <span className="text-[12px] text-subtle">–</span>;
+  const xl = q.khau.find((k) => k.ma === "xu_ly");
+  const khongXuLy = xl && tamDung(xl) ? "Quy trình đang tạm dừng: không xử lý video nào cho tới khi bấm Chạy tiếp" : "Quy trình không tự xử lý theo lịch";
   const max = Math.max(n.xu_ly, n.dang, 0.1);
   const don = n.xu_ly > n.dang + 0.5;
   const giaiThich =
@@ -158,7 +164,7 @@ function ODuTru({ q }: { q: QuyTrinhLon }) {
       : "Số tối đa theo lịch; máy chạy một quy trình một lúc, giới hạn tồn Kho và ổ đĩa có thể làm thấp hơn.");
   return (
     <div className="space-y-1">
-      <DongNgay nhan="Video chờ" n={d.kho} goiY={d.kho == null ? "Quy trình không tự xử lý theo lịch" : `Video chờ xử lý đủ cho khoảng ${soNgay(d.kho)} ngày xử lý theo lịch`} />
+      <DongNgay nhan="Video chờ" n={d.kho} goiY={d.kho == null ? khongXuLy : `Video chờ xử lý đủ cho khoảng ${soNgay(d.kho)} ngày xử lý theo lịch`} />
       <DongNgay nhan="Chờ đăng" n={d.tp} goiY={d.tp == null ? "Không có việc đăng nào đang bật cho quy trình" : `Thành phẩm chờ đăng đủ cho khoảng ${soNgay(d.tp)} ngày đăng theo lịch`} />
       <div className="space-y-0.5 pt-1" title={giaiThich}>
         <div className="flex items-center gap-1.5">
@@ -176,9 +182,12 @@ function ODuTru({ q }: { q: QuyTrinhLon }) {
   );
 }
 
-/** Khâu nghẽn của hàng: khâu đầu tiên đang Lỗi, không có thì khâu đầu tiên đang chờ (không tính khâu đang chạy). */
+/** Khâu nghẽn của hàng: server quyết định (`q.nghen`, từ 09/12/2026: Lỗi trước Đang chờ, cùng mức thì khâu GẦN ĐẦU RA trước vì video tồn làm đệm cho
+ * khâu đứng trước, không tính khâu đang chạy). Server cũ chưa có trường thì dùng luật cũ: khâu đầu tiên Lỗi, không có thì khâu đầu tiên Đang chờ. */
 const khauNghen = (q: QuyTrinhLon): Khau["ma"] | null =>
-  (q.khau.find((k) => k.trang_thai === "loi" && !khauDangChay(k, q)) ?? q.khau.find((k) => k.trang_thai === "cho" && !khauDangChay(k, q)))?.ma ?? null;
+  q.nghen !== undefined
+    ? q.nghen
+    : ((q.khau.find((k) => k.trang_thai === "loi" && !khauDangChay(k, q)) ?? q.khau.find((k) => k.trang_thai === "cho" && !khauDangChay(k, q)))?.ma ?? null);
 
 function HangQuyTrinh({ q, noiDang, onMo, onKhepKin, onTao, onSua }: {
   q: QuyTrinhLon;
@@ -293,7 +302,7 @@ function ChiTiet({ q, onTao, onSua, onKhepKin }: { q: QuyTrinhLon; onTao: (tang:
                 <span className="text-[13px] text-subtle">{ICON_STT[i]}</span>
                 <span className="text-[13.5px] font-semibold">{k.ten}</span>
                 <Badge tone={tone} dot spin={chay} className={cn(chay && "font-semibold")}>
-                  {chay ? NHAN_CHAY[k.ma] : NHAN_KHAU[k.trang_thai]}
+                  {nhanKhau(k, chay)}
                 </Badge>
                 {!k.tu_dong && <Tag>Chưa tự động</Tag>}
                 <div className="ml-auto">
