@@ -68,7 +68,7 @@ class ChoXacMinhTest(unittest.TestCase):
 
     def test_thong_bao_neu_cach_xu_ly_truoc_va_van_duoc_ghi_vao_bang_loi(self):
         for tb, nut in ((chatgpt_web.MSG_THU_THACH, "Đăng nhập lại ChatGPT"), (claude_web.THU_THACH_THONG_BAO, "Đăng nhập lại Claude"),
-                        (grok_web.MSG_CLOUDFLARE, "Đăng nhập Grok")):
+                        (grok_web.MSG_CLOUDFLARE, "Đăng nhập lại Grok")):        # đúng chữ trên nút của thẻ AI
             with self.subTest(tb=tb[:20]):
                 self.assertIn("Cloudflare", tb)
                 self.assertLess(tb.index("Cách xử lý"), 160)           # trạng thái AI ở Tổng quan chỉ hiện ~160 ký tự đầu

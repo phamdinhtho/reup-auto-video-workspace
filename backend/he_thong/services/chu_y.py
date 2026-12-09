@@ -318,10 +318,19 @@ def _phien_ai(ds: list, hien_tai: float) -> list:
     ket_qua = []
     for x in ds or []:
         ten, loi = x["ten"], " ".join(str(x.get("loi") or "").split())
-        can_dang_nhap = "đăng nhập" in loi.lower() or "xác minh" in loi.lower()
-        tieu_de = f"{ten} cần đăng nhập lại" if can_dang_nhap else f"{ten} không mở được trang chat"
-        chi_tiet = (f"Lần kiểm lúc {_gio(x['luc'], hien_tai)}: {loi[:220].rstrip(' .')}. " if loi else f"Lần kiểm lúc {_gio(x['luc'], hien_tai)} không qua. ") \
-            + f"Các bước dùng {ten} sẽ lỗi hoặc chuyển sang AI khác cho tới khi sửa; đăng nhập lại rồi bấm Kiểm tra ở thẻ {ten}."
+        thap = loi.lower()
+        if "cloudflare" in thap or "con người" in thap:
+            # Màn xác minh "bạn là con người": đăng nhập vẫn còn, chỉ cần tick ô xác minh một lần (cách duy nhất, AutoReup không giả dấu hiệu
+            # tự động hoá để vượt qua). Câu báo gốc dài (~400 ký tự) nên nêu thẳng các bước thay vì cắt câu đó.
+            tieu_de = f"{ten} đòi xác minh «bạn là con người» (Cloudflare)"
+            chi_tiet = (f"Lần kiểm lúc {_gio(x['luc'], hien_tai)} gặp màn xác minh Cloudflare. Cách xử lý: ở Quản lý AI › AI web chat, bấm «Đăng nhập lại» "
+                        f"ở thẻ {ten}, tick ô xác minh trong cửa sổ vừa mở rồi đóng cửa sổ đó (mỗi lần một AI); mục này tự hết khi AutoReup vào lại được trang. "
+                        f"Trong lúc chờ, các bước dùng {ten} báo lỗi hoặc chuyển sang AI khác.")
+        else:
+            can_dang_nhap = "đăng nhập" in thap or "xác minh" in thap
+            tieu_de = f"{ten} cần đăng nhập lại" if can_dang_nhap else f"{ten} không mở được trang chat"
+            chi_tiet = (f"Lần kiểm lúc {_gio(x['luc'], hien_tai)}: {loi[:220].rstrip(' .')}. " if loi else f"Lần kiểm lúc {_gio(x['luc'], hien_tai)} không qua. ") \
+                + f"Các bước dùng {ten} sẽ lỗi hoặc chuyển sang AI khác cho tới khi sửa; đăng nhập lại rồi bấm Kiểm tra ở thẻ {ten}."
         ket_qua.append(_muc_chu_y("ai-phien:" + x["ma"], LOI, tieu_de, chi_tiet, x.get("href") or "ai.html?tab=web", "Mở Quản lý AI"))
     return ket_qua
 

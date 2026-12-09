@@ -12,6 +12,9 @@ AI đó dùng được lần sau.
 - Claude Code CLI không kiểm ở đây (không phải trang web; gọi thử tốn hạn mức tuần), nó có cảnh báo riêng ở khối "Đang dịch bằng".
 - Claude web (tab Nội dung) KHÔNG kiểm nữa (người dùng 29/11/2026: "bỏ kiểm tra claude nội dung", sau khi Cần chú ý báo claude.ai đòi xác minh Cloudflare):
   nó chỉ phục vụ tab Nội dung, không thuộc dây chuyền video. Kết quả đã lưu của nó cũng không còn hiện ở Cần chú ý (`dang_mat_phien` bỏ mã không có trong `_AI`).
+- ChatGPT chỉ kiểm khi bật "việc chữ của video" (`van_ban_enabled`), KHÔNG theo công tắc dự phòng tab Nội dung (`enabled`) (09/12/2026, người dùng: "fix lỗi
+  xác minh bạn là con người (Cloudflare)"): cùng lý do với Claude web, chatgpt.com hay đòi xác minh Cloudflare mà lúc đó ChatGPT chỉ là dự phòng viết bài
+  của tab Nội dung, nên lỗi đỏ mỗi tối ở Cần chú ý chỉ là tiếng ồn. Tab Nội dung dùng tới thì tự báo lỗi xác minh ở đó.
 """
 
 import importlib
@@ -31,7 +34,7 @@ OK, LOI, BAN, NGHI = "ok", "loi", "ban", "nghi"
 
 # (mã, tên, module, AI có đang được dây chuyền dùng không, trang để đăng nhập lại: tab AI web chat của trang Quản lý AI)
 _AI = (
-    ("chatgpt", "ChatGPT", "chatgpt_web", lambda m: m.van_ban_enabled() or m.enabled(), "ai.html?tab=web"),
+    ("chatgpt", "ChatGPT", "chatgpt_web", lambda m: m.van_ban_enabled(), "ai.html?tab=web"),
     ("webchat", "DeepSeek", "chat_web", lambda m: m.enabled(), "ai.html?tab=web"),
     ("gemini", "Gemini", "gemini_web", lambda m: m.enabled(), "ai.html?tab=web"),
     ("meta", "Meta AI", "meta_web", lambda m: m.da_dang_nhap(), "ai.html?tab=web"),

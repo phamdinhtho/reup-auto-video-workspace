@@ -167,7 +167,33 @@ class BoClaudeNoiDungTest(Base):
         self.assertEqual(kp.dang_mat_phien(), [])
 
 
+class ChatGptChiKhiLamViecChuTest(Base):
+    """09/12/2026 (người dùng: "fix lỗi xác minh bạn là con người (Cloudflare)"): ChatGPT chỉ là dự phòng tab Nội dung thì không kiểm mỗi tối."""
+
+    def test_chi_bat_du_phong_noi_dung_thi_khong_kiem(self):
+        a = self.dung("chatgpt", loi="chatgpt.com đang đòi xác minh \"bạn là con người\" (Cloudflare).")
+        a.van_ban_enabled = lambda: False                              # công tắc việc chữ của video tắt, chỉ còn `enabled` (tab Nội dung)
+        self.assertEqual(kp.chay()["trang_thai"], "khong_co_ai")
+        self.assertEqual(a.so_lan_check, 0)
+
+    def test_bat_viec_chu_cua_video_thi_van_kiem(self):
+        a = self.dung("chatgpt")
+        a.enabled = lambda: False
+        kp.chay()
+        self.assertEqual(a.so_lan_check, 1)
+
+
 class ChuYTest(unittest.TestCase):
+    def test_cloudflare_neu_dung_cach_tick_xac_minh(self):
+        bay_gio = time.time()
+        ds = [{"ma": "grok", "ten": "Grok", "loi": "grok.com đang đòi xác minh \"bạn là con người\" (Cloudflare). Cách xử lý: ...", "luc": bay_gio - 60,
+               "href": "ai.html?tab=web"}]
+        m = chu_y.gom_chu_y([], {"platforms": []}, [], 50 * 1024 ** 3, bay_gio, phien_ai=ds)[0]
+        self.assertEqual(m["title"], "Grok đòi xác minh «bạn là con người» (Cloudflare)")
+        self.assertIn("«Đăng nhập lại» ở thẻ Grok", m["detail"])
+        self.assertIn("tick ô xác minh", m["detail"])
+        self.assertEqual((m["key"], m["level"], m["href"]), ("ai-phien:grok", chu_y.LOI, "ai.html?tab=web"))
+
     def test_moi_ai_mot_dong_loi_kem_trang_ai(self):
         bay_gio = time.time()
         ds = [{"ma": "gemini", "ten": "Gemini", "loi": "Chưa đăng nhập Gemini: hãy bấm Đăng nhập lại.", "luc": bay_gio - 60, "href": "ai.html"},

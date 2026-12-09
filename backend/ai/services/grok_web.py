@@ -41,7 +41,7 @@ TOI_DA_GIA_TRI = 8192                                     # byte của một coo
 PAGE_TIMEOUT = 30
 READY_TIMEOUT = 45
 CLOUDFLARE_CHO = 30                                       # giây chờ màn xác minh Cloudflare tự qua trước khi báo lỗi
-MSG_CLOUDFLARE = cho_xac_minh.thong_bao("grok.com", LABEL, nut=f"Đăng nhập {LABEL} (cửa sổ riêng)",
+MSG_CLOUDFLARE = cho_xac_minh.thong_bao("grok.com", LABEL,      # nút mặc định "Đăng nhập lại Grok" = đúng chữ trên thẻ ở Quản lý AI › AI web chat
                                         them="Cách khác: nhập lại cookie gồm cf_clearance và sso lấy từ CHÍNH trình duyệt và mạng này.")
 QUEUE_TIMEOUT = 900
 IDLE_CLOSE = 180
