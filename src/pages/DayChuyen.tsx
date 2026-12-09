@@ -123,24 +123,28 @@ const soNgay = (x: number) => String(Math.round(x * 10) / 10).replace(".", ",");
 const duNgay = (con: number, moiNgay: number): number | null => (moiNgay > 0 ? con / moiNgay : null);
 const toneNgay = (n: number | null): Tone => (n == null ? "idle" : n < 1 ? "err" : n < 2 ? "warn" : "ok");
 
+/** `tp_xam`: đăng nhanh hơn xử lý thì thành phẩm vừa xong là được đăng, Chờ đăng luôn gần 0 ngày mà không phải lỗi (09/12/2026, người dùng: "đổi sang màu
+ * xám cho chờ đăng"), nên tô xám và không tính vào `it_nhat` (sắp xếp "Sắp cạn trước"). */
 function duTru(q: QuyTrinhLon) {
   const so_ = (ma: Khau["ma"], khoa: string) => Number(q.khau.find((k) => k.ma === ma)?.so[khoa] ?? 0);
   const n = q.nhip;
   const kho = n ? duNgay(so_("lay_video", "con_cho"), n.xu_ly) : null;
   const tp = n ? duNgay(so_("dang", "cho_dang"), n.dang) : null;
-  const ngan = [kho, tp].filter((x): x is number => x != null);
-  return { kho, tp, it_nhat: ngan.length ? Math.min(...ngan) : null };
+  const tp_xam = !!n && n.dang > n.xu_ly;
+  const ngan = [kho, tp_xam ? null : tp].filter((x): x is number => x != null);
+  return { kho, tp, tp_xam, it_nhat: ngan.length ? Math.min(...ngan) : null };
 }
 
-function DongNgay({ nhan, n, goiY }: { nhan: string; n: number | null; goiY: string }) {
-  const tone = toneNgay(n);
+function DongNgay({ nhan, n, goiY, xam }: { nhan: string; n: number | null; goiY: string; xam?: boolean }) {
+  // xám dùng `text-subtle` (màu chữ phụ, đạt 4,5:1), KHÔNG `text-idle`: màu idle cho chấm trạng thái, chữ ở giao diện sáng chỉ 3,95:1 (đo 09/12/2026)
+  const mau = xam ? "text-subtle" : TONE_TEXT[toneNgay(n)];
   return (
     <div className="flex items-baseline justify-between gap-2 text-[12px]" title={goiY}>
       <span className="text-muted">{nhan}</span>
       {n == null ? (
         <span className="text-subtle">–</span>
       ) : (
-        <span className={TONE_TEXT[tone]}>
+        <span className={mau}>
           <b className="so text-[13.5px] font-semibold">{n >= 10 ? Math.round(n) : soNgay(n)}</b> ngày
         </span>
       )}
@@ -165,7 +169,20 @@ function ODuTru({ q }: { q: QuyTrinhLon }) {
   return (
     <div className="space-y-1">
       <DongNgay nhan="Video chờ" n={d.kho} goiY={d.kho == null ? khongXuLy : `Video chờ xử lý đủ cho khoảng ${soNgay(d.kho)} ngày xử lý theo lịch`} />
-      <DongNgay nhan="Chờ đăng" n={d.tp} goiY={d.tp == null ? "Không có việc đăng nào đang bật cho quy trình" : `Thành phẩm chờ đăng đủ cho khoảng ${soNgay(d.tp)} ngày đăng theo lịch`} />
+      <DongNgay
+        nhan="Chờ đăng"
+        n={d.tp}
+        xam={d.tp_xam}
+        goiY={
+          d.tp == null
+            ? "Không có việc đăng nào đang bật cho quy trình"
+            : !d.tp_xam
+              ? `Thành phẩm chờ đăng đủ cho khoảng ${soNgay(d.tp)} ngày đăng theo lịch`
+              : n.xu_ly > 0
+                ? `Đăng nhanh hơn xử lý (đăng ~${soNgay(n.dang)}/ngày, xử lý ~${soNgay(n.xu_ly)}/ngày): thành phẩm vừa xong là được đăng nên số này luôn gần 0, không phải lỗi. Số bài mỗi ngày theo nhịp xử lý.`
+                : `${khongXuLy} nên không có thành phẩm mới để đăng (xem khâu Xử lý).`
+        }
+      />
       <div className="space-y-0.5 pt-1" title={giaiThich}>
         <div className="flex items-center gap-1.5">
           <span className="w-9 text-[11px] text-subtle">Xử lý</span>
