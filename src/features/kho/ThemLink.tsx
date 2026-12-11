@@ -40,6 +40,8 @@ interface KetQua {
   status: "started" | "exists" | "error" | string;
   error?: string;
   excluded?: boolean;
+  /** phần Bilibili máy đã bỏ vì trùng nội dung với phần đã có (dán link có ?p=N để lấy) */
+  trung_noi_dung?: boolean;
 }
 
 export function ThemLink({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -115,6 +117,9 @@ export function ThemLink({ open, onClose }: { open: boolean; onClose: () => void
         placeholder={"https://www.bilibili.com/video/BV...\nhttps://www.youtube.com/watch?v=...\nhttps://upos-...bilivideo.com/upgcxcode/....mp4 Tiêu đề video (link tải trực tiếp kèm tiêu đề)"}
         spellCheck={false}
       />
+      <p className="mt-1.5 text-[12px] text-subtle">
+        Bilibili nhiều phần: link thường lấy mọi phần (bỏ phần trùng nội dung với video đã có); link có <code className="font-mono">?p=N</code> chỉ lấy đúng phần đó.
+      </p>
       <Field
         className="mt-3"
         label="Quy trình xử lý"
@@ -142,7 +147,13 @@ export function ThemLink({ open, onClose }: { open: boolean; onClose: () => void
                   {r.error || "Lỗi"}
                 </span>
               ) : r.status === "exists" ? (
-                <Badge tone={r.excluded ? "warn" : "idle"}>{r.excluded ? "Đã loại bỏ, không lưu lại" : "Đã có trong Kho"}</Badge>
+                r.trung_noi_dung ? (
+                  <Badge tone="warn" title="Phần này trùng nội dung với phần đã có trong Kho (video đăng lại). Muốn lấy: dán link của nó có ?p=N">
+                    Trùng nội dung, không lưu
+                  </Badge>
+                ) : (
+                  <Badge tone={r.excluded ? "warn" : "idle"}>{r.excluded ? "Đã loại bỏ, không lưu lại" : "Đã có trong Kho"}</Badge>
+                )
               ) : (
                 <Badge tone="run" dot>
                   Đã vào hàng lưu

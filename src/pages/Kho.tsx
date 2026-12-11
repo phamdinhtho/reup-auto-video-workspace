@@ -209,6 +209,11 @@ function TheVideo({
               P{m.nhieu_phan.p}/{m.nhieu_phan.tong}
             </Badge>
           )}
+          {m.trung_voi && (
+            <Badge tone="warn" title={`${m.excluded_ly_do || "Trùng nội dung với phần đã có trong Kho"}. Không tải. Muốn lấy: dán link của phần này có ?p=N vào Kho.`}>
+              Trùng nội dung
+            </Badge>
+          )}
           {cum?.kiem &&
             (cum.kiem.tt === "du" ? (
               <Badge tone="ok" title={`${cum.kiem.dong.join("\n")}\nKiểm lúc ${gio(cum.kiem.luc)}`}>

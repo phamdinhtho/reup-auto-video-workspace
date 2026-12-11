@@ -570,7 +570,14 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
                   </Button>
                 )}
               </div>
-              {m.excluded && <p className="text-[12px] text-subtle">Video đã loại bỏ: khôi phục ở tab Loại bỏ (chọn rồi bấm Khôi phục).</p>}
+              {m.excluded &&
+                (m.trung_voi ? (
+                  <p className="text-[12px] text-subtle">
+                    {m.excluded_ly_do || "Trùng nội dung với phần đã có trong Kho"}: máy tự bỏ qua, không tải. Muốn lấy phần này thì dán link của nó có <code className="font-mono">?p=N</code> vào Kho (Thêm bằng link).
+                  </p>
+                ) : (
+                  <p className="text-[12px] text-subtle">Video đã loại bỏ: khôi phục ở tab Loại bỏ (chọn rồi bấm Khôi phục).</p>
+                ))}
               {m.publish && !web && m.publish.status === "error" && m.publish.error && <p className="text-[12px] text-err">Studio: {m.publish.error}</p>}
             </Muc>
           </div>

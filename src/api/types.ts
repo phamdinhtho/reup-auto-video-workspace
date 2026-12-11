@@ -432,9 +432,13 @@ export interface MucKho {
   /** video gốc đã có thành phẩm ở đâu đó trong Kho (server tính) */
   has_product?: boolean;
   excluded: boolean;
+  /** lý do máy tự loại bỏ (phần Bilibili TRÙNG nội dung với phần đã có trong Kho); null = người dùng tự loại bỏ */
+  excluded_ly_do?: string | null;
+  /** mã mục Kho có cùng nội dung (hồ sơ giữ chỗ của phần trùng) */
+  trung_voi?: string | null;
   part_of?: { so_phan: number; tong: number } | null;
-  /** một phần của video Bilibili NHIỀU PHẦN (分P) trên chính nền tảng: phần `p` trên `tong` của mã `bvid` */
-  nhieu_phan?: { bvid: string; p: number; tong: number } | null;
+  /** một phần của video Bilibili NHIỀU PHẦN (分P) trên chính nền tảng: phần `p` trên `tong` của mã `bvid`; `chi_phan` = người dùng dán `?p=N` để lấy riêng phần này */
+  nhieu_phan?: { bvid: string; p: number; tong: number; ten_phan?: string; chi_phan?: boolean } | null;
   // các trường dưới có ở cả danh sách lẫn chi tiết (GET /api/library/{id})
   edited?: unknown;
   audio_ext?: string | null;
