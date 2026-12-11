@@ -251,6 +251,14 @@ async function cacHopThoai() {
   }
   ds.push({ ma: "lich-tao-viec", ten: "Việc lịch: tạo việc", duong: "/lich", goc: "dialog[open]",
     js: `(() => { const b = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim().startsWith("Thêm việc")); b && b.click(); return !!b; })()` });
+  // tầng Studio: hộp tạo việc ĐĂNG THÀNH PHẨM (nơi đăng, nhãn AI, ảnh bìa gốc; 11/12/2026); bấm chỉ MỞ hộp, không tạo việc
+  ds.push({ ma: "lich-tao-viec-dang", ten: "Việc lịch: tạo việc đăng", duong: "/lich?tang=studio", goc: "dialog[open]",
+    js: `(() => { const b = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim().startsWith("Thêm việc")); b && b.click(); return !!b; })()` });
+  // hộp đăng một thành phẩm ở Kho (11/12/2026): nút "Chạy thử đăng" chỉ MỞ hộp (chạy thử còn phải bấm nút trong hộp; proxy chỉ đọc cũng chặn lệnh gửi)
+  const tp = (kho?.items || []).find((m) => m.product && !m.missing && !m.archived && !m.excluded && !m.split);
+  if (tp)
+    ds.push({ ma: "kho-dang", ten: "Kho: đăng một thành phẩm", duong: `/kho?tab=product&mo=${encodeURIComponent(tp.id)}`, goc: "dialog[open] ~ dialog[open]",
+      js: `(() => { const b = [...document.querySelectorAll("dialog[open] button")].find((x) => x.textContent.trim() === "Chạy thử đăng"); b && b.click(); return !!b; })()` });
   // Cài đặt (30/11/2026): hộp xác nhận xoá cookie; bấm "Xoá" chỉ MỞ hộp hỏi, không bấm xác nhận (proxy chỉ đọc cũng chặn lệnh xoá)
   const ck = await doc("/api/cookies");
   if ((ck?.platforms || []).some((p) => p.file))

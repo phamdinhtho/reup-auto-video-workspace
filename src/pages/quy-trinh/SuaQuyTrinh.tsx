@@ -532,7 +532,7 @@ export function FormTuyChon({
           <CongTac nhan="Lưu thành phẩm vào Kho" goiY="Cần để tầng Studio đăng được" on={o.save_product} set={(v) => set("save_product", v)} />
           {goc && o.save_product && <CongTac nhan="Viết lại tên và mô tả bằng AI" on={o.rewrite_meta} set={(v) => set("rewrite_meta", v)} />}
           {o.save_product && (!goc || o.rewrite_meta) && <CongTac nhan="Gợi ý hashtag bằng AI và gắn vào bài đăng" on={o.hashtags} set={(v) => set("hashtags", v)} />}
-          {o.save_product && <CongTac nhan="Tạo ảnh bìa mới bằng AI" goiY="Gemini (dự phòng Meta AI) làm mới ảnh bìa gốc kèm tên thành phẩm" on={o.new_cover} set={(v) => set("new_cover", v)} />}
+          {o.save_product && <CongTac nhan="Tạo ảnh bìa mới bằng AI" goiY="Gemini (dự phòng Meta AI) làm mới ảnh bìa gốc kèm tên thành phẩm. Muốn đăng nguyên ảnh bìa gốc: tắt mục này, bật «Dùng nguyên ảnh bìa gốc» ở việc đăng" on={o.new_cover} set={(v) => set("new_cover", v)} />}
           {o.save_product && o.new_cover && (
             <Field label="Kiểu ảnh bìa mới" className="col-span-full">
               <Seg

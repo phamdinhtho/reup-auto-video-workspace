@@ -283,6 +283,13 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
               </Field>
             </div>
             <Toggle label="Gắn nhãn «nội dung do AI tạo»" hint="Không bật được nhãn thì việc đăng báo lỗi, không đăng thiếu nhãn" checked={lay("nhan_ai", false)} onChange={(v) => dat("nhan_ai", v)} />
+            {/* 11/12/2026, người dùng: "thêm mode dùng nguyên ảnh bìa gốc, nhưng chuyển phần này sang phần đăng" */}
+            <Toggle
+              label="Dùng nguyên ảnh bìa gốc của video"
+              hint="Đặt đúng ảnh bìa của video nguồn (không qua AI), thay cho ảnh bìa AI của thành phẩm. Video gốc không có ảnh bìa thì nền tảng tự chọn."
+              checked={lay("anh_bia_goc", false)}
+              onChange={(v) => dat("anh_bia_goc", v)}
+            />
           </div>
         )}
 

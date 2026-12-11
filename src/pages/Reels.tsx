@@ -39,6 +39,7 @@ export function Reels() {
   const [chon, setChon] = useState<Set<string>>(new Set());
   const [dest, setDest] = useState<Record<string, string>>({});
   const [nhanAi, setNhanAi] = useState(false);
+  const [anhBiaGoc, setAnhBiaGoc] = useState(false);
   const [thu, setThu] = useState(false);
   const [ban, setBan] = useState(false);
   const [ketQua, setKetQua] = useState<{ ok: boolean; text: string; loi: string[] } | null>(null);
@@ -88,7 +89,7 @@ export function Reels() {
     }
     setBan(true);
     try {
-      const d = await post<{ xep: number; bo_qua: number; loi?: { ma: string; loi: string }[] }>("/api/tang/studio/dang", { ma_muc: ma, dich_ids: dichChon, nhan_ai: nhanAi, chay_thu: thu });
+      const d = await post<{ xep: number; bo_qua: number; loi?: { ma: string; loi: string }[] }>("/api/tang/studio/dang", { ma_muc: ma, dich_ids: dichChon, nhan_ai: nhanAi, chay_thu: thu, anh_bia_goc: anhBiaGoc });
       setKetQua({
         ok: true,
         text: `${thu ? "Đã xếp hàng chạy thử" : "Đã xếp hàng đăng"} ${d.xep} video${d.bo_qua ? ` · bỏ qua ${d.bo_qua} (đã đăng đủ các nơi hoặc đang có việc)` : ""}`,
@@ -231,6 +232,9 @@ export function Reels() {
         <div className="sticky bottom-0 flex flex-wrap items-center gap-4 border-t border-line bg-surface px-4 py-3">
           <label className="flex items-center gap-2 text-[12.5px] text-muted">
             <Switch checked={nhanAi} onChange={setNhanAi} label="Gắn nhãn nội dung do AI tạo" size="sm" /> Gắn nhãn «nội dung do AI tạo»
+          </label>
+          <label className="flex items-center gap-2 text-[12.5px] text-muted" title="Đặt đúng ảnh bìa của video nguồn (không qua AI), thay cho ảnh bìa AI của thành phẩm">
+            <Switch checked={anhBiaGoc} onChange={setAnhBiaGoc} label="Dùng nguyên ảnh bìa gốc" size="sm" /> Dùng nguyên ảnh bìa gốc
           </label>
           <label className="flex items-center gap-2 text-[12.5px] text-muted">
             <Switch checked={thu} onChange={setThu} label="Chạy thử" size="sm" /> Chạy thử (tới nút Đăng rồi dừng)

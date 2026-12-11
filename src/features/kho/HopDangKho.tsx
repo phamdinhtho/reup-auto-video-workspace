@@ -2,7 +2,8 @@
 // - chỉ nơi đăng của nền tảng đã đăng nhập; bỏ nền tảng đã có bài (trừ "Đăng lại" ở nơi đã có bài = force) và nền tảng đang có việc đăng chạy;
 // - mỗi nền tảng chọn MỘT nơi, mặc định là nơi đã định cho video (`noiDinh`: muc_tieu → dang_do.dich → page), KHÔNG đoán theo thứ tự danh sách
 //   (bản cũ từng đăng nhầm kênh YouTube vì vậy); không có nơi đã định thì để người dùng tự chọn, chọn nơi khác nơi đã định thì cảnh báo;
-// - đăng thật phải gõ ĐĂNG; chạy thử dừng trước nút đăng cuối, không đăng và không ghi dấu.
+// - đăng thật phải gõ ĐĂNG; chạy thử dừng trước nút đăng cuối, không đăng và không ghi dấu;
+// - "Dùng nguyên ảnh bìa gốc" (`anh_bia_goc`, 11/12/2026) đặt ảnh bìa của video nguồn thay ảnh bìa AI của thành phẩm; mỗi lần mở hộp về tắt.
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
@@ -33,6 +34,7 @@ export function HopDangKho({ yc, onClose }: { yc: YeuCauDang | null; onClose: ()
   const [chon, setChon] = useState<Record<string, string>>({});
   const [go, setGo] = useState("");
   const [ban, setBan] = useState(false);
+  const [anhBiaGoc, setAnhBiaGoc] = useState(false);
   const m = yc?.m;
   const chayThu = !!yc?.chayThu;
   const dangLai = !!yc?.dangLai;
@@ -64,6 +66,7 @@ export function HopDangKho({ yc, onClose }: { yc: YeuCauDang | null; onClose: ()
     for (const g of tinh.nhom) if (g.dinh && g.dangNhap && !g.daDang && !g.dangChay && g.ds.some((x) => x.id === g.dinh)) c[g.nt] = g.dinh;
     setChon(c);
     setGo("");
+    setAnhBiaGoc(false);
     // chỉ đặt lại khi mở hộp cho một yêu cầu mới, không đặt lại mỗi lần /api/dang làm mới
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [yc, !!tinh]);
@@ -76,7 +79,7 @@ export function HopDangKho({ yc, onClose }: { yc: YeuCauDang | null; onClose: ()
     if (!ids.length) return;
     setBan(true);
     try {
-      const out = await post<{ viec?: unknown[] }>(`/api/library/${enc(m.id)}/dang`, { dich: ids, force: dangLai && !chayThu, chay_thu: chayThu });
+      const out = await post<{ viec?: unknown[] }>(`/api/library/${enc(m.id)}/dang`, { dich: ids, force: dangLai && !chayThu, chay_thu: chayThu, anh_bia_goc: anhBiaGoc });
       const n = out?.viec?.length ?? 0;
       toast(
         n
@@ -175,6 +178,13 @@ export function HopDangKho({ yc, onClose }: { yc: YeuCauDang | null; onClose: ()
           ) : (
             <p className="text-subtle">Chưa có nơi đăng nào{yc.chiNenTang ? ` trên ${TEN_NEN_TANG[yc.chiNenTang]}` : ""}: thêm và đăng nhập ở trang Đăng.</p>
           )}
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-0.5 accent-[var(--btn)]" checked={anhBiaGoc} onChange={(e) => setAnhBiaGoc(e.target.checked)} />
+            <span>
+              Dùng nguyên ảnh bìa gốc của video
+              <span className="block text-[12px] text-subtle">Đặt đúng ảnh bìa của video nguồn (không qua AI), thay cho ảnh bìa AI của thành phẩm.</span>
+            </span>
+          </label>
           {tinh?.lai && (
             <p className="rounded-lg border border-warn/40 bg-warn/10 p-2.5 text-[12.5px] text-warn">
               Nếu lần trước báo lỗi SAU khi đã bấm Đăng thì video có thể đã lên: kiểm tra trên nền tảng trước. Lên rồi thì bấm "Đã lên rồi" ở mục Đăng lên nền tảng thay vì đăng lại.
