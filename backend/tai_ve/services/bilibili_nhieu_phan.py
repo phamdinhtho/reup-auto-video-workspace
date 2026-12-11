@@ -54,6 +54,14 @@ def bo_duoi_tieu_de(title: str) -> str:
     return DUOI_TIEU_DE.sub("", title or "").strip() or (title or "")
 
 
+def ten_phan_tu_tieu_de(title: str, p: int) -> str:
+    """Tên phần (vd "1-4季") trong đuôi " pNN <tên phần>" yt-dlp thêm vào tiêu đề của phần `p`; "" nếu tiêu đề không có đuôi đó. Tìm đúng đuôi
+    của phần `p` từ CUỐI tiêu đề (tiêu đề chung có thể chứa chữ giống " p05 ")."""
+    dau = f" p{int(p):02d} "
+    i = (title or "").rfind(dau)
+    return title[i + len(dau):].strip() if i >= 0 else ""
+
+
 def chi_cho_nguoi_ung_ho(bvid: str) -> bool:
     """Video chỉ dành cho người ủng hộ kênh (充电专属) mà tài khoản đang dùng không xem hết được: Bilibili chỉ phát ĐOẠN XEM THỬ (đã gặp 27/11/2026:
     bản mp4 55 phút của video 2 giờ 45). Hỏi API `x/web-interface/view` (`is_upower_exclusive` và không `is_upower_play`); yt-dlp chỉ cảnh báo khi

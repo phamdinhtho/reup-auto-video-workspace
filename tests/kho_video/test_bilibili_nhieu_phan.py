@@ -35,6 +35,9 @@ class KhoaVaLinkTest(unittest.TestCase):
         self.assertEqual(bnp.bo_duoi_tieu_de("全程笑到跺脚 p01 1"), "全程笑到跺脚")
         self.assertEqual(bnp.bo_duoi_tieu_de("Phim p01 第1季"), "Phim")
         self.assertIsNone(bnp.DUOI_TIEU_DE.search("Top 10 phim hay"))
+        self.assertEqual(bnp.ten_phan_tu_tieu_de("【1-10季】Phim p04 10季", 4), "10季")
+        self.assertEqual(bnp.ten_phan_tu_tieu_de("Phim có chữ p02 ở giữa p02 5-7季", 2), "5-7季")   # đuôi tìm từ cuối
+        self.assertEqual((bnp.ten_phan_tu_tieu_de("Phim p01 1-4季", 2), bnp.ten_phan_tu_tieu_de("", 1)), ("", ""))
 
     def test_danh_sach_phan_doc_api_pagelist(self):
         tra = [{"cid": 1, "page": 2, "part": "Hai", "duration": 3290}, {"cid": 2, "page": 1, "part": "Một", "duration": 3300}, {"page": "x"}]
@@ -61,7 +64,7 @@ class LuuMotPhanTest(_LibraryCase):
     def test_luu_phan_1_ghi_so_phan_thoi_luong_cua_phan_va_cac_phan_con_thieu(self):
         job, item, _ = self._chay(f"https://www.bilibili.com/video/{BV}")
         self.assertEqual(job["status"], "done")
-        self.assertEqual(item["nhieu_phan"], {"bvid": BV, "p": 1, "tong": 3})
+        self.assertEqual(item["nhieu_phan"], {"bvid": BV, "p": 1, "tong": 3, "ten_phan": "1"})   # tên phần để so trùng nội dung về sau
         self.assertEqual(item["duration"], 3300.1, "thời lượng của phần 1, không phải tổng 9893 của cả video")
         self.assertEqual([p["url"] for p in job["phan_khac"]], [f"https://www.bilibili.com/video/{BV}?p=2", f"https://www.bilibili.com/video/{BV}?p=3"])
         self.assertEqual(lib.public_item(item)["nhieu_phan"]["tong"], 3)
@@ -86,11 +89,12 @@ class LuuMotPhanTest(_LibraryCase):
     def test_luu_tay_mot_phan_thi_xep_hang_cac_phan_con_thieu(self):
         lan = []
         with mock.patch.object(save, "_run_job", lambda job_id, *a, **k: lib._jobs[job_id].update(status="done", phan_khac=[{"url": f"https://www.bilibili.com/video/{BV}?p=2", "title": "x"}])), \
-                mock.patch.object(save, "start_batch", side_effect=lambda urls, workflow_id=None: lan.append((urls, workflow_id))):
+                mock.patch.object(save, "start_batch", side_effect=lambda urls, workflow_id=None, tu_dong=False: lan.append((urls, workflow_id, tu_dong))):
             platform, key = save._check_link(f"https://www.bilibili.com/video/{BV}")
             job_id, _ = save._new_job(f"https://www.bilibili.com/video/{BV}", platform, key, extra={"gan_quy_trinh": "wf1"})
             save._luu_roi_xep_phan(job_id, f"https://www.bilibili.com/video/{BV}", platform, key)
-        self.assertEqual(lan, [([f"https://www.bilibili.com/video/{BV}?p=2"], "wf1")])     # các phần còn thiếu vào cùng quy trình đã chọn
+        # các phần còn thiếu vào cùng quy trình đã chọn, đánh dấu do máy xếp (link `?p=N` của chúng không phải người dùng chọn riêng phần)
+        self.assertEqual(lan, [([f"https://www.bilibili.com/video/{BV}?p=2"], "wf1", True)])
 
 
 class ChonQuyTrinhKhiThemLinkTest(LuuMotPhanTest):
@@ -333,6 +337,135 @@ class QuetKenhTest(_LibraryCase):
         with mock.patch.object(crawl, "phan_con_thieu") as xet:
             self.assertEqual(crawl._phan_thieu_cua_kenh({"id": "y", "platform": "YouTube"}), [])
             xet.assert_not_called()
+
+    def test_phan_trung_noi_dung_la_bo_qua_va_van_luu_phan_moi(self):
+        A = "BV1aaaaaaaaa"
+        da_luu = []
+
+        def run_job(job_id, url, platform, key, profile_id=None, **_):
+            da_luu.append(url)
+            if bnp.bv_va_phan(url)[1] is None:                 # phần 1 trùng nội dung; chỉ phần 3 là mới
+                lib._jobs[job_id].update(status="error", error=f"{save.LOI_TRUNG_NOI_DUNG}: phần \"1-4季\" ...",
+                                         phan_khac=[{"url": f"https://www.bilibili.com/video/{A}?p=3", "title": "x"}])
+            else:
+                lib._jobs[job_id].update(status="done", error=None)
+        c, _ = self._run([{"url": f"https://www.bilibili.com/video/{A}", "title": "A"}], run_job)
+        self.assertEqual(da_luu, [f"https://www.bilibili.com/video/{A}", f"https://www.bilibili.com/video/{A}?p=3"])
+        self.assertEqual((c["status"], c["skipped"], c["failed"], c["saved"], c["done"]), ("done", 1, 0, 1, 1))
+
+    def test_ho_so_trung_noi_dung_da_co_thi_khong_tai_lai_nhung_van_bu_phan_moi(self):
+        A = "BV1aaaaaaaaa"
+        url = f"https://www.bilibili.com/video/{A}"
+        self._save_item("h", lib.video_key(url), rel="Bilibili/K/h.mp4", url=url, platform="Bilibili", nhieu_phan={"bvid": A, "p": 1, "tong": 2},
+                        excluded={"at": "x"}, archived={"reason": "Trùng nội dung"}, trung_noi_dung={"id": "goc"})
+        run_job, da_luu = self._luu_gia({A: 2})
+        c, _ = self._run([{"url": url, "title": "A"}], run_job)
+        self.assertEqual(da_luu, [f"{url}?p=2"])
+        self.assertEqual(c["log"][0]["error"], "Trùng nội dung với phần đã có trong Kho, không lưu")
+
+
+class PhanTrungNoiDungTest(_LibraryCase):
+    """Video tổng hợp ĐĂNG LẠI có thêm phần mới (11/12/2026, người dùng: kênh đăng 【1-10季】 rồi 【1-11季】, hai BV chung các phần "1-4季"...;
+    "tôi muốn chỉ lấy phần 11 thôi")."""
+    CU, MOI, KENH = "BV1a6k6zxE8e", "BV1iPkxz9Esn", "帧燃忆漫馆"
+    PHAN_CU = [("1-4季", 24557.0), ("5-7季", 23745.0), ("8-9季", 19102.0), ("10季", 14775.0)]
+    DS_MOI = [{"p": i + 1, "ten": t, "giay": g} for i, (t, g) in enumerate(PHAN_CU + [("11季", 9001.0)])]
+
+    def setUp(self):
+        super().setUp()
+        for p, (ten, giay) in enumerate(self.PHAN_CU, 1):           # video cũ đã có trong Kho (đã xử lý xong, đã dọn: chỉ còn hồ sơ)
+            url = bnp.link_phan(self.CU, p)
+            extra = {"nhieu_phan": {"bvid": self.CU, "p": p, "tong": 4}} if p < 4 else {}   # phần 4: mục cũ chưa có `nhieu_phan`
+            self._save_item(f"cu{p}", lib.video_key(url), rel=f"Bilibili/K/cu{p}.mp4", url=url, platform="Bilibili", channel=self.KENH,
+                            title=f"【1-10季】Phim p{p:02d} {ten}", duration=giay, archived={"reason": "Hoàn thành"}, **extra)
+
+    def _link(self, p=None, bv=None):
+        return f"https://www.bilibili.com/video/{bv or self.MOI}" + (f"?p={p}" if p else "")
+
+    def _chay(self, url, ten_phan, channel=None, ds=None, job_extra=None):
+        platform, key = save._check_link(url)
+        job_id, _ = save._new_job(url, platform, key, extra=job_extra)
+        p = bnp.bv_va_phan(url)[1] or 1
+        data = _data(title=f"【1-11季】Phim p{p:02d} {ten_phan}", duration=100000, phan_bilibili=p, channel=channel or self.KENH)
+        with mock.patch.object(save, "phan_tich_hoac_bao_loi", return_value=("Bilibili", data)), \
+                mock.patch.object(save, "_download_stream", side_effect=_fake_download) as tai, \
+                mock.patch.object(save, "_fetch_thumb", return_value=False), \
+                mock.patch.object(lib, "probe_duration", return_value=None), \
+                mock.patch.object(bnp, "danh_sach_phan", return_value=ds or self.DS_MOI):
+            save._run_job(job_id, url, platform, key)
+        return lib._jobs[job_id], tai
+
+    def _ho_so(self, p):
+        return lib.find_by_key(lib.video_key(bnp.link_phan(self.MOI, p)))
+
+    def test_phan_trung_khong_tai_ghi_ho_so_cho_moi_phan_trung_va_xep_phan_moi(self):
+        job, tai = self._chay(self._link(), "1-4季")
+        tai.assert_not_called()
+        self.assertEqual(job["status"], "error")
+        self.assertTrue(job["error"].startswith(save.LOI_TRUNG_NOI_DUNG))
+        self.assertIn(self._link(1), job["error"], "chỉ cách lấy lại phần này")
+        self.assertEqual([p["url"] for p in job["phan_khac"]], [self._link(5)])
+        for p in range(1, 5):
+            h = self._ho_so(p)
+            self.assertTrue(h and h.get("excluded") and h.get("archived"), p)
+            self.assertEqual(h["trung_noi_dung"], {"id": f"cu{p}", "bvid": self.CU, "p": p})
+        self.assertIsNone(self._ho_so(5), "phần 11季 là phần mới: phải được lưu, không giữ chỗ")
+        pub = lib.public_item(self._ho_so(1))
+        self.assertTrue(pub["excluded"] and pub["missing"])
+        self.assertEqual(pub["trung_voi"], "cu1")
+        self.assertIn("1-4季", pub["excluded_ly_do"])
+        # lần quét sau gặp hồ sơ giữ chỗ: vẫn bù phần mới còn thiếu (khác video người dùng tự loại bỏ)
+        self.assertEqual([p["url"] for p in save.phan_con_thieu(self._ho_so(1))], [self._link(5)])
+
+    def test_phan_moi_luu_binh_thuong_va_cac_phan_trung_khong_bi_xep_tai(self):
+        job, tai = self._chay(self._link(5), "11季")
+        self.assertEqual(job["status"], "done")
+        item = lib.find_by_key(lib.video_key(self._link(5)))
+        self.assertEqual(item["nhieu_phan"], {"bvid": self.MOI, "p": 5, "tong": 5, "ten_phan": "11季"})
+        self.assertEqual(job["phan_khac"], [])
+        self.assertTrue(all(self._ho_so(p).get("trung_noi_dung") for p in range(1, 5)))
+
+    def test_khac_kenh_thi_van_lay_du_moi_phan(self):
+        job, _ = self._chay(self._link(), "1-4季", channel="Kênh khác")
+        self.assertEqual(job["status"], "done")
+        self.assertEqual(len(job["phan_khac"]), 4)
+
+    def test_lech_thoi_luong_thi_van_tai_phan_do(self):
+        ds = [dict(x) for x in self.DS_MOI]
+        ds[0]["giay"] += 10                                            # phần 1 đã bị cắt / dựng lại: không coi là trùng
+        job, _ = self._chay(self._link(), "1-4季", ds=ds)
+        self.assertEqual(job["status"], "done")
+        self.assertEqual([p["url"] for p in job["phan_khac"]], [self._link(5)], "phần 2-4 vẫn trùng nên không xếp tải")
+
+    def test_dan_link_p_n_chi_lay_dung_phan_do_ke_ca_khi_trung(self):
+        with mock.patch.object(save.threading, "Thread"):
+            kq = save.start_save(self._link(1))
+            thuong = save.start_save(self._link(bv="BV1zzzzzzzzz"))
+        self.assertTrue(lib._jobs[kq["job_id"]].get("chi_phan"))
+        self.assertFalse(lib._jobs[thuong["job_id"]].get("chi_phan"), "link không có ?p= vẫn lấy đủ mọi phần")
+        lib._jobs.clear()
+        job, tai = self._chay(self._link(1), "1-4季", job_extra={"chi_phan": True})
+        self.assertEqual(job["status"], "done")
+        tai.assert_called()
+        item = lib.find_by_key(lib.video_key(self._link(1)))
+        self.assertTrue(item["nhieu_phan"]["chi_phan"])
+        self.assertEqual(job["phan_khac"], [])
+        self.assertEqual(save.phan_con_thieu(item, hoi_bilibili=True), [], "quét kênh sau này không tự bù các phần khác từ mục này")
+        self.assertIsNone(self._ho_so(2))
+
+    def test_dan_link_p_n_lay_lai_phan_da_bo_vi_trung(self):
+        self._chay(self._link(), "1-4季")
+        lib._jobs.clear()
+        with mock.patch.object(save.threading, "Thread"):
+            tu_dong = save.start_batch([self._link(2)], tu_dong=True)
+            cu = save.start_batch([self._link(3, self.CU)])
+            kq = save.start_batch([self._link(2)])
+        self.assertEqual((tu_dong[0]["status"], tu_dong[0]["trung_noi_dung"]), ("exists", True), "máy tự xếp thì không xoá hồ sơ")
+        self.assertEqual(cu[0]["status"], "exists", "mục thật (không phải hồ sơ trùng) giữ nguyên")
+        self.assertEqual(kq[0]["status"], "started")
+        self.assertTrue(lib._jobs[kq[0]["job_id"]]["chi_phan"])
+        self.assertIsNone(self._ho_so(2), "hồ sơ giữ chỗ đã xoá để lưu được")
+        self.assertIsNotNone(self._ho_so(3))
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ import socket
 import subprocess
 import threading
 import time
+import unicodedata
 from urllib.parse import parse_qs, urlparse, urlunparse
 
 from fastapi import HTTPException
@@ -628,8 +629,9 @@ def _chi_cho_nguoi_ung_ho(url: str) -> bool:
 
 # ---------------------------------------------------------------- video Bilibili nhiều phần (分P), xem tai_ve/services/bilibili_nhieu_phan.py
 def _nhieu_phan_bilibili(url: str, data: dict) -> dict | None:
-    """{bvid, p, tong, giay} khi video vừa phân tích là MỘT phần của video Bilibili nhiều phần (yt-dlp đặt id `<BV>_p<N>`), None nếu không phải
-    hoặc không hỏi được danh sách phần (Bilibili đang chặn...: vẫn lưu phần này như video thường, lần quét sau sẽ thử lại)."""
+    """{bvid, p, tong, giay, ten, ten_phan, cac_phan} khi video vừa phân tích là MỘT phần của video Bilibili nhiều phần (yt-dlp đặt id `<BV>_p<N>`;
+    `ten` = tiêu đề chung, `ten_phan` = tên phần này, `cac_phan` = danh sách phần của Bilibili), None nếu không phải hoặc không hỏi được danh sách
+    phần (Bilibili đang chặn...: vẫn lưu phần này như video thường, lần quét sau sẽ thử lại)."""
     if not data.get("phan_bilibili"):
         return None
     bvid, p = bnp.bv_va_phan(url)
@@ -644,15 +646,18 @@ def _nhieu_phan_bilibili(url: str, data: dict) -> dict | None:
     if len(cac_phan) < 2:
         return None
     phan = next((x for x in cac_phan if x["p"] == p), None)
-    return {"bvid": bvid, "p": p, "tong": len(cac_phan), "giay": (phan or {}).get("giay"), "ten": bnp.bo_duoi_tieu_de(data.get("title") or "")}
+    return {"bvid": bvid, "p": p, "tong": len(cac_phan), "giay": (phan or {}).get("giay"), "ten": bnp.bo_duoi_tieu_de(data.get("title") or ""),
+            "ten_phan": (phan or {}).get("ten") or "", "cac_phan": cac_phan}
 
 
 def phan_con_thieu(item: dict, hoi_bilibili: bool = False) -> list:
     """[{url, title}] các phần CHƯA có trong Kho (theo thứ tự phần) của video Bilibili nhiều phần mà `item` là một phần; [] nếu không phải.
     Mục lưu trước khi Kho ghi `nhieu_phan` chỉ được hỏi danh sách phần khi `hoi_bilibili` và tiêu đề có đuôi " pNN" của yt-dlp (dấu hiệu video
-    nhiều phần), rồi ghi lại kết quả (kể cả "không phải nhiều phần") để không hỏi nữa. Phần người dùng đã loại bỏ thì không lấy các phần khác;
-    phần đã có ở bất kỳ trạng thái nào (đã xử lý, đã dọn, đã loại bỏ) hay đang được lưu thì bỏ qua."""
-    if item.get("platform") != "Bilibili" or item.get("excluded") or item.get("product") or item.get("part_of"):
+    nhiều phần), rồi ghi lại kết quả (kể cả "không phải nhiều phần") để không hỏi nữa. Phần người dùng đã loại bỏ thì không lấy các phần khác
+    (hồ sơ giữ chỗ của phần TRÙNG nội dung thì vẫn lấy: đó là máy tự bỏ, các phần mới của BV vẫn cần); phần người dùng dán link `?p=N` để lấy
+    riêng (`chi_phan`) cũng không kéo theo phần khác; phần đã có ở bất kỳ trạng thái nào (đã xử lý, đã dọn, đã loại bỏ) hay đang được lưu thì bỏ qua."""
+    if (item.get("platform") != "Bilibili" or (item.get("excluded") and not item.get("trung_noi_dung")) or item.get("product")
+            or item.get("part_of") or (item.get("nhieu_phan") or {}).get("chi_phan")):
         return []
     np_ = item.get("nhieu_phan")
     if not np_ and hoi_bilibili and bnp.DUOI_TIEU_DE.search(item.get("title") or ""):
@@ -680,6 +685,118 @@ def phan_con_thieu(item: dict, hoi_bilibili: bool = False) -> list:
             continue
         ra.append({"url": url, "title": f"{ten} (phần {k}/{np_['tong']})"})
     return ra
+
+
+# Video tổng hợp ĐĂNG LẠI có thêm phần mới (người dùng 11/12/2026: kênh đăng 【1-10季】 rồi đăng 【1-11季】, hai BV chung các phần "1-4季", "5-7季"...;
+# "tôi muốn chỉ lấy phần 11 thôi"). Phần của BV mới có CÙNG tên phần và thời lượng (lệch ≤ TRUNG_LECH_GIAY) với một phần đã có trong Kho của CÙNG
+# kênh thì không tải: ghi một hồ sơ giữ chỗ (như video loại bỏ, `trung_noi_dung` trỏ về bản đã có) để quét kênh / lưu link sau này bỏ qua, còn các
+# phần mới vẫn được lưu. Không đủ dữ liệu để so (thiếu tên phần, thời lượng, kênh) thì tải như cũ: thà tải trùng còn hơn bỏ sót.
+TRUNG_LECH_GIAY = 3
+LOI_TRUNG_NOI_DUNG = "Trùng nội dung với phần đã có trong Kho"
+
+
+def _chuan_ten_phan(ten: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", ten or "").casefold().split())
+
+
+def _ban_da_co_trung(channel: str, bvid: str, ten_phan: str, giay, items: list) -> dict | None:
+    """Mục Kho (video gốc Bilibili của CÙNG kênh, KHÁC mã BV, kể cả đã dọn / Hoàn thành / loại bỏ vì vẫn còn hồ sơ) có cùng nội dung với phần
+    `ten_phan` dài `giay` giây của `bvid`; None nếu không có hoặc không đủ dữ liệu để so."""
+    ten, kenh = _chuan_ten_phan(ten_phan), (channel or "").strip()
+    try:
+        giay = float(giay or 0)
+    except (TypeError, ValueError):
+        giay = 0.0
+    if not ten or giay <= 0 or not kenh:
+        return None
+    for m in items:
+        if (m.get("platform") != "Bilibili" or m.get("product") or m.get("part_of") or m.get("trung_noi_dung")
+                or (m.get("channel") or "").strip() != kenh):
+            continue
+        np_ = m.get("nhieu_phan") or {}
+        bv_m, p_m = bnp.bv_va_phan(m.get("url") or "")
+        bv_m, p_m = np_.get("bvid") or bv_m, np_.get("p") or p_m or 1
+        if not bv_m or bv_m == bvid:
+            continue
+        if _chuan_ten_phan(np_.get("ten_phan") or bnp.ten_phan_tu_tieu_de(m.get("title") or "", p_m)) != ten:
+            continue
+        try:
+            if abs(float(m.get("duration") or 0) - giay) <= TRUNG_LECH_GIAY:
+                return m
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _ho_so_trung(nhieu_phan: dict, p: int, goc: dict, channel: str, channel_url: str | None, profile_id: str | None) -> dict:
+    """Hồ sơ giữ chỗ cho phần `p` của BV trong `nhieu_phan` (không file, `excluded` + `archived` như video loại bỏ), trỏ về mục `goc` đã có."""
+    phan = next((x for x in nhieu_phan.get("cac_phan") or [] if x["p"] == p), {})
+    url = bnp.link_phan(nhieu_phan["bvid"], p)
+    now = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+    np_goc = goc.get("nhieu_phan") or {}
+    bv_goc, p_goc = bnp.bv_va_phan(goc.get("url") or "")
+    bv_goc, p_goc = np_goc.get("bvid") or bv_goc, np_goc.get("p") or p_goc or 1
+    ly_do = f"Trùng nội dung với phần {p_goc} của {bv_goc} đã có trong Kho (cùng kênh, cùng tên phần \"{phan.get('ten') or ''}\", cùng thời lượng)"
+    item = {
+        "id": tao_ma_moi(), "key": video_key(url), "url": url, "platform": "Bilibili",
+        "title": f"{nhieu_phan.get('ten') or ''} p{p:02d} {phan.get('ten') or ''}".strip()[:300],
+        "channel": (channel or "")[:120], "channel_url": (channel_url or "")[:300] or None, "description": "",
+        "duration": phan.get("giay"), "size": 0, "added_at": now,
+        "nhieu_phan": {"bvid": nhieu_phan["bvid"], "p": p, "tong": nhieu_phan["tong"], "ten_phan": phan.get("ten") or ""},
+        "trung_noi_dung": {"id": goc.get("id"), "bvid": bv_goc, "p": p_goc},
+        "excluded": {"at": now, "ly_do": ly_do},
+        "archived": {"at": now, "freed": 0, "reason": "Trùng nội dung"},
+    }
+    if profile_id:
+        item["profile_id"] = profile_id
+    return item
+
+
+def _ghi_ho_so_trung(cac_ho_so: list) -> None:
+    """Ghi các hồ sơ giữ chỗ vào chỉ mục, bỏ hồ sơ mà khoá đã có mục (vừa được lưu ở nơi khác)."""
+    moi = [h for h in cac_ho_so if not find_by_key(h["key"])]   # find_by_key tự giữ _index_lock (Lock thường): gọi NGOÀI khoá
+    if not moi:
+        return
+    with _index_lock:
+        items = _load_index()
+        items.extend(moi)
+        _save_index(items)
+
+
+def _tach_phan_trung(nhieu_phan: dict, con_thieu: list, channel: str, channel_url: str | None, profile_id: str | None,
+                     items: list | None = None) -> tuple[list, list]:
+    """Chia các phần còn thiếu (`phan_con_thieu`) thành (hồ sơ giữ chỗ của phần TRÙNG nội dung với phần đã có trong Kho, phần cần lưu)."""
+    items = lib.list_items() if items is None else items
+    ho_so, can_luu = [], []
+    for phan in con_thieu:
+        p = bnp.bv_va_phan(phan["url"])[1] or 1
+        info = next((x for x in nhieu_phan.get("cac_phan") or [] if x["p"] == p), {})
+        goc = _ban_da_co_trung(channel, nhieu_phan["bvid"], info.get("ten"), info.get("giay"), items)
+        if goc:
+            ho_so.append(_ho_so_trung(nhieu_phan, p, goc, channel, channel_url, profile_id))
+        else:
+            can_luu.append(phan)
+    return ho_so, can_luu
+
+
+def _bo_qua_neu_trung(job: dict, nhieu_phan: dict, data: dict, profile_id: str | None) -> None:
+    """Phần vừa phân tích TRÙNG nội dung với phần đã có trong Kho: ghi hồ sơ giữ chỗ cho nó và cho mọi phần trùng khác của cùng BV, xếp các phần
+    MỚI vào `job["phan_khac"]` (người gọi lưu tiếp như mọi khi) rồi ném lỗi `LOI_TRUNG_NOI_DUNG`, không tải. Không trùng thì không làm gì."""
+    channel, channel_url = data.get("channel") or "", data.get("channel_url")
+    items = lib.list_items()
+    goc = _ban_da_co_trung(channel, nhieu_phan["bvid"], nhieu_phan.get("ten_phan"), nhieu_phan.get("giay"), items)
+    if not goc:
+        return
+    gia = {"platform": "Bilibili", "title": data.get("title") or "", "nhieu_phan": {k: nhieu_phan[k] for k in ("bvid", "p", "tong")}}
+    ho_so, job["phan_khac"] = _tach_phan_trung(nhieu_phan, phan_con_thieu(gia), channel, channel_url, profile_id, items)
+    cua_no = _ho_so_trung(nhieu_phan, nhieu_phan["p"], goc, channel, channel_url, profile_id)
+    _ghi_ho_so_trung([cua_no] + ho_so)
+    moi = len(job["phan_khac"])
+    _ghi_nhat_ky(job, f"{cua_no['excluded']['ly_do']}: không tải" + (f"; còn {moi} phần mới cần lưu" if moi else ""))
+    raise HTTPException(422, f"{LOI_TRUNG_NOI_DUNG}: phần \"{nhieu_phan.get('ten_phan')}\" giống phần {cua_no['trung_noi_dung']['p']} của "
+                             f"{cua_no['trung_noi_dung']['bvid']} (cùng kênh, cùng thời lượng), không tải lại. "
+                             + (f"Đã xếp lưu {moi} phần mới của video này. " if moi else "Video này không có phần mới. ")
+                             + f"Vẫn muốn lấy phần này thì dán link https://www.bilibili.com/video/{nhieu_phan['bvid']}?p={nhieu_phan['p']}")
 
 
 def _frame_thumb(video: Path, dest: Path) -> bool:
@@ -881,6 +998,8 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             nhieu_phan = _nhieu_phan_bilibili(url, data) if platform == "Bilibili" else None
             if nhieu_phan and nhieu_phan.get("giay"):
                 data["duration"] = nhieu_phan["giay"]       # yt-dlp báo TỔNG mọi phần; snapwc kiểm file theo số này nên phải là của đúng phần
+            if nhieu_phan and not job.get("chi_phan"):      # người dùng dán `?p=N` để lấy riêng phần này thì không xét trùng
+                _bo_qua_neu_trung(job, nhieu_phan, data, profile_id)
             phut = round(float(data.get("duration") or 0) / 60)
             _ghi_nhat_ky(job, "Đã phân tích: " + ("hình và tiếng tải riêng" if split else "một file gộp sẵn" if direct else "chỉ tải được qua snapwc")
                          + (f", {phut} phút" if phut else ""))
@@ -1101,13 +1220,20 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             _gan_quy_trinh_da_chon(item, job)
             if nhieu_phan:
                 item["nhieu_phan"] = {k: nhieu_phan[k] for k in ("bvid", "p", "tong")}
+                if nhieu_phan.get("ten_phan"):
+                    item["nhieu_phan"]["ten_phan"] = nhieu_phan["ten_phan"]   # để so trùng nội dung (tiêu đề có thể bị đổi sau này)
+                if job.get("chi_phan"):
+                    item["nhieu_phan"]["chi_phan"] = True    # người dùng chỉ lấy riêng phần này: không tự lấy / bù các phần khác từ mục này
             with _index_lock:
                 items = _load_index()
                 items.append(item)
                 _save_index(items)
             job["item"] = public_item(item)
             if nhieu_phan:                                  # người gọi (crawl, lưu tay) lưu tiếp các phần còn thiếu theo giới hạn của nó
-                job["phan_khac"] = phan_con_thieu(item)
+                ho_so, job["phan_khac"] = _tach_phan_trung(nhieu_phan, phan_con_thieu(item), channel, item.get("channel_url"), profile_id)
+                _ghi_ho_so_trung(ho_so)
+                if ho_so:
+                    _ghi_nhat_ky(job, f"Bỏ qua {len(ho_so)} phần trùng nội dung với phần đã có trong Kho (video đăng lại)")
                 if job["phan_khac"]:
                     _ghi_nhat_ky(job, f"Video có {nhieu_phan['tong']} phần: còn {len(job['phan_khac'])} phần chưa có trong Kho")
             job["percent"] = 100
@@ -1229,12 +1355,16 @@ def start_save(url: str, download_url: str | None = None, meta: dict | None = No
     parts_ = (url or "").strip().split(None, 1)               # "<link> <tiêu đề tuỳ chọn>"
     url, title = (parts_[0] if parts_ else ""), (parts_[1] if len(parts_) > 1 else "")
     platform, key = _check_link(url)
+    chi_phan = _chon_rieng_phan(url, platform)
     existing = find_by_key(key)
+    if existing and chi_phan and existing.get("trung_noi_dung"):
+        lib.delete_item(existing["id"])                    # phần máy đã bỏ vì trùng nội dung: người dùng dán `?p=N` = vẫn muốn lấy
+        existing = None
     if existing:
         return {"status": "exists", "item": public_item(existing)}
-    extra = None
+    extra = {"chi_phan": True} if chi_phan else None
     if download_url:
-        extra = {"download_url": _check_download_link(download_url), "meta": dict(meta or {})}
+        extra = {**(extra or {}), "download_url": _check_download_link(download_url), "meta": dict(meta or {})}
         title = title or str((meta or {}).get("title") or "")
     job_id, reused = _new_job(url, platform, key, title, extra)
     if not reused:
@@ -1242,14 +1372,20 @@ def start_save(url: str, download_url: str | None = None, meta: dict | None = No
     return {"status": "started", "job_id": job_id}
 
 
+def _chon_rieng_phan(url: str, platform: str) -> bool:
+    """Link Bilibili người dùng DÁN TAY có `?p=N`: chỉ lấy đúng phần đó (người dùng 11/12/2026: "tôi muốn chỉ lấy phần 11 thôi"), không tự lấy
+    các phần khác và không xét trùng nội dung. Link không có `?p=` vẫn lấy đủ mọi phần như cũ."""
+    return platform == "Bilibili" and bnp.bv_va_phan(url)[1] is not None
+
+
 def _luu_roi_xep_phan(job_id: str, url: str, platform: str, key: str) -> None:
     """Lưu một link dán tay; là một phần của video Bilibili nhiều phần thì xếp hàng lưu luôn các phần còn thiếu (người dùng 27/11/2026: "tự lấy
-    đủ mọi phần"), lần lượt như dán nhiều link (cùng quy trình đã chọn, nếu có)."""
+    đủ mọi phần"), lần lượt như dán nhiều link (cùng quy trình đã chọn, nếu có). Phần trùng nội dung bị bỏ qua vẫn xếp các phần mới."""
     _run_job(job_id, url, platform, key)
     j = _jobs.get(job_id) or {}
     phan = j.get("phan_khac") or []
     if phan:
-        start_batch([p["url"] for p in phan], workflow_id=j.get("gan_quy_trinh"))
+        start_batch([p["url"] for p in phan], workflow_id=j.get("gan_quy_trinh"), tu_dong=True)
 
 BATCH_MAX = 50                # tối đa link mỗi lần dán
 
@@ -1268,14 +1404,15 @@ def _run_batch(todo: list, workflow_id: str | None = None) -> None:
         phan += [p["url"] for p in (_jobs.get(job_id) or {}).get("phan_khac") or [] if p["url"] not in phan]
     if phan:                                              # phần còn thiếu của video Bilibili nhiều phần: lô kế tiếp (start_batch bỏ link đã có / đang lưu)
         time.sleep(CRAWL_PAUSE)
-        start_batch(phan, workflow_id=workflow_id)
+        start_batch(phan, workflow_id=workflow_id, tu_dong=True)
 
 
-def start_batch(urls: list, workflow_id: str | None = None) -> list:
+def start_batch(urls: list, workflow_id: str | None = None, tu_dong: bool = False) -> list:
     """Nhận nhiều link trang video, lưu vào kho. Trả kết quả từng link: exists / started / error.
     Link đã có trong kho hoặc đang lưu thì không tải lại; link lỗi không chặn các link còn lại.
     `workflow_id` (đã kiểm ở route): video lưu MỚI được gán vào quy trình đó (`_gan_quy_trinh_da_chon`); video đã có trong Kho giữ nguyên (có thể đã
-    được xử lý hay gán quy trình khác: chuyển bằng "Chuyển vào quy trình" ở Kho, nơi có cảnh báo)."""
+    được xử lý hay gán quy trình khác: chuyển bằng "Chuyển vào quy trình" ở Kho, nơi có cảnh báo).
+    `tu_dong`: lô do máy tự xếp (các phần còn thiếu của video nhiều phần, link `?p=N`), KHÔNG phải người dùng dán: không coi là chọn riêng phần."""
     require_library()
     results, todo, seen = [], [], set()
     for raw in urls[:BATCH_MAX]:
@@ -1293,11 +1430,17 @@ def start_batch(urls: list, workflow_id: str | None = None) -> list:
         except HTTPException as e:
             results.append({"url": url, "status": "error", "error": str(e.detail)})
             continue
+        chi_phan = not tu_dong and _chon_rieng_phan(url, platform)
         existing = find_by_key(key)
+        if existing and chi_phan and existing.get("trung_noi_dung"):
+            lib.delete_item(existing["id"])                # phần máy đã bỏ vì trùng nội dung: người dùng dán `?p=N` = vẫn muốn lấy
+            existing = None
         if existing:
-            results.append({"url": url, "status": "exists", "title": existing.get("title"), "item_id": existing["id"], "excluded": bool(existing.get("excluded"))})
+            results.append({"url": url, "status": "exists", "title": existing.get("title"), "item_id": existing["id"], "excluded": bool(existing.get("excluded")),
+                            "trung_noi_dung": bool(existing.get("trung_noi_dung"))})
             continue
-        job_id, reused = _new_job(url, platform, key, title, {"gan_quy_trinh": workflow_id} if workflow_id else None)
+        extra = {**({"gan_quy_trinh": workflow_id} if workflow_id else {}), **({"chi_phan": True} if chi_phan else {})}
+        job_id, reused = _new_job(url, platform, key, title, extra or None)
         if reused and workflow_id:
             with _jobs_lock:                               # link đang lưu dở (tác vụ cũ): mục tạo ra khi xong cũng vào quy trình vừa chọn
                 if job_id in _jobs:

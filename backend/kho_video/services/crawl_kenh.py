@@ -11,7 +11,7 @@ from fastapi import HTTPException
 
 from backend.kho_video.services import kho as _kho
 from backend.kho_video.services.kho import ACTIVE_STATUSES, _jobs, cancel_job, find_by_key, list_items, require_library, tag_profile
-from backend.kho_video.services.luu_vao_kho import CRAWL_PAUSE, Lookahead, _check_link, _new_job, _run_job, phan_con_thieu
+from backend.kho_video.services.luu_vao_kho import CRAWL_PAUSE, LOI_TRUNG_NOI_DUNG, Lookahead, _check_link, _new_job, _run_job, phan_con_thieu
 from backend.tai_ve.services.phan_tich_video import LOI_CHI_NGUOI_UNG_HO, LOI_CHI_THANH_VIEN
 from backend.database.luu_tru import tao_ma_moi
 
@@ -135,7 +135,8 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
                 if not existing.get("profile_id"):
                     tag_profile(existing["id"], profile["id"])   # video đã có từ trước: gắn thêm kênh để quy trình theo lịch lọc theo kênh
                 c["skipped"] += 1
-                _log(c, title, "skipped", "Đã loại bỏ, không lưu lại" if existing.get("excluded") else None)   # video người dùng loại bỏ: lịch không bao giờ lưu lại
+                _log(c, title, "skipped", "Trùng nội dung với phần đã có trong Kho, không lưu" if existing.get("trung_noi_dung")
+                     else "Đã loại bỏ, không lưu lại" if existing.get("excluded") else None)   # video người dùng loại bỏ: lịch không bao giờ lưu lại
                 c["done"] += int(not la_phan)
                 if not la_phan:
                     them_phan(i, phan_con_thieu(existing, hoi_bilibili=True))   # video nhiều phần đã có phần này: lưu tiếp các phần còn thiếu
@@ -170,9 +171,10 @@ def _run_crawl(crawl_id: str, profile: dict) -> None:
                 return
             else:
                 err = st.get("error")
-                if (err or "").startswith((LOI_CHI_THANH_VIEN, LOI_CHI_NGUOI_UNG_HO)):   # hội viên YouTube / người ủng hộ Bilibili: phân tích mới biết; bỏ qua, không tính lỗi và không dừng crawl
-                    c["skipped"] += 1
+                if (err or "").startswith((LOI_CHI_THANH_VIEN, LOI_CHI_NGUOI_UNG_HO, LOI_TRUNG_NOI_DUNG)):   # hội viên YouTube / người ủng hộ Bilibili / phần
+                    c["skipped"] += 1                                                                     # trùng nội dung: phân tích mới biết; bỏ qua, không tính lỗi
                     _log(c, title, "skipped", err)
+                    them_phan(i, st.get("phan_khac"))     # phần trùng của video tổng hợp đăng lại: các phần MỚI của nó vẫn lưu ngay sau
                 else:
                     c["failed"] += 1
                     streak += 1

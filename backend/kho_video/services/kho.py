@@ -2046,6 +2046,9 @@ def public_item(item: dict) -> dict:
         "completed_at": item.get("completed_at") or None,
         "excluded": bool(item.get("excluded")),     # người dùng đã LOẠI BỎ: không xử lý, lịch/quét kênh không lưu lại (cũng là archived + missing)
         "excluded_at": (item.get("excluded") or {}).get("at") if isinstance(item.get("excluded"), dict) else None,
+        # máy tự loại bỏ (phần Bilibili TRÙNG nội dung với phần đã có, xem luu_vao_kho._ban_da_co_trung): lý do và mã mục đã có
+        "excluded_ly_do": (item.get("excluded") or {}).get("ly_do") if isinstance(item.get("excluded"), dict) else None,
+        "trung_voi": (item.get("trung_noi_dung") or {}).get("id") or None,
     }
 
 
