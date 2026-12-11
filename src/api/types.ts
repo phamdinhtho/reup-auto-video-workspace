@@ -277,6 +277,9 @@ export interface KetQuaDong {
   /** có ảnh bìa gốc (`/api/library/{ma}/thumb`) */
   anh_bia?: boolean;
   thoi_luong?: number | null;
+  /** kích thước video gốc (pixel); chưa đo hoặc server cũ thì không có */
+  rong?: number | null;
+  cao?: number | null;
   tong_giay?: number | null;
   /** bước video đang đứng: đang chạy → lỗi → chưa xong đầu tiên; null = đủ bước hoặc đã đăng */
   buoc?: BuocKet | null;
@@ -360,6 +363,9 @@ export interface ThanhPhamKetQua {
   phu?: "shorts" | "fb_ngan" | null;
   /** giây */
   thoi_luong?: number | null;
+  /** kích thước file thành phẩm (khung ra, có thể khác video gốc: nguồn 720p ra khung 720) */
+  rong?: number | null;
+  cao?: number | null;
   san_sang: boolean;
   ly_do: string[];
   tao_luc: string | null;
@@ -370,6 +376,9 @@ export interface KetQuaChiTiet {
   nen_tang: string;
   kenh: string;
   thoi_luong: number | null;
+  /** kích thước video gốc (pixel) */
+  rong?: number | null;
+  cao?: number | null;
   flow: string | null;
   flow_loi: string | null;
   flow_luc: string | null;

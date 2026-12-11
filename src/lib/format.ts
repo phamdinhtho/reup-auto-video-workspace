@@ -36,6 +36,12 @@ export function dongHo(giay: number | null | undefined): string {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
 }
 
+/** Kích thước video → nhãn theo CẠNH NGẮN như AutoReup gọi độ phân giải (1080×1920 dọc là "1080p") và "rộng×cao"; thiếu số thì null. */
+export function doPhanGiai(rong: number | null | undefined, cao: number | null | undefined): { nhan: string; du: string } | null {
+  if (!rong || !cao) return null;
+  return { nhan: `${Math.min(rong, cao)}p`, du: `${rong}×${cao}` };
+}
+
 export function dungLuong(bytes: number | null | undefined): string {
   if (bytes == null || Number.isNaN(bytes)) return "–";
   const u = ["B", "KB", "MB", "GB", "TB"];

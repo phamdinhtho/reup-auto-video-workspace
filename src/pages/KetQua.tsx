@@ -5,9 +5,9 @@ import { Link, useSearchParams } from "react-router";
 import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Eye, Film, ListChecks, PackageCheck, RotateCcw, Search, ShieldCheck, X } from "lucide-react";
 import { useKetQua, useKetQuaChiTiet } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
-import type { KetQuaChiTiet, KetQuaDong, NhomBuoc, NhomKetQua } from "@/api/types";
+import type { KetQuaChiTiet, KetQuaDong, NhomBuoc, NhomKetQua, ThanhPhamKetQua } from "@/api/types";
 import { cn } from "@/lib/cn";
-import { dongHo, gio, ngayGio, so, thoiLuong } from "@/lib/format";
+import { doPhanGiai, dongHo, gio, ngayGio, so, thoiLuong } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Meter, PageHeader, Seg, Skeleton, SkeletonRows, Tag, Xoay } from "@/components/ui/core";
 import { NHAN_BUOC, TONE_TEXT, toneBuoc, type Tone } from "@/components/ui/tone";
 import { HopKetQuaBuoc } from "@/features/kho/KetQuaBuoc";
@@ -50,15 +50,21 @@ function tenDaXoa(ds: KetQuaDong[]): Set<string> {
 
 const anhBia = (ma: string) => `/api/library/${encodeURIComponent(ma)}/thumb`;
 
-/** Ảnh bìa nhỏ của dòng (16:9), thời lượng ở góc; không có ảnh hoặc ảnh lỗi thì ô trống có biểu tượng phim. */
-function AnhNho({ v, className }: { v: KetQuaDong; className?: string }) {
+/** Ảnh bìa nhỏ của dòng (16:9), thời lượng ở góc dưới (và độ phân giải ở góc trên khi `dp`); không có ảnh hoặc ảnh lỗi thì ô trống có biểu tượng phim. */
+function AnhNho({ v, className, dp }: { v: KetQuaDong; className?: string; dp?: boolean }) {
   const [loi, setLoi] = useState(false);
+  const pg = dp ? doPhanGiai(v.rong, v.cao) : null;
   return (
     <div className={cn("relative aspect-video shrink-0 self-start overflow-hidden rounded-md border border-line bg-surface-3", className)}>
       {v.anh_bia && !loi ? (
         <img src={anhBia(v.ma)} alt="" loading="lazy" onError={() => setLoi(true)} className="size-full object-cover" />
       ) : (
         <Film className="absolute top-1/2 left-1/2 size-4 -translate-x-1/2 -translate-y-1/2 text-subtle" />
+      )}
+      {pg && (
+        <span title={`Video gốc ${pg.du}`} className="so absolute top-0.5 left-0.5 rounded bg-bg/85 px-1 text-[10.5px] leading-4 text-fg">
+          {pg.nhan}
+        </span>
       )}
       {v.thoi_luong ? <span className="so absolute right-0.5 bottom-0.5 rounded bg-bg/85 px-1 text-[10.5px] leading-4 text-fg">{dongHo(v.thoi_luong)}</span> : null}
     </div>
@@ -111,7 +117,7 @@ function DongVideo({ v, chon, onChon }: { v: KetQuaDong; chon: boolean; onChon: 
       aria-current={chon || undefined}
       className={cn("flex w-full gap-3 border-l-2 px-3.5 py-2.5 text-left transition-colors", chon ? "border-l-accent bg-surface-3" : "border-l-transparent hover:bg-surface-2")}
     >
-      <AnhNho v={v} className="mt-0.5 w-[92px]" />
+      <AnhNho v={v} className="mt-0.5 w-[92px]" dp />
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-1.5">
           {nh === "dang_xu_ly" ? <Xoay nho className="mt-1" /> : <Dot tone={n.tone} className="mt-[7px] size-1.5" />}
@@ -211,6 +217,18 @@ function BuocO({ b, ma, chay, onXem }: { b: NhomBuoc; ma: string; chay: boolean;
   );
 }
 
+/** Độ phân giải của file thành phẩm (khung ra, có thể nhỏ hơn video gốc: nguồn 720p ra khung 720); khác video gốc thì chú thích ghi cả hai. */
+function DoPhanGiaiTp({ t, goc }: { t: ThanhPhamKetQua; goc: ReturnType<typeof doPhanGiai> }) {
+  const pg = doPhanGiai(t.rong, t.cao);
+  if (!pg) return null;
+  const chuThich = goc && goc.du !== pg.du ? `Thành phẩm ${pg.du}, video gốc ${goc.du}` : `Độ phân giải thành phẩm ${pg.du} (rộng × cao)`;
+  return (
+    <span title={chuThich} className="so text-[12px] text-muted">
+      {`${pg.nhan} · ${pg.du}`}
+    </span>
+  );
+}
+
 function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
   const tt = useThaoTac();
   const chay = d.flow === "running";
@@ -218,6 +236,7 @@ function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
   const docLap = d.nhom.filter((n) => n.doan === "doc_lap");
   const [xem, setXem] = useState<XemBuoc | null>(null);
   const [hienBuoc, setHienBuoc] = useState(false);              // video đã dọn: các bước ẩn, bấm mới xem
+  const pgGoc = doPhanGiai(d.rong, d.cao);
   return (
     <div className="space-y-4 p-4">
       <HopKetQuaBuoc ma={d.ma} buoc={xem} onClose={() => setXem(null)} />
@@ -229,6 +248,7 @@ function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
             <Tag>{d.nen_tang}</Tag>
             <Tag>{d.kenh}</Tag>
             {d.thoi_luong ? <Tag>{dongHo(d.thoi_luong)}</Tag> : null}
+            {pgGoc && <Tag title="Độ phân giải video gốc (rộng × cao)">{`${pgGoc.nhan} · ${pgGoc.du}`}</Tag>}
             {d.quy_trinh && <Tag>{d.quy_trinh}</Tag>}
             {d.da_don ? (
               <Badge tone="idle" dot>
@@ -344,6 +364,7 @@ function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       {t.phu !== undefined && <Badge tone="accent">{LOAI_THANH_PHAM[t.phu ?? "chinh"]}</Badge>}
                       {t.thoi_luong ? <span className="so text-[12px] text-muted">{dongHo(t.thoi_luong)}</span> : null}
+                      <DoPhanGiaiTp t={t} goc={pgGoc} />
                       <Badge tone={t.da_hoan_thanh ? "idle" : t.san_sang ? "ok" : "warn"}>{t.da_hoan_thanh ? "Đã Hoàn thành" : t.san_sang ? "Vào được hàng chờ Studio" : "Chưa đủ điều kiện"}</Badge>
                       {t.duyet_tay && <Badge tone="accent">Duyệt tay {gio(t.duyet_tay.at)}</Badge>}
                       {t.mat_file && <Badge tone="err">Mất file</Badge>}
