@@ -140,7 +140,8 @@ Các endpoint dưới đây đều có thật trong app (đối chiếu với da
 | `GET /api/tang/ket-qua` | Trang Kết quả video: mỗi video gốc đã/đang xử lý một dòng (tiến độ bước, lỗi, nhóm để lọc) |
 | `GET /api/tang/ket-qua/{mã}` | Chi tiết một video (mã video gốc hoặc thành phẩm): các bước, trạng thái, lỗi, thành phẩm nào được vào hàng chờ Studio; `ban_dai_da_dang` (bản dài đã đăng: video không làm lại nữa, bước mang `da_dang`), `da_don` (video gốc đã dọn, giữ link) |
 | `PUT /api/tang/ket-qua/{mã}/duyet` | Duyệt thủ công một thành phẩm vào hàng chờ Studio (ghi dấu), hoặc bỏ dấu |
-| `POST /api/tang/studio/dang` | Trang Reels: đăng các thành phẩm đã chọn lên các nơi đã chọn (`anh_bia_goc`: dùng nguyên ảnh bìa gốc), tự Hoàn thành khi đăng đủ mọi nơi |
+| `POST /api/tang/studio/dang` | Trang Reels: đăng các thành phẩm đã chọn lên các nơi đã chọn (`anh_bia_goc`: dùng nguyên ảnh bìa gốc; đăng tay không đợi ảnh bìa AI), tự Hoàn thành khi đăng đủ mọi nơi |
+| `GET /api/tang/studio/viec/{id}/hang-cho` | Hàng chờ của một việc `dang_thanh_pham`: thứ tự sẽ đăng, trạng thái từng thành phẩm (`cho_anh_bia` = việc kiểu AI đang đợi việc «Chuẩn bị ảnh bìa»), `anh_bia` = kiểu ảnh bìa của việc |
 | `GET /api/series` | Danh sách phát theo kênh nguồn: mỗi kênh có các series, mỗi series có các phần xếp theo số phần |
 | `POST /api/series/quet?thu=` | Quét Kho rồi ghi vào series những video có số phần trong tên gốc và đã được viết lại tên; `thu=true` chỉ đếm, không ghi |
 | `PATCH/DELETE /api/series/{id}` | Đổi tên series (các phần viết SAU dùng tên mới) / xoá series (không đụng video trong Kho) |

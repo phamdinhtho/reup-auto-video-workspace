@@ -4,7 +4,8 @@ Chỉ ĐỌC thành phẩm từ Kho, không tải và không dựng video. Quy t
 Việc lịch của tầng này:
 - `dang_thanh_pham`: xếp hàng đăng các thành phẩm chưa Hoàn thành lên các nơi đăng đã chọn. ĐĂNG CÔNG KHAI nên không có việc mặc định:
   người dùng phải tự tạo và chọn nơi đăng; mỗi lần tối đa `limit` video; nơi đã có bài thì bỏ qua (không đăng trùng); thành phẩm có lần
-  đăng trước lỗi (có thể video đã lên) hoặc đang có việc đăng thì bỏ qua, để người dùng xem ở Kho.
+  đăng trước lỗi (có thể video đã lên) hoặc đang có việc đăng thì bỏ qua, để người dùng xem ở Kho. Kiểu ảnh bìa (`anh_bia`, 11/12/2026) nằm ở đây:
+  kiểu AI thì thành phẩm chưa có ảnh được bỏ qua (đăng thành phẩm khác) cho tới khi việc «Chuẩn bị ảnh bìa» (`tang_studio_anh_bia`) tạo xong.
 - `quet_noi_dung`: một lượt quét của tab Nội dung (lập kế hoạch, viết bài, tạo ảnh, đăng bài đã duyệt theo cài đặt từng Page)."""
 
 import threading
@@ -15,6 +16,7 @@ from backend.database.luu_tru import doc_json, ghi_json
 from backend.he_thong.services import lich_tang
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.tang.services import san_sang
+from backend.tu_dong_hoa.services import anh_bia_dang
 
 TANG = "studio"
 GIOI_HAN_MAC_DINH = 2
@@ -37,8 +39,11 @@ def _kiem_tra_dang(tham_so: dict) -> dict:
     if not 1 <= gioi_han <= GIOI_HAN_TOI_DA:
         raise HTTPException(422, f"Số video mỗi lần phải từ 1 đến {GIOI_HAN_TOI_DA} (đăng công khai khó thu hồi).")
     quy_trinh = str(tham_so.get("quy_trinh") or "").strip()[:80]         # rỗng = thành phẩm của mọi quy trình
+    if tham_so.get("anh_bia") not in (None, "", *anh_bia_dang.KIEU):
+        raise HTTPException(422, "Kiểu ảnh bìa không hợp lệ (ai, nhan_vat, goc hoặc co_san).")
+    # Kiểu ảnh bìa khi đăng (11/12/2026, `anh_bia_dang.KIEU`); việc cũ chỉ có `anh_bia_goc: true` (trước khi có lựa chọn) đọc thành "goc"
     return {"dich_ids": dich, "limit": gioi_han, "nhan_ai": bool(tham_so.get("nhan_ai")), "quy_trinh": quy_trinh,
-            "anh_bia_goc": bool(tham_so.get("anh_bia_goc"))}     # đặt nguyên ảnh bìa gốc của video gốc thay ảnh bìa AI của thành phẩm (11/12/2026)
+            "anh_bia": anh_bia_dang.chuan_hoa_kieu(tham_so)}
 
 
 def _can_dang(muc: dict) -> bool:
@@ -88,15 +93,18 @@ def cho_ban_facebook(muc: dict) -> bool:
     return bool(fb) and not any(d in loc_noi_dang(muc, fb) for d in fb)
 
 
-def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False, chay_thu: bool = False, anh_bia_goc: bool = False) -> list:
+def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False, chay_thu: bool = False, anh_bia: str = anh_bia_dang.KIEU_MAC_DINH) -> list:
     """Xếp hàng đăng MỘT thành phẩm lên các nơi đã chọn và tự chuyển nó (cùng video gốc) sang Hoàn thành khi đăng ĐỦ mọi nơi (một nơi lỗi thì giữ
     nguyên để đăng lại). Nơi đã có link thì bỏ qua nên không đăng trùng; mọi nơi đã có bài từ trước thì hoàn thành luôn. Đặt ảnh bìa riêng của
-    thành phẩm khi có, hoặc nguyên ảnh bìa gốc của video gốc khi `anh_bia_goc`. `chay_thu`: làm mọi bước tới nút đăng cuối rồi dừng, KHÔNG đăng và KHÔNG đánh dấu Hoàn thành. Trả danh sách việc đã xếp (rỗng = không có gì mới để đăng)."""
+    thành phẩm khi có, hoặc nguyên ảnh bìa gốc của video gốc khi `anh_bia` = "goc"; kiểu AI ("ai", "nhan_vat") mà thành phẩm chưa có ảnh thì 409 (chạy
+    thử vẫn được): bước đăng không tạo ảnh, việc «Chuẩn bị ảnh bìa» tạo trước. `chay_thu`: làm mọi bước tới nút đăng cuối rồi dừng, KHÔNG đăng và KHÔNG đánh dấu Hoàn thành. Trả danh sách việc đã xếp (rỗng = không có gì mới để đăng)."""
     from backend.kho_video.services import kho
     from backend.tu_dong_hoa.services import dang_trinh_duyet
     if not chay_thu:
         san_sang.yeu_cau(ma_muc)                                 # cổng: chỉ thành phẩm của video đã xử lý ĐỦ các bước mới vào hàng chờ (chạy thử không đăng nên không chặn)
     muc = kho.get_item(ma_muc) or {}
+    if not chay_thu and anh_bia_dang.cho_anh_bia(muc, anh_bia):
+        raise HTTPException(409, "Thành phẩm đang chờ ảnh bìa: " + anh_bia_dang.ly_do_cho(muc, anh_bia))
     nguon = (muc.get("product") or {}).get("source_id")
     dich_ids = loc_noi_dang(muc, dich_ids)
     if not dich_ids:                                             # không còn nơi nào hợp với thành phẩm này: KHÔNG coi là đã đăng đủ (không đánh dấu Hoàn thành)
@@ -124,7 +132,7 @@ def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False, chay
             dem["hong"] = True
         hoan_thanh_neu_du()
 
-    bia = {"anh_bia_goc": True} if anh_bia_goc else {"anh_bia": dang_trinh_duyet.co_anh_bia(ma_muc)}
+    bia = {"anh_bia_goc": True} if anh_bia == "goc" else {"anh_bia": dang_trinh_duyet.co_anh_bia(ma_muc)}
     if chay_thu:
         return dang_trinh_duyet.xep_hang(ma_muc, list(dich_ids), chay_thu=True, nhan_ai=nhan_ai, **bia)
     viec = dang_trinh_duyet.xep_hang(ma_muc, list(dich_ids), khi_xong=xong, nhan_ai=nhan_ai, **bia)
@@ -135,13 +143,14 @@ def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False, chay
 
 def dang_tay(ma_muc_ds: list, dich_ids: list, nhan_ai: bool = False, chay_thu: bool = False, anh_bia_goc: bool = False) -> dict:
     """Trang Reels: đăng CHÍNH các thành phẩm người dùng đã chọn lên các nơi đã chọn (cùng đường và cùng quy tắc Hoàn thành với việc lịch `dang_thanh_pham`,
-    nhưng không giới hạn số video và không lọc). Một video lỗi không chặn video khác. Trả {xep, bo_qua, loi: [{ma, loi}]}."""
+    nhưng không giới hạn số video và không lọc). Một video lỗi không chặn video khác. `anh_bia_goc`: đặt nguyên ảnh bìa gốc; không thì ảnh riêng đang có (đăng
+    tay không đợi ảnh AI). Trả {xep, bo_qua, loi: [{ma, loi}]}."""
     from backend.kho_video.services import kho
     kho.require_library()
     ra = {"xep": 0, "bo_qua": 0, "loi": []}
     for ma in dict.fromkeys(ma_muc_ds):
         try:
-            viec = dang_mot_thanh_pham(ma, dich_ids, nhan_ai, chay_thu, anh_bia_goc)
+            viec = dang_mot_thanh_pham(ma, dich_ids, nhan_ai, chay_thu, "goc" if anh_bia_goc else "co_san")
         except HTTPException as e:
             ra["loi"].append({"ma": ma, "loi": str(e.detail)[:200]})
             continue
@@ -192,14 +201,15 @@ def xep_theo_thu_tu(ds: list, thu_tu: list) -> list:
 
 def hang_cho(viec_id: str) -> dict:
     """Hàng chờ đăng của MỘT việc `dang_thanh_pham`: {viec_id, limit, tong, thu_tu_rieng, ds: [{id, title, phu, duration, anh, anh_vi, dich, trang_thai, ly_do, lan_toi}]}
-    theo đúng thứ tự việc sẽ đăng. trang_thai: san_sang | chua_du (cổng Studio, kèm lý do) | cho_video_dai (bản phụ chờ video dài lên YouTube) | khong_noi (việc này
-    không có nơi đăng hợp với thành phẩm). `lan_toi` = sẽ được xếp đăng ở lần chạy tới (thành phẩm sẵn sàng, trong giới hạn `limit`)."""
+    theo đúng thứ tự việc sẽ đăng. trang_thai: san_sang | chua_du (cổng Studio, kèm lý do) | cho_anh_bia (kiểu ảnh bìa AI mà chưa có ảnh, `anh_bia_dang`) |
+    cho_video_dai (bản phụ chờ video dài lên YouTube) | khong_noi (việc này không có nơi đăng hợp với thành phẩm). Kèm `anh_bia` (kiểu ảnh bìa của việc). `lan_toi` = sẽ được xếp đăng ở lần chạy tới (thành phẩm sẵn sàng, trong giới hạn `limit`)."""
     from backend.kho_video.services import kho
     from backend.tu_dong_hoa.services import dang_trinh_duyet
     viec = lich_tang.lay(TANG, viec_id)
     if viec.get("loai") != "dang_thanh_pham":
         raise HTTPException(400, "Chỉ việc đăng thành phẩm mới có hàng chờ đăng.")
     ts = viec.get("tham_so") or {}
+    kieu_bia = anh_bia_dang.chuan_hoa_kieu(ts)
     thu_tu = thu_tu_cua(viec_id)
     ds = xep_theo_thu_tu(ung_vien_dang(ts), thu_tu)
     dich = {d.get("id"): d for d in dang_trinh_duyet.danh_sach_dich()}
@@ -213,6 +223,8 @@ def hang_cho(viec_id: str) -> dict:
             trang, ly_do = "khong_noi", ["Việc này không có nơi đăng hợp với thành phẩm này (ví dụ bản Facebook mà việc chỉ đăng YouTube)"]
         elif not ok:
             trang = "chua_du"
+        elif anh_bia_dang.cho_anh_bia(m, kieu_bia):
+            trang, ly_do = "cho_anh_bia", [anh_bia_dang.ly_do_cho(m, kieu_bia)]
         elif phu and not dang_trinh_duyet.video_dai_cua_shorts(m)["da_dang"]:
             trang, ly_do = "cho_video_dai", ["Chờ video dài lên YouTube trước"]
         else:
@@ -223,7 +235,7 @@ def hang_cho(viec_id: str) -> dict:
                    "anh_vi": bool(pub.get("has_thumb_vi")),
                    "dich": [f"{TEN_NT.get(dich[d]['nen_tang'], dich[d]['nen_tang'])} · {dich[d].get('ten') or ''}" for d in noi if d in dich],
                    "trang_thai": trang, "ly_do": (ly_do or [])[:2], "lan_toi": lan_toi})
-    return {"viec_id": viec_id, "limit": int(ts.get("limit") or GIOI_HAN_MAC_DINH), "tong": len(ds), "ds": ra,
+    return {"viec_id": viec_id, "limit": int(ts.get("limit") or GIOI_HAN_MAC_DINH), "tong": len(ds), "ds": ra, "anh_bia": kieu_bia,
             "thu_tu_rieng": any(m["id"] in set(thu_tu) for m in ds)}
 
 
@@ -255,7 +267,8 @@ def bo_thu_tu(viec_id: str) -> None:
 def _dang_thanh_pham(tham_so: dict) -> dict:
     from backend.kho_video.services import kho
     kho.require_library()
-    ra = {"xep": 0, "bo_qua": 0, "chua_du": 0, "loi": []}
+    ra = {"xep": 0, "bo_qua": 0, "chua_du": 0, "cho_anh_bia": 0, "loi": []}
+    kieu_bia = anh_bia_dang.chuan_hoa_kieu(tham_so)
     ung_vien = xep_theo_thu_tu(ung_vien_dang(tham_so), thu_tu_cua(tham_so.get("_viec_id")))   # thứ tự xếp tay của việc này trước (28/11/2026)
     for muc in ung_vien:
         if ra["xep"] >= tham_so["limit"]:
@@ -263,8 +276,11 @@ def _dang_thanh_pham(tham_so: dict) -> dict:
         if not san_sang.kiem_tra(muc["id"])[0]:
             ra["chua_du"] += 1                                   # chưa xử lý đủ các bước: không vào hàng chờ, không tính là lỗi
             continue
+        if anh_bia_dang.cho_anh_bia(muc, kieu_bia):
+            ra["cho_anh_bia"] += 1                               # kiểu ảnh AI mà chưa có ảnh: đợi việc «Chuẩn bị ảnh bìa», đăng thành phẩm khác trước
+            continue
         try:
-            viec = dang_mot_thanh_pham(muc["id"], tham_so["dich_ids"], tham_so["nhan_ai"], anh_bia_goc=bool(tham_so.get("anh_bia_goc")))
+            viec = dang_mot_thanh_pham(muc["id"], tham_so["dich_ids"], tham_so["nhan_ai"], anh_bia=kieu_bia)
         except HTTPException as e:                           # một video không đăng được không chặn video khác
             ra["loi"].append(f"{muc['id']}: {e.detail}"[:160])
             continue
@@ -284,5 +300,5 @@ def _quet_noi_dung(_tham_so: dict) -> dict:
 def dang_ky_viec() -> None:
     lich_tang.dang_ky(TANG, "dang_thanh_pham", _dang_thanh_pham, "Đăng thành phẩm chưa Hoàn thành lên các nơi đăng đã chọn (công khai!)",
                       kiem_tra=_kiem_tra_dang, tham_so_mau={"dich_ids": ["<mã nơi đăng>"], "limit": GIOI_HAN_MAC_DINH, "nhan_ai": False, "quy_trinh": "",
-                                   "anh_bia_goc": False})
+                                   "anh_bia": anh_bia_dang.KIEU_MAC_DINH})
     lich_tang.dang_ky(TANG, "quet_noi_dung", _quet_noi_dung, "Một lượt quét tab Nội dung (lập kế hoạch, viết bài, tạo ảnh, đăng bài đã duyệt)")

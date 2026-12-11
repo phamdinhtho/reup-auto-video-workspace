@@ -7,8 +7,8 @@ Viết 06/11/2026. Mục tiêu: chia AutoReup thành 3 tầng độc lập, mỗ
 | Tầng | Nhiệm vụ | Vào | Ra | Module (hiện có) |
 |---|---|---|---|---|
 | 1. `luu_tru` | Lấy video về Kho, giữ Kho | link, kênh đã lưu | mục Kho có file | `tai_ve`, `kho_video`, `tu_dong_hoa/services/lich.py` |
-| 2. `xu_ly` | Xử lý video chưa xử lý: nhận dạng, dịch, lồng tiếng, phụ đề, dựng, ảnh bìa | mục Kho chưa xử lý | thành phẩm trong Kho | `giong_noi`, `phu_de`, `dung_video`, `ai`, `tu_dong_hoa/services/quy_trinh.py` |
-| 3. `studio` | Đăng thành phẩm và nội dung bài viết | thành phẩm trong Kho | bài đã đăng | `noi_dung`, `tu_dong_hoa/{dang_trinh_duyet,gui_studio,bai_dang}.py` |
+| 2. `xu_ly` | Xử lý video chưa xử lý: nhận dạng, dịch, lồng tiếng, phụ đề, dựng (ảnh bìa chuyển sang tầng Studio 11/12/2026) | mục Kho chưa xử lý | thành phẩm trong Kho | `giong_noi`, `phu_de`, `dung_video`, `ai`, `tu_dong_hoa/services/quy_trinh.py` |
+| 3. `studio` | Đăng thành phẩm (kèm chọn và chuẩn bị ảnh bìa) và nội dung bài viết | thành phẩm trong Kho | bài đã đăng | `noi_dung`, `tu_dong_hoa/{dang_trinh_duyet,gui_studio,bai_dang}.py` |
 
 **Luật phụ thuộc:** tầng sau chỉ ĐỌC dữ liệu của tầng trước qua Kho (`kho_video.kho`); tầng trước không gọi tầng sau. Ba tầng nói chuyện với nhau chỉ bằng dữ liệu trong Kho (mục có file → mục có `product` → mục `completed`), không gọi hàm của nhau.
 
@@ -32,7 +32,8 @@ Mỗi việc = loại việc + tham số + lịch (mỗi N giờ, hoặc hằng 
 | `luu_tru` | `quet_kenh` | không | các kênh bật ở tab Lịch |
 | `luu_tru` | `crawl_mot_kenh` | `profile_id`, `limit` (1–200) | một kênh đã lưu |
 | `xu_ly` | `chay_quy_trinh` | `workflow_id` | máy đang chạy quy trình khác thì quy trình vào HÀNG ĐỢI của tab Quy trình và việc này chờ tới lượt (từ 20/11/2026, trước đây ghi lỗi 409) |
-| `studio` | `dang_thanh_pham` | `dich_ids`, `limit` (1–10), `nhan_ai`, `quy_trinh`, `anh_bia_goc` (đặt nguyên ảnh bìa gốc của video gốc thay ảnh bìa AI) | ĐĂNG CÔNG KHAI. Không có việc mặc định. Bỏ qua thành phẩm có lần đăng trước lỗi hoặc đang chờ đăng |
+| `studio` | `dang_thanh_pham` | `dich_ids`, `limit` (1–10), `nhan_ai`, `quy_trinh`, `anh_bia` (kiểu ảnh bìa từ 11/12/2026: `co_san` mặc định = ảnh đang có \| `goc` = nguyên ảnh bìa gốc của video gốc \| `ai` = AI vẽ lại \| `nhan_vat` = ghép nhân vật; hai kiểu AI chỉ đăng thành phẩm đã có ảnh do `chuan_bi_anh_bia` tạo, còn lại bỏ qua `cho_anh_bia`; khoá cũ `anh_bia_goc: true` đọc thành `goc`) | ĐĂNG CÔNG KHAI. Không có việc mặc định. Bỏ qua thành phẩm có lần đăng trước lỗi hoặc đang chờ đăng |
+| `studio` | `chuan_bi_anh_bia` | `so_toi_da` (1–10 ảnh mỗi lượt) | Tạo trước ảnh bìa AI cho thành phẩm sắp đăng của các việc đăng kiểu `ai` / `nhan_vat` (11/12/2026, `tang/services/tang_studio_anh_bia.py`); AI chưa dùng được thì `doi_ai`; lỗi 3 lần một thành phẩm thì thôi và báo ở Cần chú ý. Tạo tự động BẬT (mỗi 30 phút) lần đầu chuyển cấu hình cũ khi có việc đăng kiểu AI |
 | `studio` | `quet_noi_dung` | không | một lượt quét tab Nội dung (cài đặt từng Page vẫn quyết định làm gì) |
 
 API: `GET /api/tang`, `GET|POST /api/tang/{tang}/viec`, `PUT|DELETE /api/tang/{tang}/viec/{id}`, `POST /api/tang/{tang}/viec/{id}/chay` (tầng đang bận thì xếp hàng, trả `cho` = vị trí), `DELETE /api/tang/{tang}/viec/{id}/cho` (bỏ khỏi hàng đợi), `GET /api/tang/{tang}/lich-su`. Mỗi tầng một lúc chạy một việc; bấm Chạy khi tầng bận thì việc vào hàng đợi chạy tay của tầng (chỉ trong bộ nhớ, mất khi server khởi động lại) và chạy trước lượt hẹn giờ. Việc của tầng Lưu trữ và Xử lý CHỜ việc nền (lấy video, quy trình) xong rồi mới ghi kết quả thật vào lần chạy (`tang/services/cho_xong.py`): lỗi nền thành lần chạy lỗi, hiện ở Điều phối và mục "Cần chú ý"; `crawl_mot_kenh` xong còn báo các quy trình kiểu `after_crawl` (như tab Lịch). Việc đăng của tầng Studio chỉ XẾP HÀNG đăng, kết quả đăng thật ở dấu `publish` của Kho. Thêm loại việc = viết hàm và gọi `lich_tang.dang_ky(...)` trong `tang/services/tang_<tầng>.py`. Tắt hẳn bằng `LICH_TANG=0`. Giao diện: trang `tang.html` (dải 3 tầng kèm số liệu thật từ Kho, bảng việc lịch từng tầng, hộp thoại thêm/sửa theo từng loại việc) và thanh bên xếp mục theo 3 tầng.

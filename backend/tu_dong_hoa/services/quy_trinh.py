@@ -33,7 +33,7 @@ from backend.kho_video.services import chuoi_phan
 from backend.giong_noi.services import long_tieng, nhan_dien_gioi_tinh
 from backend.he_thong.services import uoc_tinh
 from backend.dung_video.services import quy_trinh_chuan
-from backend.ai.services import anh_bia_viet, gemini_web, kiem_anh_bia, lam_moi_thumbnail
+from backend.ai.services import gemini_web, kiem_anh_bia, lam_moi_thumbnail
 from backend.giong_noi.services.long_tieng import DUB_LANGS, _tts_installed, create_dub_job
 from backend.shared.tac_vu.co_so_tac_vu import _cac_tac_vu, _kiem_tra_huy, _tac_vu_moi, _yeu_cau_bien_tap
 from backend.kho_video.services.kenh import _load_profiles
@@ -54,11 +54,12 @@ WORKFLOWS_FILE = Path(os.environ.get("WORKFLOWS_FILE") or THU_MUC_DU_LIEU / "wor
 MAX_WORKFLOWS = 20
 MAX_ATTEMPTS = 3                      # video lỗi được quy trình theo lịch thử lại tới số lần này rồi để người dùng xem
 BU_BUOC_TOI_DA = 2                    # số lần quy trình TỰ bù MỘT công đoạn còn thiếu của thành phẩm đã có; hết lượt thì để người xử lý (mục "Cần chú ý")
-# Lần bù ảnh bìa hỏng vì lỗi TẠM THỜI phía AI (`lam_moi_thumbnail.loi_tam_thoi`: AI báo lỗi máy chủ, đang bận...) được trả lại lượt, tối đa chừng này lần mỗi
-# công đoạn (đếm ở khoá phụ "<công đoạn>~tam" của `bu_buoc`): không để vài lần Meta AI trục trặc làm thành phẩm kẹt cổng Studio, mà cũng không thử mãi một ảnh
-# AI luôn báo lỗi (mỗi lần bù chiếm một chỗ trong `limit` của lần chạy)
-BU_TAM_THOI_TOI_DA = 3
-BUOC_CUOI_BU_TAI_CHO = ("cover", "newcover", "shorts", "fbngan")   # công đoạn cuối, độc lập với phần còn lại: bù ngay tại chỗ được, không phải làm lại video
+# Công đoạn cuối, độc lập với phần còn lại: bù ngay tại chỗ được, không phải làm lại video. Ảnh bìa (`cover`, `newcover`) từng nằm ở đây; từ 11/12/2026 quy trình
+# KHÔNG làm ảnh bìa nữa (người dùng: "chuyển luôn phần ảnh bìa sang studio"): việc «Chuẩn bị ảnh bìa» của tầng Studio làm trước giờ đăng (`anh_bia_dang`)
+BUOC_CUOI_BU_TAI_CHO = ("shorts", "fbngan")
+BUOC_ANH_BIA_CU = ("cover", "newcover")    # công đoạn ảnh bìa của quy trình trước 11/12/2026: chỉ còn trong bản ghi cũ, luôn tắt (`quy_trinh_chuan`)
+LOI_ANH_BIA_O_STUDIO = ("Ảnh bìa không còn là bước của quy trình: từ 11/12/2026 tầng Studio chuẩn bị ảnh bìa trước giờ đăng (việc «Chuẩn bị ảnh bìa», "
+                        "kiểu ảnh chọn ở việc «Đăng thành phẩm»). Muốn đổi ảnh của một thành phẩm thì dùng nút Tạo ảnh bìa mới ở Kho.")
 BUOC_PHU = ("shorts", "fbngan")            # công đoạn tạo THÀNH PHẨM PHỤ: cắt được cả khi thành phẩm chính đã đăng (không thay thành phẩm chính)
 KIEU_CUA_BUOC_PHU = {"shorts": "shorts", "fbngan": "fb_ngan"}   # công đoạn phụ -> loại thành phẩm phụ nó tạo ra (`kho.kieu_phu`)
 BU_PHU_MOI_LAN = 3                          # số video chỉ còn thiếu thành phẩm phụ được cắt bù mỗi lần chạy, NGOÀI giới hạn `limit` (cắt vài phút, không dựng lại)
@@ -106,12 +107,8 @@ def _options_dict(o: WorkflowOptions) -> dict:
         raise HTTPException(400, "Ngôn ngữ không được hỗ trợ")
     if any(k not in DUB_LANGS for k in (o.voices or {})) or any(k not in DUB_LANGS for v in (o.voices_by or {}).values() for k in v):
         raise HTTPException(400, "Ngôn ngữ của giọng đọc không được hỗ trợ")
-    if o.thumb_vi and not o.save_product:
-        raise HTTPException(400, "Ảnh bìa tiếng Việt cần bật lưu video thành phẩm vào Kho.")
     if o.rewrite_meta and not o.save_product:
         raise HTTPException(400, "Viết lại tên và mô tả cần bật lưu video thành phẩm vào Kho.")
-    if o.new_cover and not o.save_product:
-        raise HTTPException(400, "Ảnh bìa mới cần bật lưu video thành phẩm vào Kho.")
     d = o.model_dump()
     d["langs"] = list(dict.fromkeys(d["langs"]))
     d["dang"] = None            # đăng là việc của tầng Studio (việc lịch `dang_thanh_pham`), quy trình chỉ xử lý video và lưu thành phẩm
@@ -460,29 +457,13 @@ def _buoc_thieu(item: dict, opts: WorkflowOptions, products: list | None = None)
                      and _phu_da_ra_ngoai(products, KIEU_CUA_BUOC_PHU[b["key"]]))]
 
 
-def _buoc_doi_ai_anh(thieu) -> list:
-    """Các công đoạn ảnh bìa trong `thieu` mà AI tạo ảnh lúc này CHẮC CHẮN không làm được, nên việc tự bù phải ĐỢI (không thử, không tốn lượt `bu_buoc`):
-    Gemini đang nghỉ vì hết hạn mức mà không có Meta AI dự phòng, hoặc chưa có AI nào, thì cả `cover` lẫn `newcover` (ảnh bìa tiếng Việt cũng chỉ do AI làm:
-    đường thay chữ Trung tại máy bằng OCR đã gỡ 09/12/2026). Trước 06/12/2026 hai lần bù thử trong lúc Gemini nghỉ là hết lượt, thành phẩm kẹt cổng Studio
-    mãi dù hôm sau Gemini đã tạo ảnh lại được."""
-    if not {"cover", "newcover"} & set(thieu):
-        return []
-    try:
-        if lam_moi_thumbnail.dang_nghi() or not lam_moi_thumbnail.san_sang():
-            return [k for k in thieu if k in ("cover", "newcover")]
-        return []
-    except Exception:                                            # không đọc được cấu hình AI: cứ thử như trước
-        return []
-
-
-def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions, doi_ai: list | None = None) -> str | None:
+def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions) -> str | None:
     """Việc còn lại của video đã dựng xong, TRƯỚC khi lấy video mới. Trả:
     - "luu": CHƯA có thành phẩm trong Kho: lưu thành phẩm từ tác vụ lồng tiếng còn file, không dựng lại.
-    - "bu_bia": ĐÃ có thành phẩm chưa đăng mà chỉ còn thiếu công đoạn ảnh bìa (`cover`/`newcover`, thường do tuỳ chọn quy trình bật SAU khi thành phẩm đã làm):
-      bù tại chỗ, không làm lại video. Thiếu cả công đoạn trước đó thì do `_dat_lai_buoc_thieu` làm lại từ công đoạn đó.
-    - None: không có gì để làm tự động. Đăng thành phẩm không còn ở đây: là việc của tầng Studio.
-    `doi_ai` (danh sách, tuỳ chọn): trả None CHỈ vì mọi công đoạn còn thiếu đang đợi AI tạo ảnh (`_buoc_doi_ai_anh`, còn lượt bù) thì thêm các công đoạn đó vào, để
-    `hang_tu_chay` nói "đang đợi AI" thay vì "không có lần tự chạy nào làm tiếp"."""
+    - "bu_bia": ĐÃ có thành phẩm mà chỉ còn thiếu công đoạn cuối độc lập (`BUOC_CUOI_BU_TAI_CHO`: cắt bản Shorts / bản rút gọn cho Facebook, thường do tuỳ chọn
+      quy trình bật SAU khi thành phẩm đã làm): bù tại chỗ, không làm lại video. Thiếu cả công đoạn trước đó thì do `_dat_lai_buoc_thieu` làm lại từ công đoạn
+      đó. Tên "bu_bia" có từ thời quy trình còn làm ảnh bìa (trước 11/12/2026), giữ nguyên vì là mã kế hoạch đã dùng ở nhiều chỗ.
+    - None: không có gì để làm tự động. Đăng thành phẩm (và ảnh bìa để đăng) không còn ở đây: là việc của tầng Studio."""
     if products:
         chua_dang = _thanh_pham_chua_dang(products)
         if not opts.save_product:
@@ -499,13 +480,7 @@ def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions, doi_ai:
                 return None
         if not thieu or any(k not in BUOC_CUOI_BU_TAI_CHO for k in thieu):
             return None
-        doi = _buoc_doi_ai_anh(thieu)                            # AI tạo ảnh đang nghỉ / chưa có: để lần chạy sau, không tốn lượt bù
-        thieu = [k for k in thieu if k not in doi]
         dem = item.get("bu_buoc") or {}
-        if not thieu:
-            if doi_ai is not None and not any(int(dem.get(k) or 0) >= BU_BUOC_TOI_DA for k in doi):
-                doi_ai.extend(doi)                               # hết lượt bù thì AI có lại cũng không tự làm: không nói "đang đợi AI"
-            return None
         return None if any(int(dem.get(k) or 0) >= BU_BUOC_TOI_DA for k in thieu) else "bu_bia"
     if opts.mode != "original" and opts.save_product and _job_con_video(item):
         return "luu"
@@ -515,9 +490,8 @@ def _ke_hoach_lam_not(item: dict, products: list, opts: WorkflowOptions, doi_ai:
 def lam_lai_tu_buoc(item_id: str, key: str) -> dict:
     """Nút "Làm lại" một công đoạn (trang Kết quả video, Kho): xoá kết quả của công đoạn `key` và các công đoạn phụ thuộc nó (`quy_trinh_chuan.invalidate`), rồi:
     - thành phẩm phụ (`shorts`, `fbngan`): cắt lại TẠI CHỖ từ bản dài còn file, kể cả khi bản dài đã đăng; KHÔNG BAO GIỜ đặt lại cả video (lỗi thật 28/11/2026).
-    - ảnh bìa (`cover`/`newcover`, bước cuối độc lập) của video đã dựng xong và còn thành phẩm CHƯA đăng: GIỮ dấu quy trình, lần chạy tới bù ảnh TẠI CHỖ cho
-      thành phẩm đó (`_bu_bia`: không dựng lại, không lưu lại thành phẩm); xoá bộ đếm bù của bước để bấm tay luôn được làm.
-    - ảnh bìa của video mà mọi thành phẩm đã đăng / Hoàn thành: 409 (ảnh không còn tác dụng; chạy lại sẽ làm thêm một thành phẩm có thể bị đăng lần nữa).
+    - ảnh bìa (`cover`/`newcover`, bản ghi cũ trước 11/12/2026): 409, quy trình không còn làm ảnh bìa (tầng Studio chuẩn bị, xem `anh_bia_dang`); trước đây
+      không chặn thì bấm "Làm lại" ở bước đó sẽ đặt lại và dựng lại cả video.
     - video gốc có bản dài ĐÃ ĐĂNG (`_ban_dai_da_dang`, 29/11/2026): 409, không đặt lại (dựng lại = bản dài thứ hai, bị đăng thành bài trùng).
     - còn lại: đặt video về "chưa xử lý" để quy trình nhặt lại; các bước còn kết quả được dùng lại.
     Trả {"dropped": [...], "tai_cho": bool}."""
@@ -535,16 +509,8 @@ def lam_lai_tu_buoc(item_id: str, key: str) -> dict:
         dropped = quy_trinh_chuan.invalidate(item_id, key)
         lib.bu_buoc_xoa(item_id, [key])
         return {"dropped": dropped, "tai_cho": True}
-    if key in BUOC_CUOI_BU_TAI_CHO:
-        chua_dang = _thanh_pham_chua_dang(products)
-        if products and not chua_dang:
-            raise HTTPException(409, "Mọi thành phẩm của video này đã đăng hoặc đã Hoàn thành nên làm lại ảnh bìa không còn tác dụng. Muốn ảnh khác cho một "
-                                     "thành phẩm, dùng nút Tạo ảnh bìa mới ở Kho.")
-        if chua_dang and xong:
-            _nang_chu_ky_cua_muc(item)                           # TRƯỚC khi xoá bản ghi: ảnh bìa đã làm (chữ ký cũ) còn kiểm được để giữ lại
-            dropped = quy_trinh_chuan.invalidate(item_id, key)
-            lib.bu_buoc_xoa(item_id, [key])
-            return {"dropped": dropped, "tai_cho": True}
+    if key in BUOC_ANH_BIA_CU:
+        raise HTTPException(409, LOI_ANH_BIA_O_STUDIO)
     if da_dang:
         raise HTTPException(409, _loi_da_dang(products))
     _nang_chu_ky_cua_muc(item)
@@ -1720,7 +1686,7 @@ LY_DO_CHUA_BAT_GEMINI = lam_moi_thumbnail.LY_DO_KHONG_CO_AI       # tên cũ gi�
 def tao_anh_bia_moi(muc_id: str, ai: bool = True, tieu_de: str | None = None, nguon_id: str | None = None, anh_goc: tuple | None = None, kieu: str | None = None,
                     luu_vao: Path | None = None, khung_ra: tuple | None = None, khi_chua_dat: str = "chan") -> dict:
     """Tạo ảnh bìa MỚI cho mục Kho `muc_id` rồi lưu cạnh file thành `<tên>.vi.jpg` (ô `thumb_vi_rel`, thay ảnh bìa tiếng Việt đang có); chữ trên ảnh do AI viết lại,
-    máy không in gì (`anh_bia_moi.tao`). Dùng chung cho quy trình (`_make_new_cover`) và nút "Tạo ảnh bìa mới" ở Kho.
+    máy không in gì (`anh_bia_moi.tao`). Dùng chung cho việc «Chuẩn bị ảnh bìa» của tầng Studio (`anh_bia_dang.chuan_bi`) và nút "Tạo ảnh bìa mới" ở Kho.
     `nguon_id`: mục để lấy ảnh bìa GỐC làm mốc "khác ảnh cũ" (mặc định: video nguồn của thành phẩm, mục thường thì chính nó). `tieu_de`: tên tiếng Việt MỚI của video (người gọi chỉ truyền khi tên đã được viết lại, không bao giờ truyền
     tên gốc): có thì chữ duy nhất trên ảnh là tiêu đề đó (AI vẽ theo kiểu chữ của `lam_moi_thumbnail`, tự ngắt dòng); không có thì AI tự viết lại chữ sẵn có trên ảnh. Máy không in tên (từ 04/11/2026).
     `anh_goc`: kết quả `lay_anh_bia_goc_cua_muc` nếu người gọi đã làm bước đó (để báo tiến độ riêng); không truyền thì tự làm.
@@ -1801,15 +1767,6 @@ def _khoa_anh_bia_moi(tieu_de_anh: str | None, kieu: str | None) -> str:
     return hashlib.sha1(json.dumps([1, tieu_de_anh or "", kieu or ""], ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
-def _newcover_xong(source_id: str, opts: WorkflowOptions) -> bool:
-    """Công đoạn ảnh bìa mới của video gốc đang `done` theo cấu hình này (chưa bị bấm làm lại, tuỳ chọn ảnh bìa không đổi, tên đã dịch còn nguyên)."""
-    item = lib.get_item(source_id)
-    if not item:
-        return False
-    return any(d["key"] == "newcover" and d["state"] == quy_trinh_chuan.DONE
-               for d in quy_trinh_chuan.describe(item, signature_options(item, opts)))
-
-
 def _sai_kho(anh: Path, khung: tuple | None) -> bool:
     """Ảnh `anh` khác khổ khung hình `khung` = (rộng, cao) của thành phẩm (không biết khung hoặc không đọc được ảnh thì coi như đúng khổ)."""
     if not khung or not all(khung):
@@ -1826,45 +1783,9 @@ def _sai_kho(anh: Path, khung: tuple | None) -> bool:
 KHO_DUNG_LAI_LECH_TOI_DA = 1.03       # ảnh bìa mới đã lưu lệch khổ thành phẩm hơn chừng này lần thì tạo lại (quy trình vừa đổi cắt khung / khung xuất)
 
 
-def _anh_bia_moi_dung_lai(source_id: str, opts: WorkflowOptions, tieu_de_anh: str | None, khung: tuple | None = None) -> tuple | None:
-    """Ảnh bìa mới đã lưu ở video gốc còn dùng lại được không: (đường dẫn, thông tin) hoặc None. Ảnh quy trình tạo: đúng khoá (tên in lên ảnh + kiểu).
-    Ảnh tạo bằng tay ở Kho (`tay`, không biết tên nào được in): dùng khi công đoạn ảnh bìa mới còn `done` (bấm làm lại hay đổi tuỳ chọn ảnh bìa thì thôi).
-    `khung` = (rộng, cao) của thành phẩm: ảnh khác khổ (quy trình vừa đổi cắt khung hay khung xuất) thì KHÔNG dùng lại, tạo ảnh mới đúng khổ.
-    Cố ý không đưa khổ vào khoá: đổi khoá làm MỌI ảnh đã tạo phải nhờ AI tạo lại, trong khi ảnh đúng khổ vẫn dùng được."""
-    try:
-        da_co = lib.get_anh_bia_moi(source_id)
-        if da_co is None:
-            return None
-        if _sai_kho(da_co[0], khung):
-            return None
-        if da_co[1].get("tay"):
-            return da_co if _newcover_xong(source_id, opts) else None
-        return da_co if da_co[1].get("khoa") == _khoa_anh_bia_moi(tieu_de_anh, opts.cover_style) else None
-    except Exception:                                            # đọc lỗi thì tạo ảnh mới như trước, không làm hỏng việc lưu thành phẩm
-        return None
-
-
-def _giu_anh_bia_moi_cu(source_id: str, opts: WorkflowOptions, tieu_de_anh: str | None, workflow: str) -> None:
-    """Gọi NGAY TRƯỚC khi lưu thành phẩm mới (bản mới thay và XOÁ thành phẩm cũ cùng ảnh của nó). Video xử lý trước khi ảnh bìa mới thành bước riêng
-    (15/11/2026) chỉ có ảnh ở thành phẩm cũ: công đoạn ảnh bìa mới còn `done` thì chép ảnh đó về video gốc, để thành phẩm mới dùng lại thay vì nhờ AI
-    tạo ảnh khác. Lỗi chỉ bỏ qua (tệ nhất là tạo lại ảnh như trước)."""
-    if not opts.new_cover:
-        return
-    try:
-        if lib.get_anh_bia_moi(source_id) is not None or not _newcover_xong(source_id, opts):
-            return
-        cu = sorted(lib.thanh_pham_cu(lib.list_items(), workflow, source_id), key=lambda p: p.get("added_at") or "", reverse=True)
-        anh = next((a for a in (lib._thumb_vi_path(p) for p in cu) if a is not None), None)
-        if anh is not None:
-            lib.save_anh_bia_moi(source_id, anh, {"khoa": _khoa_anh_bia_moi(tieu_de_anh, opts.cover_style), "kieu": opts.cover_style, "tay": False,
-                                                  "mo_ta": "chép từ thành phẩm làm trước khi ảnh bìa thành bước riêng"})
-    except Exception:
-        pass
-
-
 def ghi_anh_bia_moi_tay(muc_id: str, kieu: str | None) -> None:
     """Ảnh bìa mới vừa tạo BẰNG TAY ở Kho cho một thành phẩm: lưu bản chép ở video gốc của nó, để lần dựng lại sau không chép đè ảnh cũ lên lựa chọn của
-    người dùng (xem `_anh_bia_moi_dung_lai`). Mục không phải thành phẩm (ảnh nằm ở chính video gốc, ô ảnh bìa tiếng Việt) thì không làm gì."""
+    người dùng (xem `anh_bia_dang.chuan_bi`: ảnh tạo tay ở video gốc được dùng lại cho thành phẩm mới của nó). Mục không phải thành phẩm (ảnh nằm ở chính video gốc, ô ảnh bìa tiếng Việt) thì không làm gì."""
     try:
         muc = lib.get_item(muc_id) or {}
         nguon = (muc.get("product") or {}).get("source_id") if isinstance(muc.get("product"), dict) else None
@@ -1913,157 +1834,12 @@ def _ten_thanh_pham(meta: dict, item: dict) -> tuple:
     return title, moi
 
 
-def _khung_thanh_pham_du_kien(item: dict, opts: WorkflowOptions) -> tuple | None:
-    """(rộng, cao) khung hình thành phẩm SẼ có: khung video gốc qua cắt khung / đổi khung xuất của chỉnh sửa tự động, tính bằng đúng hàm hình học của bước dựng
-    (`bien_tap.hinh_hoc_dau_ra`). Không biết cỡ video gốc thì None (ảnh lấy khổ khung hình của video). Đoán lệch (chỉnh sửa lỗi, thành phẩm là bản chưa chỉnh sửa)
-    thì lúc lưu thành phẩm `_anh_bia_moi_dung_lai` thấy sai khổ và tạo lại."""
-    w, h = item.get("width"), item.get("height")
-    if not (w and h):
-        return None
-    ae = effective_options(item, opts).auto_edit
-    if not ae:
-        return int(w), int(h)
-    try:
-        hh = bien_tap.hinh_hoc_dau_ra(EditJob(format=ae.format, fit=ae.fit, crop=getattr(ae, "crop", None), name="anh-bia"), int(w), int(h))
-        return (int(hh["out_w"]), int(hh["out_h"])) if hh.get("out_w") and hh.get("out_h") else (int(w), int(h))
-    except Exception:
-        return int(w), int(h)
-
-
-ANH_BIA_SOM = os.environ.get("ANH_BIA_SOM", "1") != "0"   # tắt bằng ANH_BIA_SOM=0 (bộ test tắt: tests/__init__.py): ảnh bìa mới chỉ tạo lúc lưu thành phẩm như trước
-_bia_som: dict = {}                    # mã video gốc -> luồng đang tạo ảnh bìa mới sớm
-_bia_som_lock = threading.Lock()
-BIA_SOM_CHO_TOI_DA = 900               # lúc lưu thành phẩm chờ ảnh đang tạo sớm tối đa chừng này giây (Gemini thường khoảng 1 phút; quá thì tự tạo như trước)
-
-
-def _anh_bia_moi_som(item: dict, opts: WorkflowOptions, tieu_de_anh: str | None, huy) -> None:
-    """Tạo ảnh bìa mới SỚM cho video gốc (15/11/2026, người dùng chọn "chạy sớm, hiện ở bước 1 Nhận video gốc"): ngay khi biết TÊN in lên ảnh (sau lời gốc và dịch
-    tên), chạy song song với dịch lời / lồng tiếng / dựng video thay vì đợi lưu thành phẩm. Ảnh làm từ khung hình VIDEO GỐC theo khổ thành phẩm dự kiến, lưu ở video gốc
-    (`kho.save_anh_bia_moi`); lúc lưu thành phẩm `_make_new_cover` chỉ chép sang. Đã có ảnh đúng (tên, kiểu, khổ) thì không làm gì. Lỗi chỉ ghi công đoạn lỗi:
-    `_make_new_cover` thử lại lúc lưu thành phẩm như trước. Chạy trong luồng riêng nên không bao giờ ném lỗi."""
-    sid = item["id"]
-    try:
-        khung = _khung_thanh_pham_du_kien(item, opts)
-        if huy() or _anh_bia_moi_dung_lai(sid, opts, tieu_de_anh, khung) is not None:
-            return
-        _mark(sid, opts, "running", ("newcover",))
-        t_goc = time.time()
-        goc, ly_do = lam_moi_thumbnail.lay_anh_bia_goc(item, *(khung or (None, None)))
-        buoc_goc = _buoc("Lấy ảnh bìa gốc của video gốc", "done" if goc else "skip", "" if goc else f"Không dùng được: {ly_do}", time.time() - t_goc)
-        t_ai = time.time()
-        try:
-            with tempfile.TemporaryDirectory(prefix="anh-bia-som-") as t:
-                tam = Path(t) / "anh-bia-moi.jpg"
-                info = tao_anh_bia_moi(sid, tieu_de=tieu_de_anh, nguon_id=sid, anh_goc=(goc, ly_do), kieu=opts.cover_style, luu_vao=tam, khung_ra=khung)
-                mo_ta = _mo_ta_anh_bia(info)
-                if not lib.save_anh_bia_moi(sid, tam, {"khoa": _khoa_anh_bia_moi(tieu_de_anh, opts.cover_style), "kieu": opts.cover_style, "tay": False,
-                                                       "mo_ta": mo_ta, "som": True}):
-                    raise RuntimeError("Không lưu được ảnh bìa mới ở video gốc")
-            chi_tiet = mo_ta + (f" · {info['ghi_chu']}" if info.get("ghi_chu") else "") + " · tạo sớm, song song lúc dịch / lồng tiếng / dựng video"
-            _mark(sid, opts, "success", ("newcover",),
-                  steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "done", chi_tiet, time.time() - t_ai),
-                                         *_buoc_kiem_bia(info.get("kiem"), info.get("kiem_lan_dau"))]})
-        except Exception as e:
-            loi = _error_text(e)[:200] or "Không tạo được ảnh bìa mới"
-            _mark(sid, opts, "failed", ("newcover",), error=loi + " (sẽ thử lại lúc lưu thành phẩm)",
-                  steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "error", loi, time.time() - t_ai), *_buoc_kiem_bia(_kiem_cua_loi(e))]})
-    except Exception:
-        pass
-
-
-def _bat_dau_anh_bia_som(item: dict, opts: WorkflowOptions, tieu_de_anh: str | None, run: dict) -> None:
-    """Bắt đầu `_anh_bia_moi_som` ở luồng nền khi quy trình có tạo ảnh bìa mới (công đoạn `newcover` áp dụng); mỗi video gốc một luồng."""
-    try:
-        if (not ANH_BIA_SOM or not quy_trinh_chuan.BY_KEY["newcover"].when(signature_options(item, opts)) or not lam_moi_thumbnail.san_sang()
-                or lam_moi_thumbnail.dang_nghi()):
-            return                                                # AI tạo ảnh chưa sẵn sàng / đang nghỉ vì hết hạn mức: để lúc lưu thành phẩm tạo (và báo lỗi) như trước
-    except Exception:
-        return
-    sid = item["id"]
-    with _bia_som_lock:
-        dang = _bia_som.get(sid)
-        if dang is not None and dang.is_alive():
-            return
-        luong = threading.Thread(target=_anh_bia_moi_som, args=(item, opts, tieu_de_anh, lambda: bool(run.get("cancel"))),
-                                 name=f"anh-bia-som-{sid}", daemon=True)
-        _bia_som[sid] = luong
-    luong.start()
-
-
-def _cho_anh_bia_som(source_id: str) -> None:
-    """Chờ luồng tạo ảnh bìa sớm của video gốc (nếu có) xong, tối đa `BIA_SOM_CHO_TOI_DA` giây."""
-    with _bia_som_lock:
-        luong = _bia_som.pop(source_id, None)
-    if luong is not None:
-        luong.join(BIA_SOM_CHO_TOI_DA)
-
-
-def _make_new_cover(product_id: str, source_id: str, title: str, opts: WorkflowOptions, st: dict, co_ten_moi: bool | None = None) -> None:
-    """Ảnh bìa MỚI của thành phẩm (chế độ giữ video gốc), hai bước ghi riêng vào `st` để giao diện hiện từng bước:
-    1. LẤY ẢNH BÌA GỐC của video nguồn (`st["cover_goc"]`: done | skip, lý do không dùng được ở `cover_goc_note`).
-    2. Làm ảnh bìa mới (`st["cover"]`: running | done | error) LUÔN bằng AI (bước LÀM MỚI THUMBNAIL, `lam_moi_thumbnail`): Gemini làm mới ảnh bìa gốc cho KHÁC ảnh gốc và
-       viết lại chữ trên ảnh, bỏ logo, tên kênh gốc (một prompt chuẩn; máy không in tên nữa). Không còn công tắc `cover_ai` (giữ trường để đọc cấu hình cũ, bị bỏ qua) và không còn đường làm tại máy: Gemini (rồi Meta AI phụ) chưa bật hoặc
-       lỗi (hết hạn mức tạo ảnh...) thì `cover` = error kèm lý do ở `cover_error`, KHÔNG có ảnh mới. Lưu cạnh thành phẩm thành `<tên>.vi.jpg` (ô `thumb_vi_rel` của THÀNH PHẨM,
-       nên Kho và Studio dùng chung và bộ đăng lấy từ đó); `cover_info` nói ảnh lấy từ đâu và khác ảnh gốc bao nhiêu.
-    Lỗi không ném ra (thành phẩm vẫn được lưu) nhưng công đoạn `newcover` ghi `failed`, nên cổng vào hàng chờ Studio (`tang/services/san_sang.py`) CHẶN thành phẩm
-    cho tới khi ảnh được bù (`_bu_bia` ở lần chạy sau, hoặc bấm làm lại); không còn chuyện đăng với ảnh bìa mặc định của nền tảng.
-    `co_ten_moi`: `title` có phải tên MỚI đã viết lại không (chỉ khi đúng thì tên được đưa lên ảnh). Không truyền thì suy từ `st["meta"] == "done"` (đường giữ video gốc);
-    đường dịch/lồng tiếng (`_save_product`) không có `st["meta"]` nên tự truyền."""
-    if not opts.new_cover:
-        return
-    # chỉ đưa tiêu đề lên ảnh khi nó thật sự là tên MỚI (`st["meta"] == "done"`); chưa viết lại thì title còn là tên gốc, không được in lên ảnh mới
-    tieu_de_anh = title if (st.get("meta") == "done" if co_ten_moi is None else co_ten_moi) else None
-    _cho_anh_bia_som(source_id)                                  # ảnh đang được tạo SỚM (song song lúc dịch / lồng tiếng / dựng): chờ nó xong rồi dùng lại
-    t_goc = time.time()
-    tp = lib.get_item(product_id) or {}
-    khung = (tp.get("width"), tp.get("height")) if tp.get("width") and tp.get("height") else None
-    # Ảnh bìa mới là bước RIÊNG (15/11/2026): đã tạo cho video gốc này (cùng tên in lên ảnh, cùng kiểu, cùng khổ khung hình) thì chép sang thành phẩm, không gọi AI lại
-    da_co = _anh_bia_moi_dung_lai(source_id, opts, tieu_de_anh, khung)
-    if da_co is not None:
-        try:
-            _chep_anh_vao_thanh_pham(da_co[0], product_id)
-        except Exception:                                        # không chép được thì tạo ảnh mới như trước
-            da_co = None
-    if da_co is not None:
-        tt = da_co[1]
-        mo_ta = "Dùng lại ảnh bìa mới đã tạo" + (f" lúc {str(tt['at']).replace('T', ' ')}" if tt.get("at") else "") + ", không gọi AI lại"
-        st.update(cover="done", cover_info=mo_ta)
-        if not _newcover_xong(source_id, opts):                 # công đoạn đang xong (ảnh vừa tạo sớm, lần chạy trước) thì GIỮ chi tiết các bước đã ghi, chỉ chép ảnh
-            _mark(source_id, opts, "success", ("newcover",),
-                  steps_by={"newcover": [_buoc("Dùng lại ảnh bìa mới đã tạo", "done", mo_ta + (f" · {tt['mo_ta']}" if tt.get("mo_ta") else ""), time.time() - t_goc)]})
-        return
-    goc, ly_do = lay_anh_bia_goc_cua_muc(product_id, source_id)
-    buoc_goc = _buoc("Lấy ảnh bìa gốc của video gốc", "done" if goc else "skip", "" if goc else f"Không dùng được: {ly_do}", time.time() - t_goc)
-    st.update(cover_goc="done" if goc else "skip", cover_goc_note=ly_do)
-    st.update(cover="running", stage="Đang tạo ảnh bìa mới bằng AI (khoảng 1 phút)...")
-    t_ai = time.time()
-    try:
-        info = tao_anh_bia_moi(product_id, tieu_de=tieu_de_anh, nguon_id=source_id, anh_goc=(goc, ly_do), kieu=opts.cover_style)
-        mo_ta = _mo_ta_anh_bia(info)
-        st.update(cover="done", cover_info=mo_ta)
-        if info.get("ghi_chu"):
-            st["cover_note"] = info["ghi_chu"]
-        chi_tiet = mo_ta + (f" · {info['ghi_chu']}" if info.get("ghi_chu") else "")
-        # Lưu bản gốc ở video gốc để các thành phẩm sau (dựng lại video, lưu lại thành phẩm) dùng lại; lưu không được thì lần sau chỉ tạo lại ảnh như trước
-        lib.save_anh_bia_moi(source_id, lib._thumb_vi_path(lib.get_item(product_id) or {}),
-                             {"khoa": _khoa_anh_bia_moi(tieu_de_anh, opts.cover_style), "kieu": opts.cover_style, "tay": False, "mo_ta": mo_ta})
-        _mark(source_id, opts, "success", ("newcover",),
-              steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "done", chi_tiet, time.time() - t_ai),
-                                     *_buoc_kiem_bia(info.get("kiem"), info.get("kiem_lan_dau"))]})
-    except Exception as e:
-        # `cover_tam_thoi`: xét trên thông báo ĐẦY ĐỦ (bản cắt 200 ký tự có thể mất phần lỗi của Meta AI), để `_bu_bia` không tính lượt cho lỗi tạm thời phía AI
-        st.update(cover="error", cover_error=_error_text(e)[:200] or "Không tạo được ảnh bìa mới", cover_tam_thoi=lam_moi_thumbnail.loi_tam_thoi(_error_text(e)))
-        _mark(source_id, opts, "failed", ("newcover",), error=st["cover_error"],
-              steps_by={"newcover": [buoc_goc, _buoc("Tạo ảnh bìa mới bằng AI", "error", st["cover_error"], time.time() - t_ai),
-                                     *_buoc_kiem_bia(_kiem_cua_loi(e))]})
-
-
 def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, run: dict) -> None:
     """Chế độ giữ video gốc: không dịch, không lồng tiếng, không render lại. Video gốc (mục lưu tách riêng hình/tiếng thì
     ghép lại bằng -c copy) được chỉnh sửa tự động nếu có cấu hình rồi lưu thành phẩm vào Kho, coi như chỉ tải video gốc về.
     `rewrite_meta` bật thì tên và mô tả được viết lại trước khi lưu (chỉ chữ, file video vẫn là bản gốc).
     Huỷ (nút Huỷ của quy trình): dừng được tới lúc LƯU THÀNH PHẨM (chỉnh sửa tự động nhận cờ huỷ qua `run["pre_job"]`, ffmpeg bị dừng ngay ở `cancel_run`);
-    video về "chưa xử lý", không tính là một lần lỗi. Thành phẩm đã lưu thì làm nốt ảnh bìa như thường."""
+    video về "chưa xử lý", không tính là một lần lỗi. Thành phẩm đã lưu thì làm nốt các bản phụ (Shorts, bản Facebook) như thường."""
     work = None
     dang_chay = None                                             # công đoạn đã ghi "running" mà chưa ghi kết quả: huỷ thì bỏ dấu "running" đó
     try:
@@ -2088,8 +1864,6 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             title, desc, tags = _rewrite_meta(fresh, opts, st)
             st["stage"] = "Đang lưu video gốc làm thành phẩm..."
         _kiem_tra_huy(run)
-        if opts.save_product:                                    # đã biết tên: ảnh bìa mới chạy song song với chỉnh sửa (mã hoá lại cả video) thay vì đợi lưu thành phẩm
-            _bat_dau_anh_bia_som(fresh, opts, _nhan_phan(title, fresh) if st.get("meta") == "done" else None, run)
         buoc_dang_lam = "edit"
         auto_edit = effective_options(fresh, opts).auto_edit      # kèm vùng che theo vật thể đã lưu riêng cho video này (nếu có)
         if fresh.get("audio_rel") or auto_edit:
@@ -2143,18 +1917,13 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             _mark(fresh["id"], opts, "running", ("product",))
             dang_chay = "product"
             t_luu = time.time()
-            title = _nhan_phan(title, fresh)                    # phần của video dài: thêm nhãn "Phần k/n" (cả ảnh bìa mới dùng tên này)
-            _giu_anh_bia_moi_cu(fresh["id"], opts, title if st.get("meta") == "done" else None, name)   # TRƯỚC khi thành phẩm mới thay bản cũ
+            title = _nhan_phan(title, fresh)                    # phần của video dài: thêm nhãn "Phần k/n"
             out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None, description=desc, hashtags=tags)
             st["product_id"] = out["id"]
             buoc_luu = ([_buoc("Ghép hình và tiếng của video gốc", "done", "Chép luồng, không mã hoá lại", giay_ghep)] if giay_ghep is not None else []) \
                 + [_buoc("Lưu thành phẩm vào Kho", "done", f"Đã lưu «{title}»"[:200], time.time() - t_luu)]
             _mark(fresh["id"], opts, "success", ("product",), steps_by={"product": buoc_luu})
             dang_chay = None
-            buoc_dang_lam = "newcover"
-            _make_new_cover(out["id"], fresh["id"], title, opts, st)
-            buoc_dang_lam = "cover"
-            _make_thumb_vi(fresh["id"], opts, st, tieu_de=title if st.get("meta") == "done" else None)
             buoc_dang_lam = "shorts"
             _make_shorts(out["id"], fresh["id"], title, opts, st)
             buoc_dang_lam = "fbngan"
@@ -2467,8 +2236,6 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
             st["status"] = "cancelled"
             return
         st["stage"] = "Đang bắt đầu lồng tiếng..."
-        title_som, moi_som = _ten_thanh_pham(req.meta or {}, fresh)
-        _bat_dau_anh_bia_som(fresh, opts, title_som if moi_som else None, run)    # đã biết tên: ảnh bìa mới chạy song song với dịch lời / lồng tiếng / dựng
         jid = long_tieng.chay_tiep_neu_bi_cat(jid_bi_cat, req, by=name, ca_tam_dung=True) if jid_bi_cat else None
         if jid:
             st["stage"] = "Đang chạy tiếp tác vụ bị cắt ngang khi server khởi động lại..."
@@ -2520,19 +2287,6 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
         st.update(status="error", error=job.get("error"))
 
 
-def _chep_anh_bia_sang_thanh_pham(source_id: str, product_id: str | None) -> None:
-    """Chép ảnh bìa tiếng Việt của video nguồn sang cạnh thành phẩm (`<tên>.vi.jpg`, ô `thumb_vi_rel` của THÀNH PHẨM). Bộ đăng chỉ đọc ảnh của thành
-    phẩm, và `delete_item` xoá file ảnh của mục nên hai mục không được dùng chung một file. Thành phẩm đã có ảnh (ảnh bìa mới) thì giữ nguyên.
-    Ảnh quá giới hạn 2 MB của YouTube được nén lại ở bản của thành phẩm; ảnh của nguồn không đổi."""
-    if not product_id:
-        return
-    prod, src = lib.get_item(product_id), lib.get_item(source_id)
-    goc = lib._thumb_vi_path(src) if src else None
-    if not prod or goc is None or lib._thumb_vi_path(prod) is not None:
-        return
-    _chep_anh_vao_thanh_pham(goc, product_id)
-
-
 def _chep_anh_vao_thanh_pham(goc: Path, product_id: str) -> None:
     """Chép ảnh `goc` thành `<tên>.vi.jpg` cạnh thành phẩm (ô `thumb_vi_rel`, thay ảnh đang có); quá giới hạn 2 MB của YouTube thì nén ở bản chép."""
     video = Path(lib.source_path(product_id)[0])
@@ -2557,43 +2311,6 @@ def _chep_anh_vao_thanh_pham(goc: Path, product_id: str) -> None:
             dich.unlink(missing_ok=True)
             raise RuntimeError("Ảnh bìa vẫn lớn hơn 2 MB dù đã giảm chất lượng.")
     lib.set_thumb_vi(product_id, dich.relative_to(lib.LIBRARY_DIR).as_posix())
-
-
-def _make_thumb_vi(source_id: str, opts: WorkflowOptions, st: dict, tieu_de: str | None = None) -> None:
-    """Tạo ảnh bìa tiếng Việt cho video nguồn (đã có rồi thì dùng lại), rồi chép sang cạnh thành phẩm `st["product_id"]` để bộ đăng và Kho thấy ở cả hai
-    (`tieu_de` = tên tiếng Việt MỚI của video, chỉ truyền khi đã được viết lại: chữ duy nhất trên ảnh là tiêu đề đó)
-    (`_chep_anh_bia_sang_thanh_pham`). Ảnh luôn do AI làm (`anh_bia_viet.viet_hoa_muc` → `lam_moi_thumbnail.lam_moi`; đường thay chữ Trung tại máy bằng OCR đã gỡ
-    09/12/2026) và được Claude kiểm nếu đã bật (bước con "Claude kiểm ảnh bìa"). Lỗi (chưa có AI tạo ảnh, AI lỗi, Claude thấy chưa đạt cả sau khi vẽ lại) ghi công đoạn
-    `cover` là lỗi và ghi chú: không làm hỏng việc xử lý video; cổng Studio chặn thành phẩm cho tới khi ảnh được bù (`_bu_bia`)."""
-    if not opts.thumb_vi:
-        return
-    src = lib.get_item(source_id)
-    if not src or not src.get("thumb_rel"):
-        st["thumb_vi"] = "skip"
-        _mark(source_id, opts, "success", ("cover",))          # không có ảnh gốc để làm lại thì không phải lỗi: ghi "success" (để trống thì công đoạn kẹt "chưa làm" mãi và cổng Studio chặn)
-        st["note"] = ((st.get("note") or "") + " Ảnh bìa tiếng Việt: video gốc không có ảnh bìa.").strip()
-        return
-    buoc_kiem = []
-    try:
-        if lib._thumb_vi_path(src) is None:
-            kq = anh_bia_viet.viet_hoa_muc(source_id, tieu_de=tieu_de) if tieu_de else anh_bia_viet.viet_hoa_muc(source_id)
-            if isinstance(kq, dict) and kq.get("con_giong") is True:       # Gemini trả ảnh còn giống ảnh gốc: vẫn dùng, nhưng nói cho người dùng biết
-                st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: AI làm mới nhưng ảnh còn giống ảnh gốc (khác {round((kq.get('khac') or 0) * 100)}%).").strip()
-            if isinstance(kq, dict):
-                buoc_kiem = _buoc_kiem_bia(kq.get("kiem"), kq.get("kiem_lan_dau"))
-                if (kq.get("kiem") or {}).get("trang_thai") == "bo_qua":
-                    st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: {kiem_anh_bia.mo_ta(kq['kiem'])}.").strip()
-    except Exception as e:
-        st.update(thumb_vi="error", thumb_vi_tam_thoi=lam_moi_thumbnail.loi_tam_thoi(_error_text(e)))   # xem `cover_tam_thoi` ở `_make_new_cover`
-        _mark(source_id, opts, "failed", ("cover",), error=_error_text(e), steps_by={"cover": _buoc_kiem_bia(_kiem_cua_loi(e))} if _kiem_cua_loi(e) else None)
-        st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt: {_error_text(e)[:120]}").strip()
-        return
-    st["thumb_vi"] = "ok"
-    _mark(source_id, opts, "success", ("cover",), steps_by={"cover": buoc_kiem} if buoc_kiem else None)
-    try:
-        _chep_anh_bia_sang_thanh_pham(source_id, st.get("product_id"))
-    except Exception as e:                                       # ảnh đã tạo xong; chỉ là thành phẩm chưa có bản riêng nên bộ đăng dùng ảnh mặc định
-        st["note"] = ((st.get("note") or "") + f" Ảnh bìa tiếng Việt đã tạo nhưng chưa chép sang thành phẩm: {_error_text(e)[:100]}").strip()
 
 
 def mark_cover(item_id: str, done: bool = True) -> None:
@@ -2626,24 +2343,13 @@ def _save_product(job: dict, item: dict, workflow: str, st: dict, opts: Workflow
         return
     try:
         meta = job.get("meta") or {}
-        title, moi = _ten_thanh_pham(meta, item)               # cùng cách tính với ảnh bìa tạo sớm (`_process_item`)
-        if opts:
-            _giu_anh_bia_moi_cu(item["id"], opts, title if moi else None, workflow)     # TRƯỚC khi thành phẩm mới thay (và xoá) bản cũ cùng ảnh bìa của nó
+        title, _ = _ten_thanh_pham(meta, item)
         out = lib.add_product(Path(pick[0]), title, workflow, item["id"], item.get("duration"), job["id"],
                               description=meta.get("descVi") or item.get("description") or "",   # mô tả đã dịch, dùng làm mô tả khi đăng
                               hashtags=meta.get("hashtags"))                                     # AI gợi ý ở bước viết tên/mô tả, gắn vào mô tả khi đăng
         st["product_id"] = out["id"]
         if opts:
             _mark(item["id"], opts, "success", ("product",))
-        if opts:
-            if opts.new_cover:                                   # ảnh bìa MỚI (làm mới bằng AI hoặc ghép nhân vật) thay luôn ảnh bìa tiếng Việt: một lượt tạo ảnh, không tạo hai lần
-                try:
-                    _make_new_cover(out["id"], item["id"], title, opts, st, co_ten_moi=bool(moi))
-                except Exception as e:                           # lỗi trước khi vào được bước tạo ảnh (không lấy được ảnh bìa gốc...) không được làm thành phẩm bị ghi lỗi
-                    st.update(cover="error", cover_error=_error_text(e)[:200] or "Không tạo được ảnh bìa mới")
-                    _mark(item["id"], opts, "failed", ("newcover",), error=st["cover_error"])
-            else:
-                _make_thumb_vi(item["id"], opts, st, tieu_de=moi)
             _make_shorts(out["id"], item["id"], title, opts, st)
             _make_fb_ngan(out["id"], item["id"], title, opts, st)
     except Exception as e:
@@ -2775,58 +2481,34 @@ def _make_fb_ngan(product_id: str, source_id: str, title: str, opts: WorkflowOpt
 
 
 def _bu_bia(item: dict, chua_dang: list, opts: WorkflowOptions, st: dict, chi_phu: bool = False, products: list | None = None) -> None:
-    """Bù công đoạn ảnh bìa còn thiếu cho thành phẩm chưa đăng mới nhất của video gốc `item` (không dựng lại video). Mỗi lần thử tính vào bộ đếm
-    `bu_buoc` TRƯỚC khi chạy, nên lỗi cũng hết lượt sau `BU_BUOC_TOI_DA` lần thay vì lặp mãi. Ngoại lệ: AI tạo ảnh đang nghỉ vì hết hạn mức (hoặc chưa có AI cho
-    ảnh bìa mới) thì công đoạn ảnh bìa ĐỢI, không thử và không tốn lượt; lỗi làm AI chuyển sang nghỉ ngay trong lượt này thì trả lại lượt (`_buoc_doi_ai_anh`);
-    lỗi tạm thời phía AI (báo lỗi máy chủ, đang bận) cũng trả lại lượt, tối đa `BU_TAM_THOI_TOI_DA` lần mỗi công đoạn (khoá phụ "<công đoạn>~tam").
+    """Bù công đoạn cuối còn thiếu (`BUOC_CUOI_BU_TAI_CHO`: bản Shorts, bản rút gọn cho Facebook) cho thành phẩm chưa đăng mới nhất của video gốc `item`
+    (không dựng lại video). Mỗi lần thử tính vào bộ đếm `bu_buoc` TRƯỚC khi chạy, nên lỗi cũng hết lượt sau `BU_BUOC_TOI_DA` lần thay vì lặp mãi.
+    Tên hàm có từ thời quy trình còn bù ảnh bìa (trước 11/12/2026: ảnh bìa giờ do tầng Studio chuẩn bị, `anh_bia_dang`).
     `products`: mọi thành phẩm của video (để không cắt lại bản phụ đã đăng, xem `_buoc_thieu`); không truyền thì tự đọc từ Kho."""
     thanh_pham = chua_dang[-1]
-    st.update(status="running", stage="Đang bù ảnh bìa còn thiếu...", product_id=thanh_pham["id"])
+    st.update(status="running", stage="Đang bù công đoạn còn thiếu...", product_id=thanh_pham["id"])
     if products is None:
         products = [p for p in lib.list_items() if (p.get("product") or {}).get("source_id") == item["id"]]
-    thieu = [k for k in _buoc_thieu(item, opts, products) if k in (BUOC_PHU if chi_phu else BUOC_CUOI_BU_TAI_CHO)]   # `chi_phu`: thành phẩm chính đã đăng, không làm lại ảnh bìa của nó
-    doi = _buoc_doi_ai_anh(thieu)                                 # AI tạo ảnh vừa chuyển sang nghỉ sau lúc lập kế hoạch: đợi, không tốn lượt
-    thieu = [k for k in thieu if k not in doi]
+    thieu = [k for k in _buoc_thieu(item, opts, products) if k in (BUOC_PHU if chi_phu else BUOC_CUOI_BU_TAI_CHO)]
     if not thieu:
-        st.update(status="skipped", stage="Chưa bù ảnh bìa: AI tạo ảnh đang nghỉ vì hết hạn mức hoặc chưa bật, sẽ bù ở lần chạy sau")
+        st.update(status="skipped", stage="Không còn gì để bù")
         return
     try:
         for khoa in thieu:
             lib.bu_buoc_tang(item["id"], khoa)
         tieu_de = thanh_pham.get("title") or item.get("title") or "video"
-        co_ten_moi = bool(thanh_pham.get("title") and thanh_pham.get("title") != item.get("title"))
-        if "newcover" in thieu:
-            _make_new_cover(thanh_pham["id"], item["id"], tieu_de, opts, st, co_ten_moi=co_ten_moi)
-        if "cover" in thieu:
-            _make_thumb_vi(item["id"], opts, st, tieu_de=tieu_de if co_ten_moi else None)
         if "shorts" in thieu:
             _make_shorts(thanh_pham["id"], item["id"], tieu_de, opts, st)
         if "fbngan" in thieu:
             _make_fb_ngan(thanh_pham["id"], item["id"], tieu_de, opts, st)
-        loi = st.get("cover_error") if st.get("cover") == "error" else (st.get("note") if st.get("thumb_vi") == "error" else
-                                                                         (st.get("shorts_error") if st.get("shorts") == "error" else
-                                                                          (st.get("fb_ngan_error") if st.get("fb_ngan") == "error" else None)))
+        loi = st.get("shorts_error") if st.get("shorts") == "error" else (st.get("fb_ngan_error") if st.get("fb_ngan") == "error" else None)
         if loi:
-            # Lỗi tạm thời của AI chứ không phải của video thì trả lại lượt đã tính: (1) lần ĐẦU gặp hết hạn mức chỉ biết sau khi thử (Gemini báo rồi mới nghỉ),
-            # nên công đoạn ảnh bìa lỗi mà AI giờ đang nghỉ thì luôn trả; (2) AI báo lỗi máy chủ / đang bận (`*_tam_thoi`) thì trả tối đa `BU_TAM_THOI_TOI_DA` lần
-            hong = [k for k, h in (("newcover", st.get("cover") == "error"), ("cover", st.get("thumb_vi") == "error")) if h and k in thieu]
-            doi = _buoc_doi_ai_anh(hong)
-            dem = item.get("bu_buoc") or {}
-            tra_lai = False
-            for khoa in hong:
-                if khoa in doi:
-                    lib.bu_buoc_tang(item["id"], khoa, -1)
-                    tra_lai = True
-                elif st.get("cover_tam_thoi" if khoa == "newcover" else "thumb_vi_tam_thoi") and int(dem.get(khoa + "~tam") or 0) < BU_TAM_THOI_TOI_DA:
-                    lib.bu_buoc_tang(item["id"], khoa, -1)
-                    lib.bu_buoc_tang(item["id"], khoa + "~tam")
-                    tra_lai = True
-            st.update(status="error", error=str(loi)[:300] + (" (lỗi tạm thời phía AI: không tính lượt tự bù, lần chạy sau thử lại)" if tra_lai else ""))
+            st.update(status="error", error=str(loi)[:300])
             return
         lib.bu_buoc_xoa(item["id"], thieu)
-        st.update(status="done", stage="Đã bù ảnh bìa" if not {"shorts", "fbngan"} & set(thieu) else "Đã bù công đoạn còn thiếu")
+        st.update(status="done", stage="Đã bù công đoạn còn thiếu")
     except Exception as e:                                       # một video lỗi không chặn các video còn lại
-        st.update(status="error", error=_error_text(e)[:300] or "Không bù được ảnh bìa")
+        st.update(status="error", error=_error_text(e)[:300] or "Không bù được công đoạn còn thiếu")
 
 
 def _ghi_cong_doan_tu_tac_vu(item: dict, opts: WorkflowOptions, job: dict) -> None:
@@ -3595,13 +3277,11 @@ def hang_tu_chay() -> dict:
     kieu_lich, next_run}}. Cùng thứ tự với `_run`: làm nốt (`_ke_hoach_lam_not`) trước, rồi video chờ xử lý theo `_xep_cho_xu_ly` (thứ tự người dùng xếp,
     rồi video làm lại, rồi video mới).
     Không tính giới hạn tồn Kho và ổ đĩa (video làm lại không bị giới hạn chặn; ổ đầy có mục cảnh báo riêng). Video khớp nhiều quy trình thì lấy chỗ sớm nhất.
-    Chỉ đọc; "Cần chú ý" dùng để nói thành phẩm đang kẹt sẽ TỰ được làm tiếp lúc nào (27/11/2026: 5 thành phẩm kẹt cả ngày chỉ ghi "chưa xong").
-    Video chỉ còn thiếu ảnh bìa mà AI tạo ảnh chưa dùng được (lần chạy bỏ qua nó, `_buoc_doi_ai_anh`) KHÔNG có `vi_tri` mà có `doi_ai` (lý do) và `doi_den` (lúc
-    Gemini hết nghỉ, None = phải có người bật / đăng nhập AI), để "Cần chú ý" nói đang đợi AI thay vì "không có lần tự chạy nào làm tiếp" (06/12/2026)."""
+    Chỉ đọc; "Cần chú ý" dùng để nói thành phẩm đang kẹt sẽ TỰ được làm tiếp lúc nào (27/11/2026: 5 thành phẩm kẹt cả ngày chỉ ghi "chưa xong")."""
     with _lock:
         wfs = [dict(w) for w in _load()]
     snap, pm, out = _snapshot(), _product_map(), {}
-    viec, ly_do_ai = lich_viec_tu_chay(), None
+    viec = lich_viec_tu_chay()
     for w in wfs:
         try:
             opts = WorkflowOptions(**(w.get("options") or {}))
@@ -3609,15 +3289,7 @@ def hang_tu_chay() -> dict:
             continue
         sources, profiles = w.get("sources") or [], _crawl_profiles(w)
         matched = [(i, pub) for i, pub in snap if _matches(i, sources, profiles, w["id"])]
-        hang, cho_ai = [], []
-        for i, pub in matched:
-            if not _xong_xu_ly(pub):
-                continue
-            doi: list = []
-            if _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts, doi_ai=doi):
-                hang.append(i)
-            elif doi:
-                cho_ai.append(i)                                 # chỉ còn ảnh bìa mà AI tạo ảnh chưa dùng được: lần chạy bỏ qua, AI có lại thì làm
+        hang = [i for i, pub in matched if _xong_xu_ly(pub) and _ke_hoach_lam_not(i, pm.get(i["id"]) or [], opts)]
         try:                                                     # video lần chạy sẽ ĐẶT LẠI để làm lại (`_dat_lai_buoc_thieu`): đứng cùng nhóm làm lại
             dat_lai = {i["id"] for i, _ in _ung_vien_dat_lai(matched, pm, sources, profiles, opts, w["id"])}
         except Exception:
@@ -3631,20 +3303,7 @@ def hang_tu_chay() -> dict:
             if cu and "vi_tri" in cu and cu["vi_tri"] <= k:
                 continue
             out[i["id"]] = dict(chung, vi_tri=k)
-        if cho_ai and ly_do_ai is None:
-            ly_do_ai = _an_toan_ly_do_ai()
-        for i in cho_ai:
-            if i["id"] not in out and ly_do_ai:                  # đứng trong hàng của quy trình khác thì nói chỗ đó
-                out[i["id"]] = dict(chung, doi_ai=ly_do_ai[0], doi_den=ly_do_ai[1])
     return out
-
-
-def _an_toan_ly_do_ai() -> tuple:
-    """`lam_moi_thumbnail.ly_do_doi()` cho `hang_tu_chay`; không đọc được thì () (không nói gì về AI)."""
-    try:
-        return lam_moi_thumbnail.ly_do_doi() or ()
-    except Exception:
-        return ()
 
 
 def loi_lan_cuoi() -> dict:
@@ -3744,7 +3403,7 @@ def update(wf_id: str, patch: dict) -> dict:
             wf["name"] = patch["name"].strip()[:60]
         if patch.get("options") is not None:
             new_opts = _options_dict(patch["options"])
-            for key in ("auto_edit", "save_product", "mode", "thumb_vi", "rewrite_meta", "new_cover", "cover_ai"):   # lưu từ tab Quy trình không có các phần này: giữ bản cũ
+            for key in ("auto_edit", "save_product", "mode", "rewrite_meta", "cover_ai"):   # lưu từ tab Quy trình không có các phần này: giữ bản cũ
                 if key not in patch["options"].model_fields_set and key in (wf.get("options") or {}):
                     new_opts[key] = wf["options"][key]
             wf["options"] = new_opts

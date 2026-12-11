@@ -1,4 +1,5 @@
-"""Khổ ảnh bìa mới theo KHUNG HÌNH của thành phẩm (tu_dong_hoa/services/quy_trinh.py: tao_anh_bia_moi, _anh_bia_moi_dung_lai; ai/services/lam_moi_thumbnail.py).
+"""Khổ ảnh bìa mới theo KHUNG HÌNH của thành phẩm (tu_dong_hoa/services/quy_trinh.py: tao_anh_bia_moi, _sai_kho; ai/services/lam_moi_thumbnail.py).
+Ảnh đã lưu ở video gốc lệch khổ thành phẩm thì việc «Chuẩn bị ảnh bìa» của tầng Studio tạo lại thay vì dùng lại (`anh_bia_dang.chuan_bi`).
 
 Người dùng chốt 15/11/2026: "Tạo ảnh bìa AI mặc định khung hình gốc, nếu có điều chỉnh khung hình thì cũng phải điều chỉnh theo". Khung đã chọn để tạo ảnh được
 lấy từ chính file thành phẩm (đã cắt khung / đổi khung xuất), nên cỡ của nó là khổ phải theo."""
@@ -11,7 +12,6 @@ from unittest import mock
 from PIL import Image
 
 from backend.ai.services import lam_moi_thumbnail
-from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.tu_dong_hoa.services import quy_trinh
 
 
@@ -85,27 +85,23 @@ class TaoAnhBiaTheoKhungTest(unittest.TestCase):
             self.assertEqual(a.size, (1280, 720))                          # ảnh bìa gốc trong Kho không bị sửa
 
 
-class DungLaiAnhBiaTheoKhoTest(unittest.TestCase):
+class SaiKhoTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.anh = _anh(Path(tmp.name) / "anh-bia-moi.jpg", (1280, 720))
-        self.opts = WorkflowOptions(langs=["vi"], new_cover=True)
-        da_co = (self.anh, {"khoa": quy_trinh._khoa_anh_bia_moi("Tên", None), "tay": False})
-        p = mock.patch.object(quy_trinh.lib, "get_anh_bia_moi", return_value=da_co)
-        p.start()
-        self.addCleanup(p.stop)
 
-    def test_cung_kho_thi_dung_lai(self):
-        self.assertIsNotNone(quy_trinh._anh_bia_moi_dung_lai("s1", self.opts, "Tên", (1920, 1080)))
+    def test_cung_kho_thi_dung_lai_duoc(self):
+        self.assertFalse(quy_trinh._sai_kho(self.anh, (1920, 1080)))
 
-    def test_quy_trinh_doi_khung_thi_tao_anh_moi(self):
-        self.assertIsNone(quy_trinh._anh_bia_moi_dung_lai("s1", self.opts, "Tên", (1080, 1920)))
-        self.assertIsNone(quy_trinh._anh_bia_moi_dung_lai("s1", self.opts, "Tên", (1080, 1080)))
+    def test_thanh_pham_doi_khung_thi_sai_kho(self):
+        self.assertTrue(quy_trinh._sai_kho(self.anh, (1080, 1920)))
+        self.assertTrue(quy_trinh._sai_kho(self.anh, (1080, 1080)))
 
-    def test_khong_biet_khung_thi_dung_lai_nhu_cu(self):
-        self.assertIsNotNone(quy_trinh._anh_bia_moi_dung_lai("s1", self.opts, "Tên", None))
-        self.assertIsNotNone(quy_trinh._anh_bia_moi_dung_lai("s1", self.opts, "Tên"))
+    def test_khong_biet_khung_hay_khong_doc_duoc_anh_thi_coi_nhu_dung_kho(self):
+        self.assertFalse(quy_trinh._sai_kho(self.anh, None))
+        self.assertFalse(quy_trinh._sai_kho(self.anh, (None, 1080)))
+        self.assertFalse(quy_trinh._sai_kho(self.anh.with_name("khong-co.jpg"), (1080, 1920)))
 
 
 if __name__ == "__main__":

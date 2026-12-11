@@ -10,9 +10,8 @@ from unittest import mock
 
 import numpy as np
 
-from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
 from backend.ai.services import lam_moi_thumbnail
-from backend.dung_video.services import anh_bia_moi, quy_trinh_chuan, tach_nhan_vat as nv
+from backend.dung_video.services import anh_bia_moi, tach_nhan_vat as nv
 from backend.tu_dong_hoa.services import quy_trinh
 
 
@@ -242,19 +241,6 @@ class ModelVaLoiNhacTest(unittest.TestCase):
         self.assertIn("Redesign THIS picture", mac_dinh)
         self.assertNotIn("KEEP each character's IDENTITY exactly", mac_dinh)
 
-    def test_style_does_not_change_the_signature_of_existing_workflows(self):
-        item = {"id": "a1", "size": 1}
-        goc = {"mode": "original", "langs": ["vi"], "save_product": True, "new_cover": True}
-        s0 = quy_trinh_chuan.signatures(item, goc)["newcover"]
-        self.assertEqual(quy_trinh_chuan.signatures(item, {**goc, "cover_style": None})["newcover"], s0, "quy trình cũ không được thành STALE")
-        self.assertNotEqual(quy_trinh_chuan.signatures(item, {**goc, "cover_style": "nhan_vat"})["newcover"], s0, "đổi kiểu thì ảnh bìa phải làm lại")
-
-    def test_options_accept_only_known_styles(self):
-        self.assertEqual(WorkflowOptions(langs=["vi"], cover_style="nhan_vat").cover_style, "nhan_vat")
-        self.assertIsNone(WorkflowOptions(langs=["vi"]).cover_style)
-        with self.assertRaises(ValueError):
-            WorkflowOptions(langs=["vi"], cover_style="khac")
-
     @unittest.skipUnless(nv.san_sang()[0], "chưa có mô hình ở Tools\\tach-nhan-vat")
     def test_real_segmentation_model_returns_a_mask_of_the_same_size(self):
         mn = nv._mat_na_nguoi(np.random.randint(0, 255, (200, 150, 3), dtype=np.uint8))
@@ -318,88 +304,6 @@ class NoiVaoQuyTrinhTest(unittest.TestCase):
             quy_trinh.tao_anh_bia_moi("p1")
         ghep.assert_not_called()
         self.assertEqual(gen.call_args.kwargs["prompt"], lam_moi_thumbnail.them_loi_dan_khung(lam_moi_thumbnail.soan_prompt(None), 1280, 720))
-
-    def test_make_new_cover_uses_the_workflow_style_and_describes_it(self):
-        st = {}
-        opts = WorkflowOptions(mode="original", langs=["vi"], save_product=True, new_cover=True, cover_style="nhan_vat")
-        with mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value={"giay": 1.0, "ai_nen": "ghep", "so_nhan_vat": 3, "ai_khac": 0.4, "ai_nguon": "gemini", "ghi_chu": None}) as tao, \
-                mock.patch.object(quy_trinh, "_mark"), mock.patch.object(quy_trinh, "lay_anh_bia_goc_cua_muc", return_value=(None, "không có ảnh")):
-            quy_trinh._make_new_cover("p1", "s1", "Tên", opts, st)
-        self.assertEqual(tao.call_args.kwargs["kieu"], "nhan_vat")
-        self.assertEqual(st["cover"], "done")
-        self.assertIn("ảnh ghép 3 nhân vật", st["cover_info"])
-
-
-class AnhBiaMoiOCheDoDichTest(unittest.TestCase):
-    """Chế độ dịch và lồng tiếng cũng có ảnh bìa mới (kể cả kiểu ghép nhân vật), 11/11/2026: trước đó công tắc chỉ có ở chế độ giữ video gốc."""
-
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.video = Path(tmp.name) / "dub.mp4"
-        self.video.write_bytes(b"x")
-        self.job = {"id": "j1", "files": {"video": [str(self.video)]}, "meta": {"titleVi": "Tên Việt mới", "title": "原名", "isVi": False, "descVi": "mô tả"}}
-        self.item = {"id": "s1", "title": "原名", "duration": 600}
-
-    def _luu(self, opts, job=None):
-        st = {}
-        with mock.patch.object(quy_trinh.lib, "add_product", return_value={"id": "pp"}), mock.patch.object(quy_trinh, "_mark") as mark,                 mock.patch.object(quy_trinh, "_make_new_cover") as moi, mock.patch.object(quy_trinh, "_make_thumb_vi") as vi:
-            quy_trinh._save_product(job or self.job, self.item, "Quy trình thử", st, opts)
-        return st, mark, moi, vi
-
-    def test_new_cover_runs_and_replaces_the_vietnamese_cover_so_it_is_made_once(self):
-        opts = WorkflowOptions(langs=["vi"], save_product=True, new_cover=True, cover_style="nhan_vat", thumb_vi=True)
-        st, mark, moi, vi = self._luu(opts)
-        moi.assert_called_once()
-        args, kw = moi.call_args
-        self.assertEqual(args[:3], ("pp", "s1", "Tên Việt mới"))
-        self.assertIs(kw["co_ten_moi"], True)                      # tên tiếng Việt đã được viết lại thật: chữ trên ảnh là tên đó
-        vi.assert_not_called()                                      # không tạo thêm ảnh bìa tiếng Việt (một lượt tạo ảnh của tài khoản)
-
-    def test_title_goes_on_the_image_only_when_it_was_really_rewritten(self):
-        opts = WorkflowOptions(langs=["vi"], save_product=True, new_cover=True)
-        for meta, mong in (({"titleVi": "Tên", "title": "Tên", "isVi": False}, False), ({"titleVi": "Tên", "title": "Tên", "isVi": True}, False),
-                           ({"titleVi": "Tên mới", "title": "原名", "isVi": False}, True)):
-            _, _, moi, _ = self._luu(opts, {**self.job, "meta": meta})
-            self.assertIs(moi.call_args.kwargs["co_ten_moi"], mong, meta)
-
-    def test_without_new_cover_the_vietnamese_cover_is_made_as_before(self):
-        opts = WorkflowOptions(langs=["vi"], save_product=True, thumb_vi=True)
-        _, _, moi, vi = self._luu(opts)
-        moi.assert_not_called()
-        vi.assert_called_once()
-
-    def test_a_failure_before_the_cover_step_does_not_mark_the_product_as_failed(self):
-        opts = WorkflowOptions(langs=["vi"], save_product=True, new_cover=True)
-        st = {}
-        with mock.patch.object(quy_trinh.lib, "add_product", return_value={"id": "pp"}), mock.patch.object(quy_trinh, "_mark") as mark,                 mock.patch.object(quy_trinh, "_make_new_cover", side_effect=RuntimeError("không lấy được ảnh bìa gốc")):
-            quy_trinh._save_product(self.job, self.item, "Quy trình thử", st, opts)
-        self.assertEqual(st["cover"], "error")
-        self.assertNotIn("Không lưu được thành phẩm", st.get("note") or "")
-        trang_thai = [(c.args[2], tuple(c.args[3])) for c in mark.call_args_list]
-        self.assertIn(("success", ("product",)), trang_thai)
-        self.assertIn(("failed", ("newcover",)), trang_thai)
-        self.assertNotIn(("failed", ("product",)), trang_thai)
-
-    def test_stage_applies_to_translate_mode_only_when_enabled_and_a_video_is_saved(self):
-        dub = {"mode": "dub", "langs": ["vi"], "render": True, "save_product": True}
-        bat = lambda o: "newcover" in [s.key for s in quy_trinh_chuan.enabled(o)]
-        self.assertFalse(bat(dub))
-        self.assertTrue(bat({**dub, "new_cover": True}))
-        self.assertFalse(bat({**dub, "new_cover": True, "render": False}), "không dựng video thì không có thành phẩm để làm ảnh bìa")
-        self.assertFalse(bat({**dub, "new_cover": True, "save_product": False}))
-        self.assertTrue(bat({"mode": "original", "new_cover": True, "save_product": True}), "chế độ giữ video gốc không đổi")
-
-    def test_make_new_cover_title_override(self):
-        st = {}
-        opts = WorkflowOptions(langs=["vi"], save_product=True, new_cover=True)
-        with mock.patch.object(quy_trinh, "lay_anh_bia_goc_cua_muc", return_value=(None, "không có")), mock.patch.object(quy_trinh, "_mark"),                 mock.patch.object(quy_trinh, "tao_anh_bia_moi", return_value={"giay": 1.0, "ai_nen": "khung_hinh"}) as tao:
-            quy_trinh._make_new_cover("pp", "s1", "Tên mới", opts, st, co_ten_moi=True)         # không có st["meta"] (chế độ dịch) nhưng người gọi nói tên đã mới
-            self.assertEqual(tao.call_args.kwargs["tieu_de"], "Tên mới")
-            quy_trinh._make_new_cover("pp", "s1", "Tên gốc", opts, {}, co_ten_moi=False)
-            self.assertIsNone(tao.call_args.kwargs["tieu_de"])
-            quy_trinh._make_new_cover("pp", "s1", "Tên", opts, {"meta": "done"})                 # đường giữ video gốc: suy từ st["meta"]
-            self.assertEqual(tao.call_args.kwargs["tieu_de"], "Tên")
 
 
 if __name__ == "__main__":

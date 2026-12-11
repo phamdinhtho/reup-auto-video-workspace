@@ -6,19 +6,19 @@
 
 Luật phụ thuộc: tầng sau chỉ ĐỌC dữ liệu tầng trước qua Kho (`kho_video.kho`), tầng trước không gọi tầng sau. Xem docs/kien-truc-3-tang.md."""
 
-from backend.tang.services import tang_luu_tru, tang_studio, tang_xu_ly
+from backend.tang.services import tang_luu_tru, tang_studio, tang_studio_anh_bia, tang_xu_ly
 
 
 def dang_ky_tat_ca() -> None:
-    for tang in (tang_luu_tru, tang_xu_ly, tang_studio):
+    for tang in (tang_luu_tru, tang_xu_ly, tang_studio, tang_studio_anh_bia):
         tang.dang_ky_viec()
 
 
 # Mô tả để giao diện vẽ dải 3 tầng: vào/ra của mỗi tầng và thứ nó trao cho tầng kế (qua Kho)
 MO_TA = {
     "luu_tru": {"ten": "Lưu trữ", "tom_tat": "Lấy video về Kho và giữ Kho", "vao": "Link, kênh đã lưu", "ra": "Video gốc có file trong Kho"},
-    "xu_ly": {"ten": "Xử lý video", "tom_tat": "Dịch, lồng tiếng, phụ đề, dựng, ảnh bìa", "vao": "Video gốc chưa xử lý", "ra": "Thành phẩm trong Kho"},
-    "studio": {"ten": "Studio", "tom_tat": "Đăng thành phẩm và nội dung bài viết", "vao": "Thành phẩm trong Kho", "ra": "Bài đã đăng"},
+    "xu_ly": {"ten": "Xử lý video", "tom_tat": "Dịch, lồng tiếng, phụ đề, dựng video", "vao": "Video gốc chưa xử lý", "ra": "Thành phẩm trong Kho"},
+    "studio": {"ten": "Studio", "tom_tat": "Ảnh bìa, đăng thành phẩm và nội dung bài viết", "vao": "Thành phẩm trong Kho", "ra": "Bài đã đăng"},
 }
 
 

@@ -31,6 +31,7 @@ TRANG_CU = {
     "index.html": "/",
     "tang.html": "/day-chuyen",
     "schedule.html": "/quy-trinh",
+    "lich.html": "/lich",                                    # Việc lịch, giữ `?tang=` (chu_y: việc «Chuẩn bị ảnh bìa», 11/12/2026)
     "ket-qua.html": "/ket-qua",
     "library.html": "/kho",
     "noi-dang.html": "/dang",

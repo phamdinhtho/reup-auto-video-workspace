@@ -28,7 +28,7 @@ from backend.he_thong.services import lich_tang
 from backend.database import csdl_chinh, dong_bo_firebase
 from backend.shared.trinh_duyet import trinh_duyet_chung
 from backend.tang import dang_ky_tat_ca as dang_ky_viec_cac_tang
-from backend.tang.services import bo_sung_cong_doan, chuyen_lich_quy_trinh, chuyen_quy_trinh
+from backend.tang.services import bo_sung_cong_doan, chuyen_anh_bia_studio, chuyen_lich_quy_trinh, chuyen_quy_trinh
 from backend.tai_ve.routes.quan_ly_cookie import bo_dinh_tuyen as quan_ly_cookie_bo_dinh_tuyen
 from backend.tai_ve.routes.kham_pha import bo_dinh_tuyen as kham_pha_bo_dinh_tuyen
 from backend.tai_ve.routes.tai_qua_may_chu import bo_dinh_tuyen as tai_qua_may_chu_bo_dinh_tuyen
@@ -75,6 +75,7 @@ def _buoc_khoi_dong_kho() -> bool:
             bo_sung_cong_doan.bo_sung_meta_che_do_dich()   # một lần: bước Viết lại tên và mô tả của chế độ dịch (ghi nhận từ 16/11/2026)
             chuyen_quy_trinh.chuyen()   # một lần: cấu hình lấy video / đăng cũ của quy trình thành việc lịch TẮT ở tầng Lưu trữ / Studio (xem chuyen_quy_trinh.py)
             chuyen_lich_quy_trinh.chuyen()   # một lần: lịch riêng đang bật của quy trình thành việc «Chạy quy trình» BẬT ở tầng Xử lý (xem chuyen_lich_quy_trinh.py)
+            chuyen_anh_bia_studio.chuyen()   # một lần: ảnh bìa của quy trình thành kiểu ảnh bìa của việc đăng + việc «Chuẩn bị ảnh bìa» (xem chuyen_anh_bia_studio.py)
             khoi_phuc_video_da_dang()   # mỗi lần: video có bản dài đã đăng mà bị đặt về "chưa xử lý" thì về "xong", không dựng lại (quy_trinh.khoi_phuc_video_da_dang)
         except HTTPException:
             raise

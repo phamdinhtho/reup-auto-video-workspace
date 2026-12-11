@@ -29,6 +29,8 @@ flowchart LR
     C --> P
 ```
 
+**Ảnh bìa không còn là công đoạn của quy trình (11/12/2026, người dùng: "chuyển luôn phần ảnh bìa sang studio"):** `newcover` và `cover` luôn TẮT (giữ dòng để đọc bản ghi cũ, làm lại từ hai công đoạn này trả 409); kiểu ảnh bìa (`ai`, `nhan_vat`, `goc`, `co_san`) chọn ở việc «Đăng thành phẩm» của tầng Studio và ảnh AI do việc «Chuẩn bị ảnh bìa» tạo trước giờ đăng (`tu_dong_hoa/services/anh_bia_dang.py`, xem `backend/tu_dong_hoa/AGENTS.md`). Sơ đồ và hai dòng `newcover` / `cover` bên dưới là hành vi trước ngày đó.
+
 **Bước độc lập (15/11 và 16/11/2026):** `meta` (viết lại tên, mô tả, hashtag) áp dụng cả chế độ dịch và chỉ cần lời gốc (chế độ giữ video gốc không có lời gốc nên nối về Tải về).
 `newcover` chỉ cần video gốc và TÊN in lên ảnh (`meta`), không cần video
 đã dựng, nên làm lại Dựng video / Chỉnh sửa / Lưu thành phẩm / Dịch không tạo lại ảnh; ảnh được tạo SỚM (song song lúc dịch / lồng tiếng / dựng), lưu ở video gốc (`<tiêu đề>.voice/anh-bia-moi.jpg`, khoá = tên in
@@ -48,8 +50,8 @@ công đoạn đã có bản ghi thì làm y như vậy. Trang Kết quả video
 | `qc` | Kiểm tra thành phẩm | (không có) | số đo trong kết quả tác vụ |
 | `meta` | Viết lại tên, mô tả và hashtag (chế độ dịch: luôn; giữ video gốc: khi bật `rewrite_meta`). Hashtag chỉ gắn vào thành phẩm khi `hashtags` bật (mặc định); `hashtags` cố ý KHÔNG vào chữ ký | `rewrite_meta`, `genre`, `style_note` | `meta_vi` trong chỉ mục Kho |
 | `product` | Lưu thành phẩm vào Kho | `save_product` | mục thành phẩm |
-| `newcover` | Ảnh bìa mới bằng AI (bước độc lập, xem trên) | `new_cover`, `cover_style` | `<tiêu đề>.voice/anh-bia-moi.jpg` của video gốc, chép sang thành phẩm |
-| `cover` | Ảnh bìa tiếng Việt | `thumb_vi` | ảnh cạnh ảnh bìa gốc |
+| `newcover` | (TẮT từ 11/12/2026, ảnh bìa ở tầng Studio) Ảnh bìa mới bằng AI (bước độc lập, xem trên) | `new_cover`, `cover_style` | `<tiêu đề>.voice/anh-bia-moi.jpg` của video gốc, chép sang thành phẩm |
+| `cover` | (TẮT từ 11/12/2026, ảnh bìa ở tầng Studio) Ảnh bìa tiếng Việt | `thumb_vi` | ảnh cạnh ảnh bìa gốc |
 | `shorts` | Cắt bản Shorts (28/11/2026): một đoạn dọc 9:16 (đoạn ồn nhất) từ thành phẩm dài, lưu thành THÀNH PHẨM PHỤ (`product.kind = "shorts"`, `product.cha`); bước cuối độc lập nên bật sau vẫn bù tại chỗ; cổng Studio không xét bước này (`san_sang.BO_QUA`) | `shorts`, `shorts_giay` | mục thành phẩm Shorts (`dung_video/services/cat_shorts.py`) |
 | `fbngan` | Cắt bản rút gọn cho Facebook (28/11/2026): `fb_ngan_phut` phút đầu, kết thúc ở chỗ lặng gần mốc, chép luồng; thành phẩm phụ `product.kind = "fb_ngan"` (video dài khi đó chỉ lên YouTube, bài Facebook được bình luận link YouTube, `binh_luan_fb`); cùng quy tắc với `shorts` | `fb_ngan`, `fb_ngan_phut` | mục thành phẩm phụ (`cat_shorts.cat_dau`) |
 | `publish` | Gửi sang Studio | `dang` (khoá `studio` còn trong danh sách để giữ chữ ký cũ; tuỳ chọn `studio` đã gỡ khỏi quy trình 04/11/2026) | dấu `publish` của mục thành phẩm |

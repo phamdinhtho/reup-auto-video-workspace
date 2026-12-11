@@ -106,8 +106,8 @@ def _viec_lich_loi(viec_loi: list) -> list:
 
 # Gom thành phẩm kẹt theo NGUYÊN NHÂN (26/11/2026, người dùng muốn "giao diện chuyên nghiệp kiểu quản lý 1 quy trình sản xuất"): Tổng quan từng lặp nguyên đoạn lỗi
 # dài cho từng video (3 thành phẩm cùng kẹt ở «Ảnh bìa mới bằng AI» vì Gemini chưa đăng nhập, trong khi Gemini đã đăng nhập lại từ tối hôm trước). Nay các thành phẩm
-# cùng kẹt ở một bước thành MỘT dòng: lỗi chung, có ghi khi nguyên nhân đã hết, và lệnh "làm lại cả N" cho bước làm lại TẠI CHỖ được (ảnh bìa).
-BUOC_LAM_LAI_HANG_LOAT = ("cover", "newcover")    # = quy_trinh.BUOC_CUOI_BU_TAI_CHO: làm lại tại chỗ, không dựng lại video, không đụng bước khác
+# cùng kẹt ở một bước thành MỘT dòng: lỗi chung, có ghi khi nguyên nhân đã hết. Lệnh "làm lại cả N" cho bước ảnh bìa (làm lại tại chỗ) đã gỡ 11/12/2026: quy
+# trình không còn làm ảnh bìa (tầng Studio chuẩn bị, `anh_bia_dang`; ảnh hỏng hiện ở mục `anh-bia-studio:*` bên dưới).
 LOI_CHUNG_TOI_THIEU = 30                          # phần đầu giống nhau ngắn hơn số ký tự này thì không coi là lỗi chung
 _AI_DANG_NHAP = (("Gemini", "gemini_web"), ("ChatGPT", "chatgpt_web"), ("Meta AI", "meta_web"), ("Grok", "grok_web"), ("Qwen", "qwen_web"),
                  ("DeepSeek", "chat_web"))
@@ -180,17 +180,12 @@ def _gio(ts: float, hien_tai: float | None = None) -> str:
 
 def _cau_tu_lam(ds: list) -> tuple:
     """(câu nói thành phẩm kẹt sẽ được TỰ làm tiếp lúc nào / vì sao không, có phải mọi cái đều sẽ tự làm không). Dùng `tu_lam` (`quy_trinh.hang_tu_chay`) và
-    `loi_cu` (`quy_trinh.loi_lan_cuoi`) do `_thu_thap_thanh_pham` gắn theo video gốc. Video chỉ còn đợi AI tạo ảnh (`tu_lam.doi_ai`, 06/12/2026) thì nói lý do;
-    nó chỉ tính là sẽ tự làm khi AI tự có lại (Gemini hết nghỉ, `doi_den`) VÀ quy trình có lịch tự chạy."""
+    `loi_cu` (`quy_trinh.loi_lan_cuoi`) do `_thu_thap_thanh_pham` gắn theo video gốc."""
     theo_qt: dict = {}
-    khong, doi_ai = [], []
+    khong = []
     for tp in ds:
         h = tp.get("tu_lam")
-        if h and h.get("doi_ai"):
-            doi_ai.append(tp)
-            if not (h.get("lich") and h.get("doi_den")):        # phải có người bật / đăng nhập AI, hoặc quy trình không tự chạy
-                khong.append(tp)
-        elif h and h.get("lich"):
+        if h and h.get("lich"):
             theo_qt.setdefault(h["wf"], []).append(h)
         else:
             khong.append(tp)
@@ -202,13 +197,6 @@ def _cau_tu_lam(ds: list) -> tuple:
         qt.append(f"quy trình «{ten}» {khi}, mỗi lần {h['limit']} video ({thu} trong hàng)")
     if qt:
         phan.append("Sẽ tự làm tiếp: " + "; ".join(qt) + ".")
-    if doi_ai:
-        h = doi_ai[0]["tu_lam"]
-        cau = ("Đang đợi AI tạo ảnh bìa: " if len(doi_ai) == len(ds) else f"{len(doi_ai)} video đang đợi AI tạo ảnh bìa: ") + h["doi_ai"]
-        tu = sorted({tp["tu_lam"]["wf"] for tp in doi_ai if tp not in khong})
-        if tu:
-            cau += f"; lần tự chạy của quy trình «{'», «'.join(tu)}» sau {_gio(h['doi_den'])} sẽ làm tiếp"
-        phan.append(cau + ".")
     if khong:
         khong_lich = [tp["tu_lam"] for tp in khong if tp.get("tu_lam") and not tp["tu_lam"].get("lich")]
         tat = sorted({h["wf"] for h in khong_lich if not h.get("tam_dung")})
@@ -228,11 +216,6 @@ def _muc_nhom_ket(ma_buoc: str, ds: list) -> dict:
     nhan = buoc[0].get("label") or ma_buoc
     cac_loi = [b.get("error") for b in buoc]
     goi_y = _nguyen_nhan_da_het(cac_loi, [b.get("at") for b in buoc])
-    nguon = list(dict.fromkeys(tp["chan"]["nguon"] for tp in ds if tp["chan"].get("nguon")))
-    lenh = None
-    if ma_buoc in BUOC_LAM_LAI_HANG_LOAT and nguon:
-        lenh = {"kieu": "lam_lai_buoc", "buoc": ma_buoc, "nhan_buoc": nhan, "nguon": nguon,
-                "nhan": "Làm lại bước này" if len(ds) == 1 else f"Làm lại cả {len(ds)}"}
     tu_lam, tu_het = _cau_tu_lam(ds)
     muc_do = THONG_TIN if tu_het else CANH_BAO
     if len(ds) == 1:
@@ -240,13 +223,13 @@ def _muc_nhom_ket(ma_buoc: str, ds: list) -> dict:
         chi_tiet = (tu_lam + " " if tu_lam else "") + "; ".join(str(x) for x in tp["ly_do"][:2]) + ". " + (goi_y + " " if goi_y else "") \
             + ("" if tu_het else "Làm lại bước thiếu hoặc duyệt thủ công ở trang Kết quả video.")
         tieu_de = (f"Thành phẩm đang chờ làm lại bước «{nhan}»: " if tu_het else "Thành phẩm chưa vào được hàng chờ Studio: ") + (tp.get("title") or "(không có tiêu đề)")
-        return _muc_chu_y("tp-ket:" + tp["id"], muc_do, tieu_de, chi_tiet.strip(), "ket-qua.html", "Mở Kết quả video", lenh)
+        return _muc_chu_y("tp-ket:" + tp["id"], muc_do, tieu_de, chi_tiet.strip(), "ket-qua.html", "Mở Kết quả video")
     ten = [(t if len(t) <= 45 else t[:44].rstrip() + "…") for t in (tp.get("title") or "(không có tiêu đề)" for tp in ds)]
     loi = _loi_chung(cac_loi)
     chi_tiet = (tu_lam + " " if tu_lam else "") + (f"Lỗi chung: {loi} " if loi else f"Bước «{nhan}» chưa xong. ") + (goi_y + " " if goi_y else "") \
         + "Video: " + "; ".join(ten[:3]) + (f" và {len(ten) - 3} video khác." if len(ten) > 3 else ".")
     tieu_de = (f"{len(ds)} thành phẩm đang chờ làm lại bước «{nhan}»" if tu_het else f"{len(ds)} thành phẩm kẹt ở bước «{nhan}», chưa vào được hàng chờ Studio")
-    return _muc_chu_y("tp-ket:buoc:" + ma_buoc, muc_do, tieu_de, chi_tiet, "ket-qua.html", "Mở Kết quả video", lenh)
+    return _muc_chu_y("tp-ket:buoc:" + ma_buoc, muc_do, tieu_de, chi_tiet, "ket-qua.html", "Mở Kết quả video")
 
 
 def _thanh_pham(cac_tp: list) -> list:
@@ -425,6 +408,33 @@ def _binh_luan_fb(x: dict | None, hien_tai: float) -> list:
     return ket_qua
 
 
+def _anh_bia_studio(x: dict | None) -> list:
+    """Ảnh bìa do tầng Studio chuẩn bị trước giờ đăng (`tang_studio_anh_bia`, 11/12/2026): việc đăng chọn ảnh AI mà không có việc «Chuẩn bị ảnh bìa»
+    nào bật (thành phẩm sẽ đợi mãi), thành phẩm tạo ảnh lỗi `anh_bia_dang.LOI_TOI_DA` lần (thôi tự tạo), và AI ảnh đang không dùng được."""
+    if not x:
+        return []
+    ket_qua = []
+    if x.get("thieu_viec"):
+        ten = ", ".join(f"«{t}»" for t in x["thieu_viec"][:3])
+        ket_qua.append(_muc_chu_y("anh-bia-studio:thieu-viec", CANH_BAO, "Việc đăng chọn ảnh bìa AI nhưng không có việc «Chuẩn bị ảnh bìa» nào bật",
+                                  f"Việc đăng {ten} chỉ đăng thành phẩm đã có ảnh bìa; ảnh AI do việc «Chuẩn bị ảnh bìa» tạo trước giờ đăng. Bật (hoặc thêm) việc đó "
+                                  "ở tab Studio của Việc lịch, hoặc đổi kiểu ảnh bìa của việc đăng.", "lich.html?tang=studio", "Mở Việc lịch › Studio"))
+    het = x.get("het_luot") or []
+    for m in het[:MUC_HIEN_RIENG]:
+        ket_qua.append(_muc_chu_y("anh-bia-studio:" + m["id"], CANH_BAO, "Tạo ảnh bìa lỗi nhiều lần: " + (m.get("title") or "(không có tiêu đề)"),
+                                  f"Lỗi {m.get('so_lan')} lần nên việc «Chuẩn bị ảnh bìa» thôi tự tạo, việc đăng bỏ qua thành phẩm này. Lần cuối: "
+                                  f"{str(m.get('loi') or 'không rõ')[:200]}. Tạo ảnh tay ở Kho (Tạo ảnh bìa mới) hoặc đổi kiểu ảnh bìa của việc đăng.",
+                                  _mo_muc_kho(m["id"]), "Mở trong Kho"))
+    if len(het) > MUC_HIEN_RIENG:
+        ket_qua.append(_muc_chu_y("anh-bia-studio:more", CANH_BAO, f"Còn {len(het) - MUC_HIEN_RIENG} thành phẩm tạo ảnh bìa lỗi nhiều lần nữa", "",
+                                  "lich.html?tang=studio", "Mở Việc lịch › Studio"))
+    doi = x.get("doi_ai")
+    if doi:
+        ket_qua.append(_muc_chu_y("anh-bia-studio:doi-ai", CANH_BAO, f"{doi['so']} thành phẩm đang đợi ảnh bìa AI nhưng AI ảnh chưa dùng được",
+                                  f"{doi['ly_do']}. Việc đăng bỏ qua các thành phẩm này tới khi có ảnh.", "ai.html?tab=web", "Mở Quản lý AI"))
+    return ket_qua
+
+
 def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
     """Claude (Claude Code) sắp hết hoặc đang nghỉ vì hạn mức gói (`claude_code.canh_bao_han_muc`)."""
     if not x:
@@ -441,16 +451,16 @@ def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
 def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None,
               viec_loi: list | None = None, cac_tp: list | None = None, chua_dang_du: list | None = None, phien_ai: list | None = None,
               han_muc_claude: dict | None = None, doi_video: list | None = None, han_che_yt: dict | None = None,
-              noi_dang: list | None = None, binh_luan_fb: dict | None = None) -> list:
+              noi_dang: list | None = None, binh_luan_fb: dict | None = None, anh_bia_studio: dict | None = None) -> list:
     """Danh sách việc cần chú ý, lỗi lên trước, tối đa MUC_TOI_DA. `viec_loi`: việc lịch lỗi (`lich_tang.viec_loi_gan_day`); `cac_tp`: thành phẩm chưa đăng đã
     kiểm cổng Studio (`_thu_thap_thanh_pham`); `chua_dang_du`: thành phẩm Hoàn thành chưa thấy đủ bài trên nền tảng (`_thu_thap_chua_dang_du`);
     `phien_ai`: AI web không qua lần kiểm đăng nhập (`kiem_phien_ai.dang_mat_phien`);
     `han_muc_claude`: `claude_code.canh_bao_han_muc`; `doi_video`: quy trình sắp hết / đã hết video
-    (`dieu_phoi.cac_quy_trinh_doi_video`). Các tham số cuối tuỳ chọn để phần cũ gọi như trước."""
+    (`dieu_phoi.cac_quy_trinh_doi_video`); `anh_bia_studio`: `_thu_thap_anh_bia_studio`. Các tham số cuối tuỳ chọn để phần cũ gọi như trước."""
     hien_tai = time.time() if hien_tai is None else hien_tai
     ket_qua = (_xu_ly_muc(cac_muc) + _phien_ai(phien_ai, hien_tai) + _viec_lich_loi(viec_loi) + _cookie(trang_thai_cookie)
                + _luot_quy_trinh(cac_luot, hien_tai) + _han_muc_claude(han_muc_claude, hien_tai)
-               + _doi_video(doi_video) + _han_che_youtube(han_che_yt, hien_tai) + _anh_bia_noi_dang(noi_dang, hien_tai) + _binh_luan_fb(binh_luan_fb, hien_tai) + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or [])
+               + _doi_video(doi_video) + _han_che_youtube(han_che_yt, hien_tai) + _anh_bia_noi_dang(noi_dang, hien_tai) + _binh_luan_fb(binh_luan_fb, hien_tai) + _anh_bia_studio(anh_bia_studio) + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or [])
                + _o_dia(dung_luong_con))
     ket_qua.sort(key=lambda muc: {LOI: 0, CANH_BAO: 1}.get(muc["level"], 2))   # sort ổn định: giữ thứ tự gom trong cùng mức; mục thông tin xuống cuối
     return ket_qua[:MUC_TOI_DA]
@@ -526,6 +536,27 @@ def _thu_thap_noi_dang() -> list:
     return dang_trinh_duyet.danh_sach_dich()
 
 
+def _thu_thap_anh_bia_studio() -> dict | None:
+    """Đầu vào của `_anh_bia_studio`; None khi không việc đăng nào đang bật chọn ảnh bìa AI."""
+    from backend.ai.services import lam_moi_thumbnail                # nhập muộn: chỉ đọc trạng thái, không gọi AI
+    from backend.tang.services import tang_studio_anh_bia
+    from backend.tu_dong_hoa.services import anh_bia_dang
+    viec = tang_studio_anh_bia.viec_dang_can_anh()
+    if not viec:
+        return None
+    ra = {}
+    if not tang_studio_anh_bia.co_viec_chuan_bi():
+        ra["thieu_viec"] = [v.get("ten") or v["id"] for v, _k in viec]
+    can = tang_studio_anh_bia.can_chuan_bi()
+    ra["het_luot"] = [{"id": m["id"], "title": m.get("title"), "so_lan": anh_bia_dang.trang_thai(m).get("so_lan"), "loi": anh_bia_dang.trang_thai(m).get("loi")}
+                      for m, k, _t in can if anh_bia_dang.het_luot(m, k)]
+    con = [1 for m, k, _t in can if not anh_bia_dang.het_luot(m, k)]
+    ly_do = lam_moi_thumbnail.ly_do_doi() if con else None
+    if ly_do:
+        ra["doi_ai"] = {"so": len(con), "ly_do": ly_do[0]}
+    return ra
+
+
 def _thu_thap_han_muc_claude(hien_tai: float) -> dict | None:
     from backend.ai.services import claude_code
     return claude_code.canh_bao_han_muc(hien_tai)
@@ -551,5 +582,6 @@ def chup_trang_thai() -> dict:
                               doi_video=_an_toan(lambda: _thu_thap_doi_video(hien_tai), []),
                               han_che_yt=_an_toan(_thu_thap_han_che_yt, None),
                               noi_dang=_an_toan(_thu_thap_noi_dang, []),
-                              binh_luan_fb=_an_toan(_thu_thap_binh_luan_fb, None))
+                              binh_luan_fb=_an_toan(_thu_thap_binh_luan_fb, None),
+                              anh_bia_studio=_an_toan(_thu_thap_anh_bia_studio, None))
     return {"entries": cac_muc_chu_y, "errors": sum(1 for muc in cac_muc_chu_y if muc["level"] == LOI), "now": time.time()}

@@ -691,6 +691,26 @@ def bu_buoc_xoa(item_id: str, cac_khoa: list | tuple | None = None) -> bool:
         return True
 
 
+def set_anh_bia_dang(item_id: str, trang_thai: dict | None) -> bool:
+    """Ghi (hoặc bỏ, khi `trang_thai` None) kết quả lần CHUẨN BỊ ẢNH BÌA gần nhất của tầng Studio cho thành phẩm này (`anh_bia_dang` = {kieu, so_lan, loi, at},
+    xem `tu_dong_hoa/services/anh_bia_dang.py`). True nếu có mục."""
+    if not LIBRARY_ENABLED:
+        return False
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item:
+            return False
+        if trang_thai:
+            item["anh_bia_dang"] = dict(trang_thai)
+        elif "anh_bia_dang" in item:
+            item.pop("anh_bia_dang", None)
+        else:
+            return True
+        _save_index(items)
+        return True
+
+
 def clear_meta_vi(item_id: str) -> bool:
     """Bỏ tên / mô tả / hashtag đã viết lại của một mục (bấm làm lại bước "Viết lại tên và mô tả": lần chạy sau AI viết mới). True nếu có gì bị bỏ."""
     if not LIBRARY_ENABLED:
@@ -1342,7 +1362,7 @@ def save_voice(item_id: str, lang: str, key: str, mp3: Path, m4a: Path | None, p
 
 
 # Ảnh bìa mới bằng AI của VIDEO GỐC (15/11/2026): nằm trong thư mục làm việc `<tiêu đề>.voice/` (xoá cùng mục, dọn, loại bỏ), kèm file thông tin
-# {khoa, kieu, tay, at, mo_ta}. Mỗi thành phẩm mới nhận một BẢN CHÉP (`quy_trinh._make_new_cover`), nên dựng lại video không phải tạo ảnh lại.
+# {khoa, kieu, tay, at, mo_ta}. Mỗi thành phẩm mới nhận một BẢN CHÉP (`anh_bia_dang.chuan_bi` của tầng Studio, 11/12/2026), nên dựng lại video không phải tạo ảnh lại.
 ANH_BIA_MOI = "anh-bia-moi.jpg"
 ANH_BIA_MOI_GHI = "anh-bia-moi.json"
 GIU_ANH_BIA_MOI = (ANH_BIA_MOI, ANH_BIA_MOI_GHI)

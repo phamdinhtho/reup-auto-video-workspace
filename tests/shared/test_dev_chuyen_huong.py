@@ -20,6 +20,7 @@ class ChuyenHuongTest(unittest.TestCase):
         self.assertTrue(dev.dich_den("ket-qua.html", "id=abc").endswith("/ket-qua?id=abc"))
         self.assertTrue(dev.dich_den("library.html", "open=x1").endswith("/kho?mo=x1"))
         self.assertTrue(dev.dich_den("schedule.html", "").endswith("/quy-trinh"))
+        self.assertTrue(dev.dich_den("lich.html", "tang=studio").endswith("/lich?tang=studio"))     # chu_y: việc «Chuẩn bị ảnh bìa»
         self.assertTrue(dev.dich_den("khong-co.html", "").endswith(":5173/"))
 
     def test_chi_nhan_dia_chi_tren_may_nay(self):

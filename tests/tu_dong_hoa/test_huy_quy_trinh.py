@@ -83,9 +83,7 @@ class HuyGiuVideoGocTest(_CoLanChay):
                 mock.patch.object(quy_trinh.long_tieng, "_auto_edit", side_effect=auto_edit) as sua, \
                 mock.patch.object(quy_trinh, "_rewrite_meta", side_effect=rewrite or (lambda item, o, s: s.update(meta="done") or ("Tên mới", "Mô tả", None))), \
                 mock.patch.object(quy_trinh, "_mark", side_effect=lambda item_id, o, status, keys, **kw: ghi_cd.append((status, tuple(keys)))), \
-                mock.patch.object(quy_trinh.quy_trinh_chuan, "record") as record, \
-                mock.patch.object(quy_trinh, "_make_new_cover"), mock.patch.object(quy_trinh, "_make_thumb_vi"), \
-                mock.patch.object(quy_trinh, "_giu_anh_bia_moi_cu"):
+                mock.patch.object(quy_trinh.quy_trinh_chuan, "record") as record:
             quy_trinh._process_original(dict(ITEM), opts, "Quy trình thử", st, self.run)
         return st, add, set_flow, record, ghi_cd, sua
 

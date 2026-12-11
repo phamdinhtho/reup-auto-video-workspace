@@ -192,31 +192,32 @@ LOI_GEMINI = ("AI không tạo được ảnh bìa mới: Gemini: Chưa đăng n
               "trả lời bằng chữ: “Hôm nay Đã xảy ra lỗi”")
 
 
-def _ket(ma, nguon, buoc="newcover", loi=LOI_GEMINI, luc=100.0, nhan="Ảnh bìa mới bằng AI"):
+def _ket(ma, nguon, buoc="meta", loi=LOI_GEMINI, luc=100.0, nhan="Viết lại tên và mô tả"):
     return _tp(ma, san_sang=False, ly_do=[f"Bước «{nhan}»: lỗi ({loi})"], chan={"nguon": nguon, "buoc": [{"key": buoc, "label": nhan, "state": "failed", "error": loi, "at": luc}]})
 
 
 class GomTheoNguyenNhanTest(unittest.TestCase):
-    """26/11/2026: thành phẩm kẹt cùng một bước thành MỘT dòng (lỗi chung, nguyên nhân đã hết chưa, lệnh làm lại cả nhóm cho bước làm lại tại chỗ)."""
+    """26/11/2026: thành phẩm kẹt cùng một bước thành MỘT dòng (lỗi chung, nguyên nhân đã hết chưa). Lệnh "Làm lại cả N" của bước làm lại tại chỗ
+    (chỉ có ảnh bìa) đã gỡ 11/12/2026 cùng ảnh bìa của quy trình: ảnh bìa lỗi giờ là mục `anh-bia-studio:*` (`AnhBiaStudioTest`)."""
 
     def gom(self, cac_tp):
         with mock.patch.object(chu_y, "_nguyen_nhan_da_het", return_value=""):
             return chu_y.gom_chu_y([], {"platforms": []}, [], 50 * GIB, 1000.0, viec_loi=[], cac_tp=list(cac_tp))
 
-    def test_ba_thanh_pham_cung_ket_o_anh_bia_thanh_mot_dong_co_lenh_lam_lai(self):
+    def test_ba_thanh_pham_cung_ket_mot_buoc_thanh_mot_dong(self):
         loi_meta_khac = LOI_GEMINI.replace("trả lời bằng chữ", "tạo xong ảnh sau 240 giây")
         ket_qua = self.gom([_ket("p1", "g1"), _ket("p2", "g2", loi=loi_meta_khac), _ket("p3", "g2")])
-        self.assertEqual([m["key"] for m in ket_qua], ["tp-ket:buoc:newcover"])
+        self.assertEqual([m["key"] for m in ket_qua], ["tp-ket:buoc:meta"])
         muc = ket_qua[0]
-        self.assertIn("3 thành phẩm kẹt ở bước «Ảnh bìa mới bằng AI»", muc["title"])
+        self.assertIn("3 thành phẩm kẹt ở bước «Viết lại tên và mô tả»", muc["title"])
         self.assertIn("Lỗi chung: AI không tạo được ảnh bìa mới: Gemini: Chưa đăng nhập Gemini hoặc phiên đã hết hạn: hãy bấm Đăng nhập lại.", muc["detail"])
         self.assertNotIn("240 giây", muc["detail"], "chỉ phần lỗi giống nhau, không lặp phần riêng của từng video")
-        self.assertEqual(muc["do"], {"kieu": "lam_lai_buoc", "buoc": "newcover", "nhan_buoc": "Ảnh bìa mới bằng AI", "nguon": ["g1", "g2"], "nhan": "Làm lại cả 3"})
+        self.assertIsNone(muc["do"])
 
-    def test_mot_thanh_pham_giu_dong_cu_kem_lenh(self):
+    def test_mot_thanh_pham_giu_dong_cu(self):
         muc = self.gom([_ket("p1", "g1")])[0]
         self.assertEqual(muc["key"], "tp-ket:p1")
-        self.assertEqual(muc["do"]["nhan"], "Làm lại bước này")
+        self.assertIsNone(muc["do"])
 
     def test_buoc_lam_lai_keo_theo_ca_video_thi_khong_co_nut_hang_loat(self):
         muc = self.gom([_ket("p1", "g1", buoc="translate", nhan="Dịch"), _ket("p2", "g2", buoc="translate", nhan="Dịch")])[0]
@@ -269,41 +270,11 @@ class TuLamLucNaoTest(unittest.TestCase):
         self.assertIn("2 thành phẩm kẹt ở bước", muc["title"])
         self.assertIn("1 video không có lần tự chạy nào làm tiếp.", muc["detail"])
         self.assertIn("Lỗi lần cuối: Gemini: Chưa đăng nhập Gemini hoặc phiên đã hết hạn.", muc["detail"])
-        self.assertEqual(muc["do"]["nhan"], "Làm lại cả 2", "vẫn có nút làm lại")
 
     def test_quy_trinh_tat_lich_thi_noi_ro(self):
         muc = self.gom([_ket("p1", "g1") | {"tu_lam": self.hang(0, lich=False)}])[0]
         self.assertEqual(muc["level"], chu_y.CANH_BAO)
         self.assertIn("Không có lần tự chạy nào làm tiếp (quy trình «QT» đang tắt lịch tự chạy).", muc["detail"])
-
-    def doi_ai(self, den=None, lich=True, ly_do="Gemini đang nghỉ vì hết hạn mức tạo ảnh và chưa có Meta AI dự phòng"):
-        return {"wf_id": "w1", "wf": "QT", "limit": 1, "lich": lich, "tam_dung": False, "next_run": self.NEXT if lich else None, "doi_ai": ly_do, "doi_den": den}
-
-    def test_gemini_nghi_thi_noi_dang_doi_ai_va_la_thong_tin(self):
-        """06/12/2026: video chỉ còn thiếu ảnh bìa mà Gemini đang nghỉ vì hết hạn mức: tự hết, nên là mức thông tin và nói lúc nào làm tiếp."""
-        muc = self.gom([_ket("p1", "g1") | {"tu_lam": self.doi_ai(den=self.NEXT)}])[0]
-        self.assertEqual(muc["level"], chu_y.THONG_TIN)
-        self.assertIn("Đang đợi AI tạo ảnh bìa: Gemini đang nghỉ vì hết hạn mức tạo ảnh và chưa có Meta AI dự phòng; lần tự chạy của quy trình «QT» "
-                      "sau 18:07 sẽ làm tiếp.", muc["detail"])
-        self.assertNotIn("Không có lần tự chạy", muc["detail"])
-
-    def test_chua_co_ai_tao_anh_thi_canh_bao_va_noi_can_bat_ai(self):
-        muc = self.gom([_ket("p1", "g1") | {"tu_lam": self.doi_ai(ly_do="chưa có AI tạo ảnh nào dùng được (bật Gemini hoặc đăng nhập Meta AI ở trang AI)")}])[0]
-        self.assertEqual(muc["level"], chu_y.CANH_BAO)
-        self.assertIn("Đang đợi AI tạo ảnh bìa: chưa có AI tạo ảnh nào dùng được (bật Gemini hoặc đăng nhập Meta AI ở trang AI). "
-                      "Không có lần tự chạy nào làm tiếp.", muc["detail"])
-        self.assertNotIn("tắt lịch", muc["detail"], "quy trình VẪN có lịch: không đổ lỗi cho lịch")
-
-    def test_doi_ai_ma_quy_trinh_tat_lich_thi_noi_ca_hai(self):
-        muc = self.gom([_ket("p1", "g1") | {"tu_lam": self.doi_ai(den=self.NEXT, lich=False)}])[0]
-        self.assertEqual(muc["level"], chu_y.CANH_BAO)
-        self.assertIn("Không có lần tự chạy nào làm tiếp (quy trình «QT» đang tắt lịch tự chạy).", muc["detail"])
-
-    def test_tron_doi_ai_va_xep_hang(self):
-        muc = self.gom([_ket("p1", "g1") | {"tu_lam": self.hang(0)}, _ket("p2", "g2") | {"tu_lam": self.doi_ai(den=self.NEXT)}])[0]
-        self.assertEqual(muc["level"], chu_y.THONG_TIN)
-        self.assertIn("Sẽ tự làm tiếp: quy trình «QT» chạy kế tiếp 18:07, mỗi lần 1 video (đứng thứ 1 trong hàng). 1 video đang đợi AI tạo ảnh bìa: ",
-                      muc["detail"])
 
     def test_muc_thong_tin_xuong_cuoi(self):
         ket_qua = self.gom([_ket("p1", "g1", buoc="translate", nhan="Dịch") | {"tu_lam": self.hang(0)}, _ket("p2", "g2")])
@@ -338,61 +309,30 @@ class HangTuChayTest(unittest.TestCase):
         self.assertEqual((hang_tat["lai"]["lich"], hang_tat["lai"]["next_run"]), (False, None))     # chỉ còn việc lịch TẮT: không tự chạy
         self.assertEqual(loi, {"lai": ("Lỗi ảnh bìa mới hơn", 20)})
 
-    def _hang_chi_bia(self, san_sang=True, dang_nghi=False, con_nghi=0.0):
-        """Một quy trình, 5 video: mới, cần làm lại, hết lượt bù, chỉ thiếu ảnh bìa mới, đã đăng. AI tạo ảnh theo tham số (máy test không bật AI nào)."""
+    def _hang(self):
+        """Một quy trình, 5 video: mới, cần làm lại, hết lượt bù, chỉ thiếu bản Shorts (bù tại chỗ), đã đăng."""
         from backend.tu_dong_hoa.services import quy_trinh
-        wf = {"id": "w1", "name": "QT", "limit": 1, "options": {"langs": ["vi"], "save_product": True}, "sources": [],
+        wf = {"id": "w1", "name": "QT", "limit": 1, "options": {"langs": ["vi"], "save_product": True, "shorts": True}, "sources": [],
               "schedule": {"enabled": True, "mode": "interval", "every_hours": 5, "next_run": 2_000_000_000.0}, "history": []}
         xong = {"flow": {"status": "done"}}
-        snap = [({"id": "moi"}, {"flow": None}), ({"id": "cu"}, xong), ({"id": "het_luot", "bu_buoc": {"edit": 2}}, xong), ({"id": "chi_bia"}, xong),
+        snap = [({"id": "moi"}, {"flow": None}), ({"id": "cu"}, xong), ({"id": "het_luot", "bu_buoc": {"edit": 2}}, xong), ({"id": "chi_phu"}, xong),
                 ({"id": "da_dang"}, xong)]
-        pm = {k: [{"id": "tp-" + k, "product": {"source_id": k}}] for k in ("cu", "het_luot", "chi_bia")}
+        pm = {k: [{"id": "tp-" + k, "product": {"source_id": k}}] for k in ("cu", "het_luot", "chi_phu")}
         pm["da_dang"] = [{"id": "tp-dd", "product": {"source_id": "da_dang"}, "publish": {"status": "published"}}]
-        thieu = {"cu": ["edit", "qc", "product"], "het_luot": ["edit", "qc"], "chi_bia": ["newcover"], "da_dang": ["edit"]}
-        ai = quy_trinh.lam_moi_thumbnail
+        thieu = {"cu": ["edit", "qc", "product"], "het_luot": ["edit", "qc"], "chi_phu": ["shorts"], "da_dang": ["edit"]}
         with mock.patch.object(quy_trinh, "_load", return_value=[wf]), mock.patch.object(quy_trinh, "_snapshot", return_value=snap), \
                 mock.patch.object(quy_trinh, "_product_map", return_value=pm), mock.patch.object(quy_trinh, "_matches", return_value=True), \
                 mock.patch.object(quy_trinh, "_buoc_thieu", side_effect=lambda item, opts, *_: thieu.get(item["id"], [])), \
-                mock.patch.object(ai, "san_sang", return_value=san_sang), mock.patch.object(ai, "dang_nghi", return_value=dang_nghi), \
-                mock.patch.object(ai.gemini_web, "con_nghi", return_value=con_nghi), \
+                mock.patch.object(quy_trinh, "_thanh_pham_goc_cho_phu", side_effect=lambda ps: list(ps)), \
                 mock.patch("backend.he_thong.services.lich_tang.danh_sach", return_value=HangTuChayTest.VIEC):
             return quy_trinh.hang_tu_chay()
 
     def test_video_se_duoc_dat_lai_lam_lai_cung_vao_hang(self):
         """28/11/2026: đổi tuỳ chọn Chỉnh sửa của quy trình làm thành phẩm chưa đăng "cần làm lại"; lần tự chạy kế tiếp sẽ đặt lại và làm lại video
         (`_dat_lai_buoc_thieu`), nhưng `hang_tu_chay` không biết nên Cần chú ý báo nhầm "Không có lần tự chạy nào làm tiếp"."""
-        hang = self._hang_chi_bia()
-        self.assertEqual({k: v["vi_tri"] for k, v in hang.items()}, {"chi_bia": 0, "cu": 1, "moi": 2},
-                         "bù ảnh bìa tại chỗ trước, rồi video làm lại, rồi video mới; hết lượt bù và thành phẩm đã đăng thì không tự làm")
-        self.assertNotIn("doi_ai", hang["chi_bia"])
-
-    def test_chua_co_ai_tao_anh_thi_video_chi_thieu_anh_bia_dang_doi_ai(self):
-        """06/12/2026: không có AI tạo ảnh nào thì lần chạy bỏ qua video chỉ thiếu ảnh bìa mới (`_buoc_doi_ai_anh`, không tốn lượt bù); trước đây video đó
-        biến khỏi hàng và Cần chú ý chỉ ghi "Không có lần tự chạy nào làm tiếp", không nói phải bật AI."""
-        hang = self._hang_chi_bia(san_sang=False)
-        self.assertEqual({k: v["vi_tri"] for k, v in hang.items() if "vi_tri" in v}, {"cu": 0, "moi": 1})
-        self.assertIn("chưa có AI tạo ảnh nào dùng được", hang["chi_bia"]["doi_ai"])
-        self.assertIsNone(hang["chi_bia"]["doi_den"], "phải có người bật AI: không tự hết")
-        self.assertEqual((hang["chi_bia"]["wf"], hang["chi_bia"]["lich"]), ("QT", True))
-
-    def test_gemini_nghi_vi_het_han_muc_thi_doi_toi_luc_het_nghi(self):
-        truoc = time.time()
-        hang = self._hang_chi_bia(dang_nghi=True, con_nghi=600.0)
-        self.assertIn("Gemini đang nghỉ vì hết hạn mức", hang["chi_bia"]["doi_ai"])
-        self.assertAlmostEqual(hang["chi_bia"]["doi_den"], truoc + 600, delta=5)
-
-    def test_het_luot_bu_anh_bia_thi_khong_noi_dang_doi_ai(self):
-        """Hết lượt bù thì AI có lại lần chạy cũng không làm: để câu "không có lần tự chạy nào làm tiếp" (cần người)."""
-        from backend.tu_dong_hoa.services import quy_trinh
-        with mock.patch.object(quy_trinh, "_buoc_thieu", return_value=["newcover"]), \
-                mock.patch.object(quy_trinh.lam_moi_thumbnail, "san_sang", return_value=False), \
-                mock.patch.object(quy_trinh.lam_moi_thumbnail, "dang_nghi", return_value=False):
-            opts = quy_trinh.WorkflowOptions(langs=["vi"], save_product=True)
-            tp = [{"id": "tp", "product": {"source_id": "g"}}]
-            doi, doi_het = [], []
-            self.assertIsNone(quy_trinh._ke_hoach_lam_not({"id": "g"}, tp, opts, doi_ai=doi))
-            self.assertIsNone(quy_trinh._ke_hoach_lam_not({"id": "g", "bu_buoc": {"newcover": 2}}, tp, opts, doi_ai=doi_het))
-        self.assertEqual((doi, doi_het), (["newcover"], []))
+        hang = self._hang()
+        self.assertEqual({k: v["vi_tri"] for k, v in hang.items()}, {"chi_phu": 0, "cu": 1, "moi": 2},
+                         "bù bản phụ tại chỗ trước, rồi video làm lại, rồi video mới; hết lượt bù và thành phẩm đã đăng thì không tự làm")
 
 
 if __name__ == "__main__":

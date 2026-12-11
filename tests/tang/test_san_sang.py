@@ -328,8 +328,8 @@ class BoSungCongDoanTest(unittest.TestCase):
     def test_ghi_dung_cac_buoc_co_bang_chung(self):
         sp = [{"id": "p", "title": "Tên mới", "product": {"source_id": "a"}, "co_bia": True}]
         kq, ghi, _ = self.chay(self.NGUON, sp)
-        self.assertEqual(ghi, [("a", ["meta", "newcover", "product"])])
-        self.assertEqual(kq["buoc"], {"meta": 1, "product": 1, "newcover": 1})
+        self.assertEqual(ghi, [("a", ["meta", "product"])])            # `newcover` luôn tắt từ 11/12/2026: không ghi bù nữa
+        self.assertEqual(kq["buoc"], {"meta": 1, "product": 1, "newcover": 0})
 
     def test_khong_co_thanh_pham_thi_khong_ghi(self):
         _, ghi, _ = self.chay(self.NGUON, [])

@@ -40,14 +40,14 @@ class GraphTest(unittest.TestCase):
         keys = lambda o: [s.key for s in quy_trinh_chuan.enabled(o)]   # noqa: E731
         self.assertEqual(keys(_opts()), ["download", "transcript", "meta", "translate", "voice", "render", "qc", "product"])   # meta: viết lại tên và mô tả (cả chế độ dịch từ 16/11/2026)
         full = _opts(auto_edit=AutoEdit(trim_start=3), thumb_vi=True, auto_gender=True, dang=_dang())
-        self.assertEqual(keys(full), [s.key for s in quy_trinh_chuan.STAGES if s.key not in ("newcover", "shorts", "fbngan")])
+        self.assertEqual(keys(full), [s.key for s in quy_trinh_chuan.STAGES if s.key not in ("newcover", "cover", "shorts", "fbngan")])   # ảnh bìa: tầng Studio từ 11/12/2026
         self.assertEqual(keys(_opts(shorts=True))[-1], "shorts", "bản Shorts (28/11/2026): chỉ khi bật, sau khi lưu thành phẩm")
         self.assertNotIn("shorts", keys(_opts(shorts=True, save_product=False)))
         self.assertEqual(keys(_opts(auto_gender=True)), ["download", "transcript", "meta", "gender", "translate", "voice", "render", "qc", "product"])
         self.assertEqual(keys(_opts(render=False)), ["download", "transcript", "translate", "voice"])
         self.assertEqual(keys(_opts(mode="original", auto_edit=AutoEdit(trim_start=3))), ["download", "edit", "product"])
-        # giữ video gốc: viết lại tên/mô tả, lưu thành phẩm và ảnh bìa mới là các công đoạn riêng (trước đây quy trình này chỉ thấy MỘT bước)
-        self.assertEqual(keys(_opts(mode="original", rewrite_meta=True, new_cover=True)), ["download", "meta", "product", "newcover"])
+        # giữ video gốc: viết lại tên/mô tả và lưu thành phẩm là các công đoạn riêng; ảnh bìa (`new_cover` cũ bị bỏ qua) do tầng Studio làm từ 11/12/2026
+        self.assertEqual(keys(_opts(mode="original", rewrite_meta=True, new_cover=True)), ["download", "meta", "product"])
         self.assertEqual(keys(_opts(mode="original", rewrite_meta=True, new_cover=True, save_product=False)), ["download"])
 
     def test_disabled_stage_is_skipped_when_resolving_dependencies(self):
@@ -83,8 +83,9 @@ class SignatureTest(unittest.TestCase):
     def test_changing_source_language_invalidates_everything_after_download(self):
         self.assertEqual(self._changed(src_lang="zh"), {"transcript", "meta", "translate", "voice", "render", "edit", "qc", "product", "publish"})
 
-    def test_changing_cover_option_touches_only_cover_and_publish(self):
-        self.assertEqual(self._changed(thumb_vi=False), {"cover", "publish"})
+    def test_old_cover_options_change_no_signature(self):
+        """Tuỳ chọn ảnh bìa cũ của quy trình (`thumb_vi`, `new_cover`, `cover_style`) đã gỡ 11/12/2026: đổi chúng không làm công đoạn nào cần làm lại."""
+        self.assertEqual(self._changed(thumb_vi=False, new_cover=True, cover_style="nhan_vat"), set())
 
     def test_changing_edit_keeps_render(self):
         got = self._changed(auto_edit={"trim_start": 5, "trim_end": 0, "logo": None, "watermark": None, "regions": [],

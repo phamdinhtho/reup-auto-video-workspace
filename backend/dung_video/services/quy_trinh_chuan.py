@@ -90,12 +90,15 @@ STAGES = (
     Stage("product", "Lưu thành phẩm vào Kho", ("edit", "qc", "meta"), ("save_product",), _saves, optional=True, needs_cu=(("edit", "qc"),)),
     # Ảnh bìa mới chỉ cần video gốc và TÊN in lên ảnh (tên đã dịch ở `translate`, hoặc đã viết lại ở `meta`), KHÔNG cần video đã dựng: tách khỏi `product`
     # (15/11/2026, người dùng: "ảnh bìa đã làm xong thì làm lại làm gì? nó không lệ thuộc vào các quy trình trước"). Ảnh lưu ở video GỐC rồi chép sang mỗi
-    # thành phẩm mới (`quy_trinh._make_new_cover`), nên dựng lại video không gọi AI tạo ảnh lại.
+    # thành phẩm mới (trước 11/12/2026 `quy_trinh._make_new_cover`, nay `anh_bia_dang.chuan_bi`), nên dựng lại video không gọi AI tạo ảnh lại.
     # Đồ thị cũ: trước 15/11/2026 cần `product`; 15/11 cần tên đã dịch (`translate`, chế độ dịch chưa có `meta`); từ 16/11 cần `meta` ở cả hai chế độ.
+    # TẮT từ 11/12/2026 (người dùng: "chuyển luôn phần ảnh bìa sang studio"): ảnh bìa (`newcover`, `cover`) không còn là việc của quy trình mà do việc «Chuẩn bị
+    # ảnh bìa» của tầng Studio làm trước giờ đăng (`tu_dong_hoa/services/anh_bia_dang.py`). Giữ hai dòng (mã, tuỳ chọn, phụ thuộc) để đọc bản ghi cũ và để
+    # chữ ký của các công đoạn khác không đổi; `when` luôn False nên cổng Studio và việc tự bù của quy trình không còn đòi ảnh bìa.
     Stage("newcover", "Ảnh bìa mới bằng AI", ("meta",), ("new_cover", "cover_style"),
-          lambda o: bool(o.get("new_cover")) and _saves(o), optional=True, needs_cu=(("product",), ("translate",))),   # cả chế độ dịch/lồng tiếng (11/11/2026) chứ không chỉ giữ video gốc
+          lambda o: False, optional=True, needs_cu=(("product",), ("translate",))),   # cả chế độ dịch/lồng tiếng (11/11/2026) chứ không chỉ giữ video gốc
     Stage("cover", "Ảnh bìa tiếng Việt", ("download",), ("thumb_vi",),
-          lambda o: bool(o.get("thumb_vi")) and _saves(o), optional=True),
+          lambda o: False, optional=True),
     # Bản Shorts (28/11/2026): cắt từ thành phẩm đã lưu, là THÀNH PHẨM PHỤ (`kho.la_shorts`) chứ không thay thành phẩm chính; bước cuối độc lập nên bật SAU khi
     # đã có thành phẩm thì quy trình cắt bù tại chỗ (`quy_trinh.BUOC_CUOI_BU_TAI_CHO`), không dựng lại video. Cổng Studio KHÔNG xét bước này (`san_sang.BO_QUA`):
     # cắt lỗi không được chặn video dài đi đăng.

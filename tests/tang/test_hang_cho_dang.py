@@ -51,6 +51,17 @@ class HangChoDangTest(unittest.TestCase):
     def ids(self, hc):
         return [x["id"] for x in hc["ds"]]
 
+    def test_kieu_anh_bia_ai_thi_thanh_pham_chua_co_anh_dung_cho(self):
+        """11/12/2026: việc đăng chọn ảnh bìa AI thì thành phẩm chưa có ảnh "chờ ảnh bìa" (không tính vào lần tới); bản Shorts không cần ảnh riêng."""
+        viec = {**VIEC, "tham_so": {**VIEC["tham_so"], "anh_bia": "ai"}}
+        with mock.patch.object(ts.lich_tang, "lay", return_value=viec), \
+                mock.patch.object(kho, "_thumb_vi_path", side_effect=lambda m: Path("b.vi.jpg") if m.get("id") == "b" else None):
+            hc = ts.hang_cho("v1")
+        self.assertEqual(hc["anh_bia"], "ai")
+        self.assertEqual([x["trang_thai"] for x in hc["ds"]], ["cho_anh_bia", "san_sang", "cho_anh_bia", "cho_video_dai"])
+        self.assertEqual([x["lan_toi"] for x in hc["ds"]], [False, True, False, False])
+        self.assertIn("Chuẩn bị ảnh bìa", hc["ds"][0]["ly_do"][0])
+
     def test_mac_dinh_cu_nhat_truoc_va_lan_toi_theo_gioi_han(self):
         hc = ts.hang_cho("v1")
         self.assertEqual(self.ids(hc), ["a", "b", "c", "s"])

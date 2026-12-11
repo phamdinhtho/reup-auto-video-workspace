@@ -50,10 +50,10 @@ class WorkflowOptions(BaseModel):
     auto_edit: AutoEdit | None = None       # chỉnh sửa tự động sau khi dựng video (cần render)
     save_product: bool = True               # lưu video thành phẩm cuối (bản đã chỉnh sửa nếu có) vào Kho: ClipNest / Thành phẩm
     dang: DangTrinhDuyet | None = None      # đăng thành phẩm vừa lưu lên kênh/page đã lưu bằng trình duyệt thật (cần save_product)
-    thumb_vi: bool = False                  # tạo ảnh bìa tiếng Việt từ ảnh bìa video gốc (thay chữ Trung), đặt làm ảnh bìa khi đăng (cần save_product)
+    # `thumb_vi`, `new_cover`, `cover_style` (ảnh bìa) đã GỠ 11/12/2026: ảnh bìa là lựa chọn của việc «Đăng thành phẩm» ở tầng Studio (`tham_so.anh_bia`), việc
+    # «Chuẩn bị ảnh bìa» tạo ảnh trước giờ đăng (`anh_bia_dang`). Quy trình cũ còn các khoá này trong cấu hình: pydantic bỏ qua (chỉ lần chuyển một lần đọc, `chuyen_anh_bia_studio`)
     rewrite_meta: bool = False              # chế độ giữ video gốc: viết lại tên và mô tả (AI) trước khi lưu thành phẩm để đăng (cần save_product); chế độ dịch luôn tự viết lại
     hashtags: bool = True                   # gắn hashtag AI gợi ý vào thành phẩm để đăng. Tắt (người dùng 21/11/2026: "chuyển hashtag thành optional trong quy trình") thì không gọi AI gợi ý bù hashtag, thành phẩm đăng không kèm hashtag. KHÔNG vào chữ ký công đoạn: bật/tắt không làm viết lại tên hay dựng lại thành phẩm, chỉ áp dụng cho thành phẩm lưu sau đó
-    new_cover: bool = False                 # tạo ảnh bìa MỚI (cả chế độ giữ video gốc lẫn dịch/lồng tiếng từ 11/11/2026) (khung hình khác ảnh bìa gốc + tên thành phẩm in lên) cạnh thành phẩm (cần save_product)
     cover_ai: bool = False                  # KHÔNG CÒN DÙNG (04/11/2026: mọi thumbnail mới đều do AI tạo, không tự xử lý): giữ để đọc cấu hình cũ, bị bỏ qua
     shorts: bool = False                    # cắt thêm MỘT bản Shorts dọc 9:16 (đoạn ồn nhất, `shorts_giay` giây) từ thành phẩm dài để đăng riêng lên YouTube, gắn "Video liên quan" về bản dài (cần save_product; 28/11/2026, dung_video/services/cat_shorts.py)
     shorts_giay: int = Field(50, ge=15, le=60)
@@ -67,7 +67,6 @@ class WorkflowOptions(BaseModel):
     fb_binh_luan_bat: bool | None = None
     fb_binh_luan: list[str] = Field(default_factory=lambda: [MAU_BINH_LUAN_FB], max_length=5)
     fb_binh_luan_cho: int = Field(15, ge=5, le=180)
-    cover_style: Literal["nhan_vat"] | None = None   # kiểu ảnh bìa mới: None = AI làm mới ảnh bìa gốc (như cũ); "nhan_vat" = tự cắt 2 đến 3 nhân vật khác nhau từ video, ghép lại rồi nhờ AI hài hoà và vẽ chữ (giữ nguyên mặt và trang phục)
 
     @field_validator("fb_binh_luan")
     @classmethod
