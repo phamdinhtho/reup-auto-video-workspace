@@ -129,6 +129,16 @@ class DanhGiaVaTomTatTest(NenCong):
         self.assertFalse(a["thanh_pham"][0]["san_sang"])
         self.assertIsNone(s.danh_gia("khong-co"))
 
+    def test_do_phan_giai_cua_video_goc_va_tung_thanh_pham(self):
+        s = self.chay(nguon={**self.NGUON, "width": 1920, "height": 1080, "duration": 600.0}, sp={**self.SP, "width": 1280, "height": 720})
+        a = s.danh_gia("a")
+        self.assertEqual((a["rong"], a["cao"]), (1920, 1080))
+        self.assertEqual((a["thanh_pham"][0]["rong"], a["thanh_pham"][0]["cao"]), (1280, 720))   # khung ra của thành phẩm, không phải của nguồn
+        r = s.tom_tat()[0]
+        self.assertEqual((r["rong"], r["cao"]), (1920, 1080))
+        a = self.chay().danh_gia("a")                                                               # mục cũ chưa đo kích thước: không có số, không lỗi
+        self.assertEqual((a["rong"], a["cao"], a["thanh_pham"][0]["rong"]), (None, None, None))
+
     def test_tom_tat_phan_nhom(self):
         s = self.chay()
         dong = s.tom_tat()

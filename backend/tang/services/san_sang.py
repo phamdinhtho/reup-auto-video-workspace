@@ -403,6 +403,7 @@ def _thanh_pham(p: dict, ly_do_nguon: list, bd: dict | None = None) -> dict:
         ly_do.insert(0, "Thành phẩm đã bị loại bỏ hoặc dọn dẹp")
     return {"id": p["id"], "tieu_de": p.get("title") or "", "mat_file": mat_file, "da_hoan_thanh": bool(p.get("completed")),
             "phu": kho.kieu_phu(p), "thoi_luong": p.get("duration"),                   # thành phẩm phụ (shorts | fb_ngan) và độ dài, để phân biệt các bản trùng tên
+            "rong": p.get("width"), "cao": p.get("height"),                              # độ phân giải của file thành phẩm (đo bằng ffprobe khi lưu)
             "duyet_tay": duyet, "san_sang": not ly_do, "ly_do": ly_do, "tao_luc": p.get("added_at") or ""}
 
 
@@ -416,7 +417,7 @@ def danh_gia(ma: str) -> dict | None:
     dg = danh_gia_nguon(nguon, (muc.get("product") or {}).get("workflow") if muc.get("product") else None,   # mở từ một thành phẩm thì theo quy trình đã làm ra nó
                         san_pham=tat_ca)
     return {"ma": nguon["id"], "tieu_de": nguon.get("title") or "", "nen_tang": nguon.get("platform") or "", "kenh": nguon.get("channel") or "",
-            "thoi_luong": nguon.get("duration"), "flow": (nguon.get("flow") or {}).get("status"), "flow_loi": (nguon.get("flow") or {}).get("error"),
+            "thoi_luong": nguon.get("duration"), "rong": nguon.get("width"), "cao": nguon.get("height"), "flow": (nguon.get("flow") or {}).get("status"), "flow_loi": (nguon.get("flow") or {}).get("error"),
             "flow_luc": (nguon.get("flow") or {}).get("at"), **dg,
             "da_don": nguon.get("archived") if isinstance(nguon.get("archived"), dict) else None,
             "thanh_pham": [_thanh_pham(p, dg["ly_do"], dg["ban_dai_da_dang"]) for p in sorted(sp, key=lambda x: x.get("added_at") or "", reverse=True)]}
@@ -547,8 +548,8 @@ def tom_tat() -> list:
                    "flow": flow, "tong": dg["tong"], "xong": dg["xong"], "loi": dg["loi"], "thieu": dg["thieu"],
                    "nhom_tong": dg["nhom_tong"], "nhom_xong": dg["nhom_xong"],
                    "so_thanh_pham": len(sp), "so_san_sang": len(con_cho), "thanh_pham": [{"id": t["id"], "san_sang": t["san_sang"], "da_hoan_thanh": t["da_hoan_thanh"]} for t in sp], "nhom": nhom, "luc": (n.get("flow") or {}).get("at") or n.get("added_at") or "",
-                   # cho danh sách: ảnh bìa (`/api/library/{ma}/thumb`), thời lượng, tổng thời gian máy, và bước đang đứng (video đã đăng thì không cần)
-                   "anh_bia": bool(n.get("thumb_rel")), "thoi_luong": n.get("duration"), "tong_giay": dg["tong_giay"],
+                   # cho danh sách: ảnh bìa (`/api/library/{ma}/thumb`), thời lượng, độ phân giải, tổng thời gian máy, và bước đang đứng (video đã đăng thì không cần)
+                   "anh_bia": bool(n.get("thumb_rel")), "thoi_luong": n.get("duration"), "rong": n.get("width"), "cao": n.get("height"), "tong_giay": dg["tong_giay"],
                    "buoc": None if nhom == "da_dang" else buoc_ket(dg["nhom"], flow, (n.get("flow") or {}).get("error"))})
     ra.sort(key=lambda r: r["luc"], reverse=True)
     return ra[:GIOI_HAN_DANH_SACH]
