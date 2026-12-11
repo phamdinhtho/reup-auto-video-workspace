@@ -717,8 +717,9 @@ export interface MucHangChoDang {
   anh_vi: boolean;
   /** nơi đăng thật sự của thành phẩm này trong việc ("YouTube · tên kênh") */
   dich: string[];
-  /** chua_du: chưa qua cổng Studio; cho_video_dai: bản phụ chờ video dài lên YouTube; khong_noi: việc không có nơi đăng hợp */
-  trang_thai: "san_sang" | "chua_du" | "cho_video_dai" | "khong_noi";
+  /** chua_du: chưa qua cổng Studio; cho_anh_bia: việc đăng kiểu ảnh bìa AI mà thành phẩm chưa có ảnh (chờ việc «Chuẩn bị ảnh bìa», 11/12/2026);
+   *  cho_video_dai: bản phụ chờ video dài lên YouTube; khong_noi: việc không có nơi đăng hợp */
+  trang_thai: "san_sang" | "chua_du" | "cho_anh_bia" | "cho_video_dai" | "khong_noi";
   ly_do: string[];
   /** lần chạy tới của việc sẽ đăng thành phẩm này */
   lan_toi: boolean;
@@ -731,7 +732,12 @@ export interface HangChoDang {
   tong: number;
   thu_tu_rieng: boolean;
   ds: MucHangChoDang[];
+  /** kiểu ảnh bìa của việc (`KIEU_ANH_BIA` ở viec.ts); server cũ chưa có */
+  anh_bia?: KieuAnhBia;
 }
+
+/** Kiểu ảnh bìa khi đăng, `tham_so.anh_bia` của việc `dang_thanh_pham` (11/12/2026): ai | nhan_vat cần việc «Chuẩn bị ảnh bìa» tạo trước. */
+export type KieuAnhBia = "ai" | "nhan_vat" | "goc" | "co_san";
 
 // ---------------------------------------------------------------- Cài đặt (30/11/2026)
 /** Cookie đăng nhập dùng để TẢI / phân tích video (yt-dlp) của một nền tảng. Server không bao giờ trả giá trị cookie. */

@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn";
 import { dongHo } from "@/lib/format";
 import { useHangChoDang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
+import { KIEU_ANH_BIA } from "@/api/viec";
 import type { MucHangChoDang } from "@/api/types";
 import { Badge, Button, IconButton, SkeletonRows } from "@/components/ui/core";
 import type { Tone } from "@/components/ui/tone";
@@ -18,6 +19,7 @@ const LOAI: Record<string, string> = { chinh: "Video dài", shorts: "Shorts", fb
 const TRANG_THAI: Record<MucHangChoDang["trang_thai"], { nhan: string; tone: Tone }> = {
   san_sang: { nhan: "Sẵn sàng", tone: "ok" },
   chua_du: { nhan: "Chưa đủ điều kiện", tone: "warn" },
+  cho_anh_bia: { nhan: "Chờ ảnh bìa", tone: "run" },
   cho_video_dai: { nhan: "Chờ video dài lên YouTube", tone: "idle" },
   khong_noi: { nhan: "Không có nơi đăng hợp", tone: "idle" },
 };
@@ -98,6 +100,11 @@ export function HangChoDang({ viecId }: { viecId: string }) {
         <span className="text-[11.5px] whitespace-nowrap text-subtle">
           · lần tới đăng {soLanToi}/{limit} thành phẩm
         </span>
+        {hc.anh_bia && (
+          <span className="min-w-0 truncate text-[11.5px] text-subtle" title={KIEU_ANH_BIA.find((k) => k.kieu === hc.anh_bia)?.mo_ta}>
+            · ảnh bìa: {KIEU_ANH_BIA.find((k) => k.kieu === hc.anh_bia)?.nhan ?? hc.anh_bia}
+          </span>
+        )}
         {hc.thu_tu_rieng && (
           <Button size="xs" variant="ghost" className="ml-auto" icon={<RotateCcw className="size-3" />} title="Bỏ thứ tự đã xếp: thành phẩm cũ nhất đăng trước" onClick={() => gui([])}>
             Về thứ tự mặc định
@@ -166,7 +173,7 @@ export function HangChoDang({ viecId }: { viecId: string }) {
                     {m.duration ? <span className="so">{dongHo(m.duration)}</span> : null}
                     {m.dich.length ? <span className="truncate">· {m.dich.join(", ")}</span> : null}
                   </div>
-                  {m.trang_thai === "chua_du" && m.ly_do[0] && (
+                  {(m.trang_thai === "chua_du" || m.trang_thai === "cho_anh_bia") && m.ly_do[0] && (
                     <div className="mt-0.5 truncate text-[11px] text-subtle" title={m.ly_do.join("; ")}>
                       {m.ly_do[0]}
                     </div>

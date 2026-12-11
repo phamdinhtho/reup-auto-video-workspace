@@ -2,7 +2,7 @@
 import { docJson } from "@/lib/api";
 import { gio } from "@/lib/format";
 import type { Tone } from "@/components/ui/tone";
-import type { LanChay, Tang, ViecBatKy, ViecLich } from "./types";
+import type { KieuAnhBia, LanChay, Tang, ViecBatKy, ViecLich } from "./types";
 
 export const NHAN_TANG: Record<Tang, string> = { luu_tru: "Lưu trữ", xu_ly: "Xử lý video", studio: "Studio" };
 export const STT_TANG: Record<Tang, number> = { luu_tru: 1, xu_ly: 2, studio: 3 };
@@ -14,6 +14,7 @@ export const NHAN_LOAI: Record<string, string> = {
   chay_quy_trinh: "Chạy quy trình",
   kiem_phien_ai: "Kiểm đăng nhập AI web",
   dang_thanh_pham: "Đăng thành phẩm",
+  chuan_bi_anh_bia: "Chuẩn bị ảnh bìa",
   quet_noi_dung: "Quét tab Nội dung",
   lich_quy_trinh: "Lịch của quy trình",
 };
@@ -28,7 +29,25 @@ export const PHAN_CACH_TEN = " · ";
 export const HE_THONG = "Hệ thống";
 const TEN_TOI_DA = 80;
 /** Loại việc không thuộc dây chuyền nào: trang Việc lịch tách thành khối "Hệ thống" riêng. */
-export const LOAI_HE_THONG = new Set(["don_hoan_thanh", "kiem_phien_ai", "quet_kenh", "quet_noi_dung"]);
+export const LOAI_HE_THONG = new Set(["don_hoan_thanh", "kiem_phien_ai", "quet_kenh", "quet_noi_dung", "chuan_bi_anh_bia"]);
+
+// ---------------------------------------------------------------- ảnh bìa khi đăng (11/12/2026)
+// Người dùng: "cần chuyển luôn phần ảnh bìa sang studio luôn quản lý chung": mọi lựa chọn ảnh bìa nằm ở việc «Đăng thành phẩm» (`tham_so.anh_bia`,
+// server `anh_bia_dang.KIEU`), quy trình chỉ dựng video. Kiểu AI do việc «Chuẩn bị ảnh bìa» tạo TRƯỚC giờ đăng (bước đăng không gọi AI).
+export const KIEU_ANH_BIA: { kieu: KieuAnhBia; nhan: string; mo_ta: string }[] = [
+  { kieu: "co_san", nhan: "Ảnh đang có", mo_ta: "Ảnh bìa riêng của thành phẩm nếu có (tạo tay ở Kho), không có thì nền tảng tự chọn. Không gọi AI." },
+  { kieu: "goc", nhan: "Nguyên ảnh bìa gốc", mo_ta: "Đúng ảnh bìa của video nguồn, không qua AI. Video gốc không có ảnh bìa thì nền tảng tự chọn." },
+  { kieu: "ai", nhan: "AI vẽ lại ảnh gốc", mo_ta: "AI vẽ lại từ ảnh bìa gốc, in tên tiếng Việt. Việc «Chuẩn bị ảnh bìa» tạo trước giờ đăng." },
+  { kieu: "nhan_vat", nhan: "Ghép nhân vật", mo_ta: "Máy cắt 2–3 nhân vật từ video, AI ghép thành ảnh bìa có tên. Việc «Chuẩn bị ảnh bìa» tạo trước giờ đăng." },
+];
+export const KIEU_ANH_BIA_AI = new Set<string>(["ai", "nhan_vat"]);
+
+/** Kiểu ảnh bìa của một việc đăng: `anh_bia` nếu hợp lệ; việc cũ chỉ có `anh_bia_goc: true` là "goc"; còn lại "co_san" (giống `anh_bia_dang.chuan_hoa_kieu`). */
+export function kieuAnhBia(ts: Record<string, unknown> | null | undefined): KieuAnhBia {
+  const k = ts?.anh_bia;
+  if (typeof k === "string" && KIEU_ANH_BIA.some((x) => x.kieu === k)) return k as KieuAnhBia;
+  return ts?.anh_bia_goc ? "goc" : "co_san";
+}
 export const NHAN_CHE_DO: Record<string, string> = { dub: "Dịch & lồng tiếng", original: "Giữ video gốc" };
 const TEN_NEN_TANG: Record<string, string> = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const THU_TU_NEN_TANG = ["youtube", "facebook", "tiktok"];
@@ -177,9 +196,27 @@ export function ketQuaViec(loai: string, l: LanChay | ViecBatKy["lan_cuoi"] | nu
     if (o.luu || cu) return { tone: "ok", text: `Lưu ${(o.luu || 0) + cu} video`, msg: [o.luu ? `${o.luu} video mới` : "", ghiBs].filter(Boolean).join(" · ") };
     return { tone: "idle", text: "Không có video mới", msg: ghiBs || (o.bo_qua ? `${o.bo_qua} video mới nhất đã có trong Kho` : "") };
   }
+  // Chuẩn bị ảnh bìa (`tang_studio_anh_bia`, 11/12/2026): {tao, dung_lai, loi[], het_luot, con, trang_thai?: "doi_ai", ly_do?}
+  if (loai === "chuan_bi_anh_bia" || ("tao" in o && "dung_lai" in o && "het_luot" in o)) {
+    const tao = Number(o.tao) || 0;
+    const dung = Number(o.dung_lai) || 0;
+    const con = Number(o.con) || 0;
+    const het = Number(o.het_luot) || 0;
+    const loi = Array.isArray(o.loi) ? (o.loi as string[]) : [];
+    if (o.trang_thai === "doi_ai") return { tone: "warn", text: "Đợi AI ảnh", msg: [con ? `${con} thành phẩm đang đợi` : "", o.ly_do || ""].filter(Boolean).join(" · ") };
+    const phu = [tao ? `AI tạo ${tao}` : "", dung ? `dùng lại ${dung}` : "", con ? `còn ${con} cho lần sau` : "", het ? `${het} thành phẩm lỗi quá số lần, cần tạo tay ở Kho` : ""];
+    if (loi.length) return { tone: tao + dung ? "warn" : "err", text: `Lỗi ${loi.length} ảnh bìa`, msg: [String(loi[0]), ...phu].filter(Boolean).join(" · ") };
+    if (tao + dung) return { tone: het ? "warn" : "ok", text: `Chuẩn bị ${tao + dung} ảnh bìa`, msg: phu.filter(Boolean).join(" · ") };
+    if (het) return { tone: "warn", text: `${het} thành phẩm cần tạo ảnh tay`, msg: "Tự tạo lỗi quá số lần: tạo ảnh bìa ở Kho, hoặc đổi kiểu ảnh bìa của việc đăng" };
+    return { tone: "idle", text: "Không có ảnh cần tạo", msg: con ? `còn ${con} cho lần sau` : "" };
+  }
   if ("xep" in o) {
+    // `cho_anh_bia` (11/12/2026): kiểu ảnh bìa AI mà thành phẩm chưa có ảnh, việc đăng bỏ qua (đăng thành phẩm khác) tới khi «Chuẩn bị ảnh bìa» tạo xong
+    const choBia = Number(o.cho_anh_bia) || 0;
+    const ghiBia = choBia ? `${choBia} thành phẩm chờ ảnh bìa` : "";
     if (o.loi && o.loi.length) return { tone: "err", text: "Lỗi đăng", msg: String(o.loi[0]) };
-    if (o.xep) return { tone: "ok", text: `Xếp đăng ${o.xep} video`, msg: o.chua_du ? `${o.chua_du} thành phẩm chưa đủ điều kiện` : "" };
+    if (o.xep) return { tone: "ok", text: `Xếp đăng ${o.xep} video`, msg: [o.chua_du ? `${o.chua_du} thành phẩm chưa đủ điều kiện` : "", ghiBia].filter(Boolean).join(" · ") };
+    if (choBia) return { tone: "warn", text: "Chờ ảnh bìa", msg: `${ghiBia} (việc «Chuẩn bị ảnh bìa» tạo trước giờ đăng)` };
     if (o.chua_du) return { tone: "warn", text: "Chưa đủ điều kiện", msg: `${o.chua_du} thành phẩm chưa xử lý đủ các bước` };
     return { tone: "idle", text: "Không có gì để đăng", msg: o.bo_qua ? `${o.bo_qua} thành phẩm đã đăng hoặc đang đăng` : "Không có thành phẩm chờ đăng" };
   }

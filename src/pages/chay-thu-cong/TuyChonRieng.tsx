@@ -409,7 +409,6 @@ export function TuyChonRieng({ ids, ds, onXong }: { ids: string[]; ds: MucKho[];
             {o.hard_subs && <Tag>đọc chữ trên hình</Tag>}
             {o.auto_edit && <Tag>chỉnh sửa tự động</Tag>}
             {o.save_product && <Tag>lưu thành phẩm</Tag>}
-            {o.new_cover && <Tag>ảnh bìa mới</Tag>}
           </div>
           <Button icon={<SlidersHorizontal className="size-3.5" />} disabled={chay} onClick={() => setMoForm(true)}>
             Sửa tuỳ chọn

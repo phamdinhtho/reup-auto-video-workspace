@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useDang, useDieuPhoi, useKenh, useTang } from "@/api/queries";
 import { useThaoTac, type ViecMoi } from "@/api/thao-tac";
-import { chiTietNoiDang, HE_THONG, KHUNG_GOI_Y, LOAI_CONG_KHAI, LOAI_HE_THONG, NHAN_CHE_DO, NHAN_LOAI, NHAN_TANG, tenViec } from "@/api/viec";
+import { chiTietNoiDang, HE_THONG, KHUNG_GOI_Y, KIEU_ANH_BIA, KIEU_ANH_BIA_AI, kieuAnhBia, LOAI_CONG_KHAI, LOAI_HE_THONG, NHAN_CHE_DO, NHAN_LOAI, NHAN_TANG, tenViec } from "@/api/viec";
 import { LichChay } from "@/features/LichChay";
-import type { NoiDang, Tang, ViecLich } from "@/api/types";
+import type { KieuAnhBia, NoiDang, Tang, ViecLich } from "@/api/types";
 import { AnhNoiDang } from "@/features/AnhNoiDang";
 import { cn } from "@/lib/cn";
 import { Button, Field, Switch } from "@/components/ui/core";
@@ -74,6 +74,13 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
     if (viec || loai !== "kiem_phien_ai") return;
     setCheDo("hang_ngay");
     setLuc("20:30");
+    setKhungBat(false);
+  }, [loai, viec]);
+  // Chuẩn bị ảnh bìa: chạy dày (mỗi 30 phút) và cả ngày để ảnh có trước giờ đăng; mỗi lượt chỉ vài ảnh (mỗi ảnh nhờ AI ~1 phút)
+  useEffect(() => {
+    if (viec || loai !== "chuan_bi_anh_bia") return;
+    setCheDo("khoang");
+    setMoiGio("0.5");
     setKhungBat(false);
   }, [loai, viec]);
   const congKhai = LOAI_CONG_KHAI.has(loai);
@@ -149,6 +156,38 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
     const r = viec ? await tt.suaViec(viec, body) : await tt.taoViec(tang, body);
     setDangLuu(false);
     if (r !== undefined) onClose();
+  };
+
+  // Kiểu ảnh bìa của việc đăng (11/12/2026): việc cũ chỉ có `anh_bia_goc` đọc thành "goc"; chọn kiểu thì bỏ khoá cũ
+  const kieuBia = kieuAnhBia({ ...mauTs, ...ts });
+  const chonKieuBia = (k: KieuAnhBia) =>
+    setTs((o) => {
+      const { anh_bia_goc: _bo, ...con } = o;
+      return { ...con, anh_bia: k };
+    });
+  const viecStudio = tangDs.data?.find((t) => t.tang === "studio")?.viec ?? [];
+  const viecChuanBi = viecStudio.filter((v) => v.loai === "chuan_bi_anh_bia");
+  const thieuChuanBi = loai === "dang_thanh_pham" && KIEU_ANH_BIA_AI.has(kieuBia) && !viecChuanBi.some((v) => v.bat);
+  const coLoaiChuanBi = !!tangDs.data?.find((t) => t.tang === "studio")?.loai_viec.some((l) => l.loai === "chuan_bi_anh_bia");
+  const [dangTaoChuanBi, setDangTaoChuanBi] = useState(false);
+  const taoChuanBi = async () => {
+    setDangTaoChuanBi(true);
+    const tat = viecChuanBi[0];
+    if (tat) await tt.batTatViec(tat, true);
+    else
+      await tt.taoViec("studio", {
+        loai: "chuan_bi_anh_bia",
+        ten: tenViec(HE_THONG, NHAN_LOAI.chuan_bi_anh_bia),
+        bat: true,
+        che_do: "khoang",
+        moi_gio: 0.5,
+        luc: "08:00",
+        tham_so: { so_toi_da: 3 },
+        khung_bat: false,
+        khung_tu: "06:00",
+        khung_den: "21:00",
+      });
+    setDangTaoChuanBi(false);
   };
 
   const dichIds = lay<string[]>("dich_ids", []);
@@ -283,14 +322,53 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
               </Field>
             </div>
             <Toggle label="Gắn nhãn «nội dung do AI tạo»" hint="Không bật được nhãn thì việc đăng báo lỗi, không đăng thiếu nhãn" checked={lay("nhan_ai", false)} onChange={(v) => dat("nhan_ai", v)} />
-            {/* 11/12/2026, người dùng: "thêm mode dùng nguyên ảnh bìa gốc, nhưng chuyển phần này sang phần đăng" */}
-            <Toggle
-              label="Dùng nguyên ảnh bìa gốc của video"
-              hint="Đặt đúng ảnh bìa của video nguồn (không qua AI), thay cho ảnh bìa AI của thành phẩm. Video gốc không có ảnh bìa thì nền tảng tự chọn."
-              checked={lay("anh_bia_goc", false)}
-              onChange={(v) => dat("anh_bia_goc", v)}
-            />
+            {/* Ảnh bìa (11/12/2026, người dùng: "cần chuyển luôn phần ảnh bìa sang studio luôn quản lý chung"): mọi lựa chọn ở đây, quy trình chỉ dựng video */}
+            <Field label="Ảnh bìa khi đăng" hint="Bản Shorts không đặt ảnh bìa (YouTube không cho); bản rút gọn cho Facebook dùng ảnh của video dài.">
+              <div role="radiogroup" aria-label="Ảnh bìa khi đăng" className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {KIEU_ANH_BIA.map((k) => {
+                  const on = kieuBia === k.kieu;
+                  return (
+                    <label
+                      key={k.kieu}
+                      className={cn("flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-2", on ? "border-accent/50 bg-accent-soft" : "border-line bg-surface-2 hover:border-line-strong")}
+                    >
+                      <input type="radio" name="kieu-anh-bia" className="mt-0.5 accent-[var(--btn)]" checked={on} onChange={() => chonKieuBia(k.kieu)} />
+                      <span className="min-w-0">
+                        <span className="block text-[12.5px] font-medium text-fg">{k.nhan}</span>
+                        <span className={cn("block text-[11.5px] leading-4", on ? "text-muted" : "text-subtle")}>{k.mo_ta}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </Field>
+            {KIEU_ANH_BIA_AI.has(kieuBia) && (
+              <p className="text-[11.5px] leading-4 text-subtle">
+                Thành phẩm chưa có ảnh thì lần chạy bỏ qua nó (đăng thành phẩm khác, không tính vào giới hạn) tới khi ảnh xong. Ảnh tạo tay ở Kho cũng được dùng.
+              </p>
+            )}
+            {thieuChuanBi && (
+              <div className="flex flex-wrap items-center gap-2.5 rounded-lg border border-warn/30 bg-warn/8 px-3 py-2.5 text-[12.5px] leading-5">
+                <AlertTriangle className="size-4 shrink-0 text-warn" />
+                <span className="min-w-0 flex-1">
+                  {viecChuanBi.length ? "Việc «Chuẩn bị ảnh bìa» đang tắt" : "Chưa có việc «Chuẩn bị ảnh bìa»"}: thành phẩm sẽ đợi ảnh mãi mà không được đăng.
+                </span>
+                {coLoaiChuanBi && (
+                  <Button size="sm" loading={dangTaoChuanBi} onClick={taoChuanBi}>
+                    {viecChuanBi.length ? "Bật việc đó" : "Tạo việc (mỗi 30 phút)"}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
+        )}
+        {loai === "chuan_bi_anh_bia" && (
+          <Field
+            label="Số ảnh mỗi lần (1–10)"
+            hint="Tạo ảnh bìa AI cho thành phẩm sắp đăng của các việc đăng chọn kiểu AI (đầu hàng chờ, gấp đôi số video mỗi lần đăng). Mỗi ảnh nhờ AI khoảng 1 phút; ảnh đã tạo trước đó thì dùng lại, không gọi AI."
+          >
+            <input type="number" min={1} max={10} className="o-nhap so w-40" value={String(lay("so_toi_da", 3))} onChange={(e) => dat("so_toi_da", Math.max(1, Math.min(10, Number(e.target.value))))} />
+          </Field>
         )}
 
         {/* ---------------- lịch chạy ---------------- */}

@@ -61,10 +61,8 @@ export interface Options {
   auto_edit: AutoEdit | null;
   save_product: boolean;
   dang: unknown | null;
-  thumb_vi: boolean;
   rewrite_meta: boolean;
   hashtags: boolean;
-  new_cover: boolean;
   /** cắt thêm một bản Shorts dọc 9:16 từ thành phẩm dài, đăng riêng lên YouTube (server từ 28/11/2026) */
   shorts?: boolean;
   shorts_giay?: number;
@@ -77,7 +75,7 @@ export interface Options {
   fb_binh_luan?: string[];
   fb_binh_luan_cho?: number;
   cover_ai: boolean;
-  cover_style: "nhan_vat" | null;
+  // `thumb_vi`, `new_cover`, `cover_style` (ảnh bìa) đã gỡ 11/12/2026: ảnh bìa chọn ở việc «Đăng thành phẩm» (`tham_so.anh_bia`, `KIEU_ANH_BIA`)
 }
 /** Công tắc bình luận link YouTube đang có hiệu lực: giống `binh_luan_fb.binh_luan_bat` của server (chưa đặt thì theo `fb_ngan`). */
 export const binhLuanBat = (o: Pick<Options, "fb_binh_luan_bat" | "fb_ngan">): boolean => (o.fb_binh_luan_bat ?? null) === null ? !!o.fb_ngan : !!o.fb_binh_luan_bat;
@@ -215,10 +213,8 @@ export function tuyChonMoi(loai: "dub" | "original"): Options {
     auto_edit: null,
     save_product: true,
     dang: null,
-    thumb_vi: false,
     rewrite_meta: false,
     hashtags: true,
-    new_cover: false,
     shorts: false,
     shorts_giay: 50,
     fb_ngan: false,
@@ -227,7 +223,6 @@ export function tuyChonMoi(loai: "dub" | "original"): Options {
     fb_binh_luan: ["Xem full ở YouTube nè các đồng đạo: {link}"],
     fb_binh_luan_cho: 15,
     cover_ai: false,
-    cover_style: null,
   };
-  return loai === "original" ? { ...goc, mode: "original", rewrite_meta: true, new_cover: true } : goc;
+  return loai === "original" ? { ...goc, mode: "original", rewrite_meta: true } : goc;
 }

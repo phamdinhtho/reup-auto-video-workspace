@@ -241,8 +241,8 @@ async function cacHopThoai() {
       js: `(() => { const b = [...document.querySelectorAll("dialog[open] button")].find((x) => x.textContent.trim() === "Thêm link"); b && b.click(); return !!b; })()` });
   const cacQt = (await doc("/api/workflows"))?.workflows || [];
   const qt = cacQt[0];
-  // mục "Thành phẩm" (11/12/2026): ưu tiên quy trình bật ảnh bìa AI để thấy ô "Kiểu ảnh bìa mới" và câu mô tả theo kiểu
-  const qtBia = cacQt.find((w) => w.options?.save_product && w.options?.new_cover) || qt;
+  // mục "Thành phẩm": ảnh bìa đã chuyển sang việc đăng của tầng Studio (11/12/2026), mục này chỉ còn câu chỉ sang đó (cần bật lưu thành phẩm)
+  const qtBia = cacQt.find((w) => w.options?.save_product) || qt;
   if (qtBia)
     ds.push({ ma: "quy-trinh-thanh-pham", ten: "Quy trình: thành phẩm", duong: `/lich?tang=xu_ly&sua=${encodeURIComponent(qtBia.id)}`, goc: "dialog[open]",
       js: `(() => { const b = [...document.querySelectorAll("dialog[open] section > button")].find((x) => x.textContent.trim().startsWith("Thành phẩm")); b && b.click(); return !!b; })()` });
@@ -257,9 +257,12 @@ async function cacHopThoai() {
   }
   ds.push({ ma: "lich-tao-viec", ten: "Việc lịch: tạo việc", duong: "/lich", goc: "dialog[open]",
     js: `(() => { const b = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim().startsWith("Thêm việc")); b && b.click(); return !!b; })()` });
-  // tầng Studio: hộp tạo việc ĐĂNG THÀNH PHẨM (nơi đăng, nhãn AI, ảnh bìa gốc; 11/12/2026); bấm chỉ MỞ hộp, không tạo việc
+  // tầng Studio: hộp tạo việc ĐĂNG THÀNH PHẨM (nơi đăng, nhãn AI, kiểu ảnh bìa; 11/12/2026); bấm chỉ MỞ hộp, không tạo việc
   ds.push({ ma: "lich-tao-viec-dang", ten: "Việc lịch: tạo việc đăng", duong: "/lich?tang=studio", goc: "dialog[open]",
     js: `(() => { const b = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim().startsWith("Thêm việc")); b && b.click(); return !!b; })()` });
+  // hàng chờ của một việc đăng thành phẩm (kiểu ảnh bìa của việc, trạng thái "Chờ ảnh bìa"; 11/12/2026): `?hang=` chỉ MỞ khung hàng chờ, chỉ đọc
+  const vDang = ((await doc("/api/tang")) || []).flatMap((t) => t.viec || []).find((v) => v.loai === "dang_thanh_pham");
+  if (vDang) ds.push({ ma: "lich-hang-cho-dang", ten: "Việc lịch: hàng chờ đăng", duong: `/lich?tang=studio&hang=${encodeURIComponent(vDang.id)}`, goc: "main" });
   // hộp đăng một thành phẩm ở Kho (11/12/2026): nút "Chạy thử đăng" chỉ MỞ hộp (chạy thử còn phải bấm nút trong hộp; proxy chỉ đọc cũng chặn lệnh gửi)
   const tp = (kho?.items || []).find((m) => m.product && !m.missing && !m.archived && !m.excluded && !m.split);
   if (tp)

@@ -528,34 +528,17 @@ export function FormTuyChon({
           )}
         </Muc>
   
-        <Muc ten="Thành phẩm" tom={[o.save_product ? "lưu vào Kho" : "không lưu", o.rewrite_meta && goc ? "viết lại tên" : "", o.hashtags ? "hashtag" : "không hashtag", o.new_cover ? (o.cover_style === "nhan_vat" ? "ảnh bìa ghép nhân vật" : "ảnh bìa mới") : "", o.thumb_vi ? "ảnh bìa Việt" : "", o.shorts ? `bản Shorts ${o.shorts_giay ?? 50} giây` : "", o.fb_ngan ? `Facebook ${o.fb_ngan_phut ?? 15} phút đầu` : "", binhLuanBat(o) ? "bình luận link YouTube" : ""].filter(Boolean).join(" · ")}>
+        <Muc ten="Thành phẩm" tom={[o.save_product ? "lưu vào Kho" : "không lưu", o.rewrite_meta && goc ? "viết lại tên" : "", o.hashtags ? "hashtag" : "không hashtag", o.shorts ? `bản Shorts ${o.shorts_giay ?? 50} giây` : "", o.fb_ngan ? `Facebook ${o.fb_ngan_phut ?? 15} phút đầu` : "", binhLuanBat(o) ? "bình luận link YouTube" : ""].filter(Boolean).join(" · ")}>
           <CongTac nhan="Lưu thành phẩm vào Kho" goiY="Cần để tầng Studio đăng được" on={o.save_product} set={(v) => set("save_product", v)} />
           {goc && o.save_product && <CongTac nhan="Viết lại tên và mô tả bằng AI" on={o.rewrite_meta} set={(v) => set("rewrite_meta", v)} />}
           {o.save_product && (!goc || o.rewrite_meta) && <CongTac nhan="Gợi ý hashtag bằng AI và gắn vào bài đăng" on={o.hashtags} set={(v) => set("hashtags", v)} />}
-          {/* 11/12/2026, người dùng: "chỗ này bên quy trình đang conflict": câu gợi ý cũ chỉ tả kiểu "goc" (đang chọn kiểu ghép nhân vật vẫn ghi "làm mới ảnh bìa gốc")
-              và chữ "ảnh bìa gốc" mang hai nghĩa ngược nhau (AI vẽ lại / đăng nguyên ảnh). Nay câu chung không nói kiểu, mỗi kiểu có câu riêng dưới ô chọn. */}
-          {o.save_product && <CongTac nhan="Tạo ảnh bìa mới bằng AI" goiY="Gemini (dự phòng Meta AI) vẽ ảnh bìa mới kèm tên thành phẩm, theo kiểu chọn bên dưới. Định đăng bằng ảnh bìa của video gốc («Dùng nguyên ảnh bìa gốc» ở việc đăng) thì tắt mục này cho đỡ tốn lượt AI" on={o.new_cover} set={(v) => set("new_cover", v)} />}
-          {o.save_product && o.new_cover && (
-            // Câu mô tả đặt NGOÀI Field: Field là <label>, bấm chữ bên trong sẽ bấm nút đầu tiên của Seg (đổi về kiểu "goc").
-            <div className="col-span-full space-y-1.5">
-              <Field label="Kiểu ảnh bìa mới">
-                <Seg
-                  value={o.cover_style ?? "goc"}
-                  onChange={(v) => set("cover_style", v === "nhan_vat" ? "nhan_vat" : null)}
-                  items={[
-                    { value: "goc", label: "Vẽ lại từ ảnh bìa gốc" },
-                    { value: "nhan_vat", label: "Ghép 2–3 nhân vật từ video" },
-                  ]}
-                />
-              </Field>
-              <p className="text-[11.5px] leading-4 text-subtle">
-                {o.cover_style === "nhan_vat"
-                  ? "Máy cắt 2–3 nhân vật khác nhau từ khung hình của video rồi ghép; AI chỉ hài hoà ánh sáng, nền và vẽ chữ, không vẽ lại mặt. Không dùng ảnh bìa của video gốc."
-                  : "AI lấy ảnh bìa của video gốc làm mẫu, vẽ lại cho khác bản gốc và thay chữ bằng tên thành phẩm."}
-              </p>
-            </div>
+          {/* Ảnh bìa chuyển hẳn sang tầng Studio (11/12/2026, người dùng: "cần chuyển luôn phần ảnh bìa sang studio luôn quản lý chung"): kiểu ảnh bìa chọn ở
+              việc «Đăng thành phẩm», việc «Chuẩn bị ảnh bìa» tạo ảnh AI trước giờ đăng. Quy trình chỉ dựng video (các khoá new_cover / cover_style / thumb_vi cũ server bỏ qua). */}
+          {o.save_product && (
+            <p className="col-span-full text-[11.5px] leading-4 text-subtle">
+              Ảnh bìa không còn làm ở quy trình: chọn kiểu ảnh bìa (AI vẽ lại, ghép nhân vật, nguyên ảnh gốc...) ở việc «Đăng thành phẩm» của tab Studio.
+            </p>
           )}
-          {o.save_product && !o.new_cover && <CongTac nhan="Ảnh bìa tiếng Việt bằng AI (thay chữ Trung trên ảnh bìa gốc)" on={o.thumb_vi} set={(v) => set("thumb_vi", v)} />}
           {o.save_product && (
             <CongTac
               nhan="Cắt thêm bản Shorts để đăng YouTube"

@@ -500,7 +500,7 @@ function HopTao({ open, onClose, onTao }: { open: boolean; onClose: () => void; 
             ]}
           />
         </Field>
-        <p className="text-[12px] text-muted">{loai === "dub" ? "Lấy lời gốc, dịch, lồng tiếng Việt, dựng video có phụ đề, lưu thành phẩm." : "Giữ video gốc, viết lại tên/mô tả bằng AI, tạo ảnh bìa mới, lưu thành phẩm."}</p>
+        <p className="text-[12px] text-muted">{loai === "dub" ? "Lấy lời gốc, dịch, lồng tiếng Việt, dựng video có phụ đề, lưu thành phẩm." : "Giữ video gốc, viết lại tên/mô tả bằng AI, lưu thành phẩm (ảnh bìa chọn ở việc đăng của tab Studio)."}</p>
         <Field label="Tên quy trình">
           <input className="o-nhap" autoFocus value={ten} maxLength={60} onChange={(e) => setTen(e.target.value)} placeholder={loai === "dub" ? "Ví dụ: Lồng tiếng phim ngắn" : "Ví dụ: Reup nguyên bản phim AI"} />
         </Field>

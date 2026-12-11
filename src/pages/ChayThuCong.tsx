@@ -160,7 +160,6 @@ function XuLyVideo() {
                 <Tag>{w.options.render ? "dựng video" : "không dựng"}</Tag>
                 {w.options.burn_subs && <Tag>in phụ đề</Tag>}
                 {w.options.auto_edit && <Tag>chỉnh sửa tự động</Tag>}
-                {w.options.new_cover && <Tag>ảnh bìa mới</Tag>}
                 {w.options.save_product && <Tag>lưu thành phẩm</Tag>}
               </div>
             )}

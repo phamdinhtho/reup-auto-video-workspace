@@ -18,6 +18,11 @@ export function chuyenLienKet(href: string | null | undefined): { to?: string; h
     const wf = u.searchParams.get("wf");
     return { to: wf ? `/lich?tang=xu_ly&mo=${encodeURIComponent(wf)}` : "/lich?tang=xu_ly" };
   }
+  if (trang === "lich.html") {
+    // Việc lịch của một tầng (server gợi ý `lich.html?tang=studio` cho việc «Chuẩn bị ảnh bìa», 11/12/2026)
+    const tang = u.searchParams.get("tang");
+    return { to: tang && /^[a-z_]+$/.test(tang) ? `/lich?tang=${tang}` : "/lich" };
+  }
   if (trang === "saved.html") return { to: "/kenh" };
   // trang "Nhật ký lỗi" cũ: lỗi xử lý ở Hệ thống, lỗi AI web (`?tab=ai` / `#ai`) ở Quản lý AI (09/12/2026)
   if (trang === "log.html") return { to: u.searchParams.get("tab") === "ai" || u.hash === "#ai" ? "/ai?tab=loi_ai" : "/he-thong?tab=loi" };
