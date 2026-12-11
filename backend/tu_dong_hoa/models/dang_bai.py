@@ -53,6 +53,7 @@ class YeuCauDang(BaseModel):
     chay_thu: bool = False                              # làm mọi bước tới nút đăng cuối rồi dừng, không đăng
     nhan_ai: bool = False                               # khai báo nội dung do AI tạo (xem DangTrinhDuyet.nhan_ai)
     anh_bia: bool = True                                # đặt ảnh bìa riêng của thành phẩm nếu có (YouTube, TikTok, Facebook Page); không có ảnh thì bỏ qua
+    anh_bia_goc: bool = False                           # đặt nguyên ảnh bìa gốc của video gốc thay ảnh bìa riêng (đè `anh_bia`)
 
     @field_validator("dich")
     @classmethod

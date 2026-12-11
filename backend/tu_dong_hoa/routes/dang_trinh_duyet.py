@@ -68,9 +68,10 @@ async def dung_viec_dang(viec_id: str):
 async def dang_thanh_pham(ma_muc: str, yeu_cau: YeuCauDang):
     if not yeu_cau.chay_thu:
         await run_in_threadpool(san_sang.yeu_cau, ma_muc)          # cổng vào hàng chờ Studio: chỉ video đã xử lý ĐỦ các bước (chạy thử không đăng nên không chặn)
-    # nút bấm tay: xếp hàng rồi trả ngay. Đặt ảnh bìa riêng của thành phẩm khi nó có (đăng lại bằng tay cũng phải có thumbnail như đăng theo quy trình)
+    # nút bấm tay: xếp hàng rồi trả ngay. Đặt ảnh bìa riêng của thành phẩm khi nó có (đăng lại bằng tay cũng phải có thumbnail như đăng theo quy trình),
+    # hoặc nguyên ảnh bìa gốc của video gốc khi người dùng chọn (`anh_bia_goc`, đè ảnh bìa riêng)
     viec = await run_in_threadpool(dich_vu_dang.xep_hang, ma_muc, yeu_cau.dich, yeu_cau.force, None, yeu_cau.chay_thu, yeu_cau.nhan_ai,
-                                   yeu_cau.anh_bia and dich_vu_dang.co_anh_bia(ma_muc))
+                                   yeu_cau.anh_bia and dich_vu_dang.co_anh_bia(ma_muc), anh_bia_goc=yeu_cau.anh_bia_goc)
     return {"viec": viec}
 
 

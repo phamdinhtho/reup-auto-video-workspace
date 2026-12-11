@@ -1477,6 +1477,7 @@ LUU_Y_KHONG_DAT_DUOC_ANH_BIA = ("Lưu ý: không đặt được ảnh bìa riê
                                 "thì YouTube không cho) nên bài dùng ảnh bìa YouTube tự chọn.")
 LUU_Y_CHUA_THAY_ANH_BIA = "Lưu ý: đã đặt ảnh bìa nhưng chưa thấy YouTube hiện ảnh trong ô (có thể chưa nhận), hãy kiểm tra ảnh bìa của bài trên YouTube Studio."
 LUU_Y_KHONG_CO_ANH_BIA = "Lưu ý: video này chưa có ảnh bìa mới nên bài dùng ảnh bìa mặc định của nền tảng."
+LUU_Y_KHONG_CO_ANH_BIA_GOC = "Lưu ý: không dùng được ảnh bìa gốc ({ly_do}) nên bài dùng ảnh bìa mặc định của nền tảng."
 LUU_Y_CHUA_DAT_ANH_BIA = "Lưu ý: ảnh bìa mới chưa tự đặt được lên {ten} (hiện YouTube, TikTok và Facebook Page đặt được) nên bài dùng ảnh bìa mặc định của nền tảng."
 BUOC_DA_DAT_ANH_BIA = "Đã đặt ảnh bìa mới ({ten})."         # nền tảng đã nhận ảnh (thấy ảnh trong ô): `ket_qua_anh_bia` đọc câu này
 # Facebook Page (Meta Business Suite): bước "Tạo" của trình soạn Reels có mục "Hình thu nhỏ" (Chọn hình thu nhỏ gợi ý | Chọn khung | Tải hình ảnh lên); đã dò 29/10/2026:
@@ -2370,7 +2371,7 @@ def ket_qua_anh_bia(cau: str) -> str | None:
         return "khong_cho"
     if c.startswith((LUU_Y_CHUA_THAY_ANH_BIA, LUU_Y_CHUA_THAY_ANH_BIA_FB, LUU_Y_CHUA_THAY_ANH_BIA_TT)):
         return "chua_thay"
-    if c == LUU_Y_KHONG_CO_ANH_BIA:
+    if c == LUU_Y_KHONG_CO_ANH_BIA or c.startswith(LUU_Y_KHONG_CO_ANH_BIA_GOC.split("{")[0]):
         return "khong_co"
     if c.startswith(LUU_Y_CHUA_DAT_ANH_BIA.split("{")[0]):
         return "khong_ho_tro"
@@ -2859,9 +2860,15 @@ def _chay_viec(job: dict) -> None:
                     pass
 
         la_shorts = lib.la_shorts(muc)                             # bản Shorts cắt từ thành phẩm dài: YouTube không cho ảnh bìa riêng, gắn "Video có liên quan"
-        bia = lib._thumb_vi_path(muc) if job.get("anh_bia") and not la_shorts else None   # ảnh bìa riêng của thành phẩm (chỉ khi quy trình bật và ảnh còn file)
-        if job.get("anh_bia") and not bia and not la_shorts:
-            buoc(LUU_Y_KHONG_CO_ANH_BIA)
+        bia = None
+        if job.get("anh_bia_goc") and not la_shorts:              # việc đăng chọn ảnh bìa GỐC của video gốc (đè ảnh bìa riêng của thành phẩm)
+            bia, ly_do = anh_bia_goc_dang(muc)
+            if not bia:
+                buoc(LUU_Y_KHONG_CO_ANH_BIA_GOC.format(ly_do=ly_do))
+        elif job.get("anh_bia") and not la_shorts:
+            bia = lib._thumb_vi_path(muc)                          # ảnh bìa riêng của thành phẩm (chỉ khi quy trình bật và ảnh còn file)
+            if not bia:
+                buoc(LUU_Y_KHONG_CO_ANH_BIA)
         lien_quan = None
         if la_shorts and nt == "youtube":
             try:
@@ -3002,11 +3009,64 @@ def co_anh_bia(ma_muc: str) -> bool:
     return bool(muc and lib._thumb_vi_path(muc))
 
 
-def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, chay_thu: bool = False, nhan_ai: bool = False, anh_bia: bool = False) -> list:
+# Ảnh bìa GỐC khi đăng (11/12/2026, người dùng: "thêm mode dùng nguyên ảnh bìa gốc, nhưng chuyển phần này sang phần đăng"): đúng ảnh nền tảng nguồn đã đăng, lưu
+# lúc lấy video vào Kho (`thumb_rel` của video gốc), KHÔNG qua AI. File trong Kho đặt đuôi .jpg nhưng nội dung là bytes gốc của nền tảng (YouTube hay trả WebP), và
+# video không lấy được ảnh bìa thì là khung hình rộng 480px; YouTube chỉ nhận JPEG/PNG, rộng tối thiểu 640px, dưới 2 MB: nên luôn đổi thành một bản JPEG để đăng.
+ANH_BIA_GOC_DIR = THU_MUC_DU_LIEU / "dang" / "anh-bia-goc"
+ANH_BIA_GOC_CANH_DAI = 1280            # ảnh có cạnh dài nhỏ hơn mức này được phóng lên (ảnh dọc 720x1280 vẫn rộng hơn 640px)
+ANH_BIA_GOC_TOI_DA = 1_900_000         # byte, dưới giới hạn 2 MB của YouTube (cùng mức với `anh_bia_moi.DUNG_LUONG_TOI_DA`)
+ANH_BIA_GOC_GIU = 7 * 86400            # giây: bản đăng cũ hơn từng này thì xoá khi chuẩn bị bản mới
+
+
+def anh_bia_goc_dang(muc: dict) -> tuple:
+    """(đường dẫn JPEG để đặt làm ảnh bìa, "") hoặc (None, lý do). Ảnh lấy từ VIDEO GỐC của thành phẩm (`product.source_id`; mục không phải thành phẩm thì chính
+    nó), bản JPEG để đăng nằm ở `ANH_BIA_GOC_DIR/<mã video gốc>.jpg` và được dùng lại khi mới hơn ảnh gốc (đăng nhiều nơi không đổi lại, và không ghi đè tệp mà
+    cửa sổ YouTube còn giữ trong lúc tải lên). Không bao giờ ném lỗi: ảnh bìa là phần phụ, bài vẫn đăng."""
+    ma_goc = (muc.get("product") or {}).get("source_id") or muc.get("id")
+    nguon = lib.get_item(ma_goc) if ma_goc and ma_goc != muc.get("id") else muc
+    if not nguon:
+        return None, "không còn video gốc trong Kho"
+    goc = lib._thumb_path(nguon)
+    if goc is None:
+        return None, "video gốc không có ảnh bìa trong Kho"
+    dich = ANH_BIA_GOC_DIR / f"{re.sub(r'[^0-9A-Za-z_-]', '_', str(ma_goc))}.jpg"
+    try:
+        if dich.is_file() and dich.stat().st_mtime >= goc.stat().st_mtime and dich.stat().st_size <= ANH_BIA_GOC_TOI_DA:
+            return dich, ""
+        from PIL import Image, ImageOps
+        with Image.open(goc) as a:
+            img = ImageOps.exif_transpose(a).convert("RGB")
+        if max(img.size) < ANH_BIA_GOC_CANH_DAI:
+            k = ANH_BIA_GOC_CANH_DAI / max(img.size)
+            img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
+        ANH_BIA_GOC_DIR.mkdir(parents=True, exist_ok=True)
+        han = time.time() - ANH_BIA_GOC_GIU
+        for cu in ANH_BIA_GOC_DIR.glob("*.jpg"):
+            try:
+                if cu != dich and cu.stat().st_mtime < han:
+                    cu.unlink()
+            except OSError:
+                pass
+        for canh in (None, 1920, 1280):                            # giảm chất lượng trước, vẫn quá thì thu nhỏ rồi giảm tiếp
+            if canh:
+                img.thumbnail((canh, canh))
+            for chat_luong in (92, 85, 78, 70, 60):
+                img.save(dich, "JPEG", quality=chat_luong, optimize=True)
+                if dich.stat().st_size <= ANH_BIA_GOC_TOI_DA:
+                    return dich, ""
+        dich.unlink(missing_ok=True)
+        return None, "ảnh bìa gốc vẫn lớn hơn 2 MB dù đã giảm chất lượng"
+    except Exception as e:
+        return None, f"không đọc được ảnh bìa gốc: {str(e)[:80]}"
+
+
+def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, chay_thu: bool = False, nhan_ai: bool = False, anh_bia: bool = False,
+             anh_bia_goc: bool = False) -> list:
     """Xếp hàng đăng một thành phẩm lên các nơi đăng đã lưu. Trả danh sách việc đã xếp (bỏ qua nơi đã có link, trừ `force`).
     `khi_xong(ok, loi)` được gọi sau mỗi việc (quy trình dùng để ghi công đoạn).
     `nhan_ai`: khai báo video là nội dung do AI tạo bằng nhãn của từng nền tảng; không bật được nhãn thì việc đăng báo lỗi, KHÔNG đăng thiếu nhãn.
     `anh_bia`: đặt ảnh bìa riêng của thành phẩm (`thumb_vi_rel`) khi đăng; hiện YouTube, TikTok và Facebook Page đặt được (Facebook cá nhân chưa), không đặt được thì ghi "Lưu ý" và VẪN đăng.
+    `anh_bia_goc`: đặt nguyên ảnh bìa GỐC của video gốc thay cho ảnh bìa riêng (`anh_bia_goc_dang`); đè `anh_bia`. Bản Shorts không đặt ảnh bìa nào.
     `chay_thu`: làm mọi bước tới nút đăng cuối rồi dừng, KHÔNG đăng và KHÔNG ghi dấu đăng (để kiểm tra đăng nhập, bộ chọn, mô tả...)."""
     lib.require_library()
     muc = lib.get_item(ma_muc)
@@ -3049,7 +3109,8 @@ def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, ch
             v["chay_thu"] = bool(chay_thu)
             if chay_thu:
                 v["buoc"] = "Chạy thử: đang chờ tới lượt"
-            _hang.put({"viec": v, "ma_muc": ma_muc, "dich": d, "nen_tang_yc": nen_tang_yc, "khi_xong": khi_xong, "chay_thu": chay_thu, "nhan_ai": nhan_ai, "anh_bia": anh_bia})
+            _hang.put({"viec": v, "ma_muc": ma_muc, "dich": d, "nen_tang_yc": nen_tang_yc, "khi_xong": khi_xong, "chay_thu": chay_thu, "nhan_ai": nhan_ai, "anh_bia": anh_bia,
+                       "anh_bia_goc": anh_bia_goc})
             viec.append(dict(v))
         return viec
 

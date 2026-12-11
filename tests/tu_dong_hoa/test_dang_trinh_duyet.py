@@ -2355,6 +2355,16 @@ class NutDangTayAnhBiaTest(unittest.TestCase):
     def test_tat_ro_rang_thi_khong_dat_du_co_anh(self):
         self.assertIs(self.goi(True, anh_bia=False), False)
 
+    def test_chon_anh_bia_goc_thi_chuyen_cho_xep_hang(self):
+        from backend.tu_dong_hoa.models.dang_bai import YeuCauDang
+        from backend.tu_dong_hoa.routes import dang_trinh_duyet as route
+        import asyncio
+        for chon in (False, True):
+            with mock.patch.object(dang, "xep_hang", return_value=[]) as xh, mock.patch.object(dang, "co_anh_bia", return_value=True), \
+                    mock.patch.object(route.san_sang, "yeu_cau"):
+                asyncio.run(route.dang_thanh_pham("m1", YeuCauDang(dich=["0123456789ab"], anh_bia_goc=chon)))
+            self.assertIs(xh.call_args.kwargs["anh_bia_goc"], chon)
+
     def test_co_anh_bia_theo_file_trong_kho(self):
         with mock.patch.object(dang.lib, "get_item", return_value={"id": "m1"}), mock.patch.object(dang.lib, "_thumb_vi_path", return_value=Path("m1.vi.jpg")):
             self.assertTrue(dang.co_anh_bia("m1"))
@@ -2499,6 +2509,42 @@ class HangDoiTest(unittest.TestCase):
     def test_khong_bat_anh_bia_thi_khong_truyen_du_co_anh(self):
         goi, _ = self.chay_voi_anh_bia(False, Path("m1.vi.jpg"))
         self.assertEqual(goi, [{}])                                                     # quy trình cũ (không bật) không đổi hành vi
+
+    def chay_voi_anh_bia_goc(self, kq_goc):
+        """Xếp hàng với `anh_bia_goc` (kèm cả `anh_bia`), ảnh bìa AI của thành phẩm CÓ; `kq_goc` là kết quả giả của `anh_bia_goc_dang`."""
+        dang.xep_hang("m1", [self.dich["id"]], anh_bia=True, anh_bia_goc=True)
+        job = self.lay_viec()
+        self.assertTrue(job["anh_bia_goc"])
+        goi = []
+
+        def gia(cs, dich, tep, tieu_de, mo_ta, hien_thi, buoc, chay_thu, nhan_ai, **kw):
+            goi.append(kw)
+            return "https://youtu.be/xyz"
+
+        with mock.patch.dict(dang._DANG, {"youtube": gia}), mock.patch.object(dang, "_CuaSo"), \
+                mock.patch.object(dang.lib, "_thumb_vi_path", return_value=Path("m1.vi.jpg")), \
+                mock.patch.object(dang, "anh_bia_goc_dang", return_value=kq_goc) as goc:
+            dang._chay_viec(job)
+        goc.assert_called_once_with(self.item)
+        return goi, job["viec"]
+
+    def test_anh_bia_goc_de_anh_bia_rieng_cua_thanh_pham(self):
+        goi, viec = self.chay_voi_anh_bia_goc((Path("goc.jpg"), ""))
+        self.assertEqual(goi, [{"anh_bia": Path("goc.jpg")}])                          # không dùng ảnh AI dù thành phẩm có
+        self.assertEqual(viec["trang_thai"], "done")
+
+    def test_anh_bia_goc_khong_dung_duoc_thi_luu_y_va_van_dang(self):
+        goi, viec = self.chay_voi_anh_bia_goc((None, "video gốc không có ảnh bìa trong Kho"))
+        self.assertEqual(goi, [{}])                                                     # không rơi về ảnh AI: người dùng đã chọn ảnh gốc
+        self.assertEqual(viec["trang_thai"], "done")
+        luu_y = dang.LUU_Y_KHONG_CO_ANH_BIA_GOC.format(ly_do="video gốc không có ảnh bìa trong Kho")
+        self.assertIn(luu_y, viec["buoc"])
+        self.assertEqual(dang.ket_qua_anh_bia(luu_y), "khong_co")
+
+    def test_mac_dinh_xep_hang_khong_dung_anh_bia_goc(self):
+        dang.xep_hang("m1", [self.dich["id"]], anh_bia=True)
+        self.assertFalse(self.lay_viec()["anh_bia_goc"])
+
 
     def test_loi_dang_ghi_dau_error_va_bao_cho_quy_trinh(self):
         goi = []
@@ -2739,6 +2785,52 @@ class HangDoiTest(unittest.TestCase):
             self.chay_job(lambda *a: "https://youtu.be/x")
         self.assertEqual(timer.call_args.args[0], dang.TAI_LEN_TOI_THIEU + dang.TOI_DA_THEM)   # tệp 1 byte: hạn tối thiểu
         timer.return_value.cancel.assert_called_once()
+
+class AnhBiaGocDangTest(unittest.TestCase):
+    """`anh_bia_goc_dang`: ảnh bìa gốc trong Kho (đuôi .jpg nhưng có thể là WebP, hoặc khung hình 480px) thành JPEG thật đủ lớn cho YouTube, lấy từ VIDEO GỐC."""
+
+    def setUp(self):
+        from PIL import Image
+        self.Image = Image
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.thu_muc = Path(tmp.name)
+        self.anh_goc = self.thu_muc / "goc.jpg"
+        Image.new("RGB", (480, 270), (200, 30, 30)).save(self.anh_goc, "WEBP")       # như ảnh YouTube trả WebP nhưng Kho đặt đuôi .jpg
+        self.muc = {"a1": {"id": "a1", "thumb_rel": "goc.jpg"}, "p1": {"id": "p1", "product": {"source_id": "a1"}, "thumb_rel": "p1.jpg"}}
+        for p in (
+            mock.patch.object(dang, "ANH_BIA_GOC_DIR", self.thu_muc / "dang"),
+            mock.patch.object(dang.lib, "get_item", side_effect=lambda i: self.muc.get(i)),
+            mock.patch.object(dang.lib, "_thumb_path", side_effect=lambda m: self.anh_goc if m.get("thumb_rel") == "goc.jpg" and self.anh_goc.is_file() else None),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_doi_webp_thanh_jpeg_phong_len_va_lay_tu_video_goc(self):
+        duong_dan, ly_do = dang.anh_bia_goc_dang(self.muc["p1"])
+        self.assertEqual((duong_dan, ly_do), (self.thu_muc / "dang" / "a1.jpg", ""))      # theo mã VIDEO GỐC, không theo thành phẩm
+        with self.Image.open(duong_dan) as a:
+            self.assertEqual((a.format, a.size), ("JPEG", (1280, 720)))                  # YouTube đòi rộng ≥ 640px
+        self.assertLessEqual(duong_dan.stat().st_size, dang.ANH_BIA_GOC_TOI_DA)
+
+    def test_dung_lai_ban_da_doi_khi_anh_goc_khong_doi(self):
+        dau, _ = dang.anh_bia_goc_dang(self.muc["p1"])
+        luc = dau.stat().st_mtime_ns
+        time.sleep(0.02)
+        lai, _ = dang.anh_bia_goc_dang(self.muc["p1"])
+        self.assertEqual((lai, lai.stat().st_mtime_ns), (dau, luc))                   # không ghi lại tệp mà cửa sổ YouTube có thể còn giữ
+
+    def test_video_goc_khong_con_hoac_khong_co_anh(self):
+        self.assertEqual(dang.anh_bia_goc_dang({"id": "p2", "product": {"source_id": "mat"}}), (None, "không còn video gốc trong Kho"))
+        self.anh_goc.unlink()
+        self.assertEqual(dang.anh_bia_goc_dang(self.muc["p1"]), (None, "video gốc không có ảnh bìa trong Kho"))
+
+    def test_anh_hong_thi_bao_ly_do_khong_nem_loi(self):
+        self.anh_goc.write_bytes(b"khong phai anh")
+        duong_dan, ly_do = dang.anh_bia_goc_dang(self.muc["p1"])
+        self.assertIsNone(duong_dan)
+        self.assertTrue(ly_do.startswith("không đọc được ảnh bìa gốc"))
+
 
 
 class HanTaiLenTest(unittest.TestCase):

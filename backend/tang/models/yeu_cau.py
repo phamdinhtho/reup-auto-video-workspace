@@ -37,6 +37,7 @@ class DangThanhPhamTay(BaseModel):
     dich_ids: list[str] = Field(min_length=1, max_length=4)
     nhan_ai: bool = False
     chay_thu: bool = False                    # chạy tới nút đăng cuối rồi dừng: không đăng, không đánh dấu Hoàn thành
+    anh_bia_goc: bool = False                 # đặt nguyên ảnh bìa gốc của video gốc thay ảnh bìa AI của thành phẩm
 
 
 class ThuTuDang(BaseModel):

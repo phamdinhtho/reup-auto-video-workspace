@@ -236,7 +236,8 @@ class CaViecStudio(unittest.TestCase):
         with mock.patch("backend.tu_dong_hoa.services.dang_trinh_duyet._tim_dich", side_effect=lambda i: {"id": i, "nen_tang": i}):
             with self.assertRaises(HTTPException):                                    # quá giới hạn mỗi lần
                 tang_studio._kiem_tra_dang({"dich_ids": ["a"], "limit": 99})
-            self.assertEqual(tang_studio._kiem_tra_dang({"dich_ids": ["a", "b", "a"]}), {"dich_ids": ["a", "b"], "limit": 2, "nhan_ai": False, "quy_trinh": ""})
+            self.assertEqual(tang_studio._kiem_tra_dang({"dich_ids": ["a", "b", "a"]}), {"dich_ids": ["a", "b"], "limit": 2, "nhan_ai": False, "quy_trinh": "",
+                                                                                             "anh_bia_goc": False})
 
     def test_dang_thanh_pham_chi_xep_toi_gioi_han(self):
         muc = [{"id": f"p{i}", "product": {"source_id": "s"}, "added_at": f"2026-01-0{i}"} for i in range(1, 5)]
@@ -244,7 +245,7 @@ class CaViecStudio(unittest.TestCase):
                 mock.patch("backend.kho_video.services.kho.list_items", return_value=muc), \
                 mock.patch("backend.kho_video.services.kho.public_item", return_value={"missing": False}), \
                 mock.patch.object(tang_studio, "_can_dang", return_value=True), mock.patch.object(tang_studio.san_sang, "kiem_tra", return_value=(True, [])), \
-                mock.patch.object(tang_studio, "dang_mot_thanh_pham", side_effect=lambda ma, d, ai: [{"id": ma}]) as xep:
+                mock.patch.object(tang_studio, "dang_mot_thanh_pham", side_effect=lambda ma, d, ai, **kw: [{"id": ma}]) as xep:
             kq = tang_studio._dang_thanh_pham({"dich_ids": ["a"], "limit": 2, "nhan_ai": False})
         self.assertEqual(kq["xep"], 2)
         self.assertEqual([c.args[0] for c in xep.call_args_list], ["p1", "p2"])      # cũ nhất trước
@@ -252,7 +253,7 @@ class CaViecStudio(unittest.TestCase):
     def test_mot_video_loi_khong_chan_video_khac(self):
         muc = [{"id": "p1", "product": {"source_id": "s"}, "added_at": "1"}, {"id": "p2", "product": {"source_id": "s"}, "added_at": "2"}]
 
-        def xep(ma, d, ai):
+        def xep(ma, d, ai, **kw):
             if ma == "p1":
                 raise HTTPException(400, "Chỉ đăng được mp4")
             return [{"id": ma}]
@@ -303,6 +304,34 @@ class CaDangMotThanhPham(unittest.TestCase):
     def test_chuyen_anh_bia_va_nhan_ai_cho_bo_dang(self):
         _, tham_so = self._dang(1, [])
         self.assertEqual((tham_so["anh_bia"], tham_so["nhan_ai"]), (True, True))
+        self.assertNotIn("anh_bia_goc", tham_so)                                    # mặc định: ảnh bìa riêng của thành phẩm như trước
+
+    def test_viec_dang_chon_anh_bia_goc_thi_bo_dang_dung_anh_goc(self):
+        tham_so = {}
+
+        def xep_hang(ma, dich, **kw):
+            tham_so.update(kw)
+            return [{"id": "v"}]
+        with mock.patch("backend.kho_video.services.kho.get_item", return_value={"id": "p1", "product": {"source_id": "a1"}}), \
+                mock.patch.object(tang_studio.san_sang, "yeu_cau"), mock.patch("backend.kho_video.services.kho.toggle_completed"), \
+                mock.patch("backend.tu_dong_hoa.services.dang_trinh_duyet.co_anh_bia", return_value=True), \
+                mock.patch("backend.tu_dong_hoa.services.dang_trinh_duyet.xep_hang", side_effect=xep_hang):
+            tang_studio.dang_mot_thanh_pham("p1", ["d1"], False, anh_bia_goc=True)
+        self.assertTrue(tham_so["anh_bia_goc"])
+        self.assertNotIn("anh_bia", tham_so)
+
+    def test_tham_so_viec_dang_giu_anh_bia_goc_va_chuyen_toi_tung_thanh_pham(self):
+        with mock.patch("backend.tu_dong_hoa.services.dang_trinh_duyet._tim_dich", side_effect=lambda i: {"id": i, "nen_tang": i}):
+            self.assertTrue(tang_studio._kiem_tra_dang({"dich_ids": ["a"], "anh_bia_goc": True})["anh_bia_goc"])
+        muc = [{"id": "p1", "product": {"source_id": "s"}, "added_at": "1"}]
+        with mock.patch("backend.kho_video.services.kho.require_library"), \
+                mock.patch("backend.kho_video.services.kho.list_items", return_value=muc), \
+                mock.patch("backend.kho_video.services.kho.public_item", return_value={"missing": False}), \
+                mock.patch.object(tang_studio, "_can_dang", return_value=True), mock.patch.object(tang_studio.san_sang, "kiem_tra", return_value=(True, [])), \
+                mock.patch.object(tang_studio, "dang_mot_thanh_pham", return_value=[{"id": "v"}]) as xep:
+            tang_studio._dang_thanh_pham({"dich_ids": ["a"], "limit": 2, "nhan_ai": False, "anh_bia_goc": True})
+            tang_studio.dang_tay(["p1"], ["a"], False, False, True)                   # trang Reels
+        self.assertEqual([c.kwargs.get("anh_bia_goc", c.args[4] if len(c.args) > 4 else None) for c in xep.call_args_list], [True, True])
 
     def test_loc_theo_quy_trinh(self):
         muc = [{"id": "p1", "product": {"workflow": "A", "source_id": "s"}, "added_at": "1"},
@@ -311,7 +340,7 @@ class CaDangMotThanhPham(unittest.TestCase):
                 mock.patch("backend.kho_video.services.kho.list_items", return_value=muc), \
                 mock.patch("backend.kho_video.services.kho.public_item", return_value={"missing": False}), \
                 mock.patch.object(tang_studio, "_can_dang", return_value=True), mock.patch.object(tang_studio.san_sang, "kiem_tra", return_value=(True, [])), \
-                mock.patch.object(tang_studio, "dang_mot_thanh_pham", side_effect=lambda ma, d, ai: [{"id": ma}]) as xep:
+                mock.patch.object(tang_studio, "dang_mot_thanh_pham", side_effect=lambda ma, d, ai, **kw: [{"id": ma}]) as xep:
             tang_studio._dang_thanh_pham({"dich_ids": ["a"], "limit": 5, "nhan_ai": False, "quy_trinh": "B"})
         self.assertEqual([c.args[0] for c in xep.call_args_list], ["p2"])
 
@@ -335,7 +364,7 @@ class CaDangTay(unittest.TestCase):
         xong.assert_not_called()
 
     def test_gom_ket_qua_va_mot_video_loi_khong_chan_video_khac(self):
-        def dang(ma, dich, ai, chay_thu):
+        def dang(ma, dich, ai, chay_thu, anh_bia_goc=False):
             if ma == "p1":
                 raise HTTPException(400, "Chỉ đăng được mp4")
             return [{"id": ma}] if ma == "p2" else []
@@ -388,7 +417,8 @@ class CaChuyenQuyTrinhCu(unittest.TestCase):
         # tự lấy thêm video cũ: mặc định tắt; không lấy khi kênh còn đủ video: mặc định BẬT (21/11/2026)
         dang = lich_tang.danh_sach("studio")
         self.assertEqual([(v["loai"], v["bat"], v["tham_so"]) for v in dang],
-                         [("dang_thanh_pham", False, {"dich_ids": ["d1", "d2"], "limit": 2, "nhan_ai": True, "quy_trinh": "Dịch A"})])   # chỉ thành phẩm của quy trình đó
+                         [("dang_thanh_pham", False, {"dich_ids": ["d1", "d2"], "limit": 2, "nhan_ai": True, "quy_trinh": "Dịch A",   # chỉ thành phẩm của quy trình đó
+                                                      "anh_bia_goc": False})])
         self.assertIsNone(self.wfs[0]["options"]["dang"])                                  # đã gỡ khỏi quy trình
         self.assertEqual(self.wfs[0]["crawl"]["profiles"], ["k1", "k2"])                    # danh sách kênh ở lại làm NGUỒN
 

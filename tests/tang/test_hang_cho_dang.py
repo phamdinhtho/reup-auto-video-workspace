@@ -105,7 +105,7 @@ class HangChoDangTest(unittest.TestCase):
         ts.dat_thu_tu("v1", ["c", "b"])
         da_xep = []
 
-        def dang_mot(ma, dich, nhan_ai):
+        def dang_mot(ma, dich, nhan_ai, **kw):
             da_xep.append(ma)
             return [{"id": "viec-" + ma}]
         with mock.patch.object(kho, "require_library"), \
