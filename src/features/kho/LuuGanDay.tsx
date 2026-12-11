@@ -12,8 +12,9 @@ import { Badge, Button, Card, CardHeader, Empty, ErrorBox, Meter, Seg, SkeletonR
 import type { Tone } from "@/components/ui/tone";
 
 const NHAN_CHAY: Record<string, string> = { queued: "Chờ", analyzing: "Đang phân tích", downloading: "Đang tải", processing: "Đang xử lý" };
-/** Lý do "bỏ qua" có chủ đích (không phải lỗi cần sửa): video chỉ dành cho hội viên / người ủng hộ kênh. */
-const laBoQua = (loi: string | null) => !!loi && /^Video chỉ dành cho/.test(loi);
+/** Lý do "bỏ qua" có chủ đích (không phải lỗi cần sửa): video chỉ dành cho hội viên / người ủng hộ kênh, phần Bilibili trùng nội dung với phần
+ *  đã có trong Kho (server `LOI_TRUNG_NOI_DUNG`, 11/12/2026). */
+const laBoQua = (loi: string | null) => !!loi && (loi.startsWith("Video chỉ dành cho") || loi.startsWith("Trùng nội dung"));
 
 function trangThai(j: TacVuLuuKho): { nhan: string; tone: Tone } {
   if (j.dang_chay) return { nhan: NHAN_CHAY[j.status] ?? "Đang chạy", tone: "run" };
