@@ -84,6 +84,47 @@ class BuildFfmpegFrameTest(unittest.TestCase):
         self.assertTrue(fc.rstrip().endswith("[vout]"))
 
 
+class KhungTheoNguonTest(unittest.TestCase):
+    """Nguồn 720p trở xuống ra khung 720 thay cho khung 1080 (`bien_tap.khung_xuat`, 11/12/2026): phóng 720p lên 1080p không thêm chi tiết mà tốn ~40% CPU."""
+
+    def test_nguon_720p_ra_khung_720(self):
+        self.assertEqual(bien_tap.khung_xuat("youtube", 1280, 720), (1280, 720))
+        self.assertEqual(bien_tap.khung_xuat("reels", 1280, 720), (720, 1280))
+        self.assertEqual(bien_tap.khung_xuat("square", 1280, 720), (720, 720))
+        self.assertEqual(bien_tap.khung_xuat("reels", 720, 1280), (720, 1280))          # video dọc 720p: cạnh ngắn là chiều rộng
+        self.assertEqual(bien_tap.khung_xuat("youtube", 854, 480), (1280, 720))         # dưới 720p vẫn phóng lên 720, không giữ 480
+
+    def test_nguon_tren_720p_giu_khung_1080(self):
+        self.assertEqual(bien_tap.khung_xuat("youtube", 1920, 1080), (1920, 1080))
+        self.assertEqual(bien_tap.khung_xuat("reels", 1920, 1080), (1080, 1920))
+        self.assertEqual(bien_tap.khung_xuat("youtube", 1600, 900), (1920, 1080))       # 900p: thu về 720 sẽ mất chi tiết, giữ khung 1080
+        self.assertEqual(bien_tap.khung_xuat("reels", 1080, 1920), (1080, 1920))
+
+    def test_khong_doi_khung_va_khong_biet_co(self):
+        self.assertIsNone(bien_tap.khung_xuat("original", 1280, 720))
+        self.assertEqual(bien_tap.khung_xuat("reels", None, None), (1080, 1920))        # chưa biết cỡ: như cũ (hinh_hoc_dau_ra báo lỗi riêng)
+
+    def test_tat_bang_bien_moi_truong(self):
+        with mock.patch.object(bien_tap, "KHUNG_THEO_NGUON", False):
+            self.assertEqual(bien_tap.khung_xuat("youtube", 1280, 720), (1920, 1080))
+
+    def test_lenh_ffmpeg_dung_khung_720_va_phu_de_logo_tinh_theo_khung_do(self):
+        req = EditJob(name="x", output="mp4", format="reels", fit="blur")
+        with tempfile.TemporaryDirectory() as d:
+            fc = _fc(bien_tap._build_ffmpeg(Path(d), req, VIDEO, None, None, 1280, 720))
+        self.assertIn("scale=720:1280", fc)
+        self.assertNotIn("1080", fc)
+        g = bien_tap.hinh_hoc_dau_ra(req, 1280, 720)
+        self.assertEqual((g["out_w"], g["out_h"]), (720, 1280))
+
+    def test_cat_khung_van_tinh_theo_co_nguon_that(self):
+        """Khung chọn theo cỡ video THẬT (trước khi cắt khung): nguồn 1080p cắt còn nửa vẫn ra khung 1080."""
+        from backend.dung_video.models.chinh_sua import EditCrop
+        req = EditJob(name="x", output="mp4", format="youtube", crop=EditCrop(x=0.0, y=0.0, w=0.5, h=0.5))
+        g = bien_tap.hinh_hoc_dau_ra(req, 1920, 1080)
+        self.assertEqual((g["out_w"], g["out_h"]), (1920, 1080))
+
+
 class SplitExportTest(unittest.TestCase):
     def test_split_uses_segment_muxer_and_reencodes(self):
         req = EditJob(name="x", output="mp4", split_seconds=60)

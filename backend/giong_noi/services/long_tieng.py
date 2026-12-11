@@ -21,8 +21,8 @@ import zipfile
 from backend.dung_video.models.chinh_sua import EditJob, EditLogo, EditRegion, EditSource, SubStyle
 from backend.giong_noi.models.long_tieng import DubJob
 from backend.phu_de.services import che_phu_de, dot_phu_de
-from backend.dung_video.services.bien_tap import (FRAME_SIZES, WM_DOI_CHO_MAC_DINH_PHUT, _build_ffmpeg, _loc_hinh, _region_filter, anh_xa_y_dau_ra, chuan_bi_vung_dong,
-                                                  doi_ten_nhan, hinh_hoc_dau_ra, vung_dong)
+from backend.dung_video.services.bien_tap import (WM_DOI_CHO_MAC_DINH_PHUT, _build_ffmpeg, _loc_hinh, _region_filter, anh_xa_y_dau_ra, chuan_bi_vung_dong,
+                                                  doi_ten_nhan, hinh_hoc_dau_ra, khung_xuat, vung_dong)
 from backend.dung_video.services import thu_vien_logo, tim_chu_can_che
 from backend.kho_video.services import kho
 from backend.giong_noi.services import cam_xuc, giong_vieneu
@@ -391,6 +391,36 @@ async def _tts_co_nho(lib_item: str | None, items: list, giong_tung_dong: list, 
 DOC_SOM = os.environ.get("DUB_DOC_SOM", "1") != "0"                       # tắt (=0) để chỉ đọc giọng sau khi dịch xong như trước
 
 
+class _NhanCamXuc:
+    """Nhãn cảm xúc gắn ở luồng riêng, SONG SONG với dịch (11/12/2026; trước đó `_buoc_cam_xuc` chạy xong mới bắt đầu dịch, ~5 phút nằm thẳng trên đường găng
+    của video 3 giờ). `lay(kiem)` chờ tới khi xong, gọi `kiem()` mỗi nhịp chờ (huỷ / tạm dừng / bộ đọc sớm phải dừng thì nó ném lỗi ra ngay), rồi trả nhãn
+    (None = đọc đều) hoặc ném lại lỗi của luồng gắn nhãn (chỉ có thể là huỷ / tạm dừng: lỗi khác `_buoc_cam_xuc` đã tự nuốt và trả None)."""
+
+    def __init__(self, ham):
+        self._xong = threading.Event()
+        self._kq = self._loi = None
+        threading.Thread(target=self._chay, args=(ham,), name="clipnest-cam-xuc", daemon=True).start()
+
+    def _chay(self, ham) -> None:
+        try:
+            self._kq = ham()
+        except BaseException as e:
+            self._loi = e
+        finally:
+            self._xong.set()
+
+    def xong(self) -> bool:
+        return self._xong.is_set()
+
+    def lay(self, kiem=None) -> list | None:
+        while not self._xong.wait(0.3):
+            if kiem is not None:
+                kiem()
+        if self._loi is not None:                # nhiều luồng cùng chờ: mỗi luồng ném một lỗi mới (không ném chung một đối tượng lỗi giữa các luồng)
+            raise RuntimeError(str(self._loi) or "Không gắn được nhãn cảm xúc") from self._loi
+        return self._kq
+
+
 class _DocSom:
     """Đọc giọng SỚM những dòng dịch đã ỔN ĐỊNH (chắc chắn là bản cuối, xem `dich_dai.translate_series(on_stable=)`) trong lúc phần còn lại còn đang dịch hay rà
     lại: lúc đó CPU rảnh vì chủ yếu chờ trang chat, trong khi đọc giọng là việc nặng nhất của cả quy trình. Kết quả vào bộ nhớ đệm từng dòng (`_khoa_dong`: giọng +
@@ -398,9 +428,10 @@ class _DocSom:
     chỉ làm bộ đọc dừng, lượt chính đọc nốt như cũ. Chỉ có tác dụng khi có mục Kho (bộ nhớ đệm nằm cạnh video)."""
     LUOT = 24                                    # số dòng mỗi lượt đọc (đủ ngắn để dừng nhanh khi dịch xong)
 
-    def __init__(self, lib_item: str, job: dict, giong_dong: list, rate: int, thu_muc: Path, nhan_dong: list | None = None):
+    def __init__(self, lib_item: str, job: dict, giong_dong: list, rate: int, thu_muc: Path, nhan_dong=None):
         self.lib_item, self.job, self.giong, self.rate, self.thu_muc = lib_item, job, giong_dong, rate, thu_muc
-        self.nhan_dong = nhan_dong                # nhãn cảm xúc từng dòng (cùng thứ tự `giong_dong`), None = đọc đều
+        # nhãn cảm xúc từng dòng (cùng thứ tự `giong_dong`), None = đọc đều; hoặc HÀM chờ nhãn đang gắn song song với dịch (`_NhanCamXuc.lay`, 11/12/2026)
+        self.nhan_dong = nhan_dong
         self._hang: "queue.Queue" = queue.Queue()
         self._dung = threading.Event()
         self._khoa = threading.Lock()
@@ -427,6 +458,16 @@ class _DocSom:
         # tác vụ không còn chạy (lỗi, huỷ, tạm dừng) cũng là lý do dừng: bộ đọc là luồng nền, không có chỗ nào khác báo cho nó
         return self._dung.is_set() or bool(self.job.get("cancel")) or self.job.get("status") != "running"
 
+    def _nhan(self) -> list | None:
+        """Nhãn cảm xúc để đọc. Nhãn còn đang gắn (song song với dịch) thì CHỜ: đọc trước khi có nhãn thì dòng có biểu cảm ra giọng đều và nằm sai khoá bộ
+        nhớ (`_khoa_dong` có nhãn), lượt đọc chính phải đọc lại. Bộ đọc phải dừng (dịch xong, huỷ...) trong lúc chờ thì ném lỗi để `_chay` dừng."""
+        if callable(self.nhan_dong):
+            def kiem() -> None:
+                if self._het_gio():
+                    raise RuntimeError("Bộ đọc sớm đã dừng")
+            self.nhan_dong = self.nhan_dong(kiem)
+        return self.nhan_dong
+
     def _chay(self) -> None:
         while True:
             try:
@@ -442,7 +483,8 @@ class _DocSom:
                 try:
                     items = [(t, self.thu_muc / f"{k:04d}.mp3") for k, t in phan]
                     self.thu_muc.mkdir(exist_ok=True)
-                    them = {"nhan_dong": [self.nhan_dong[k] for k, _ in phan]} if self.nhan_dong else {}
+                    nhan = self._nhan()
+                    them = {"nhan_dong": [nhan[k] for k, _ in phan]} if nhan else {}
                     asyncio.run(_tts_co_nho(self.lib_item, items, [self.giong[k] for k, _ in phan], self.job, lambda f: None, self.rate, **them))
                     self.so_dong_doc += len(phan)
                 except BaseException:            # kể cả lỗi giọng đọc hay huỷ giữa chừng: dừng bộ đọc, KHÔNG làm hỏng bản dịch
@@ -926,6 +968,19 @@ def _do_do_to(wav: Path) -> float | None:
     return float(kq[-1]) if kq else None
 
 
+def _ma_hoa_song_song(cac_lenh: list) -> None:
+    """Chạy các lệnh mã hoá tiếng CÙNG LÚC (mp3 + m4a của một ngôn ngữ, 11/12/2026): mỗi bộ mã hoá (libmp3lame, aac của ffmpeg) chỉ dùng một luồng CPU nên hai
+    lệnh chạy song song xong trong khoảng thời gian của lệnh chậm hơn thay vì cộng hai lệnh (đo trên video 3 giờ: ~5 phút nối tiếp). Lỗi như `check=True`
+    (`CalledProcessError` kèm stderr); cả hai lệnh đều chạy hết trước khi ném lỗi."""
+    if len(cac_lenh) <= 1:
+        for lenh in cac_lenh:
+            subprocess.run(lenh, check=True, capture_output=True)
+        return
+    with ThreadPoolExecutor(len(cac_lenh)) as ex:
+        for _ in ex.map(lambda lenh: subprocess.run(lenh, check=True, capture_output=True), cac_lenh):
+            pass
+
+
 def _loc_chuan_hoa(wav: Path) -> list:
     """Đối số ffmpeg (`["-af", ...]`) đưa độ to của `wav` về LOUDNESS_TARGET LUFS bằng MỘT mức tăng cố định, để các video cùng mức nhưng giữ nguyên độ
     lên xuống của giọng (không nén động như `loudnorm`). Đo một lần (khoảng nửa phút cho 75 phút tiếng) rồi áp `volume` ngay trong chính các lệnh mã hoá
@@ -1062,11 +1117,18 @@ def _tom_tat_nhan(nhan: list) -> str:
     return f"{sum(dem.values())}/{len(nhan)} dòng có biểu cảm" + (": " + ", ".join(f"{ten(m)} {n}" for m, n in sorted(dem.items(), key=lambda p: -p[1])) if dem else "")
 
 
-def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_canh: str | None, canh_bao: list, khoa: threading.Lock) -> list | None:
+def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_canh: str | None, canh_bao: list, khoa: threading.Lock,
+                  bao=None) -> list | None:
     """Bước "Gắn nhãn cảm xúc" (luôn bật từ 13/11/2026, `req.emotion`): MỘT lần cho cả video, SAU khi có lời gốc và TRƯỚC khi các ngôn ngữ dịch/đọc (xem `cam_xuc`). Trả nhãn từng
     dòng theo thứ tự `cues`, hoặc None khi không bật / không gắn được. KHÔNG bao giờ làm hỏng việc lồng tiếng: AI gắn nhãn theo chuỗi DeepSeek → ChatGPT → Meta AI → Grok → Qwen
     (`cam_xuc.ai_san_sang`, 21/11/2026), không AI nào dùng được hay mọi AI lỗi thì các dòng đoán theo dấu câu và có cảnh báo; lỗi bất ngờ thì bỏ biểu cảm; chỉ việc huỷ hoặc
-    tạm dừng mới dừng cả tác vụ. Có mục Kho thì từng lô lưu ngay khi xong (`kho.save_checkpoint`)."""
+    tạm dừng mới dừng cả tác vụ. Có mục Kho thì từng lô lưu ngay khi xong (`kho.save_checkpoint`). Từ 11/12/2026 chạy ở luồng riêng SONG SONG với dịch
+    (`_NhanCamXuc`): `bao(chữ | None)` (tuỳ chọn) nhận chữ tiến độ để ghép vào chữ chung của tác vụ cùng chữ của các ngôn ngữ (None = đã xong); không có
+    thì ghi thẳng `job["stage"]` như cũ."""
+    if bao is None:
+        def bao(chu: str | None) -> None:
+            if chu:
+                job["stage"] = chu
     if not req.emotion or not cues:
         return None
     nghe = kho.get_nhan_cues(lib_item, cues) if lib_item else None   # nhãn Grok nghe được từ chính GIỌNG NÓI (lưu cạnh lời gốc, xem phu_de_grok): dùng thẳng, khỏi nhờ DeepSeek đoán từ chữ
@@ -1076,7 +1138,7 @@ def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_
         return nhan
     _ghi_buoc(job, "emotion", "Gắn nhãn cảm xúc", status="running", percent=0, detail="đang chuẩn bị")
     # Chữ tiến độ CHUNG của tác vụ cũng phải đổi: bước này chạy trước khi dịch nên trước 17/11/2026 tác vụ vẫn ghi "Đang chờ đến lượt..." suốt mấy phút gắn nhãn
-    job["stage"] = "Đang gắn nhãn cảm xúc cho giọng đọc..."
+    bao("Đang gắn nhãn cảm xúc cho giọng đọc...")
     cac_ai = cam_xuc.ai_san_sang()          # DeepSeek → ChatGPT → Meta AI → Grok → Qwen, chỉ AI đang dùng được (21/11/2026: DeepSeek hết lượt thì AI khác làm)
     dung_ai = bool(cac_ai)
     nho = None
@@ -1085,7 +1147,8 @@ def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_
                "ghi": lambda d: kho.save_checkpoint(lib_item, "cam_xuc", cam_xuc.KHOA_CK, d)}
 
     def tien_do(text: str, f: float) -> None:
-        job["stage"] = (text[:1].upper() + text[1:]) if text else job.get("stage")
+        if text:
+            bao(text[:1].upper() + text[1:])
         _ghi_buoc(job, "emotion", status="running", percent=round(f * 100), detail=text)
     try:
         nhan, st = cam_xuc.gan_nhan(
@@ -1093,11 +1156,13 @@ def _buoc_cam_xuc(job: dict, req: DubJob, cues: list, lib_item: str | None, boi_
             progress=tien_do, nho=nho, dung_ai=dung_ai, cac_ai=cac_ai)
     except Exception as e:
         _kiem_tra_huy(job)                                   # huỷ hay tạm dừng thì ném lại ở đây; còn lại là lỗi bất ngờ
+        bao(None)
         _ghi_buoc(job, "emotion", status="error", detail=f"không gắn được nhãn cảm xúc ({str(e)[:100]})")
         with khoa:
             canh_bao.append(f"Biểu cảm: không gắn được nhãn cảm xúc ({str(e)[:100]}), giọng đọc đều như thường.")
         return None
     chi_tiet = _tom_tat_nhan(nhan) + (f" · {st['nho']} dòng dùng lại bản đã lưu" if st["nho"] else "") + cam_xuc.mo_ta_ai(st)
+    bao(None)
     _ghi_buoc(job, "emotion", status="done", percent=100, detail=chi_tiet)
     with khoa:
         if not dung_ai:
@@ -1459,14 +1524,18 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 quet_truoc = _bat_dau_quet_truoc(job, req.auto_edit, v, total)
             except Exception:
                 quet_truoc = None
-        # Biểu cảm (bản thử): gắn nhãn cảm xúc cho từng dòng lời gốc MỘT lần, chạy chồng lên bước dò chữ ở trên (hai việc độc lập); chỉ khi có ngôn ngữ để đọc
-        nhan_dong = _buoc_cam_xuc(job, req, cues, lib_item, video_ctx, warnings, lock) if langs else None
 
-        def kw_nhan(chi_so: list | None = None) -> dict:
-            """Tham số `nhan_dong` cho các hàm đọc giọng, chỉ khi có biểu cảm (hàm giả thay thế trong test có chữ ký cố định)."""
-            if not nhan_dong:
-                return {}
-            return {"nhan_dong": list(nhan_dong) if chi_so is None else [nhan_dong[i] for i in chi_so]}
+        def chu_chung() -> None:
+            """Chữ tiến độ chung = chữ của từng ngôn ngữ, rồi chữ của bước gắn nhãn cảm xúc nếu còn chạy (gọi khi đang giữ `lock`)."""
+            job["stage"] = "; ".join([stages[l] for l in langs if l in stages] + ([stages["cam_xuc"]] if "cam_xuc" in stages else [])) or job.get("stage")
+
+        def bao_cx(chu: str | None) -> None:
+            with lock:
+                if chu:
+                    stages["cam_xuc"] = chu
+                else:
+                    stages.pop("cam_xuc", None)
+                chu_chung()
 
         def step(lang: str, text: str | None, frac: float) -> None:
             _ghi_buoc(job, f"lang:{lang}", status="done" if frac >= 1.0 else "running", percent=round(frac * 100), detail=text or "")
@@ -1477,7 +1546,14 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 else:
                     stages.pop(lang, None)
                 job["percent"] = lo0 + (92.0 - lo0) * sum(progress.values()) / max(1, len(langs))
-                job["stage"] = "; ".join(stages[l] for l in langs if l in stages) or job.get("stage")
+                chu_chung()
+
+        # Biểu cảm: gắn nhãn cảm xúc cho từng dòng lời gốc MỘT lần, ở luồng riêng SONG SONG với dịch và bước dò chữ ở trên (11/12/2026; trước đó chạy xong mới
+        # bắt đầu dịch). Nhãn chỉ theo lời gốc nên không cần bản dịch. Cả hai thường cùng đi Claude CLI: nó cho `claude_code.GOI_CUNG_LUC` lượt cùng lúc, lượt
+        # thừa chờ chỗ trống (không hỏng gì, chỉ bớt lợi). Chỗ nào cần nhãn (đọc sớm, khoá bản tiếng, lượt đọc chính) thì chờ `cx.lay`. Chỉ khi còn ngôn ngữ
+        # phải làm (chạy tiếp mà mọi ngôn ngữ đã xong thì khỏi gắn).
+        cx = (_NhanCamXuc(lambda: _buoc_cam_xuc(job, req, cues, lib_item, video_ctx, warnings, lock, bao=bao_cx))
+              if any(l not in results for l in langs) else None)
 
         def work(lang: str) -> None:
             """Một ngôn ngữ (chạy song song với các ngôn ngữ khác). Lỗi thì ghi công đoạn đang làm của CHÍNH ngôn ngữ này
@@ -1508,8 +1584,6 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     return theo_gioi[gioi]
                 giong_dong = [(giong_cua(g) if g else None) or voice for g in gioi_dong]
             giong_chu_ky = voice if len(set(giong_dong)) <= 1 else voice + "|" + hashlib.sha1(json.dumps(giong_dong).encode("utf-8")).hexdigest()[:12]
-            if nhan_dong:                                # biểu cảm khác nhau thì bản tiếng khác nhau: đưa vào chữ ký giọng của khoá bản tiếng đã lưu
-                giong_chu_ky += "|cx:" + hashlib.sha1(",".join(nhan_dong).encode("utf-8")).hexdigest()[:10]
             ph["p"] = "translate"
             tr_key = _translation_key([c[2] for c in cues], gcode, req.genre, req.style_note)
             texts = kho.get_translation(lib_item, lang, tr_key, len(cues)) if lib_item else None
@@ -1518,7 +1592,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 eng = current_engine()
                 step(lang, f"{label}: đang dịch bằng {engine_name(eng)}", 0.0)
                 if DOC_SOM and lib_item:
-                    som = _DocSom(lib_item, job, giong_dong, req.rate, job_dir / f"tts_som_{lang}", nhan_dong=nhan_dong)
+                    som = _DocSom(lib_item, job, giong_dong, req.rate, job_dir / f"tts_som_{lang}", nhan_dong=cx.lay if cx else None)
                 if eng in TRINH_WEB and len(cues) > TRANSLATE_MAX_ITEMS:          # mọi AI web chat (ChatGPT, DeepSeek, Meta AI, Grok, Qwen; 20/11/2026)
                     # lời thoại dài: dịch nháp có ngữ cảnh rồi rà lại toàn bộ cho nhất quán (ai/services/dich_dai.py). DeepSeek (16/11/2026) cũng đi đường này vì
                     # lô to bị cụt thì được CHIA ĐÔI dần (500 -> 250 -> 125 -> 60) thay vì cả lô 500 dòng rơi về Google như đường dịch từng lô (đã gặp: video 71 phút
@@ -1639,6 +1713,14 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 so_som = som.ket_thuc()
                 if so_som:
                     step(lang, f"{label}: đã đọc sớm {so_som} dòng trong lúc dịch", 0.14)
+            # Nhãn cảm xúc (gắn song song với dịch, xem `_NhanCamXuc`): phải có trước khoá bản tiếng và lượt đọc chính
+            nhan_dong = None
+            if cx is not None:
+                if not cx.xong():
+                    step(lang, f"{label}: chờ gắn nhãn cảm xúc xong", 0.14)
+                nhan_dong = cx.lay(lambda: _kiem_tra_huy(job))
+            if nhan_dong:                                # biểu cảm khác nhau thì bản tiếng khác nhau: đưa vào chữ ký giọng của khoá bản tiếng đã lưu
+                giong_chu_ky += "|cx:" + hashlib.sha1(",".join(nhan_dong).encode("utf-8")).hexdigest()[:10]
             # Ghi công người thuyết minh (14/11/2026): SAU khi dịch xong, chèn câu "Phim được thuyết minh bởi <tên>" thành MỘT dòng riêng vào khoảng trống không ai nói
             # (không ở đầu video) để giọng đọc luôn câu đó. Chỉ dùng cho bước đọc giọng và phụ đề: bản dịch lưu vào Kho (`texts`) KHÔNG có dòng này, vì nó gắn với đúng
             # danh sách lời gốc (`tr_key`). Các danh sách song song (chữ, mốc, giọng, nhãn cảm xúc) đều thêm đúng một phần tử ở cùng vị trí.
@@ -1662,7 +1744,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         warnings.append(f"{label}: không có khoảng trống đủ dài (sau đoạn đầu video) để chèn câu «{dot_phu_de.dong_ghi_cong(req.sub_credit)}», nên không ghi công.")
 
             def kw_nhan_g(chi_so: list | None = None) -> dict:
-                """Như `kw_nhan` nhưng theo danh sách đã thêm dòng ghi công."""
+                """Tham số `nhan_dong` cho các hàm đọc giọng (theo danh sách đã thêm dòng ghi công), chỉ khi có biểu cảm: hàm giả thay thế trong test có chữ ký cố định."""
                 if not nhan_g:
                     return {}
                 return {"nhan_dong": list(nhan_g) if chi_so is None else [nhan_g[i] for i in chi_so]}
@@ -1767,12 +1849,13 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if LOUDNESS_TARGET:
                     step(lang, f"{label}: đang chuẩn hoá âm lượng", 0.9)
                     loc_am_luong = _loc_chuan_hoa(wav)       # chỉ ĐO; mức tăng được áp ngay trong hai lệnh mã hoá bên dưới (không ghi lại cả file wav)
-                subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), *loc_am_luong, "-c:a", "libmp3lame",
-                                "-q:a", "3", "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)],
-                               check=True, capture_output=True)
+                ma_hoa = [[FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), *loc_am_luong, "-c:a", "libmp3lame",
+                           "-q:a", "3", "-metadata", f"language={iso3}", "-metadata", f"title={base} ({label})", str(mp3)]]
                 if m4a is not None:
-                    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), *loc_am_luong, "-c:a", "aac",
-                                    "-b:a", "128k", str(m4a)], check=True, capture_output=True)
+                    ma_hoa.append([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(wav), *loc_am_luong, "-c:a", "aac",
+                                   "-b:a", "128k", str(m4a)])
+                step(lang, f"{label}: đang mã hoá {'mp3 và m4a' if m4a is not None else 'mp3'}", 0.92)
+                _ma_hoa_song_song(ma_hoa)                # hai lệnh (mỗi lệnh một luồng CPU) chạy cùng lúc, xem `_ma_hoa_song_song`
                 wav.unlink(missing_ok=True)
                 shutil.rmtree(tdir, ignore_errors=True)
                 if vkey and not failed:             # đọc đủ mọi dòng mới lưu (bản thiếu dòng sẽ được thử lại ở lần sau)
@@ -2219,7 +2302,7 @@ def _chuan_bi_chinh_sua(job: dict, job_dir: Path, cfg, video: Path, base: str, i
     # (có cắt khung hình thì không bỏ qua: hình sau khi cắt không còn đúng cỡ khung đích)
     crop = getattr(cfg, "crop", None)
     fmt = cfg.format
-    if fmt != "original" and not crop and (info.get("width"), info.get("height")) == FRAME_SIZES[fmt]:
+    if fmt != "original" and not crop and (info.get("width"), info.get("height")) == khung_xuat(fmt, info.get("width"), info.get("height")):
         fmt = "original"
     # Watermark chữ dời chỗ ngẫu nhiên mỗi vài phút (14/11/2026): quy trình chưa lưu `move_every_min` (None) thì dùng mặc định 5 phút, 0 là đứng yên
     wm = cfg.watermark
@@ -2302,7 +2385,7 @@ def _ly_do_khong_can_chinh(cfg, info: dict) -> str:
     """Một dòng nói vì sao chỉnh sửa tự động không có việc gì làm (`_chuan_bi_chinh_sua` trả None). Hay gặp nhất: quy trình chỉ đặt đổi khung hình mà video
     đã đúng khung đó (21/11/2026: quy trình «Reup nguyên bản phim AI» chỉ có khung Reels, video YouTube 1080×1920)."""
     w, h, fmt = info.get("width"), info.get("height"), getattr(cfg, "format", "original")
-    if fmt != "original" and (w, h) == FRAME_SIZES.get(fmt):
+    if fmt != "original" and (w, h) == khung_xuat(fmt, w, h):
         return f"Video đã đúng khung {_TEN_KHUNG.get(fmt, fmt)} ({w}×{h}) và không có việc chỉnh sửa nào khác: giữ nguyên bản gốc."
     return "Không có việc chỉnh sửa nào áp dụng cho video này: giữ nguyên bản gốc."
 

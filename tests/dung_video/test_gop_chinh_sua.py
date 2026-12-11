@@ -207,7 +207,7 @@ class GopChinhSuaTest(DubEnvCase):
         self.assertEqual(job["status"], "done", job.get("error"))
         self.assertEqual((seen.count("dub.mp4"), seen.count("out.mp4")), (0, 1))
         info = co_so_tac_vu._do_file(str(Path(job["files"]["video-edited"][0])))
-        self.assertEqual((info["width"], info["height"]), (1080, 1080))
+        self.assertEqual((info["width"], info["height"]), (720, 720))           # nguồn mẫu 720p trở xuống: khung vuông 720 (`bien_tap.khung_xuat`)
 
     def test_regions_that_follow_an_object_stay_on_the_two_pass_path(self):
         """Vùng tái tạo (`inpaint`) và vùng theo vật thể đi bước OpenCV riêng, ghi file trung gian trước ffmpeg chính: vẫn dựng rồi mới chỉnh sửa."""

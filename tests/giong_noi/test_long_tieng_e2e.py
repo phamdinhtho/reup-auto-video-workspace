@@ -38,7 +38,7 @@ class DubEndToEndTest(DubEnvCase):
         self.assertGreater(res["qc"]["max_volume"], -50)
         edited = Path(job["files"]["video-edited"][0])
         info = co_so_tac_vu._do_file(str(edited))
-        self.assertEqual((info["width"], info["height"]), (1080, 1920))     # đổi khung 9:16 thật
+        self.assertEqual((info["width"], info["height"]), (720, 1280))      # đổi khung 9:16 thật (khung 720 vì video mẫu nhỏ, `bien_tap.khung_xuat`)
         self.assertEqual(self.tts_calls, [2])
         self.assertEqual(self.translate_calls, [2])
         # kết quả ghi trình dịch thật sự đã dùng (bản giả của test báo "api")
@@ -55,7 +55,7 @@ class DubEndToEndTest(DubEnvCase):
         self.assertEqual(self.translate_calls, [2], "không được dịch lại")
         self.assertEqual([t["by"] for t in again["result"]["translate"]], ["AI (API key) (bản đã lưu)"])   # 28/11/2026: nhớ AI đã dịch
         info2 = co_so_tac_vu._do_file(str(Path(again["files"]["video-edited"][0])))
-        self.assertEqual((info2["width"], info2["height"]), (1080, 1080))
+        self.assertEqual((info2["width"], info2["height"]), (720, 720))
 
     def test_changing_the_voice_rate_rereads_but_does_not_retranslate(self):
         self.assertEqual(self._run()["status"], "done")
@@ -142,13 +142,13 @@ class DubEndToEndTest(DubEnvCase):
             self.assertEqual(seen[before:].count("dub.mp4"), 0, "video đã dựng phải được dùng lại")
             self.assertIn("video-edited", job["files"])
             info = co_so_tac_vu._do_file(str(Path(job["files"]["video-edited"][0])))
-            self.assertEqual((info["width"], info["height"]), (1080, 1080))
+            self.assertEqual((info["width"], info["height"]), (720, 720))
             before = len(seen)
             job = self._run(auto_edit=_hai_luot(format="square"))          # y hệt lần trước: không mã hoá gì cả
             self.assertEqual(job["status"], "done", job.get("error"))
             self.assertEqual([n for n in seen[before:] if n in ("dub.mp4", "out.mp4")], [], "cả video dựng lẫn bản chỉnh sửa đều dùng lại")
             self.assertTrue(job["result"]["has_edited"])
-            self.assertEqual(co_so_tac_vu._do_file(str(Path(job["files"]["video-edited"][0])))["width"], 1080)
+            self.assertEqual(co_so_tac_vu._do_file(str(Path(job["files"]["video-edited"][0])))["width"], 720)
 
     def test_changing_a_render_option_rebuilds_the_video(self):
         patch, seen = self._spy_encodes()

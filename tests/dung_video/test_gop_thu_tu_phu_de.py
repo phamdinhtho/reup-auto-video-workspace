@@ -127,7 +127,7 @@ class DoiKhungGopTest(DubEnvCase):
         job, lenh, kich_thuoc = self._run(AutoEdit(format="reels", regions=self._den_hoan_toan()))
         self.assertEqual(sum(1 for c in lenh if str(c[-1]).endswith(("out.mp4", "dub.mp4"))), 1, "đổi khung vẫn chỉ MỘT lần mã hoá")
         self.assertFalse(any(str(c[-1]).endswith("dub.mp4") for c in lenh))
-        self.assertEqual(kich_thuoc, [(1080, 1920)], "ảnh phụ đề vẽ theo cỡ khung 9:16, không theo cỡ nguồn 640x360")
+        self.assertEqual(kich_thuoc, [(720, 1280)], "ảnh phụ đề vẽ theo cỡ khung 9:16 (khung 720 vì nguồn 640x360), không theo cỡ nguồn")
         file = Path(job["files"]["video-edited"][0])
         diem, hang = self._tam_chu(_anh_xam(file, 1.0, 108, 192))
         self.assertGreater(diem, 30, "chữ phụ đề thấy rõ trên khung 9:16")
@@ -139,7 +139,7 @@ class DoiKhungGopTest(DubEnvCase):
         50% đến 56%: phụ đề mới phải rơi đúng đó chứ không phải đáy khung."""
         from backend.dung_video.models.tu_dong_chinh_sua import CoverSubs
         job, _, kich_thuoc = self._run(AutoEdit(format="reels", regions=self._den_hoan_toan()), cover_subs=CoverSubs(auto=False, top=0.5, height=0.2))
-        self.assertEqual(kich_thuoc, [(1080, 1920)])
+        self.assertEqual(kich_thuoc, [(720, 1280)])
         diem, hang = self._tam_chu(_anh_xam(Path(job["files"]["video-edited"][0]), 1.0, 108, 192))
         self.assertGreater(diem, 30)
         self.assertTrue(0.47 < hang < 0.6, f"chữ phải nằm quanh 53% chiều cao khung ra, đang ở {hang:.2f}")

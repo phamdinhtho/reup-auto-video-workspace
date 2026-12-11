@@ -28,6 +28,13 @@ class AutoEditKhongCanTest(unittest.TestCase):
         self.assertEqual(buoc[0]["status"], "done")
         self.assertIn("đã đúng khung Reels 9:16 (1080×1920)", buoc[0]["detail"])
 
+    def test_video_720p_da_dung_khung_youtube_720_thi_khong_lam_gi(self):
+        """Nguồn 720p ra khung 720 (`bien_tap.khung_xuat`), nên video 1280x720 với khung YouTube là đã đúng khung, khỏi mã hoá lại."""
+        note, files, steps = self.chay(AutoEdit(format="youtube"), {"duration": 600, "width": 1280, "height": 720})
+        self.assertIsNone(note)
+        self.assertEqual(files, {})
+        self.assertIn("đã đúng khung YouTube 16:9 (1280×720)", [s for s in steps if s.get("key") == "edit"][0]["detail"])
+
     def test_khong_co_viec_nao_ma_khong_phai_vi_khung(self):
         _, _, steps = self.chay(AutoEdit(format="original"), {"duration": 60, "width": 1920, "height": 1080})
         self.assertIn("Không có việc chỉnh sửa nào", [s for s in steps if s.get("key") == "edit"][0]["detail"])

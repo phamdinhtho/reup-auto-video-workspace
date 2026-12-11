@@ -1,5 +1,6 @@
 """Dựng và chạy lệnh ffmpeg cho trình chỉnh sửa video."""
 
+import os
 import json
 from pathlib import Path
 import re
@@ -187,6 +188,21 @@ def _vua_khung(w: int, h: int, max_w: int, max_h: int):
 
 # Khung hình xuất theo nền tảng (rộng, cao)
 FRAME_SIZES = {"youtube": (1920, 1080), "reels": (1080, 1920), "square": (1080, 1080)}
+# Nguồn có cạnh ngắn tới CANH_NGAN_KHUNG_NHO (720p trở xuống) thì xuất khung 720 thay cho khung 1080 (11/12/2026, người dùng chọn): phóng 720p
+# lên 1080p không thêm chi tiết mà tốn ~40% CPU dựng (đo trên video dài thật, docs/memory/toi-uu-quy-trinh.md). Đánh đổi: YouTube nén bản 720p
+# mạnh hơn bản 1080p. Nguồn trên 720p (900p, 1080p...) vẫn ra khung 1080. KHUNG_THEO_NGUON=0 để luôn xuất khung 1080 như trước.
+KHUNG_NHO = {"youtube": (1280, 720), "reels": (720, 1280), "square": (720, 720)}
+CANH_NGAN_KHUNG_NHO = 720
+KHUNG_THEO_NGUON = os.environ.get("KHUNG_THEO_NGUON", "1") != "0"
+
+
+def khung_xuat(fmt: str, width: int | None, height: int | None):
+    """Khung hình xuất (rộng, cao) của `fmt` cho nguồn `width`x`height` (cỡ thật của video, trước khi cắt khung); None khi giữ khung gốc
+    (`original`). Nguồn 720p trở xuống ra khung 720, còn lại khung 1080 (`FRAME_SIZES`)."""
+    frame = FRAME_SIZES.get(fmt)
+    if frame and KHUNG_THEO_NGUON and width and height and min(width, height) <= CANH_NGAN_KHUNG_NHO:
+        return KHUNG_NHO[fmt]
+    return frame
 
 
 def _reframe_steps(src: str, sw: int, sh: int, tw: int, th: int, fit: str, out: str = "[rf]") -> list:
@@ -212,7 +228,7 @@ def hinh_hoc_dau_ra(req: EditJob, width: int | None, height: int | None) -> dict
     """Hình học của khung hình ra: cắt khung (crop, rồi phóng về cỡ khung gốc nếu có `crop.scale`) rồi đổi khung xuất (`req.format`). Trả
     {crop_box, crop_scale, frame, src_w, src_h (cỡ hình ngay trước khi đổi khung), out_w, out_h}. Dùng chung cho `_loc_hinh` và bước dựng gộp của lồng tiếng
     (ảnh phụ đề đốt sau cùng phải vẽ theo đúng cỡ khung ra này)."""
-    frame = FRAME_SIZES.get(req.format)
+    frame = khung_xuat(req.format, width, height)
     if frame and (not width or not height):
         raise HTTPException(400, "Không đọc được kích thước hình để đổi khung hình xuất")
     crop_box, crop_scale = _crop_box(req.crop, width, height), None
