@@ -239,7 +239,13 @@ async function cacHopThoai() {
   if (chuaLink)
     ds.push({ ma: "kho-them-link", ten: "Kho: thêm link bài đã đăng", duong: `/kho?mo=${encodeURIComponent(chuaLink.id)}`, goc: "dialog[open] ~ dialog[open]",
       js: `(() => { const b = [...document.querySelectorAll("dialog[open] button")].find((x) => x.textContent.trim() === "Thêm link"); b && b.click(); return !!b; })()` });
-  const qt = (await doc("/api/workflows"))?.workflows?.[0];
+  const cacQt = (await doc("/api/workflows"))?.workflows || [];
+  const qt = cacQt[0];
+  // mục "Thành phẩm" (11/12/2026): ưu tiên quy trình bật ảnh bìa AI để thấy ô "Kiểu ảnh bìa mới" và câu mô tả theo kiểu
+  const qtBia = cacQt.find((w) => w.options?.save_product && w.options?.new_cover) || qt;
+  if (qtBia)
+    ds.push({ ma: "quy-trinh-thanh-pham", ten: "Quy trình: thành phẩm", duong: `/lich?tang=xu_ly&sua=${encodeURIComponent(qtBia.id)}`, goc: "dialog[open]",
+      js: `(() => { const b = [...document.querySelectorAll("dialog[open] section > button")].find((x) => x.textContent.trim().startsWith("Thành phẩm")); b && b.click(); return !!b; })()` });
   // danh sách quy trình nằm ở tab Xử lý video của Việc lịch (29/11/2026); cột Lịch tự chạy mở hộp tạo / sửa việc lịch của quy trình
   if (qt) {
     ds.push({ ma: "quy-trinh-sua", ten: "Quy trình: sửa", duong: `/lich?tang=xu_ly&sua=${encodeURIComponent(qt.id)}`, goc: "dialog[open]" });
