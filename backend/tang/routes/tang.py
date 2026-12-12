@@ -120,7 +120,7 @@ async def xep_thu_tu_dang(viec_id: str, yeu_cau: ThuTuDang):
 @bo_dinh_tuyen.post("/api/tang/studio/dang")
 async def dang_thanh_pham_da_chon(yeu_cau: DangThanhPhamTay):
     """Trang Reels: đăng các thành phẩm đã chọn lên các nơi đã chọn, tự Hoàn thành khi đăng đủ mọi nơi."""
-    return await run_in_threadpool(tang_studio.dang_tay, yeu_cau.ma_muc, yeu_cau.dich_ids, yeu_cau.nhan_ai, yeu_cau.chay_thu, yeu_cau.anh_bia_goc)
+    return await run_in_threadpool(tang_studio.dang_tay, yeu_cau.ma_muc, yeu_cau.dich_ids, yeu_cau.nhan_ai, yeu_cau.chay_thu, yeu_cau.anh_bia_goc, yeu_cau.yt_hien_thi)
 
 
 @bo_dinh_tuyen.get("/api/tang/ket-qua")

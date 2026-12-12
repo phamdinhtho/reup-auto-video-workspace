@@ -161,6 +161,11 @@ def ghi_so(st: dict, items: list, bay_gio: float) -> int:
             n = x["nen_tang"][nt]
             n["link"] = d.get("link") or n.get("link")
             n["dich"] = (pub.get("muc_tieu") or {}).get(nt) or n.get("dich")
+            if d.get("hien_thi") == "rieng_tu":                  # YouTube để Riêng tư (người dùng chọn): không có lượt xem công khai để đo
+                n["rieng_tu"] = True
+                n.pop("loi", None)
+            else:
+                n.pop("rieng_tu", None)
     for k in [k for k, x in bai.items() if bay_gio - float(x.get("thay_luc") or bay_gio) > GIU_NGAY * 86400]:
         del bai[k]
     return moi
@@ -220,7 +225,7 @@ def _xem_youtube(ma: str) -> int | None:
 
 
 def _do_youtube(st: dict, bay_gio: float, kq: dict) -> None:
-    ds = [(x, x["nen_tang"]["youtube"]) for x in st["bai"].values() if "youtube" in (x.get("nen_tang") or {})]
+    ds = [(x, x["nen_tang"]["youtube"]) for x in st["bai"].values() if "youtube" in (x.get("nen_tang") or {}) and not x["nen_tang"]["youtube"].get("rieng_tu")]
     ds.sort(key=lambda t: -float(t[0].get("thay_luc") or 0))
     for x, n in ds[:YT_TOI_DA]:
         ma = ma_youtube(n.get("link"))

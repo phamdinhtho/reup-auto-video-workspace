@@ -96,10 +96,12 @@ def ket_luan_tiktok(cac_bai: list, khoa: str) -> tuple:
     return CHUA_CONG_KHAI, f"có bài nhưng {ly_do}", str(b.get("item_id") or "") or None
 
 
-def ket_luan_youtube(ma_http: int | None) -> tuple:
-    """(kết quả, chi tiết) từ mã HTTP của oEmbed YouTube; None = không gọi được."""
+def ket_luan_youtube(ma_http: int | None, rieng_tu: bool = False) -> tuple:
+    """(kết quả, chi tiết) từ mã HTTP của oEmbed YouTube; None = không gọi được. `rieng_tu`: người dùng chọn đăng Riêng tư, nên không xem được công khai là ĐÚNG."""
     if ma_http == 200:
         return CO, "video xem được công khai"
+    if ma_http in (401, 403) and rieng_tu:
+        return CO, "đã lên ở chế độ Riêng tư (theo lựa chọn lúc đăng)"
     if ma_http in (401, 403):
         return CHUA_CONG_KHAI, "video riêng tư hoặc bị chặn"
     if ma_http in (400, 404):
@@ -465,7 +467,8 @@ def kiem(cac_tp: list) -> dict:
         if "youtube" not in can:
             continue
         pub = tp_theo_ma[ma_tp].get("publish") or {}
-        link = ((pub.get("dang") or {}).get("youtube") or {}).get("link")
+        yt = (pub.get("dang") or {}).get("youtube") or {}
+        link, rieng_tu = yt.get("link"), yt.get("hien_thi") == "rieng_tu"
         ma = ma_youtube(link)
         if not ma and "youtube" in (pub.get("dang") or {}):
             try:
@@ -479,10 +482,17 @@ def kiem(cac_tp: list) -> dict:
                     pass
         if not ma:
             ghi(ma_tp, "youtube", KHONG_KIEM if "youtube" in (pub.get("dang") or {}) else KHONG_THAY,
-                "AutoReup không có link YouTube của bài và không tìm thấy bài cùng tiêu đề trên trang kênh" if "youtube" in (pub.get("dang") or {})
+                "video để Riêng tư nên không tìm được link trên trang kênh: bấm «Thêm link» để dán link của nó" if rieng_tu
+                else "AutoReup không có link YouTube của bài và không tìm thấy bài cùng tiêu đề trên trang kênh" if "youtube" in (pub.get("dang") or {})
                 else "AutoReup chưa ghi nhận đã đăng lên YouTube", can["youtube"])
             continue
-        ket, chi_tiet = ket_luan_youtube(_oembed_youtube(ma))
+        ma_http = _oembed_youtube(ma)
+        ket, chi_tiet = ket_luan_youtube(ma_http, rieng_tu)
+        if rieng_tu and ma_http == 200:
+            try:                                                 # người dùng đã đổi sang công khai trên YouTube
+                dang.yt_da_cong_khai(ma_tp)
+            except Exception:
+                pass
         ghi(ma_tp, "youtube", ket, chi_tiet, can["youtube"], f"https://youtu.be/{ma}")
 
     # TikTok: một lần đọc cho mọi thành phẩm cần TikTok

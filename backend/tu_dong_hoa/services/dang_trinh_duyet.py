@@ -101,6 +101,9 @@ FB_MO_TA_TOI_DA = 2000          # mô tả Reels (tiêu đề + mô tả)
 DUOI_CHAP_NHAN = ("mp4", "mov", "m4v")
 HIEN_THI = {"cong_khai": "PUBLIC", "khong_cong_khai": "UNLISTED", "rieng_tu": "PRIVATE"}
 HIEN_THI_MAC_DINH = os.environ.get("DANG_HIEN_THI") or "cong_khai"
+# Chế độ hiển thị người dùng CHỌN được khi đăng YouTube (12/12/2026: "youtube có chọn Riêng tư và công khai, còn facebook là mặc định công khai không cần sửa").
+# Lưu ở `publish.yt_hien_thi` lúc xếp hàng (đăng lại giữ đúng chế độ, không lặng lẽ thành công khai) và `publish.dang.youtube.hien_thi` khi bài lên Riêng tư.
+YT_HIEN_THI_CHON = lib.YT_HIEN_THI
 
 TAI_LEN_TOI_DA = 3600           # giây chờ upload xong tối đa (video rất lớn, mạng chậm)
 TAI_LEN_TOI_THIEU = 900         # video nhỏ (Reels, Shorts) cũng chờ ngần này: kẹt thì không giữ hàng đợi cả giờ
@@ -1424,18 +1427,19 @@ def _yt_gan_video_lien_quan(cs: _CuaSo, ma_video: str, buoc) -> str:
 
 
 def video_dai_cua_shorts(muc: dict) -> dict:
-    """{da_dang, link} của video dài mà bản Shorts `muc` cắt ra (`product.cha`): đã đăng YouTube chưa (dấu `publish.dang.youtube`), và link bài nếu có. Thành phẩm
+    """{da_dang, link[, rieng_tu: True khi video dài để Riêng tư]} của video dài mà bản Shorts `muc` cắt ra (`product.cha`): đã đăng YouTube chưa (dấu `publish.dang.youtube`), và link bài nếu có. Thành phẩm
     dài đã bị dọn khỏi Kho thì tra sổ bài của `luot_xem` (giữ 30 ngày)."""
     cha_id = str(((muc or {}).get("product") or {}).get("cha") or "")
     cha = lib.get_item(cha_id) if cha_id else None
     dang = (((cha or {}).get("publish") or {}).get("dang") or {}) if isinstance((cha or {}).get("publish"), dict) else {}
     if "youtube" in dang:
-        return {"da_dang": True, "link": (dang.get("youtube") or {}).get("link")}
+        yt = dang.get("youtube") or {}
+        return {"da_dang": True, "link": yt.get("link"), **({"rieng_tu": True} if yt.get("hien_thi") == "rieng_tu" else {})}
     try:
         from backend.tu_dong_hoa.services import luot_xem
         n = (((luot_xem._doc().get("bai") or {}).get(cha_id) or {}).get("nen_tang") or {}).get("youtube")
         if isinstance(n, dict):
-            return {"da_dang": True, "link": n.get("link")}
+            return {"da_dang": True, "link": n.get("link"), **({"rieng_tu": True} if n.get("rieng_tu") else {})}
     except Exception:
         pass
     return {"da_dang": False, "link": None}
@@ -1989,6 +1993,20 @@ def _yt_dien_chi_tiet(cs: _CuaSo, tieu_de: str, mo_ta: str, buoc) -> None:
                   "YouTube giữ một bản nháp riêng tư (xoá ở YouTube Studio, mục Nội dung).")
 
 
+def _yt_chac_rieng_tu(cs: _CuaSo, chon: str) -> None:
+    """Chờ YouTube ghi nhận đã chọn "Riêng tư" (nút radio `chon`); không thấy thì DangLoi TRƯỚC khi bấm Đăng, không bao giờ đăng thành công khai."""
+    da_chon = (f"(()=>{{const e=document.querySelector({json.dumps(chon)});"
+               "return !!(e&&(e.checked===true||e.getAttribute('aria-checked')==='true'||e.hasAttribute('checked')));})()")
+    han = time.time() + YT_CHO_RIENG_TU
+    while not cs.js(da_chon):
+        if time.time() >= han:
+            raise DangLoi("YouTube chưa ghi nhận chế độ Riêng tư đã chọn nên đã dừng, KHÔNG bấm Đăng (để video không lên công khai ngoài ý muốn).")
+        time.sleep(BUOC_NGHI)
+
+
+YT_CHO_RIENG_TU = 8            # giây
+
+
 def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: str, hien_thi: str, buoc, chay_thu: bool = False, nhan_ai: bool = False,
                        anh_bia: Path | None = None, danh_sach_phat: dict | None = None, ngon_ngu: str | None = None,
                        video_lien_quan: str | None = None) -> str:
@@ -2028,6 +2046,9 @@ def _dang_youtube_chay(cs: _CuaSo, dich: dict, tep: Path, tieu_de: str, mo_ta: s
     else:
         raise DangLoi("Không tới được bước chọn chế độ hiển thị của YouTube (có thể video bị chặn bản quyền hoặc YouTube hỏi thêm).")
     cs.bam(chon, "lựa chọn chế độ hiển thị")
+    if hien_thi == HIEN_THI["rieng_tu"]:                  # phải thấy nút đã được chọn rồi mới đi tiếp: chọn hụt thì nút Đăng dùng chế độ mặc định của kênh (có thể công khai)
+        _yt_chac_rieng_tu(cs, chon)
+        buoc("Đã chọn chế độ hiển thị: Riêng tư.")
     buoc("Đang chờ YouTube tải xong video...")
     cs.cho("(()=>{const b=document.querySelector('#done-button'); return !!(b && b.getAttribute('aria-disabled')!=='true' && !b.disabled);})()",
            _han_tai_len(tep), "YouTube tải xong video", tien_do=True)
@@ -2697,7 +2718,7 @@ def _noi_dung(muc: dict) -> tuple:
 
 
 def _ghi_dau(ma_muc: str, nen_tang_yc: list, dich_id: str, nen_tang: str, link: str | None = None, loi: str | None = None,
-             giu_loi: bool = True, muc_tieu: dict | None = None, anh_bia: str | None = None, ds_phat: dict | None = None) -> None:
+             giu_loi: bool = True, muc_tieu: dict | None = None, anh_bia: str | None = None, ds_phat: dict | None = None, yt_hien_thi: str | None = None) -> None:
     """Gộp kết quả một nơi đăng vào dấu `publish` của mục: published khi mọi nền tảng đã yêu cầu có link, partial khi mới một phần.
     Các nền tảng đăng ĐỘC LẬP: một nền tảng lỗi không ảnh hưởng nền tảng kia. Lỗi của nền tảng chưa đăng được (ghi kèm tên nền tảng) được
     GIỮ khi nền tảng khác đăng xong sau đó, nên dấu vẫn là `error` (để Kho hiện nút thử lại) cho tới khi mọi nền tảng đã có link.
@@ -2706,15 +2727,20 @@ def _ghi_dau(ma_muc: str, nen_tang_yc: list, dich_id: str, nen_tang: str, link: 
     bản cũ (mọi lần ghi dấu sau đó, kể cả khi lỗi, không được làm mất nó vì nút "Đăng lại" dựa vào đây để về đúng kênh).
     `anh_bia`: mã kết quả ảnh bìa của lần đăng thành công này (`ket_qua_anh_bia`), lưu ở `dang[nền tảng].anh_bia`.
     `ds_phat`: kết quả bước danh sách phát YouTube của lần đăng thành công này (`_ket_qua_ds_phat`), lưu ở `dang[nền tảng].ds_phat` (29/11/2026: Lưu ý
-    của việc đăng chỉ nằm trong bộ nhớ, server nạp lại là mất, nên lỗi danh sách phát 28/11/2026 không còn gì để đối chiếu)."""
+    của việc đăng chỉ nằm trong bộ nhớ, server nạp lại là mất, nên lỗi danh sách phát 28/11/2026 không còn gì để đối chiếu).
+    `yt_hien_thi`: chế độ hiển thị YouTube đã chọn ("cong_khai" | "rieng_tu"), giữ ở `publish.yt_hien_thi` cho lần đăng lại; không truyền thì giữ bản cũ. Bài
+    YouTube lên Riêng tư mang `dang.youtube.hien_thi` = "rieng_tu" (bài công khai không có khoá này)."""
     with _dau_lock:
         muc = lib.get_item(ma_muc)
         if not muc:
             return
         cu = muc.get("publish") if isinstance(muc.get("publish"), dict) and muc["publish"].get("via") == "browser" else {}
-        dang = {k: {x: (v or {}).get(x) for x in ("link", "anh_bia", "ds_phat") if (v or {}).get(x) or x == "link"} for k, v in ((cu or {}).get("dang") or {}).items()}
+        dang = {k: {x: (v or {}).get(x) for x in ("link", "anh_bia", "ds_phat", "hien_thi") if (v or {}).get(x) or x == "link"} for k, v in ((cu or {}).get("dang") or {}).items()}
         if link is not None:
-            dang[nen_tang] = {"link": link or None, **({"anh_bia": anh_bia} if anh_bia else {}), **({"ds_phat": ds_phat} if ds_phat else {})}
+            # người dùng thêm link cho bài đã có (không truyền chế độ): giữ chế độ của bài đó; bài mới ghi nhận thì theo chế độ đã chọn lúc xếp hàng
+            kieu_yt = yt_hien_thi or (dang["youtube"].get("hien_thi") if "youtube" in dang else (cu or {}).get("yt_hien_thi"))
+            dang[nen_tang] = {"link": link or None, **({"anh_bia": anh_bia} if anh_bia else {}), **({"ds_phat": ds_phat} if ds_phat else {}),
+                              **({"hien_thi": "rieng_tu"} if nen_tang == "youtube" and kieu_yt == "rieng_tu" else {})}
         dang_do = {k: dict(v) for k, v in ((cu or {}).get("dang_do") or {}).items() if k not in dang}     # có bài rồi thì hết chuyện "chưa chắc"
         targets = list(dict.fromkeys([*((cu or {}).get("targets") or []), *nen_tang_yc]))
         chua_dang = [t for t in targets if t not in dang]
@@ -2729,8 +2755,18 @@ def _ghi_dau(ma_muc: str, nen_tang_yc: list, dich_id: str, nen_tang: str, link: 
         else:
             trang = "partial" if dang else "sent"
         lib.set_publish(ma_muc, {"status": trang, "page": dich_id, "targets": targets, "dang": dang, "error": loi_ghi, "via": "browser",
-                                 "sent_at": (cu or {}).get("sent_at"), "dang_do": dang_do,
+                                 "sent_at": (cu or {}).get("sent_at"), "dang_do": dang_do, "yt_hien_thi": yt_hien_thi or (cu or {}).get("yt_hien_thi"),
                                  "muc_tieu": {**((cu or {}).get("muc_tieu") or {}), **(muc_tieu or {})}})
+
+
+def yt_da_cong_khai(ma_muc: str) -> None:
+    """Bài YouTube đăng Riêng tư nay xem được công khai (người dùng đổi trên YouTube, `kiem_bai_dang` thấy): bỏ dấu Riêng tư để các bước sau (bình luận link,
+    đo lượt xem, "Video có liên quan") coi nó như bài công khai."""
+    with _dau_lock:
+        cu = (lib.get_item(ma_muc) or {}).get("publish")
+        yt = ((cu or {}).get("dang") or {}).get("youtube") if isinstance(cu, dict) else None
+        if isinstance(yt, dict) and yt.get("hien_thi"):
+            lib.set_publish(ma_muc, {**cu, "dang": {**cu["dang"], "youtube": {k: v for k, v in yt.items() if k != "hien_thi"}}})
 
 
 def _ket_qua_ds_phat(ds: dict | None) -> dict | None:
@@ -2843,7 +2879,8 @@ def _chay_viec(job: dict) -> None:
             raise DangLoi("Không còn file video trong Kho.")
         tieu_de, mo_ta = _noi_dung(muc)
         mo_ta = _voi_hashtag(mo_ta, _hashtag_cua(muc))
-        hien_thi = HIEN_THI.get(HIEN_THI_MAC_DINH, "PUBLIC")
+        kieu_yt = job.get("yt_hien_thi") if nt == "youtube" else None
+        hien_thi = HIEN_THI.get(kieu_yt or HIEN_THI_MAC_DINH, "PUBLIC")
         def buoc(s: str) -> None:
             v.update(buoc=s, cap_nhat=time.time())
             kq_bia = ket_qua_anh_bia(s)
@@ -2873,7 +2910,8 @@ def _chay_viec(job: dict) -> None:
         if la_shorts and nt == "youtube":
             try:
                 from backend.tu_dong_hoa.services import kiem_bai_dang     # nhập muộn: kiem_bai_dang nhập lại module này
-                lien_quan = kiem_bai_dang.ma_youtube(video_dai_cua_shorts(muc).get("link"))
+                dai = video_dai_cua_shorts(muc)
+                lien_quan = None if dai.get("rieng_tu") else kiem_bai_dang.ma_youtube(dai.get("link"))      # video dài Riêng tư: người xem Shorts bấm vào không xem được
             except Exception:
                 lien_quan = None
 
@@ -2955,7 +2993,7 @@ def _chay_viec(job: dict) -> None:
             pass
     try:
         _ghi_dau(ma_muc, job["nen_tang_yc"], dich["id"], nt, link=link if not loi else None, loi=loi, anh_bia=v.get("anh_bia"),
-                 ds_phat=_ket_qua_ds_phat(ds_phat))
+                 ds_phat=_ket_qua_ds_phat(ds_phat), yt_hien_thi=job.get("yt_hien_thi") if nt == "youtube" else None)
     except Exception:
         pass                                                  # dấu chỉ để hiển thị, không được làm chết luồng đăng
     if not loi and v.get("anh_bia") and not lib.la_shorts(muc or {}):
@@ -2967,7 +3005,8 @@ def _chay_viec(job: dict) -> None:
     if loi:
         v.update(trang_thai="error", buoc="Lỗi", loi=loi)
     else:
-        v.update(trang_thai="done", buoc="Đã đăng" + (f". {v['luu_y']}" if v.get("luu_y") else ""), link=link or None)
+        v.update(trang_thai="done", buoc=("Đã đăng (Riêng tư)" if nt == "youtube" and job.get("yt_hien_thi") == "rieng_tu" else "Đã đăng") + (f". {v['luu_y']}" if v.get("luu_y") else ""),
+                 link=link or None)
     cb = job.get("khi_xong")
     if cb:
         try:
@@ -3061,12 +3100,14 @@ def anh_bia_goc_dang(muc: dict) -> tuple:
 
 
 def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, chay_thu: bool = False, nhan_ai: bool = False, anh_bia: bool = False,
-             anh_bia_goc: bool = False) -> list:
+             anh_bia_goc: bool = False, yt_hien_thi: str | None = None) -> list:
     """Xếp hàng đăng một thành phẩm lên các nơi đăng đã lưu. Trả danh sách việc đã xếp (bỏ qua nơi đã có link, trừ `force`).
     `khi_xong(ok, loi)` được gọi sau mỗi việc (quy trình dùng để ghi công đoạn).
     `nhan_ai`: khai báo video là nội dung do AI tạo bằng nhãn của từng nền tảng; không bật được nhãn thì việc đăng báo lỗi, KHÔNG đăng thiếu nhãn.
     `anh_bia`: đặt ảnh bìa riêng của thành phẩm (`thumb_vi_rel`) khi đăng; hiện YouTube, TikTok và Facebook Page đặt được (Facebook cá nhân chưa), không đặt được thì ghi "Lưu ý" và VẪN đăng.
     `anh_bia_goc`: đặt nguyên ảnh bìa GỐC của video gốc thay cho ảnh bìa riêng (`anh_bia_goc_dang`); đè `anh_bia`. Bản Shorts không đặt ảnh bìa nào.
+    `yt_hien_thi`: chế độ hiển thị trên YouTube (`YT_HIEN_THI_CHON`); không truyền thì theo chế độ đã chọn ở lần xếp hàng trước của video này (đăng lại không đổi
+    Riêng tư thành công khai), chưa có thì công khai. Facebook và TikTok luôn công khai.
     `chay_thu`: làm mọi bước tới nút đăng cuối rồi dừng, KHÔNG đăng và KHÔNG ghi dấu đăng (để kiểm tra đăng nhập, bộ chọn, mô tả...)."""
     lib.require_library()
     muc = lib.get_item(ma_muc)
@@ -3092,6 +3133,7 @@ def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, ch
     if not chay_thu and cu and cu.get("via") != "browser" and cu.get("status") in ("sent", "partial", "published") and not force:
         raise HTTPException(409, "Video này đã gửi sang Studio. Đăng lại bằng trình duyệt sẽ ghi đè dấu đó (gửi với force nếu vẫn muốn).")
     da_co = ((cu or {}).get("dang") or {}) if cu and cu.get("via") == "browser" else {}
+    kieu_yt = next((k for k in (yt_hien_thi, (cu or {}).get("yt_hien_thi"), HIEN_THI_MAC_DINH) if k in YT_HIEN_THI_CHON), None)
     with _dau_lock:                                           # ghi dấu và xếp việc là một bước, để thuc_day không thấy dấu "đang đăng" mà chưa có việc
         with _viec_lock:                                      # nền tảng đã có việc thật đang chờ/chạy thì không xếp thêm (sẽ đăng trùng)
             dang_chay = {v["nen_tang"] for v in _viec if v["ma_muc"] == ma_muc and v["trang_thai"] in ("queued", "running") and not v.get("chay_thu")}
@@ -3101,7 +3143,7 @@ def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, ch
         nen_tang_yc = list(dict.fromkeys(d["nen_tang"] for d in dich))
         if not chay_thu:                                      # ghi nơi đăng ĐÃ ĐỊNH của từng nền tảng ngay từ lúc xếp hàng (cả nơi đã có bài: không hại gì)
             _ghi_dau(ma_muc, nen_tang_yc, dang_cho[0]["id"], dang_cho[0]["nen_tang"], giu_loi=False,
-                     muc_tieu={d["nen_tang"]: d["id"] for d in dich})
+                     muc_tieu={d["nen_tang"]: d["id"] for d in dich}, yt_hien_thi=kieu_yt if "youtube" in nen_tang_yc else None)
         _bat_luong_nen()
         viec = []
         for d in dang_cho:
@@ -3110,7 +3152,7 @@ def xep_hang(ma_muc: str, dich_ids: list, force: bool = False, khi_xong=None, ch
             if chay_thu:
                 v["buoc"] = "Chạy thử: đang chờ tới lượt"
             _hang.put({"viec": v, "ma_muc": ma_muc, "dich": d, "nen_tang_yc": nen_tang_yc, "khi_xong": khi_xong, "chay_thu": chay_thu, "nhan_ai": nhan_ai, "anh_bia": anh_bia,
-                       "anh_bia_goc": anh_bia_goc})
+                       "anh_bia_goc": anh_bia_goc, "yt_hien_thi": kieu_yt if d["nen_tang"] == "youtube" else None})
             viec.append(dict(v))
         return viec
 

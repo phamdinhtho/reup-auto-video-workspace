@@ -379,6 +379,8 @@ Studio chỉ nhận video qua địa chỉ trên chính máy này (mặc định
 
 AutoReup tự mở Edge/Chrome (hồ sơ riêng `data/login/dang-<nền tảng>/`, không đụng hồ sơ trình duyệt của bạn), vào đúng kênh/tài khoản đã lưu, tải thành phẩm lên và **đăng công khai ngay**: **YouTube** (kênh), **Facebook** (page qua Meta Business Suite hoặc tài khoản cá nhân, đăng Reels) và **TikTok** (tài khoản đang đăng nhập). Khác "Gửi sang Studio": không cần phần mềm nào chạy kèm và không có bước duyệt, nên **đăng công khai khó thu hồi**; hãy thử bằng "Chạy thử" trước.
 
+**Riêng tư hay Công khai (chỉ YouTube):** chọn ở việc «Đăng thành phẩm» (trang Việc lịch, tầng Studio), ở trang Reels và ở hộp đăng của Kho; mặc định Công khai. Video Riêng tư chỉ chủ kênh xem được, AutoReup vẫn tính là đã đăng (vào Hoàn thành, kiểm bài coi là đủ), không đo lượt xem, không bình luận link của nó dưới bài Facebook. Muốn công khai thì đổi ở YouTube Studio, lần kiểm bài sau AutoReup tự nhận ra. Facebook và TikTok luôn công khai.
+
 **Thiết lập (trang Lịch, mục "Nơi đăng"):**
 1. Mỗi nền tảng bấm **Đăng nhập**: cửa sổ trình duyệt mở ra, bạn đăng nhập (nên dùng tài khoản phụ) rồi **đóng cửa sổ**; AutoReup kiểm tra phiên. Làm một lần.
 2. Lưu nơi đăng: YouTube = link kênh trong YouTube Studio (`https://studio.youtube.com/channel/UC...`); Facebook page = địa chỉ page trong Meta Business Suite (có `asset_id`); Facebook cá nhân = không cần link; TikTok = link trang cá nhân (`https://www.tiktok.com/@ten`). TikTok và Facebook cá nhân đăng lên **tài khoản đang đăng nhập** ở hồ sơ, link chỉ để hiện tên và logo.

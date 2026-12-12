@@ -38,6 +38,7 @@ class DangThanhPhamTay(BaseModel):
     nhan_ai: bool = False
     chay_thu: bool = False                    # chạy tới nút đăng cuối rồi dừng: không đăng, không đánh dấu Hoàn thành
     anh_bia_goc: bool = False                 # đặt nguyên ảnh bìa gốc của video gốc thay ảnh bìa AI của thành phẩm
+    yt_hien_thi: Literal["cong_khai", "rieng_tu"] | None = None      # chế độ hiển thị trên YouTube; không gửi = như lần trước của video, chưa có thì công khai
 
 
 class ThuTuDang(BaseModel):

@@ -237,9 +237,14 @@ class CaViecStudio(unittest.TestCase):
             with self.assertRaises(HTTPException):                                    # quá giới hạn mỗi lần
                 tang_studio._kiem_tra_dang({"dich_ids": ["a"], "limit": 99})
             self.assertEqual(tang_studio._kiem_tra_dang({"dich_ids": ["a", "b", "a"]}), {"dich_ids": ["a", "b"], "limit": 2, "nhan_ai": False, "quy_trinh": "",
-                                                                                             "anh_bia": "co_san"})
+                                                                                             "anh_bia": "co_san", "yt_hien_thi": "cong_khai"})
             with self.assertRaises(HTTPException):                                    # kiểu ảnh bìa lạ
                 tang_studio._kiem_tra_dang({"dich_ids": ["a"], "anh_bia": "ve_tay"})
+            self.assertEqual(tang_studio._kiem_tra_dang({"dich_ids": ["a"], "yt_hien_thi": "rieng_tu"})["yt_hien_thi"], "rieng_tu")
+            for la in ("PRIVATE", "khong_cong_khai", 1):                              # chỉ nhận hai chế độ người dùng được chọn
+                with self.assertRaises(HTTPException) as cm:
+                    tang_studio._kiem_tra_dang({"dich_ids": ["a"], "yt_hien_thi": la})
+                self.assertEqual(cm.exception.status_code, 422)
 
     def test_dang_thanh_pham_chi_xep_toi_gioi_han(self):
         muc = [{"id": f"p{i}", "product": {"source_id": "s"}, "added_at": f"2026-01-0{i}"} for i in range(1, 5)]
@@ -367,7 +372,7 @@ class CaDangTay(unittest.TestCase):
         xong.assert_not_called()
 
     def test_gom_ket_qua_va_mot_video_loi_khong_chan_video_khac(self):
-        def dang(ma, dich, ai, chay_thu, anh_bia="co_san"):
+        def dang(ma, dich, ai, chay_thu, anh_bia="co_san", yt_hien_thi=None):
             if ma == "p1":
                 raise HTTPException(400, "Chỉ đăng được mp4")
             return [{"id": ma}] if ma == "p2" else []
@@ -421,7 +426,7 @@ class CaChuyenQuyTrinhCu(unittest.TestCase):
         dang = lich_tang.danh_sach("studio")
         self.assertEqual([(v["loai"], v["bat"], v["tham_so"]) for v in dang],
                          [("dang_thanh_pham", False, {"dich_ids": ["d1", "d2"], "limit": 2, "nhan_ai": True, "quy_trinh": "Dịch A",   # chỉ thành phẩm của quy trình đó
-                                                      "anh_bia": "co_san"})])
+                                                      "anh_bia": "co_san", "yt_hien_thi": "cong_khai"})])
         self.assertIsNone(self.wfs[0]["options"]["dang"])                                  # đã gỡ khỏi quy trình
         self.assertEqual(self.wfs[0]["crawl"]["profiles"], ["k1", "k2"])                    # danh sách kênh ở lại làm NGUỒN
 

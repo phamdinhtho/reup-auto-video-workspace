@@ -115,11 +115,12 @@ def van_de(h: dict) -> str | None:
     return None
 
 
-def tong_hop(kenh: list, tieu_de_autoreup: list) -> dict:
+def tong_hop(kenh: list, tieu_de_autoreup: list, tieu_de_rieng_tu: list = ()) -> dict:
     """{so_kenh, so_bai, han_che: [{kenh, tieu_de, van_de}], xem}: chỉ xét hàng của bài DO AUTOREUP đăng (khớp tiêu đề như kiểm bài đăng), bài cũ của kênh
-    không tính. Hàm thuần."""
+    không tính. `tieu_de_rieng_tu`: bài người dùng CHỌN đăng Riêng tư, "chưa công khai" của nó không phải vấn đề (hạn chế thật thì vẫn báo). Hàm thuần."""
     from backend.tu_dong_hoa.services import kiem_bai_dang
     khoa = [k for k in (kiem_bai_dang.khoa_tieu_de(t) for t in tieu_de_autoreup) if k]
+    khoa_rieng = [k for k in (kiem_bai_dang.khoa_tieu_de(t) for t in tieu_de_rieng_tu) if k]
     so_bai, ds, xem = 0, [], 0
     for k in kenh:
         for h in k.get("hang") or []:
@@ -128,7 +129,7 @@ def tong_hop(kenh: list, tieu_de_autoreup: list) -> dict:
                 continue
             so_bai += 1
             xem += int(h.get("xem") or 0)
-            v = van_de(h)
+            v = van_de({**h, "che_do": ""} if any(x in c or c in x for x in khoa_rieng) else h)
             if v:
                 ds.append({"kenh": k.get("ten") or "", "tieu_de": h.get("tieu_de") or "", "van_de": v})
     return {"so_kenh": len(kenh), "so_bai": so_bai, "han_che": ds, "xem": xem}
@@ -243,6 +244,8 @@ def hieu_suat(kenh: list, bai: list, bay_gio: float) -> dict:
         tieu_de_kenh = [kiem_bai_dang.chuan(h.get("tieu_de")) for h in k.get("hang") or []]
         theo_ma = {v["ma"]: v for v in pt.get("video") or [] if v.get("ma")}
         for b in bai:
+            if b.get("rieng_tu"):                                # để Riêng tư theo ý người dùng: YouTube không hiển thị là đúng, không chẩn đoán
+                continue
             khoa = kiem_bai_dang.khoa_tieu_de(b.get("title"))
             khop = lambda c: bool(khoa and c and (khoa in c or c in khoa))
             if b.get("dich") and b.get("dich") != k.get("dich"):
@@ -358,7 +361,7 @@ def kiem(bai_autoreup: list | None = None) -> dict:
             kq["kenh"].append({"dich": d.get("id"), "ten": d.get("ten") or "", **_doc_youtube(d)})
         except Exception as e:
             kq["loi"][d.get("ten") or d.get("id") or "?"] = f"{type(e).__name__}: {str(e)[:700]}"     # đủ dài để giữ đoạn [Chẩn đoán: ...] của bộ chuyển kênh
-    kq["tom_tat"] = tong_hop(kq["kenh"], [b.get("title") or "" for b in bai])
+    kq["tom_tat"] = tong_hop(kq["kenh"], [b.get("title") or "" for b in bai], [b.get("title") or "" for b in bai if b.get("rieng_tu")])
     if any(k.get("phan_tich") for k in kq["kenh"]):
         kq["tom_tat"]["hieu_suat"] = hieu_suat(kq["kenh"], bai, kq["luc"])
     with _lock:
@@ -372,7 +375,8 @@ def bai_youtube_trong_so(so: dict) -> list:
     for x in (so.get("bai") or {}).values():
         n = (x.get("nen_tang") or {}).get("youtube")
         if isinstance(n, dict):
-            ra.append({"title": x.get("title") or "", "link": n.get("link"), "dich": n.get("dich"), "luc": x.get("thay_luc")})
+            ra.append({"title": x.get("title") or "", "link": n.get("link"), "dich": n.get("dich"), "luc": x.get("thay_luc"),
+                       **({"rieng_tu": True} if n.get("rieng_tu") else {})})
     return ra
 
 

@@ -54,6 +54,7 @@ class YeuCauDang(BaseModel):
     nhan_ai: bool = False                               # khai báo nội dung do AI tạo (xem DangTrinhDuyet.nhan_ai)
     anh_bia: bool = True                                # đặt ảnh bìa riêng của thành phẩm nếu có (YouTube, TikTok, Facebook Page); không có ảnh thì bỏ qua
     anh_bia_goc: bool = False                           # đặt nguyên ảnh bìa gốc của video gốc thay ảnh bìa riêng (đè `anh_bia`)
+    yt_hien_thi: Literal["cong_khai", "rieng_tu"] | None = None      # chế độ hiển thị trên YouTube; không gửi = như lần trước của video, chưa có thì công khai
 
     @field_validator("dich")
     @classmethod

@@ -1480,7 +1480,7 @@ def _public_publish(item: dict) -> dict | None:
     return {"status": p["status"], "page": p.get("page"), "targets": p.get("targets") or [], "sent_at": p.get("sent_at"),
             "studio_status": p.get("studio_status"), "dang": p.get("dang") or {}, "error": p.get("error"),
             "attempts": p.get("attempts") or 0, "retry_at": p.get("retry_at"), "via": p.get("via"), "dang_do": p.get("dang_do") or {},
-            "muc_tieu": p.get("muc_tieu") or {}}
+            "muc_tieu": p.get("muc_tieu") or {}, "yt_hien_thi": p.get("yt_hien_thi")}
 
 
 def _public_marks(item: dict) -> list:
@@ -1490,6 +1490,7 @@ def _public_marks(item: dict) -> list:
             if isinstance(r, dict) and r.get("manual") and r.get("status") == "success" and r.get("label")]
 
 
+YT_HIEN_THI = ("cong_khai", "rieng_tu")                    # chế độ hiển thị trên YouTube người dùng chọn được khi đăng (dang_trinh_duyet.YT_HIEN_THI_CHON)
 MA_ANH_BIA_DANG = ("da_dat", "khong_cho", "chua_thay", "khong_co", "khong_ho_tro")
 
 
@@ -1512,7 +1513,8 @@ def set_publish(item_id: str, data: dict | None) -> bool:
                 "studio_status": (data.get("studio_status") or "")[:20] or None,
                 # `anh_bia`: kết quả ảnh bìa của lần đăng đó (dang_trinh_duyet.ket_qua_anh_bia), chỉ nhận đúng các mã đã định
                 "dang": {str(k)[:12]: {"link": (v or {}).get("link"),
-                                       **({"anh_bia": (v or {})["anh_bia"]} if (v or {}).get("anh_bia") in MA_ANH_BIA_DANG else {})}
+                                       **({"anh_bia": (v or {})["anh_bia"]} if (v or {}).get("anh_bia") in MA_ANH_BIA_DANG else {}),
+                                       **({"hien_thi": "rieng_tu"} if (v or {}).get("hien_thi") == "rieng_tu" else {})}      # bài YouTube để Riêng tư
                          for k, v in (data.get("dang") or {}).items()},
                 "error": (data.get("error") or "")[:700] or None,        # đủ chỗ cho đoạn "[Chẩn đoán: ...]" của bộ đăng (xem dang_trinh_duyet.LOI_TOI_DA)
                 # Số lần tự gửi lại đã lỗi và mốc (giây epoch) được thử tiếp; không truyền thì về 0 (gửi thành công là hết nợ)
@@ -1528,6 +1530,8 @@ def set_publish(item_id: str, data: dict | None) -> bool:
                 # Nơi đăng ĐÃ ĐỊNH của video, theo nền tảng ({"youtube": <mã nơi đăng>}): ghi ngay lúc xếp hàng đăng (quy trình hoặc đăng tay) để
                 # "Đăng lại" luôn về đúng kênh đó, không đoán theo thứ tự danh sách Nơi đăng (đã gặp: đăng lại lên nhầm kênh YouTube khác).
                 "muc_tieu": {str(k)[:12]: str(v)[:40] for k, v in list((data.get("muc_tieu") or {}).items())[:4] if k and v},
+                # Chế độ hiển thị YouTube đã chọn lúc xếp hàng, để đăng lại giữ đúng chế độ
+                **({"yt_hien_thi": data["yt_hien_thi"]} if data.get("yt_hien_thi") in YT_HIEN_THI else {}),
             }
         _save_index(items)
     return True

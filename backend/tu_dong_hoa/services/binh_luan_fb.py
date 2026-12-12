@@ -147,6 +147,15 @@ def link_youtube(muc: dict) -> str | None:
     return yt.get("link") if isinstance(yt, dict) else None
 
 
+def youtube_rieng_tu(muc: dict) -> bool:
+    """Video YouTube sẽ được dẫn link tới (xem `link_youtube`) đang để Riêng tư: bình luận link của nó chỉ đưa người xem tới trang không mở được."""
+    from backend.tu_dong_hoa.services import dang_trinh_duyet as dang
+    if ((muc or {}).get("product") or {}).get("cha"):
+        return bool(dang.video_dai_cua_shorts(muc).get("rieng_tu"))
+    pub = muc.get("publish") if isinstance(muc.get("publish"), dict) else {}
+    return ((pub.get("dang") or {}).get("youtube") or {}).get("hien_thi") == "rieng_tu"
+
+
 def ung_vien(items: list, st: dict, bay_gio: float, cho_phut, bat=lambda m: True) -> list:
     """[(mục, bản ghi)] các thành phẩm đã đăng Facebook cần bình luận LÚC NÀY. Ghi `thay_luc` cho bài mới thấy vào `st` (người gọi lưu). `cho_phut(mục)` = số
     phút chờ sau khi đăng, `bat(mục)` = công tắc bình luận của quy trình (`binh_luan_bat`). Bỏ bài đã xong / đã bấm / lỗi hẳn, bài vừa thử chưa đủ `NHIP` giây,
@@ -424,6 +433,9 @@ def _xu_ly(muc: dict, x: dict, bay_gio: float) -> None:
     try:
         if not dich or dich.get("nen_tang") != "facebook" or dich.get("loai") != "page":
             x.update(trang_thai="bo_qua", loi="bài không đăng lên Page Facebook (chỉ bình luận được dưới tên Page)")
+            return
+        if youtube_rieng_tu(muc):
+            x.update(trang_thai="bo_qua", loi="video trên YouTube để Riêng tư nên không bình luận link (người xem bấm vào không mở được)")
             return
         ma_yt = kiem_bai_dang.ma_youtube(link_youtube(muc))
         if not ma_yt:
