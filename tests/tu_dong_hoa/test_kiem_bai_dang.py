@@ -3,8 +3,11 @@
 Không mở trình duyệt, không gọi mạng: các hàm đọc nền tảng (`_doc_tiktok`, `_doc_bang`, `_oembed_youtube`) và danh sách nơi đăng / việc đăng được giả lập.
 Dữ liệu mẫu theo đúng cấu trúc đã dò thật 27/11/2026."""
 
+import threading
 import unittest
 from unittest import mock
+
+from fastapi import HTTPException
 
 from backend.tu_dong_hoa.services import kiem_bai_dang as kbd
 
@@ -297,6 +300,94 @@ class CumDaLenDuTest(unittest.TestCase):
 
     def test_chua_kiem_gi_thi_rong(self):
         self.assertEqual(kbd.cum_da_len_du(self.muc(), {}), set())
+
+
+class KiemRiengTungVideoTest(unittest.TestCase):
+    """Nút "Kiểm tra bài đăng" ở từng thẻ của Kho (12/12/2026): chỉ kiểm video được bấm, kể cả video còn bản Shorts chưa đăng."""
+
+    def setUp(self):
+        tp = lambda i, nguon, xong=True: {"id": i, "platform": "AutoReup", "product": {"source_id": nguon}, "completed": xong}
+        goc = lambda i: {"id": i, "platform": "Bilibili", "flow": {"status": "done"}}
+        self.kho = [goc("g1"), tp("dai1", "g1"), tp("sho1", "g1", xong=False),       # Shorts còn chờ đăng: cụm chưa dọn được
+                    goc("g2"), tp("dai2", "g2"), tp("sho2", "g2"),
+                    goc("g3"), tp("dai3", "g3", xong=False),                         # chưa đăng bản nào
+                    {"id": "le", "platform": "AutoReup", "product": {"workflow": "QT A"}, "completed": True}]
+        self.luot = []
+        self.p = [mock.patch.object(kbd.lib, "list_items", side_effect=lambda: list(self.kho)),
+                  mock.patch.object(kbd, "kiem", side_effect=lambda ds: self.luot.append([x["id"] for x in ds])),
+                  mock.patch.dict(kbd._trang_thai, {"dang_chay": False, "loi": None, "so_tp": 0, "muc": [], "cho": []})]
+        for x in self.p:
+            x.start()
+
+    def tearDown(self):
+        for x in reversed(self.p):
+            x.stop()
+
+    def cho_xong(self):
+        for t in threading.enumerate():
+            if t.name == "kiem-bai-dang":
+                t.join(5)
+        self.assertFalse(kbd._trang_thai["dang_chay"])
+
+    def test_chon_thanh_pham_da_hoan_thanh_cua_video(self):
+        ra = kbd.thanh_pham_cua_video(["g1", "g2", "g3", "la"])
+        self.assertEqual({k: [x["id"] for x in v] for k, v in ra.items()}, {"g1": ["dai1"], "g2": ["dai2", "sho2"]})
+
+    def test_thanh_pham_khong_co_video_goc(self):
+        self.assertEqual(list(kbd.thanh_pham_cua_video(["le"])), ["le"])
+
+    def test_video_con_shorts_chua_dang_nut_chung_bo_qua_nut_rieng_van_kiem(self):
+        with mock.patch("backend.kho_video.services.don_kho.ung_vien_hoan_thanh", return_value={"items": [{"id": "g2"}]}):
+            kbd.chay_nen()
+            self.cho_xong()
+        kbd.chay_nen(["g1"])
+        self.cho_xong()
+        self.assertEqual(self.luot, [["dai2", "sho2"], ["dai1"]])
+
+    def test_khong_co_gi_de_kiem_thi_404(self):
+        for ma in ("g3", "la"):
+            with self.assertRaises(HTTPException) as e:
+                kbd.chay_nen([ma])
+            self.assertEqual(e.exception.status_code, 404)
+        self.assertFalse(kbd._trang_thai["dang_chay"])
+
+    def test_bam_them_luc_dang_kiem_thi_xep_vao_luot_ke_tiep(self):
+        dang_kiem, di_tiep = threading.Event(), threading.Event()
+
+        def kiem(ds):
+            self.luot.append([x["id"] for x in ds])
+            if len(self.luot) == 1:
+                dang_kiem.set()
+                di_tiep.wait(5)
+        with mock.patch.object(kbd, "kiem", side_effect=kiem):
+            self.assertEqual(kbd.chay_nen(["g1"])["muc"], ["g1"])
+            self.assertTrue(dang_kiem.wait(5))
+            self.assertEqual(kbd.chay_nen(["g1"])["cho"], [], "đang kiểm chính video đó thì không xếp thêm")
+            kbd.chay_nen(["g2"])
+            tt = kbd.chay_nen(["g2", "le"])
+            self.assertEqual((tt["muc"], tt["cho"]), (["g1"], ["g2", "le"]))
+            di_tiep.set()
+            self.cho_xong()
+        self.assertEqual(self.luot, [["dai1"], ["dai2", "sho2", "le"]])
+        self.assertEqual((kbd._trang_thai["muc"], kbd._trang_thai["cho"]), ([], []))
+
+    def test_luot_dau_loi_van_kiem_tiep_video_dang_cho(self):
+        dang_kiem, di_tiep = threading.Event(), threading.Event()
+
+        def kiem(ds):
+            self.luot.append([x["id"] for x in ds])
+            if len(self.luot) == 1:
+                dang_kiem.set()
+                di_tiep.wait(5)
+                raise RuntimeError("hỏng")
+        with mock.patch.object(kbd, "kiem", side_effect=kiem):
+            kbd.chay_nen(["g1"])
+            self.assertTrue(dang_kiem.wait(5))
+            kbd.chay_nen(["g2"])
+            di_tiep.set()
+            self.cho_xong()
+        self.assertEqual(self.luot, [["dai1"], ["dai2", "sho2"]])
+        self.assertEqual(kbd._trang_thai["loi"], "hỏng")
 
 
 if __name__ == "__main__":

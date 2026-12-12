@@ -33,6 +33,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import parse_qs, quote, urlparse
 
+from fastapi import HTTPException
+
 from backend.database.luu_tru import doc_json, ghi_json
 from backend.kho_video.services import kho as lib
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
@@ -59,7 +61,8 @@ FB_URL_PAGE = "https://business.facebook.com/latest/posts/published_posts?asset_
 FB_URL_CA_NHAN = "https://www.facebook.com/professional_dashboard/content/content_library/"
 
 _luu_lock = threading.Lock()
-_trang_thai = {"dang_chay": False, "bat_dau": None, "xong_luc": None, "loi": None, "so_tp": 0}
+# `muc`: mã cụm (video gốc) của lượt đang kiểm; `cho`: mã cụm bấm kiểm riêng trong lúc đang kiểm, gom thành lượt kế tiếp
+_trang_thai = {"dang_chay": False, "bat_dau": None, "xong_luc": None, "loi": None, "so_tp": 0, "muc": [], "cho": []}
 _chay_lock = threading.Lock()
 
 
@@ -454,7 +457,7 @@ def kiem(cac_tp: list) -> dict:
         for nt, ma in nh.items():
             if not any(_loc_noi_dang(p, [ma]) for p in cac_phu):
                 ten = TEN_NEN_TANG.get(nt, nt)
-                ghi(m, nt, KHONG_THAY, f"{ten} nhận bản rút gọn thay video dài nhưng chưa có bản rút gọn: chờ bản đó được cắt và đăng", ma)
+                ghi(m, nt, KHONG_THAY, f"{ten} nhận bản rút gọn thay video dài nhưng chưa có bản rút gọn nào đăng xong: chờ bản đó được cắt và đăng", ma)
 
     # YouTube: theo link của từng bài; đã đăng mà không có link thì tìm bài theo tiêu đề trên trang kênh rồi ghi link lại
     yt_kenh: dict = {}
@@ -572,6 +575,21 @@ def thanh_pham_hoan_thanh(cac_muc: list | None = None) -> dict:
     return ra
 
 
+def thanh_pham_cua_video(cac_ma: list, cac_muc: list | None = None) -> dict:
+    """{mã cụm: [thành phẩm đã Hoàn thành]} của các video bấm kiểm RIÊNG ở Kho (12/12/2026). Khác `thanh_pham_hoan_thanh`: KHÔNG đòi cả cụm dọn được, vì
+    video dài đã đăng xong mà bản Shorts còn chờ đăng thì cụm chưa dọn được, nút kiểm chung bỏ qua nó. Bản chưa Hoàn thành không kiểm (chưa đăng thì đương
+    nhiên chưa có bài, ghi "thiếu" chỉ tạo cảnh báo sai khi nó đăng xong). Mã là video gốc, hoặc chính thành phẩm không có video gốc; mã lạ thì bỏ."""
+    cac_muc = lib.list_items() if cac_muc is None else cac_muc
+    ra: dict = {ma: [] for ma in cac_ma}
+    for m in cac_muc:
+        if not m.get("product") or not m.get("completed"):
+            continue
+        ma = (m["product"] or {}).get("source_id") or m["id"]
+        if ma in ra:
+            ra[ma].append(m)
+    return {ma: ds for ma, ds in ra.items() if ds}
+
+
 def cum_da_len_du(cac_muc: list | None = None, ket_qua: dict | None = None) -> set:
     """Mã video gốc của các cụm Hoàn thành còn dọn được (cùng điều kiện với `thanh_pham_hoan_thanh`, không đo dung lượng) mà lần kiểm gần nhất đã
     thấy MỌI thành phẩm lên đủ nền tảng: tab «Chờ dọn» của Kho (06/12/2026), hàng đợi của việc lịch "Dọn video Hoàn thành" (việc đó vẫn kiểm LẠI
@@ -595,30 +613,50 @@ def cum_da_len_du(cac_muc: list | None = None, ket_qua: dict | None = None) -> s
 def trang_thai() -> dict:
     """Trạng thái lần kiểm bấm tay + kết quả đã lưu (cho giao diện)."""
     with _chay_lock:
-        tt = dict(_trang_thai)
+        tt = _ban_sao_trang_thai()
     return {**tt, "ket_qua": ket_qua_da_luu()}
 
 
-def chay_nen() -> dict:
-    """Bấm tay "Kiểm tra bài trên nền tảng": kiểm mọi thành phẩm của các video Hoàn thành ở luồng nền (không dọn gì). Đang chạy thì không chạy thêm."""
-    with _chay_lock:
-        if _trang_thai["dang_chay"]:
-            return dict(_trang_thai)
-        _trang_thai.update(dang_chay=True, bat_dau=time.time(), loi=None, so_tp=0)
+def _ban_sao_trang_thai() -> dict:
+    """Bản sao trạng thái để trả ra ngoài (gọi khi đang giữ `_chay_lock`)."""
+    return {**_trang_thai, "muc": list(_trang_thai["muc"]), "cho": list(_trang_thai["cho"])}
 
-    def chay():
+
+def _chay_cac_luot(cac_ma: list | None) -> None:
+    """Luồng nền: kiểm một lượt (`None` = mọi cụm Hoàn thành), rồi kiểm tiếp các video được bấm riêng trong lúc đó, gom thành một lượt để mỗi nơi
+    đăng chỉ mở trang một lần."""
+    while True:
         try:
-            tp = [x for ds in thanh_pham_hoan_thanh().values() for x in ds]
+            nhom = thanh_pham_hoan_thanh() if cac_ma is None else thanh_pham_cua_video(cac_ma)
+            tp = [x for ds in nhom.values() for x in ds]
             with _chay_lock:
-                _trang_thai["so_tp"] = len(tp)
+                _trang_thai.update(so_tp=len(tp), muc=list(nhom))
             if tp:
                 kiem(tp)
         except Exception as e:
             with _chay_lock:
                 _trang_thai["loi"] = str(e)[:300]
-        finally:
-            with _chay_lock:
-                _trang_thai.update(dang_chay=False, xong_luc=time.time())
-    threading.Thread(target=chay, daemon=True, name="kiem-bai-dang").start()
+        with _chay_lock:
+            cac_ma = _trang_thai["cho"]
+            if not cac_ma:
+                _trang_thai.update(dang_chay=False, xong_luc=time.time(), muc=[])
+                return
+            _trang_thai.update(muc=list(cac_ma), cho=[])
+
+
+def chay_nen(cac_ma: list | None = None) -> dict:
+    """Bấm tay kiểm bài ở luồng nền (chỉ xem, không dọn gì). Không có `cac_ma`: nút "Kiểm tra bài trên nền tảng", kiểm mọi thành phẩm của các video
+    Hoàn thành; đang chạy thì không chạy thêm. Có `cac_ma` (mã video gốc): nút riêng ở từng thẻ, chỉ kiểm các video đó (`thanh_pham_cua_video`); đang
+    có lượt khác thì xếp vào `cho` để kiểm ngay sau. 404 khi không video nào có thành phẩm Hoàn thành để kiểm."""
+    if cac_ma is not None:
+        cac_ma = list(thanh_pham_cua_video(cac_ma))
+        if not cac_ma:
+            raise HTTPException(404, "Video này không có thành phẩm Hoàn thành nào để kiểm bài đăng.")
     with _chay_lock:
-        return dict(_trang_thai)
+        if _trang_thai["dang_chay"]:
+            _trang_thai["cho"] += [ma for ma in cac_ma or [] if ma not in _trang_thai["muc"] and ma not in _trang_thai["cho"]]
+            return _ban_sao_trang_thai()
+        _trang_thai.update(dang_chay=True, bat_dau=time.time(), loi=None, so_tp=0, muc=list(cac_ma or []), cho=[])
+        tt = _ban_sao_trang_thai()
+    threading.Thread(target=_chay_cac_luot, args=(cac_ma,), daemon=True, name="kiem-bai-dang").start()
+    return tt

@@ -63,6 +63,11 @@ class YeuCauDang(BaseModel):
         return list(dict.fromkeys(v))
 
 
+class YeuCauKiemBaiDang(BaseModel):
+    """Kiểm bài đã đăng trên nền tảng. Không có `item_ids`: mọi video Hoàn thành; có thì chỉ các video đó (nút riêng ở từng thẻ của Kho)."""
+    item_ids: list[str] | None = Field(None, min_length=1, max_length=500)     # mã video GỐC
+
+
 class YeuCauDaDang(BaseModel):
     nen_tang: Literal["youtube", "facebook", "tiktok"]
     link: str = Field("", max_length=300)

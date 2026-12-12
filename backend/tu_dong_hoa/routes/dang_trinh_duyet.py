@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from backend.tu_dong_hoa.models.dang_bai import CaiDatNoiDang, DangNoiDang, YeuCauDaDang, YeuCauDang
+from backend.tu_dong_hoa.models.dang_bai import CaiDatNoiDang, DangNoiDang, YeuCauDaDang, YeuCauDang, YeuCauKiemBaiDang
 from backend.tang.services import san_sang
 from backend.tu_dong_hoa.services import dang_trinh_duyet as dich_vu_dang
 from backend.tu_dong_hoa.services import kiem_bai_dang
@@ -25,9 +25,10 @@ async def lay_kiem_bai_dang():
 
 
 @bo_dinh_tuyen.post("/api/kiem-bai-dang")
-async def chay_kiem_bai_dang():
-    """Kiểm ngay (luồng nền) mọi thành phẩm của video Hoàn thành trên YouTube / TikTok / Facebook. Chỉ XEM danh sách bài, không đăng hay dọn gì."""
-    return await run_in_threadpool(kiem_bai_dang.chay_nen)
+async def chay_kiem_bai_dang(yeu_cau: YeuCauKiemBaiDang | None = None):
+    """Kiểm ngay (luồng nền) thành phẩm của video Hoàn thành trên YouTube / TikTok / Facebook: mọi video, hoặc chỉ các video ở `item_ids`. Chỉ XEM danh
+    sách bài, không đăng hay dọn gì."""
+    return await run_in_threadpool(kiem_bai_dang.chay_nen, yeu_cau.item_ids if yeu_cau else None)
 
 
 @bo_dinh_tuyen.post("/api/dang/dich")
