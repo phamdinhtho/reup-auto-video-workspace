@@ -109,16 +109,20 @@ set PYTHONUTF8=1
 
 **Đổi nơi lưu dữ liệu** (khi ổ C: ít chỗ): biến môi trường `DATA_DIR` thay cho thư mục `data/` của dự án, áp dụng cho kho video, tác vụ chỉnh sửa/lồng tiếng, mô hình whisper, logo và cơ sở dữ liệu SQLite `autoreup.db` (kênh đã lưu, quy trình, lịch, chỉ mục Kho, nơi đăng) cùng các file cấu hình khác. Biến riêng lẻ (`LIBRARY_DIR`, `EDIT_DIR`, `PROFILES_FILE`...) vẫn ghi đè được và thắng `DATA_DIR`. `cookies/` không đổi (nằm trong dự án). Chỉ lần chạy này: `set "DATA_DIR=D:\clipnest-data" && run-windows.bat`; lâu dài: `setx DATA_DIR D:\clipnest-data` (mở lại Terminal). Thư mục chưa có thì script tự tạo, ổ không tồn tại thì báo lỗi và dừng. Cổng bị chiếm: `netstat -ano | findstr :8000` rồi `taskkill /PID <PID> /F`.
 
-**Tự chạy khi đăng nhập Windows (tuỳ chọn).** Lịch lấy video, quy trình và việc đăng chỉ chạy khi server đang mở, nên máy không bật hoặc quên chạy `run-windows.bat` thì không có gì chạy. Muốn tự mở khi đăng nhập, đăng ký một tác vụ (PowerShell, đổi `$thuMuc` thành thư mục chứa `run-windows.bat`; `NO_OPEN=1` để không bật trình duyệt mỗi lần):
+**Tự chạy khi đăng nhập Windows (tuỳ chọn).** Lịch lấy video, quy trình và việc đăng chỉ chạy khi server đang mở, nên máy không bật hoặc quên chạy `run-windows.bat` thì không có gì chạy. Muốn tự mở khi đăng nhập, đặt một shortcut của `run-windows.bat` vào thư mục Startup của Windows. Chạy trong PowerShell (đổi `$thuMuc` thành thư mục chứa `run-windows.bat`; cửa sổ mở thu nhỏ, `NO_OPEN=1` để không bật trình duyệt mỗi lần):
 
 ```powershell
 $thuMuc = "D:\duong\dan\autoreup"
-$lenh = New-ScheduledTaskAction -Execute "cmd.exe" -Argument '/c set "NO_OPEN=1" && run-windows.bat' -WorkingDirectory $thuMuc
-Register-ScheduledTask -TaskName "AutoReup" -Action $lenh -Trigger (New-ScheduledTaskTrigger -AtLogOn) -Description "Chạy AutoReup khi đăng nhập"
-# gỡ: Unregister-ScheduledTask -TaskName "AutoReup" -Confirm:$false
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Startup'))\AutoReup.lnk")
+$s.TargetPath = "$env:SystemRoot\System32\cmd.exe"
+$s.Arguments = "/c `"set NO_OPEN=1&& `"$thuMuc\run-windows.bat`"`""
+$s.WorkingDirectory = $thuMuc
+$s.WindowStyle = 7          # thu nhỏ
+$s.Save()
+# gỡ: Remove-Item "$([Environment]::GetFolderPath('Startup'))\AutoReup.lnk"
 ```
 
-Chưa chạy thử trên máy thật (không tự đăng ký tác vụ khi chưa được yêu cầu). Máy ngủ thì lịch cũng ngủ; việc đến hạn trong lúc ngủ chạy bù một lần khi máy dậy.
+Làm tay cũng được: `Win + R` → `shell:startup`, giữ `Alt` và kéo `run-windows.bat` vào đó (cách này có mở trình duyệt). App chỉ chạy sau khi đăng nhập Windows, và các lịch đang bật chạy theo ngay, kể cả việc đăng công khai. Không dùng Task Scheduler với thiết lập mặc định: nó tự tắt tác vụ sau 72 giờ (`ExecutionTimeLimit`), server đang chạy sẽ bị cắt. Máy ngủ thì lịch cũng ngủ; việc đến hạn trong lúc ngủ chạy bù một lần khi máy dậy.
 
 ### 4. Chạy thủ công (nếu không dùng script)
 

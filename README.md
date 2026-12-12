@@ -155,9 +155,9 @@ Không còn gì khác cần gỡ: AutoReup không cài dịch vụ nền và kh�
 
 ### Windows
 
-Mọi thứ của dự án nằm trong thư mục này (và thư mục `DATA_DIR` nếu bạn đã đặt); ngoài ra chỉ có vài công cụ cài bằng `winget` và các biến môi trường bạn tự đặt. AutoReup không cài dịch vụ nền, không tạo tác vụ định kỳ, không ghi registry và không tự chạy khi khởi động Windows (`run-windows.bat` chỉ thêm `PATH` cho riêng cửa sổ đang chạy). Mở **PowerShell** và làm theo thứ tự:
+Mọi thứ của dự án nằm trong thư mục này (và thư mục `DATA_DIR` nếu bạn đã đặt); ngoài ra chỉ có vài công cụ cài bằng `winget` và các biến môi trường bạn tự đặt. AutoReup không cài dịch vụ nền, không tạo tác vụ định kỳ, không ghi registry và không tự chạy khi khởi động Windows trừ khi bạn tự đặt shortcut vào thư mục Startup (`run-windows.bat` chỉ thêm `PATH` cho riêng cửa sổ đang chạy). Mở **PowerShell** và làm theo thứ tự:
 
-1. **Dừng server**: chạy `stop-windows.bat` (tắt cả API lẫn giao diện). Nếu cổng vẫn bị giữ: `netstat -ano | findstr :8000` rồi `taskkill /PID <PID> /F`.
+1. **Dừng server**: chạy `stop-windows.bat` (tắt cả API lẫn giao diện). Nếu đã đặt tự chạy cùng Windows: `Win + R` → `shell:startup` rồi xoá shortcut `AutoReup`. Nếu cổng vẫn bị giữ: `netstat -ano | findstr :8000` rồi `taskkill /PID <PID> /F`.
 2. **Xem dữ liệu nằm ở đâu và sao lưu nếu cần** trước khi xoá, vì xoá là mất hết:
 
    ```powershell
