@@ -128,6 +128,12 @@ interface Cum {
   size: number;
   onDon?: () => void;
   kiem?: KiemCum;
+  /** kiểm bài đã đăng của RIÊNG video này trên các nền tảng (12/12/2026, người dùng: "mỗi video thêm nút kiểm tra bài đăng ... để user chủ động tự xử lý") */
+  onKiem?: () => void;
+  /** video này đang được kiểm, hoặc đang chờ lượt kiểm kế tiếp */
+  dangKiem?: "chay" | "cho";
+  /** server chưa cho dọn cụm này: còn bản chưa Hoàn thành (thường là Shorts / bản Facebook chờ đăng, nằm ở tab Thành phẩm) */
+  conBanCho?: boolean;
   /** tab Chờ dọn: lúc việc tự dọn sẽ dọn cụm này (mốc Hoàn thành muộn nhất + số ngày của việc), ms; không có việc tự dọn nào bật thì không có */
   hanDon?: number;
 }
@@ -224,7 +230,7 @@ function TheVideo({
                 <ShieldAlert className="size-3" /> {cum.kiem.thieuNt.length ? `Thiếu: ${cum.kiem.thieuNt.join(", ")}` : "Chưa đủ bài đăng"}
               </Badge>
             ) : (
-              <Badge tone="idle" title="Chưa kiểm bài trên nền tảng: bấm «Kiểm tra bài trên nền tảng» ở trên. Việc dọn tự động sẽ kiểm trước khi dọn.">
+              <Badge tone="idle" title="Chưa kiểm bài trên nền tảng: bấm «Kiểm tra bài đăng» ở thẻ này. Việc dọn tự động sẽ kiểm trước khi dọn.">
                 Chưa kiểm bài đăng
               </Badge>
             ))}
@@ -270,10 +276,27 @@ function TheVideo({
             )}
           </div>
         )}
+        {cum?.kiem?.tt === "du" && cum.conBanCho && (
+          <div className="text-[11.5px] text-subtle" title="Mọi bản phải Hoàn thành thì video mới vào «Chờ dọn». Xem các bản còn lại ở tab Thành phẩm.">
+            Còn bản khác (Shorts, bản Facebook) chưa Hoàn thành nên chưa vào «Chờ dọn».
+          </div>
+        )}
         {cum?.hanDon != null && (
           <div className="text-[11.5px] text-subtle" title="Mốc là lúc thành phẩm cuối cùng của video vào Hoàn thành, cộng số ngày của việc «Dọn video Hoàn thành». Việc dọn kiểm lại bài trên nền tảng trước khi dọn.">
             {cum.hanDon <= Date.now() ? "Đến hạn: việc tự dọn sẽ dọn ở lần chạy tới" : `Tự dọn từ ${gio(cum.hanDon / 1000)}`}
           </div>
+        )}
+        {cum?.onKiem && (
+          <Button
+            size="xs"
+            className="w-full"
+            icon={cum.dangKiem === "chay" ? <Xoay nho /> : <ShieldCheck className="size-3" />}
+            disabled={!!cum.dangKiem}
+            onClick={cum.onKiem}
+            title="Mở YouTube / TikTok Studio / Facebook để xem bài của riêng video này đã lên chưa (chỉ xem, không đăng hay dọn gì)"
+          >
+            {cum.dangKiem === "chay" ? "Đang kiểm..." : cum.dangKiem === "cho" ? "Chờ kiểm" : !cum.kiem || cum.kiem.tt === "chua" ? "Kiểm tra bài đăng" : "Kiểm tra lại"}
+          </Button>
         )}
         {cum?.onDon && (
           <Button size="xs" variant="danger" className="w-full" onClick={cum.onDon} title="Xoá file video gốc và mọi thành phẩm, giữ link để quét kênh không tải lại">
@@ -615,7 +638,16 @@ export function Kho() {
       const hanDon = tab === "cho_don" && soNgayDon != null && moc ? moc + soNgayDon * 86_400_000 : undefined;
       return {
         m: g.goc ?? g.tp[0],
-        cum: { cacTp: g.tp, size: (g.goc?.size ?? 0) + g.tp.reduce((n, x) => n + (x.size || 0), 0), onDon: ung ? () => donDep([ung], kiem) : undefined, kiem, hanDon },
+        cum: {
+          cacTp: g.tp,
+          size: (g.goc?.size ?? 0) + g.tp.reduce((n, x) => n + (x.size || 0), 0),
+          onDon: ung ? () => donDep([ung], kiem) : undefined,
+          kiem,
+          hanDon,
+          onKiem: g.tp.length ? () => tt.kiemBaiDang(k) : undefined,
+          dangKiem: kbd.data?.muc?.includes(k) ? "chay" : kbd.data?.cho?.includes(k) ? "cho" : undefined,
+          conBanCho: !!donQ.data && !ung,
+        },
       };
     });
   })();
@@ -766,7 +798,7 @@ export function Kho() {
               <div className="min-w-0 flex-1 space-y-0.5">
                 {tab === "completed" ? (
                   <div className="text-muted">
-                    {soCum != null && soCum > 0 ? `${so(soCum)} video chưa kiểm hoặc chưa thấy đủ bài trên nền tảng, nên chưa được dọn.` : "Không còn video nào chờ kiểm bài."}
+                    {soCum != null && soCum > 0 ? `${so(soCum)} video chưa kiểm, chưa thấy đủ bài trên nền tảng hoặc còn bản chưa đăng, nên chưa được dọn.` : "Không còn video nào chờ kiểm bài."}
                     {!!soCumTab.cho_don && ` ${so(soCumTab.cho_don)} video đã lên đủ nền tảng đang ở «Chờ dọn».`}
                   </div>
                 ) : (
@@ -804,7 +836,7 @@ export function Kho() {
                 icon={kbd.data?.dang_chay ? <Xoay nho /> : <ShieldCheck className="size-3.5" />}
                 disabled={!!kbd.data?.dang_chay}
                 onClick={() => tt.kiemBaiDang()}
-                title="Mở YouTube / TikTok Studio / Meta Business Suite để xem bài của các video Hoàn thành đã lên chưa (chỉ xem, không đăng hay dọn gì). Video thấy đủ bài thì chuyển sang «Chờ dọn»."
+                title="Mở YouTube / TikTok Studio / Meta Business Suite để xem bài của các video Hoàn thành đã lên chưa (chỉ xem, không đăng hay dọn gì). Video thấy đủ bài thì chuyển sang «Chờ dọn». Video còn bản chưa đăng (ví dụ Shorts) không nằm trong lượt này: bấm nút kiểm ở thẻ của nó."
               >
                 {kbd.data?.dang_chay ? "Đang kiểm trên nền tảng..." : tab === "cho_don" ? "Kiểm tra lại" : "Kiểm tra bài trên nền tảng"}
               </Button>

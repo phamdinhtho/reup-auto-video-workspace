@@ -406,3 +406,9 @@ Người dùng (ảnh trang Kết quả video): "hiển thị thêm độ phân 
 - **Why thành phẩm riêng:** khung ra có thể khác nguồn (từ 11/12/2026 nguồn ≤ 720p ra khung 720), đây là chỗ xem bước Dựng đã xuất đúng khung chưa.
 - Số lạ như "1076p" (1920×1076) là kích thước thật của file Bilibili, không làm tròn.
 - **Đã kiểm:** `npm run build`, `kiem-giao-dien` `/ket-qua` và `/ket-qua?id=<mã>` (1440 / 390px, sáng / tối, 0 lỗi), xem ảnh cả trang.
+
+## Nút kiểm bài đăng ở từng thẻ Hoàn thành / Chờ dọn (12/12/2026)
+
+Người dùng: "mỗi video thêm nút kiểm tra bài đăng trên nền tảng riêng (mục đích để user chủ động tự xử lý)". Mỗi thẻ cụm có thành phẩm có nút "Kiểm tra bài đăng" ("Kiểm tra lại" khi đã có kết quả) → `useThaoTac().kiemBaiDang(<mã video gốc>)`; "Đang kiểm..." / "Chờ kiểm" lấy từ `muc` / `cho` của `GET /api/kiem-bai-dang`, không giữ trạng thái riêng ở trình duyệt. Bấm nhiều thẻ liên tiếp được: server xếp hàng.
+- **Thẻ "Đã lên đủ nền tảng" mà vẫn ở Hoàn thành:** video còn bản chưa Hoàn thành (thường là Shorts chờ đăng), thẻ ghi rõ câu đó (`conBanCho` = server không liệt kê cụm ở `cleanup-completed`). Nút chung ở trên bỏ qua các video này, chú thích của nút nói rõ.
+- **Đã kiểm:** `npm run build`, `kiem-giao-dien` (1440 / 390px, sáng / tối, 0 lỗi), bấm thử hai thẻ liên tiếp trên bản dựng với API kiểm bài giả lập (dữ liệu Kho thật, chỉ đọc). CHƯA bấm kiểm thật trên nền tảng.

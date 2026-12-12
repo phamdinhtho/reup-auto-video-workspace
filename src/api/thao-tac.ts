@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { del, enc, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { LOAI_CONG_KHAI, NHAN_TANG } from "./viec";
-import type { DangNhapCookie, KetQuaKhoiPhuc, Tang, TrangThaiCookie, ViecLich } from "./types";
+import type { DangNhapCookie, KetQuaKhoiPhuc, KiemBaiDang, Tang, TrangThaiCookie, ViecLich } from "./types";
 
 export interface ViecMoi {
   loai: string;
@@ -200,9 +200,19 @@ export function useThaoTac() {
 
   const saoLuuCsdl = useCallback(() => chay(() => post("/api/csdl/sao-luu"), "Đã sao lưu cơ sở dữ liệu", ["csdl", "quan-tri"]), [chay]);
 
-  /** Kiểm ngay bài đã đăng THẬT trên YouTube / TikTok / Facebook cho mọi video Hoàn thành (luồng nền, chỉ xem, không đăng hay dọn gì). */
+  /** Kiểm ngay bài đã đăng THẬT trên YouTube / TikTok / Facebook (luồng nền, chỉ xem, không đăng hay dọn gì): mọi video Hoàn thành, hoặc chỉ video `ma` (mã video gốc). */
   const kiemBaiDang = useCallback(
-    () => chay(() => post("/api/kiem-bai-dang"), "Đang kiểm bài trên các nền tảng, xong sẽ hiện ở từng thẻ", ["kiem-bai-dang"]),
+    (ma?: string) =>
+      chay(
+        () => post<Partial<KiemBaiDang>>("/api/kiem-bai-dang", ma ? { item_ids: [ma] } : undefined),
+        (r) =>
+          !ma
+            ? "Đang kiểm bài trên các nền tảng, xong sẽ hiện ở từng thẻ"
+            : r.cho?.includes(ma)
+              ? "Đã xếp hàng: kiểm video này ngay sau lượt đang chạy"
+              : "Đang kiểm bài của video này trên các nền tảng, xong sẽ hiện ở thẻ",
+        ["kiem-bai-dang"],
+      ),
     [chay],
   );
 

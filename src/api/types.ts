@@ -194,6 +194,9 @@ export interface KiemBaiDang {
   xong_luc: number | null;
   loi: string | null;
   so_tp: number;
+  /** mã video gốc của lượt đang kiểm, và của các video bấm kiểm riêng đang chờ lượt kế tiếp */
+  muc?: string[];
+  cho?: string[];
   ket_qua: Record<string, KiemThanhPham>;
 }
 
