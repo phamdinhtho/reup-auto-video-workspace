@@ -245,3 +245,9 @@ Người dùng gửi trang Kết quả của một bản Shorts: bước "Cắt 
 ## Quy trình không còn bước ảnh bìa (11/12/2026)
 
 Tuỳ chọn `thumb_vi`, `new_cover`, `cover_style` đã gỡ khỏi quy trình; công đoạn `cover` / `newcover` luôn tắt, "Làm lại từ bước này" ở hai công đoạn đó trả 409, tự bù `bu_bia` chỉ còn bù bản Shorts / bản Facebook. Mục "bù công đoạn thiếu" và "bước độc lập newcover" ở trên còn nhắc ảnh bìa là lịch sử. Ảnh bìa ở tầng Studio: xem `dang-bai-va-studio.md`, mục cùng ngày.
+
+## Xem kết quả «Lưu thành phẩm vào Kho» phải ra video dài (12/12/2026)
+
+Người dùng: "xem kết quả Lưu thành phẩm vào Kho hiện đang bị Short ghi đè không xem video dài được". File video dài không bị ghi đè: `xem_ket_qua_buoc._product` lấy thành phẩm MỚI NHẤT của video gốc, mà bản Shorts / bản Facebook được cắt sau video dài nên luôn mới hơn.
+- **Đã làm:** `_san_pham_cua` xếp thành phẩm chính trước bản phụ; chỉ còn bản phụ thì báo "Thành phẩm chính không còn trong Kho", không đưa bản phụ ra thay.
+- **How to apply:** chỗ nào lấy "thành phẩm của video gốc" theo `product.source_id` phải xét `kho.kieu_phu` trước, đừng lấy phần tử đầu của `list_items` (mới nhất trước). Test: `tests/dung_video/test_xem_ket_qua_buoc.py`.

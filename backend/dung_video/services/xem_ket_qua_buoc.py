@@ -184,7 +184,8 @@ def _publish(item: dict) -> dict:
 
 
 def _san_pham_cua(item: dict) -> list:
-    return [p for p in lib.list_items() if (p.get("product") or {}).get("source_id") == item["id"]]
+    """Thành phẩm của video, thành phẩm CHÍNH đứng trước bản phụ (Shorts, bản rút gọn cho Facebook): bản phụ cắt ra sau nên mới hơn và `list_items` xếp nó lên đầu."""
+    return sorted((p for p in lib.list_items() if (p.get("product") or {}).get("source_id") == item["id"]), key=lambda p: lib.kieu_phu(p) is not None)
 
 
 def _meta(item: dict) -> dict:
@@ -198,6 +199,8 @@ def _product(item: dict) -> dict:
     sp = _san_pham_cua(item)
     if not sp:
         return _empty("Chưa có thành phẩm nào của video này trong Kho.")
+    if lib.kieu_phu(sp[0]):                                        # thành phẩm chính đã bị xoá: đừng hiện bản phụ như thể nó là video dài
+        return _empty("Thành phẩm chính không còn trong Kho, chỉ còn bản phụ (Shorts / rút gọn cho Facebook): xem ở bước cắt bản đó.")
     pub = lib.public_item(sp[0])
     return {"kind": "video", "title": pub.get("title") or "Thành phẩm", "url": f"/api/library/{sp[0]['id']}/file"}
 

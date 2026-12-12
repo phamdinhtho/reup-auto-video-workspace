@@ -47,6 +47,20 @@ class StageResultTest(LibraryCase):
         self.assertEqual(r["source"], [[0.0, 2.0, "你好"]])
         self.assertEqual({l["code"]: (l["name"], l["texts"]) for l in r["langs"]}, {"vi": ("Tiếng Việt", ["Xin chào"]), "en": ("Tiếng Anh", ["Hello"])})
 
+    def test_product_is_the_long_video_even_when_a_newer_shorts_was_cut_from_it(self):
+        """12/12/2026, người dùng: "xem kết quả Lưu thành phẩm vào Kho hiện đang bị Short ghi đè không xem video dài được"."""
+        goc = lib.get_item("a1")
+        tp = lambda ma, luc, **sp: {"id": ma, "key": f"local:{ma}", "url": "", "title": ma, "rel": f"{ma}.mp4", "ext": "mp4", "size": 1, "added_at": luc, "product": {"workflow": "W", "source_id": "a1", **sp}}
+        dai, ngan, fb = tp("dai", "2026-12-12T14:23:40"), tp("ngan", "2026-12-12T14:24:18", kind="shorts", cha="dai"), tp("fb", "2026-12-12T14:25:00", kind="fb_ngan", cha="dai")
+        lib._save_index([goc, dai, ngan, fb])
+        self.assertEqual(self.result("product"), {"kind": "video", "title": "dai", "url": "/api/library/dai/file"})
+        self.assertEqual(self.result("shorts")["url"], "/api/library/ngan/file")
+        self.assertEqual(self.result("fbngan")["url"], "/api/library/fb/file")
+        lib._save_index([goc, ngan])                                          # thành phẩm dài đã bị xoá: nói rõ, không đưa bản Shorts ra thay
+        r = self.result("product")
+        self.assertEqual(r["kind"], "empty")
+        self.assertIn("Thành phẩm chính không còn", r["message"])
+
     def _tac_vu(self, files: dict | None = None) -> Path:
         """Tác vụ lồng tiếng giả của mục a1 (dấu flow trỏ tới nó) và thư mục tác vụ tạm."""
         from backend.shared.tac_vu import co_so_tac_vu
