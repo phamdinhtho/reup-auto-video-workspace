@@ -8,6 +8,7 @@ chính tầng Studio. Không xác định được quy trình đã xử lý vide
 Ngoại lệ có ghi dấu: người dùng "Duyệt thủ công" một thành phẩm (`studio_duyet` ở mục Kho: thời điểm và ghi chú) cho video cũ chưa có bản ghi các bước hoặc
 trường hợp đặc biệt; duyệt tay bỏ qua lý do về BƯỚC nhưng KHÔNG bỏ qua việc thành phẩm mất file."""
 
+import logging
 import time
 
 from fastapi import HTTPException
@@ -15,6 +16,7 @@ from fastapi import HTTPException
 from backend.dung_video.services import quy_trinh_chuan as chuan
 from backend.kho_video.services import kho
 
+log = logging.getLogger("autoreup.tang")
 BO_QUA = ("publish", "shorts", "fbngan")              # đăng không phải điều kiện để vào hàng chờ đăng; cắt Shorts lỗi không được chặn video dài (bản Shorts chỉ có khi đã cắt xong)
 TEXT_TRANG_THAI = {chuan.DONE: "xong", chuan.STALE: "cần làm lại (tuỳ chọn hoặc bước trước đã đổi)", chuan.PENDING: "chưa làm", chuan.RUNNING: "đang chạy",
                    chuan.FAILED: "lỗi", chuan.OFF: "không dùng"}
@@ -407,8 +409,18 @@ def _thanh_pham(p: dict, ly_do_nguon: list, bd: dict | None = None) -> dict:
             "duyet_tay": duyet, "san_sang": not ly_do, "ly_do": ly_do, "tao_luc": p.get("added_at") or ""}
 
 
+def _anh_bia_studio(p: dict) -> dict | None:
+    """Ảnh bìa tầng Studio đặt cho thành phẩm (`tang_studio.anh_bia_khi_dang`). Chỉ để xem: lỗi thì None, không được làm hỏng trang Kết quả video."""
+    from backend.tang.services import tang_studio                 # nhập muộn: tang_studio nhập san_sang
+    try:
+        return tang_studio.anh_bia_khi_dang(p)
+    except Exception:
+        log.exception("Không đọc được ảnh bìa khi đăng của thành phẩm %s", p.get("id"))
+        return None
+
+
 def danh_gia(ma: str) -> dict | None:
-    """Chi tiết cho trang Kết quả video: video gốc, các bước, các thành phẩm (mỗi cái kèm quyết định vào hàng chờ). None nếu không có mục."""
+    """Chi tiết cho trang Kết quả video: video gốc, các bước, các thành phẩm (mỗi cái kèm quyết định vào hàng chờ và ảnh bìa khi đăng). None nếu không có mục."""
     nguon, sp = _nguon_va_thanh_pham(ma)
     if not nguon:
         return None
@@ -420,7 +432,7 @@ def danh_gia(ma: str) -> dict | None:
             "thoi_luong": nguon.get("duration"), "rong": nguon.get("width"), "cao": nguon.get("height"), "flow": (nguon.get("flow") or {}).get("status"), "flow_loi": (nguon.get("flow") or {}).get("error"),
             "flow_luc": (nguon.get("flow") or {}).get("at"), **dg,
             "da_don": nguon.get("archived") if isinstance(nguon.get("archived"), dict) else None,
-            "thanh_pham": [_thanh_pham(p, dg["ly_do"], dg["ban_dai_da_dang"]) for p in sorted(sp, key=lambda x: x.get("added_at") or "", reverse=True)]}
+            "thanh_pham": [{**_thanh_pham(p, dg["ly_do"], dg["ban_dai_da_dang"]), "anh_bia": _anh_bia_studio(p)} for p in sorted(sp, key=lambda x: x.get("added_at") or "", reverse=True)]}
 
 
 def kiem_tra(ma_thanh_pham: str) -> tuple[bool, list]:

@@ -250,3 +250,9 @@ Người dùng: "video mà bị tách thành nhiều phần hình như không g�
 - **Không sửa được:** phần mà video gốc đã bị xoá hẳn khỏi Kho (17 phần lúc làm, đều đã dọn); bài đã đăng trước đó giữ ảnh cũ trên nền tảng, muốn đổi thì đổi tay ở YouTube Studio / Business Suite.
 - **Cố ý không đổi:** công cụ Cắt đoạn (`/trim`) vẫn lấy khung hình: đoạn cắt là một video khác, người dùng chưa yêu cầu.
 - **How to apply:** chỗ mới nào tạo mục Kho cắt từ một video khác mà vẫn là video đó thì gọi `chep_anh_bia_goc`. Test: `tests/tang/test_bo_sung_anh_bia_phan.py`, `tests/dung_video/test_chia_video_dai.py`, `tests/dung_video/test_cat_doan_kho.py`.
+
+## Trang Kết quả video cho xem ảnh bìa khi đăng (12/12/2026)
+
+Người dùng: "hiển thị thumbnail studio vào /ket-qua?id= luôn". `tang_studio.anh_bia_khi_dang` chọn việc đăng của thành phẩm (đúng quy trình, có nơi đăng hợp, việc đang bật trước), rồi lấy ảnh theo cùng luật với `dang_mot_thanh_pham`; `san_sang.danh_gia` gắn vào từng thành phẩm (`anh_bia`), đọc lỗi thì `null` chứ không làm hỏng trang.
+- **Giới hạn:** dấu đăng (`publish.dang`) chỉ ghi kết quả ("da_dat"...), không ghi ảnh nào đã dùng. Bài đã lên vì vậy hiện ảnh theo cài đặt hiện tại; `doi_sau_dang` so giờ file ảnh với `completed_at` để báo bài có thể còn mang ảnh cũ. Đúng trường hợp của phần 1/2 `32d26889f057`: đăng bằng khung hình, sau đó mới được bù ảnh bìa gốc.
+- **How to apply:** muốn biết chắc ảnh của bài đã đăng thì phải ghi thêm vào dấu đăng lúc đặt ảnh, đừng suy từ việc đăng. Test: `AnhBiaKhiDangTest` (`tests/tang/test_anh_bia_studio.py`).

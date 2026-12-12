@@ -146,6 +146,46 @@ def dang_mot_thanh_pham(ma_muc: str, dich_ids: list, nhan_ai: bool = False, chay
     return viec
 
 
+def _viec_dang_cua(muc: dict) -> dict | None:
+    """Việc «Đăng thành phẩm» sẽ đăng `muc` (đúng quy trình và có nơi đăng hợp): việc đang bật trước, rồi việc ghi đúng tên quy trình; None nếu không việc nào nhận."""
+    ten = (muc.get("product") or {}).get("workflow") or ""
+    hop = [v for v in lich_tang.danh_sach(TANG) if v.get("loai") == "dang_thanh_pham"
+           and ((v.get("tham_so") or {}).get("quy_trinh") or "") in ("", ten) and loc_noi_dang(muc, (v.get("tham_so") or {}).get("dich_ids") or [])]
+    return min(hop, key=lambda v: (not v.get("bat"), not (v.get("tham_so") or {}).get("quy_trinh")), default=None)
+
+
+def anh_bia_khi_dang(muc: dict) -> dict:
+    """Ảnh bìa mà tầng Studio đặt cho thành phẩm `muc`, để trang Kết quả video cho xem (12/12/2026, người dùng: "hiển thị thumbnail studio vào /ket-qua?id= luôn").
+    Cùng luật chọn ảnh với `dang_mot_thanh_pham`: {anh: {ma, vi} | None (ảnh ở `/api/library/{ma}/thumb`, `vi` = ảnh bìa riêng `?lang=vi`), kieu
+    (`anh_bia_dang.KIEU`), viec: {id, ten, bat} | None, ly_do: vì sao không có ảnh | None, ket_qua: {nền tảng: mã kết quả của lần đăng}, doi_sau_dang}.
+    Dấu đăng không ghi ảnh nào đã được dùng, nên với bài đã lên đây là ảnh theo cài đặt HIỆN TẠI; `doi_sau_dang` = ảnh đã đặt mà file mới hơn lúc đăng xong,
+    tức bài trên nền tảng có thể còn mang ảnh cũ."""
+    from backend.dung_video.services.quy_trinh_chuan import iso_sang_giay
+    from backend.kho_video.services import kho
+    viec = _viec_dang_cua(muc)
+    kieu = anh_bia_dang.chuan_hoa_kieu((viec or {}).get("tham_so"))
+    dang = (muc.get("publish") or {}).get("dang") or {}
+    ket_qua = {nt: v["anh_bia"] for nt, v in dang.items() if (v or {}).get("anh_bia")}
+    chu, tep, ly_do = muc, None, None
+    if not anh_bia_dang.can_tao(muc):
+        ly_do = "YouTube không cho đặt ảnh bìa riêng cho bản Shorts"
+    elif kieu == "goc":
+        chu = kho.get_item((muc.get("product") or {}).get("source_id") or "")
+        tep = kho._thumb_path(chu) if chu else None
+        if tep is None:
+            ly_do = ("Video gốc không có ảnh bìa trong Kho" if chu else "Không còn video gốc trong Kho") + ", nền tảng tự chọn khung hình"
+    else:
+        tep = kho._thumb_vi_path(muc)
+        if tep is None and kieu in anh_bia_dang.KIEU_AI and not muc.get("completed"):
+            ly_do = anh_bia_dang.ly_do_cho(muc, kieu)
+        elif tep is None:
+            ly_do = "Thành phẩm không có ảnh bìa riêng, nền tảng tự chọn khung hình"
+    xong = iso_sang_giay(muc.get("completed_at"))
+    return {"anh": {"ma": chu["id"], "vi": kieu != "goc"} if tep else None, "kieu": kieu,
+            "viec": {"id": viec["id"], "ten": viec.get("ten") or "", "bat": bool(viec.get("bat"))} if viec else None, "ly_do": ly_do, "ket_qua": ket_qua,
+            "doi_sau_dang": bool(tep and xong and "da_dat" in ket_qua.values() and tep.stat().st_mtime > xong)}
+
+
 def dang_tay(ma_muc_ds: list, dich_ids: list, nhan_ai: bool = False, chay_thu: bool = False, anh_bia_goc: bool = False, yt_hien_thi: str | None = None) -> dict:
     """Trang Reels: đăng CHÍNH các thành phẩm người dùng đã chọn lên các nơi đã chọn (cùng đường và cùng quy tắc Hoàn thành với việc lịch `dang_thanh_pham`,
     nhưng không giới hạn số video và không lọc). Một video lỗi không chặn video khác. `anh_bia_goc`: đặt nguyên ảnh bìa gốc; không thì ảnh riêng đang có (đăng

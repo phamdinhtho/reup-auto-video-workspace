@@ -4,8 +4,10 @@ trước"): kiểu ảnh bìa của việc «Đăng thành phẩm» (`tu_dong_ho
 (`tang/services/chuyen_anh_bia_studio.py`) và mục "Cần chú ý". AI tạo ảnh là hàm giả, Kho và lịch tạm: không gọi Gemini/Meta AI, không đụng dữ liệu thật."""
 
 import json
+import os
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -352,6 +354,81 @@ class CanChuYTest(unittest.TestCase):
             self.assertIsNone(chu_y._thu_thap_anh_bia_studio())
         self.assertEqual(chu_y._anh_bia_studio(None), [])
         self.assertEqual(chu_y._anh_bia_studio({"het_luot": []}), [])
+
+
+class AnhBiaKhiDangTest(unittest.TestCase):
+    """12/12/2026, người dùng: "hiển thị thumbnail studio vào /ket-qua?id= luôn": trang Kết quả video cho xem đúng ảnh mà việc đăng sẽ đặt."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tep = {}                                          # (mã mục, "goc" | "vi") -> file ảnh
+        for khoa in (("gp1", "goc"), ("p1", "goc"), ("p1", "vi")):
+            self.tep[khoa] = Path(tmp.name) / f"{khoa[0]}-{khoa[1]}.jpg"
+            self.tep[khoa].write_bytes(b"x")
+        self.viec = [self._viec("v", "goc")]
+        nguon = {"gp1": {"id": "gp1", "title": "Gốc"}}
+        for p in (mock.patch.object(tang_studio.lich_tang, "danh_sach", side_effect=lambda _t: self.viec),
+                  mock.patch.object(tang_studio, "loc_noi_dang", side_effect=lambda _m, d: list(d)),
+                  mock.patch.object(lib, "get_item", side_effect=nguon.get),
+                  mock.patch.object(lib, "_thumb_path", side_effect=lambda m: self.tep.get((m["id"], "goc"))),
+                  mock.patch.object(lib, "_thumb_vi_path", side_effect=lambda m: self.tep.get((m["id"], "vi")))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    @staticmethod
+    def _viec(ma, kieu, bat=True, quy_trinh="W", dich=("yt",), loai="dang_thanh_pham"):
+        return {"id": ma, "ten": "Việc " + ma, "loai": loai, "bat": bat, "tham_so": {"quy_trinh": quy_trinh, "anh_bia": kieu, "dich_ids": list(dich)}}
+
+    def test_kieu_goc_lay_anh_cua_video_goc_ke_ca_khi_thanh_pham_co_anh_rieng(self):
+        a = tang_studio.anh_bia_khi_dang(_tp("p1"))
+        self.assertEqual((a["anh"], a["kieu"], a["ly_do"]), ({"ma": "gp1", "vi": False}, "goc", None))
+        self.assertEqual(a["viec"], {"id": "v", "ten": "Việc v", "bat": True})
+        del self.tep[("gp1", "goc")]
+        a = tang_studio.anh_bia_khi_dang(_tp("p1"))
+        self.assertIsNone(a["anh"])
+        self.assertIn("không có ảnh bìa", a["ly_do"])
+        self.assertIn("Không còn video gốc", tang_studio.anh_bia_khi_dang(_tp("p9"))["ly_do"])
+
+    def test_kieu_khac_lay_anh_rieng_chua_co_thi_noi_dang_cho_gi(self):
+        self.viec = [self._viec("v", "ai")]
+        self.assertEqual(tang_studio.anh_bia_khi_dang(_tp("p1"))["anh"], {"ma": "p1", "vi": True})
+        del self.tep[("p1", "vi")]
+        a = tang_studio.anh_bia_khi_dang(_tp("p1"))
+        self.assertIsNone(a["anh"])
+        self.assertIn("Chuẩn bị ảnh bìa", a["ly_do"])
+        da_dang = tang_studio.anh_bia_khi_dang({**_tp("p1"), "completed": True})      # đăng tay không đợi ảnh AI: bài đã lên thì không còn chờ gì
+        self.assertIn("nền tảng tự chọn", da_dang["ly_do"])
+        self.viec = []                                                                  # không việc đăng nào nhận: như đăng tay, dùng ảnh đang có
+        a = tang_studio.anh_bia_khi_dang(_tp("p1"))
+        self.assertEqual((a["kieu"], a["viec"], a["anh"]), ("co_san", None, None))
+
+    def test_ban_shorts_khong_dat_anh_rieng(self):
+        a = tang_studio.anh_bia_khi_dang(_tp("p1", "shorts", "p0"))
+        self.assertIsNone(a["anh"])
+        self.assertIn("Shorts", a["ly_do"])
+
+    def test_chon_dung_viec_dang(self):
+        self.viec = [self._viec("khac", "ai", quy_trinh="X"), self._viec("quet", "ai", loai="quet_noi_dung"), self._viec("khong-noi", "ai", dich=()),
+                     self._viec("tat", "ai", bat=False), self._viec("chung", "co_san", quy_trinh=""), self._viec("dung", "goc")]
+        self.assertEqual(tang_studio.anh_bia_khi_dang(_tp("p1"))["viec"]["id"], "dung")
+        self.viec = self.viec[:5]
+        self.assertEqual(tang_studio.anh_bia_khi_dang(_tp("p1"))["viec"]["id"], "chung")  # việc đang bật cho mọi quy trình đứng trước việc đang tắt
+        self.viec = self.viec[:4]
+        self.assertEqual(tang_studio.anh_bia_khi_dang(_tp("p1"))["viec"], {"id": "tat", "ten": "Việc tat", "bat": False})
+
+    def test_bao_khi_anh_doi_sau_luc_dang(self):
+        """Phần của video dài đã đăng bằng khung hình rồi mới được bù ảnh bìa gốc: ảnh đang hiện không phải ảnh trên nền tảng."""
+        os.utime(self.tep[("gp1", "goc")], (1_000_000_000, 1_000_000_000))
+        sp = {**_tp("p1"), "completed": True, "completed_at": "2026-12-12T15:00:00",
+              "publish": {"dang": {"youtube": {"link": "x", "anh_bia": "da_dat"}, "facebook": {"link": None}}}}
+        a = tang_studio.anh_bia_khi_dang(sp)
+        self.assertEqual((a["ket_qua"], a["doi_sau_dang"]), ({"youtube": "da_dat"}, False))
+        moi = time.mktime(time.strptime("2026-12-12T16:00:00", "%Y-%m-%dT%H:%M:%S"))
+        os.utime(self.tep[("gp1", "goc")], (moi, moi))
+        self.assertTrue(tang_studio.anh_bia_khi_dang(sp)["doi_sau_dang"])
+        sp["publish"]["dang"]["youtube"]["anh_bia"] = "khong_cho"                      # nền tảng không nhận ảnh nào: không có gì để lệch
+        self.assertFalse(tang_studio.anh_bia_khi_dang(sp)["doi_sau_dang"])
 
 
 if __name__ == "__main__":

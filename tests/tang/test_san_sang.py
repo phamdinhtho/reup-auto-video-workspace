@@ -41,7 +41,8 @@ class NenCong(unittest.TestCase):
         nguon, sp = nguon or dict(self.NGUON), sp or dict(self.SP)
         self._ban_va = _kho([nguon, sp], set(mat_file)) + [
             mock.patch.object(san_sang, "_tuy_chon", return_value=({"x": 1} if biet_qt else None, "QT" if biet_qt else None)),
-            mock.patch.object(san_sang.chuan, "describe", side_effect=lambda it, o: _buoc(trang_thai_cua or {}))]
+            mock.patch.object(san_sang.chuan, "describe", side_effect=lambda it, o: _buoc(trang_thai_cua or {})),
+            mock.patch.object(tang_studio.lich_tang, "danh_sach", return_value=[])]                  # ảnh bìa khi đăng: không đọc việc lịch thật
         for b in self._ban_va:
             b.start()
         return san_sang
@@ -138,6 +139,14 @@ class DanhGiaVaTomTatTest(NenCong):
         self.assertEqual((r["rong"], r["cao"]), (1920, 1080))
         a = self.chay().danh_gia("a")                                                               # mục cũ chưa đo kích thước: không có số, không lỗi
         self.assertEqual((a["rong"], a["cao"], a["thanh_pham"][0]["rong"]), (None, None, None))
+
+    def test_chi_tiet_kem_anh_bia_khi_dang_va_loi_anh_bia_khong_lam_hong_trang(self):
+        s = self.chay()
+        self.assertEqual(s.danh_gia("a")["thanh_pham"][0]["anh_bia"]["kieu"], "co_san")
+        with mock.patch.object(tang_studio, "anh_bia_khi_dang", side_effect=OSError("ổ đĩa")), self.assertLogs("autoreup.tang", "ERROR"):
+            tp = s.danh_gia("a")["thanh_pham"][0]
+        self.assertIsNone(tp["anh_bia"])
+        self.assertTrue(tp["san_sang"])
 
     def test_tom_tat_phan_nhom(self):
         s = self.chay()
