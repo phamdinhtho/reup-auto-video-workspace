@@ -31,7 +31,7 @@ src/
 │                            #   chinh-sua/ (Timeline, PhuDeChinhSua, theo-doi.ts: vùng che theo thời gian / theo vật thể), phu-de/ (cong-cu.ts, DuyetPhuDe),
 │                            #   giong/ (NgheThu: nút loa nghe thử giọng lồng tiếng, bộ phát dùng chung cho Cài đặt và form tuỳ chọn quy trình)
 └── pages/                   # mỗi route một file; trang lớn là thư mục: noi-dung/ (chung, BaiViet, CauHinh, NoiDung), quy-trinh/ (kieu, QuyTrinh: DanhSachQuyTrinh nhúng ở tab Xử lý video của ViecLich, SuaQuyTrinh + FormTuyChon dùng chung),
-                             #   kho/ (DanhSachPhat, LinkDaLuu, DonDep), chay-thu-cong/ (TuyChonRieng, GhepTieng)
+                             #   kho/ (VideoGoc: tab Video gốc, AnhThe, DanhSachPhat, LinkDaLuu, DonDep), chay-thu-cong/ (TuyChonRieng, GhepTieng)
 ```
 
 ## Quy ước

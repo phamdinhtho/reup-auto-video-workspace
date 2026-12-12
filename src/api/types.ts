@@ -812,6 +812,27 @@ export interface HangDoiXuLy {
   cho: LuotCho[];
 }
 
+// ---------------------------------------------------------------- /api/tang/xu_ly/cho-xu-ly (12/12/2026)
+/** Một quy trình nhìn từ tab Video gốc của Kho. */
+export interface QuyTrinhCho {
+  id: string;
+  ten: string;
+  /** có việc lịch «Chạy quy trình» đang bật và quy trình không tạm dừng */
+  lich: boolean;
+  lan_toi: number | null;
+  tam_dung: boolean;
+  dang_chay: boolean;
+  /** mã các video lượt tự chạy tới SẼ lấy (cùng cách chọn với lần chạy thật) */
+  luot_toi: string[];
+  /** vì sao lượt tới lấy ít hơn (đủ thành phẩm chờ đăng, ổ đầy) */
+  ghi_chu: string | null;
+}
+export interface ChoXuLy {
+  quy_trinh: QuyTrinhCho[];
+  /** mã video gốc -> quy trình của nó và vị trí trong hàng (0 = đầu hàng, null = không đứng trong hàng nào) */
+  video: Record<string, { wf: string | null; vi_tri: number | null }>;
+}
+
 export interface HangChoDang {
   viec_id: string;
   limit: number;

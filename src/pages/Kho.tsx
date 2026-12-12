@@ -5,15 +5,15 @@
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
-import { Archive, ChevronDown, ChevronRight, CircleCheck, CircleDashed, Clock, Film, Link2, ListChecks, ListVideo, Plus, RefreshCw, Scissors, Search, Send, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, CircleCheck, CircleDashed, Clock, Link2, ListChecks, ListVideo, Plus, RefreshCw, Scissors, Search, Send, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import { del, enc, get, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
-import { khoa, useDang, useKho, useKiemBaiDang, useQuyTrinhNhe, useTang } from "@/api/queries";
+import { khoa, useChoXuLy, useDang, useKho, useKiemBaiDang, useQuyTrinhNhe, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { HangChoDang, KiemThanhPham, KqNenTang, MucHangChoDang, MucKho, TabKho, TrangKho } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { docLuu, ghiLuu } from "@/lib/clipboard";
-import { dongHo, dungLuong, gio, so } from "@/lib/format";
+import { dungLuong, gio, so } from "@/lib/format";
 import { Badge, Button, Card, Empty, ErrorBox, PageHeader, Seg, Skeleton, Switch, Xoay } from "@/components/ui/core";
 import { TONE_TEXT, type Tone } from "@/components/ui/tone";
 import { ChiTietKho } from "@/features/kho/ChiTietKho";
@@ -21,6 +21,8 @@ import { ThemLink } from "@/features/kho/ThemLink";
 import { DanhSachPhat, useSeries } from "./kho/DanhSachPhat";
 import { LinkDaLuu } from "./kho/LinkDaLuu";
 import { DonDep } from "./kho/DonDep";
+import { AnhThe, NhanAnh } from "./kho/AnhThe";
+import { gomVideoGoc, MucLucNhom, NhomVideoGoc, videoHien } from "./kho/VideoGoc";
 
 type Khu = TabKho | "series" | "links" | "don";
 const TAB: { value: TabKho; label: string }[] = [
@@ -37,14 +39,8 @@ const laTabCum = (t: TabKho) => t === "completed" || t === "cho_don";
 const laKhu = (k: string): k is Khu => laTab(k) || k === "series" || k === "links" || k === "don";
 /** giá trị hợp lệ của ?trang_thai= và ?xep= (khớp các nút / mục chọn bên dưới) */
 const TRANG_THAI = new Set(["todo", "active", "done", "error"]);
-const XEP = new Set(["title", "duration", "size", "status"]);
+const XEP = new Set(["added", "title", "duration", "size", "status"]);
 
-const FLOW: Record<string, { nhan: string; tone: Tone }> = {
-  running: { nhan: "Đang xử lý", tone: "run" },
-  paused: { nhan: "Tạm dừng", tone: "warn" },
-  done: { nhan: "Đã xử lý", tone: "ok" },
-  error: { nhan: "Lỗi", tone: "err" },
-};
 const PUB: Record<string, { nhan: string; tone: Tone }> = {
   sent: { nhan: "Đang đăng", tone: "run" },
   partial: { nhan: "Đăng một phần", tone: "warn" },
@@ -225,10 +221,8 @@ function TheVideo({
   onMoId: (id: string) => void;
   cum?: Cum;
 }) {
-  const [anhLoi, setAnhLoi] = useState(false);
   const banCho = cum?.ban.filter((b) => b.cho) ?? [];
   const dangSom = banCho.find((b) => !b.khongSom);
-  const f = m.flow ? FLOW[m.flow.status] : null;
   const p = m.publish ? PUB[m.publish.status] : null;
   return (
     <Card as="article" className={cn("group relative flex flex-col overflow-hidden transition-colors hover:border-line-strong", chon && "border-accent/60 ring-1 ring-accent/30")}>
@@ -238,43 +232,22 @@ function TheVideo({
           <input type="checkbox" className="accent-[var(--btn)]" checked={chon} onChange={(e) => onChon(e.target.checked)} aria-label={`Chọn ${m.title}`} />
         </label>
       )}
-      {/* overflow-hidden: không có thì ảnh dọc 9:16 (bản Shorts) đẩy khung aspect-video cao ra (min-height tự động của aspect-ratio) */}
-      <button type="button" onClick={onMo} className="relative block aspect-video overflow-hidden bg-[#0a0a0b]" aria-label={`Mở ${m.title}`}>
-        {m.has_thumb && !anhLoi ? (
-          <img src={`/api/library/${encodeURIComponent(m.id)}/thumb${m.has_thumb_vi ? "?lang=vi" : ""}`} alt="" loading="lazy" onError={() => setAnhLoi(true)} className="size-full object-contain" />
-        ) : (
-          <div className="flex size-full items-center justify-center text-subtle">
-            <Film className="size-7" />
-          </div>
-        )}
-        {m.duration ? <span className="so absolute right-1.5 bottom-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-medium text-white">{dongHo(m.duration)}</span> : null}
-        {!m.split_into?.length &&
-          (m.archived ? (
-            <span className="absolute top-1.5 left-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10.5px] font-semibold text-white" title="Đã xoá file để lấy lại dung lượng, vẫn giữ link để quét kênh không tải lại">
-              Đã dọn
-            </span>
-          ) : (
-            m.missing && <span className="absolute top-1.5 left-1.5 rounded bg-err px-1.5 py-0.5 text-[10.5px] font-semibold text-white">Mất file</span>
-          ))}
-      </button>
+      <AnhThe
+        m={m}
+        onMo={onMo}
+        trai={
+          !m.split_into?.length &&
+          (m.archived ? <NhanAnh title="Đã xoá file để lấy lại dung lượng, vẫn giữ link để quét kênh không tải lại">Đã dọn</NhanAnh> : m.missing && <NhanAnh do>Mất file</NhanAnh>)
+        }
+      />
       <div className="flex flex-1 flex-col gap-1.5 p-3">
         <button type="button" onClick={onMo} className="line-clamp-2 text-left text-[12.5px] leading-[18px] font-medium text-fg hover:text-accent-fg" title={m.title}>
-          {m.flow?.title_vi && tab === "source" ? m.flow.title_vi : m.title}
+          {m.title}
         </button>
         <div className="truncate text-[11.5px] text-subtle" title={`${m.platform} · ${m.channel}`}>
           {tab === "product" && m.product ? m.product : `${m.platform} · ${m.channel}`}
         </div>
         <div className="mt-auto flex flex-wrap items-center gap-1 pt-1">
-          {tab === "source" &&
-            (f ? (
-              <Badge tone={f.tone}>{f.nhan}</Badge>
-            ) : m.split_into?.length ? (
-              <Badge tone="idle">Đã chia {m.split_into.length} phần</Badge>
-            ) : m.archived ? (
-              <Badge tone="idle">Đã dọn, giữ link</Badge>
-            ) : (
-              <Badge tone="accent">Chờ xử lý</Badge>
-            ))}
           {/* thẻ cụm: loại bản và tình trạng đăng đã ghi ở từng dòng bên dưới */}
           {!cum && m.shorts && <Badge tone="accent">Shorts</Badge>}
           {!cum && m.phu === "fb_ngan" && <Badge tone="accent">Bản Facebook</Badge>}
@@ -457,7 +430,9 @@ export function Kho() {
   const platform = sp.get("nen_tang") ?? "";
   const channel = sp.get("kenh") ?? "";
   const status = TRANG_THAI.has(sp.get("trang_thai") ?? "") ? sp.get("trang_thai")! : "";
-  const sort = XEP.has(sp.get("xep") ?? "") ? sp.get("xep")! : "";
+  // Tab Video gốc mặc định xếp theo thứ tự sẽ chạy nên "Mới thêm trước" của nó là một lựa chọn riêng (added); ở tab khác đó là mặc định
+  const xep = XEP.has(sp.get("xep") ?? "") ? sp.get("xep")! : "";
+  const sort = xep === "added" && khu !== "source" ? "" : xep;
   const quyTrinh = sp.get("quy_trinh") ?? "";
   const dsQt = useQuyTrinhNhe();
   // Ô tìm giữ chữ đang gõ ở state (gõ không giật), chữ đã ổn định mới ghi lên URL; URL đổi từ ngoài (bấm "Kho video" ở thanh bên) thì ô tìm theo URL.
@@ -484,7 +459,12 @@ export function Kho() {
     ghiLuu("autoreup-web-kho-hien-da-don", v);
     datSp({ da_don: v ? "1" : null });
   };
-  const kho = useKho({ tab, q, platform, channel, status: tab === "source" ? status : "", sort, limit, cleaned: hienDaDon, quyTrinh });
+  // Tab Video gốc lấy hết một lần (tối đa 500 mục) để các phần của cùng một video luôn nằm chung thẻ, mỗi quy trình tự hiện 12 thẻ đầu
+  const gocTab = khu === "source";
+  const kho = useKho({ tab, q, platform, channel, status: gocTab ? status : "", sort, limit: gocTab ? 500 : limit, cleaned: hienDaDon, quyTrinh });
+  const choXl = useChoXuLy(gocTab);
+  const [moNhom, setMoNhom] = useState<Set<string>>(new Set());
+  const nhomGoc = gocTab && kho.data && !choXl.isPending ? gomVideoGoc(kho.data.items, choXl.data, !sort) : [];
   const series = useSeries();
   const [chon, setChon] = useState<Set<string>>(new Set());
   const [soPhan, setSoPhan] = useState(2);
@@ -657,7 +637,12 @@ export function Kho() {
   const thanhChon = chon.size > 0 && (
     <div className="sticky top-[60px] z-20 mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-accent/40 bg-surface px-3 py-2">
       <span className="text-[12.5px]">Đã chọn {chon.size}</span>
-      <Button size="xs" variant="ghost" onClick={() => setChon(new Set((kho.data?.items ?? []).map((m) => m.id)))}>
+      <Button
+        size="xs"
+        variant="ghost"
+        onClick={() => setChon(new Set(gocTab ? nhomGoc.flatMap((n) => videoHien(n, moNhom)).flatMap((v) => v.phan.map((p) => p.m.id)) : (kho.data?.items ?? []).map((m) => m.id)))}
+        title={gocTab ? "Chọn mọi phần của các thẻ đang hiện (không gồm thẻ còn ẩn sau «Xem thêm»)" : undefined}
+      >
         Chọn cả trang
       </Button>
       {tab === "source" && (
@@ -750,12 +735,15 @@ export function Kho() {
     queryFn: ({ signal }) => get<TrangKho>(`/api/library?tab=completed&limit=300${hienDaDon ? "&cleaned=true" : ""}`, signal),
     refetchInterval: 60_000,
   });
-  const datChon = (id: string, on: boolean) => {
+  const datNhieu = (cac: string[], on: boolean) => {
     const x = new Set(chon);
-    if (on) x.add(id);
-    else x.delete(id);
+    for (const id of cac) {
+      if (on) x.add(id);
+      else x.delete(id);
+    }
     setChon(x);
   };
+  const datChon = (id: string, on: boolean) => datNhieu([id], on);
   // Tab Thành phẩm: mỗi VIDEO một thẻ, mỗi bản một dòng (12/12/2026, người dùng: "làm tiếp tab Thành phẩm giống vậy luôn"; thay khung nhiều thẻ của 28/11).
   // Bản đã Hoàn thành của cùng video (bản dài đăng trước, Shorts còn chờ) cũng có một dòng để thấy đủ, nhưng không chọn được vì nó thuộc tab Hoàn thành.
   const theThanhPham = (items: MucKho[]): { m: MucKho; cum?: Cum }[] =>
@@ -949,7 +937,8 @@ export function Kho() {
               <option value="khac">Khác (không thuộc quy trình nào)</option>
             </select>
             <select className="o-nhap-nho" value={sort} onChange={(e) => datSp({ xep: e.target.value || null })} aria-label="Sắp xếp">
-              <option value="">Mới thêm trước</option>
+              <option value="">{gocTab ? "Theo thứ tự sẽ chạy" : "Mới thêm trước"}</option>
+              {gocTab && <option value="added">Mới thêm trước</option>}
               <option value="title">Theo tên</option>
               <option value="duration">Theo độ dài</option>
               <option value="size">Theo dung lượng</option>
@@ -961,7 +950,7 @@ export function Kho() {
                 <Switch size="sm" checked={hienDaDon} label="Hiện video đã dọn" onChange={setHienDaDon} />
               </label>
             )}
-            {d && <span className="ml-auto text-[12px] text-subtle">{cumTab && soCum != null ? `${so(soCum)} video (${so(d.tab_total)} mục gốc + thành phẩm) · ${dungLuong(d.tab_bytes)}` : `${so(d.tab_total)} mục · ${dungLuong(d.tab_bytes)}`}</span>}
+            {d && !gocTab && <span className="ml-auto text-[12px] text-subtle">{cumTab && soCum != null ? `${so(soCum)} video (${so(d.tab_total)} mục gốc + thành phẩm) · ${dungLuong(d.tab_bytes)}` : `${so(d.tab_total)} mục · ${dungLuong(d.tab_bytes)}`}</span>}
           </div>
           {tpTab && d?.enabled && cacThe.length > 0 && (
             <Card className="mb-3 space-y-0.5 px-4 py-3 text-[12.5px]">
@@ -1049,7 +1038,7 @@ export function Kho() {
               )}
             </Card>
           )}
-          {kho.isPending ? (
+          {kho.isPending || (gocTab && choXl.isPending) ? (
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
               {Array.from({ length: 12 }, (_, i) => (
                 <Skeleton key={i} className="aspect-[4/5]" />
@@ -1071,10 +1060,21 @@ export function Kho() {
           ) : (
             <>
               {thanhChon}
-              <div className={cn("grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6", kho.isPlaceholderData && "opacity-70")}>
-                {cacThe.map(({ m, cum }) => veThe(m, cum))}
-              </div>
-              {d.has_more && (
+              {gocTab ? (
+                <div className={cn(kho.isPlaceholderData && "opacity-70")}>
+                  <MucLucNhom nhom={nhomGoc} />
+                  {choXl.isError && !choXl.data && <p className="mb-3 text-[12px] text-warn">Chưa đọc được hàng chờ của các quy trình nên không biết video nào chạy trước: {choXl.error.message}</p>}
+                  {nhomGoc.map((n) => (
+                    <NhomVideoGoc key={n.khoa} n={n} moHet={moNhom} onMoHet={() => setMoNhom(new Set([...moNhom, n.khoa]))} chon={chon} thuTu={(id) => ids.indexOf(id) + 1} onChon={datNhieu} onMo={datMo} />
+                  ))}
+                  {d.has_more && <p className="mt-4 text-center text-[12px] text-subtle">Chỉ hiện 500 mục đầu trong {so(d.tab_total)} mục: dùng ô tìm hoặc bộ lọc để thấy phần còn lại.</p>}
+                </div>
+              ) : (
+                <div className={cn("grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6", kho.isPlaceholderData && "opacity-70")}>
+                  {cacThe.map(({ m, cum }) => veThe(m, cum))}
+                </div>
+              )}
+              {!gocTab && d.has_more && (
                 <div className="mt-5 text-center">
                   <Button onClick={() => setLimit((n) => Math.min(500, n + 48))} loading={kho.isFetching}>
                     Xem thêm ({so(d.tab_total - d.items.length)} mục)
@@ -1085,7 +1085,7 @@ export function Kho() {
           )}
         </>
       )}
-      <ChiTietKho ds={laTab(khu) ? (d?.items ?? []) : []} id={mo} onChon={datMo} />
+      <ChiTietKho ds={!laTab(khu) ? [] : gocTab && nhomGoc.length ? nhomGoc.flatMap((n) => n.ds.flatMap((v) => v.phan.map((p) => p.m))) : (d?.items ?? [])} id={mo} onChon={datMo} />
       <ThemLink open={them} onClose={() => setThem(false)} />
     </>
   );

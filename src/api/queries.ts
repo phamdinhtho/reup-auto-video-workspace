@@ -3,7 +3,7 @@
 // và ô người dùng đang gõ (state cục bộ) không bị mất như kiểu "xoá rồi dựng lại cả khung" của giao diện cũ.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { enc, get } from "@/lib/api";
-import type { BanTin, BinhLuanFb, ChuYPhanHoi, ClaudeCli, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, GiongDoc, HangChoDang, HangDoiXuLy, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, NgonNguLongTieng, NguonLoiGoc, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiDich, TrangThaiSnapwc, TrinhDuyet } from "./types";
+import type { BanTin, BinhLuanFb, ChoXuLy, ChuYPhanHoi, ClaudeCli, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, GiongDoc, HangChoDang, HangDoiXuLy, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, NgonNguLongTieng, NguonLoiGoc, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiDich, TrangThaiSnapwc, TrinhDuyet } from "./types";
 
 export const khoa = {
   quanTri: (n: number) => ["quan-tri", n] as const,
@@ -30,6 +30,7 @@ export const khoa = {
   binhLuanFb: ["binh-luan-fb"] as const,
   hangChoDang: (viec: string) => ["hang-cho-dang", viec] as const,
   hangDoiXuLy: ["tang", "hang-doi-xu-ly"] as const, // nằm dưới "tang": thao tác nào làm mới "tang" thì làm mới luôn hàng đợi
+  choXuLy: ["tang", "cho-xu-ly"] as const,
   cookie: ["cookie"] as const,
   dangNhapCookie: ["cookie-dang-nhap"] as const,
   snapwc: ["snapwc"] as const,
@@ -212,6 +213,16 @@ export const useHangDoiXuLy = () =>
     queryKey: khoa.hangDoiXuLy,
     queryFn: ({ signal }) => get<HangDoiXuLy>("/api/tang/xu_ly/hang-doi", signal),
     refetchInterval: (q) => (q.state.data?.dang_chay.length || q.state.data?.cho.length ? 6_000 : 15_000),
+    retry: false,
+  });
+
+/** Mỗi video gốc thuộc quy trình nào, đứng thứ mấy, lượt tới lấy video nào (tab Video gốc của Kho). Server đọc cả Kho (~1 giây) nên chỉ hỏi khi đang xem. */
+export const useChoXuLy = (bat: boolean) =>
+  useQuery({
+    queryKey: khoa.choXuLy,
+    enabled: bat,
+    queryFn: ({ signal }) => get<ChoXuLy>("/api/tang/xu_ly/cho-xu-ly", signal),
+    refetchInterval: 30_000,
     retry: false,
   });
 
