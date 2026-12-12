@@ -6,6 +6,7 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Eye, Film, ListChe
 import { useKetQua, useKetQuaChiTiet, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { KetQuaChiTiet, KetQuaDong, NhomBuoc, NhomKetQua, ThanhPhamKetQua } from "@/api/types";
+import { KIEU_ANH_BIA, TEN_NEN_TANG } from "@/api/viec";
 import { cn } from "@/lib/cn";
 import { doPhanGiai, dongHo, gio, ngayGio, so, thoiLuong } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, Meter, PageHeader, Seg, Skeleton, SkeletonRows, Tag, Xoay } from "@/components/ui/core";
@@ -229,6 +230,56 @@ function DoPhanGiaiTp({ t, goc }: { t: ThanhPhamKetQua; goc: ReturnType<typeof d
   );
 }
 
+const KQ_ANH_BIA: Record<string, { nhan: string; mau: string }> = {
+  da_dat: { nhan: "đã đặt", mau: "text-ok" },
+  khong_cho: { nhan: "không cho đặt", mau: "text-warn" },
+  chua_thay: { nhan: "đã gửi, chưa thấy nhận", mau: "text-warn" },
+  khong_co: { nhan: "đăng không có ảnh bìa riêng", mau: "text-muted" },
+  khong_ho_tro: { nhan: "chưa tự đặt được", mau: "text-muted" },
+};
+
+/** Ảnh bìa tầng Studio đặt khi đăng (12/12/2026, người dùng: "hiển thị thumbnail studio vào /ket-qua?id= luôn"). Ảnh vừa khung (`object-contain`) vì ảnh bìa của
+ * video dọc là ảnh dọc, cắt giữa thì mất chữ; bấm mở ảnh đủ cỡ. Không có ảnh thì ô trống (điện thoại: ẩn), lý do ở dòng chữ bên cạnh. */
+function AnhBiaStudio({ t }: { t: ThanhPhamKetQua }) {
+  const [loi, setLoi] = useState(false);
+  const a = t.anh_bia?.anh;
+  const khung = "relative flex aspect-video w-full max-w-[260px] shrink-0 items-center justify-center self-start overflow-hidden rounded-md border border-line bg-surface-3 sm:w-[168px]";
+  if (!a || loi)
+    return (
+      <div className={cn(khung, "max-sm:hidden")} title={t.anh_bia?.ly_do ?? undefined}>
+        <Film className="size-4 text-subtle" />
+      </div>
+    );
+  const duong = `${anhBia(a.ma)}${a.vi ? "?lang=vi" : ""}`;
+  return (
+    <a href={duong} target="_blank" rel="noreferrer" title="Mở ảnh bìa đủ cỡ" className={cn(khung, "hover:border-line-strong")}>
+      <img src={duong} alt={`Ảnh bìa khi đăng: ${t.tieu_de}`} loading="lazy" onError={() => setLoi(true)} className="size-full object-contain" />
+    </a>
+  );
+}
+
+/** Dòng chữ của ảnh bìa: kiểu ảnh của việc đăng, kết quả trên từng nền tảng, hoặc vì sao không có ảnh. */
+function ChuAnhBiaStudio({ t }: { t: ThanhPhamKetQua }) {
+  const b = t.anh_bia;
+  if (!b) return null;
+  const kieu = KIEU_ANH_BIA.find((k) => k.kieu === b.kieu);
+  const kq = Object.entries(b.ket_qua);
+  return (
+    <div className="mt-1.5 space-y-0.5 text-[12px] leading-5 text-muted">
+      <div title={b.viec ? `Theo việc đăng «${b.viec.ten}»${b.viec.bat ? "" : " (đang tắt)"}` : "Chưa việc đăng nào nhận thành phẩm này: đăng tay thì dùng ảnh đang có"}>
+        Ảnh bìa khi đăng: {b.ly_do ?? <span className="text-fg">{kieu?.nhan ?? b.kieu}</span>}
+        {kq.map(([nt, ma]) => (
+          <Fragment key={nt}>
+            {" · "}
+            {TEN_NEN_TANG[nt] ?? nt} <span className={KQ_ANH_BIA[ma]?.mau}>{KQ_ANH_BIA[ma]?.nhan ?? ma}</span>
+          </Fragment>
+        ))}
+      </div>
+      {b.doi_sau_dang && <div className="text-warn">Ảnh này được đổi sau khi đăng: bài đã lên có thể vẫn mang ảnh bìa cũ.</div>}
+    </div>
+  );
+}
+
 function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
   const tt = useThaoTac();
   const chay = d.flow === "running";
@@ -357,9 +408,9 @@ function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
           <ul className="space-y-2">
             {d.thanh_pham.map((t) => (
               <li key={t.id} className="rounded-lg border border-line px-3.5 py-2.5">
-                <div className="flex items-start gap-2.5">
-                  <PackageCheck className={cn("mt-0.5 size-4 shrink-0", t.san_sang ? "text-ok" : "text-warn")} />
-                  <div className="min-w-0 flex-1">
+                <div className={cn("flex items-start gap-2.5", t.anh_bia && "flex-wrap sm:flex-nowrap sm:gap-3.5")}>
+                  {t.anh_bia ? <AnhBiaStudio t={t} /> : <PackageCheck className={cn("mt-0.5 size-4 shrink-0", t.san_sang ? "text-ok" : "text-warn")} />}
+                  <div className={cn("min-w-0 flex-1", t.anh_bia && "basis-52")}>
                     <div className="text-[13px] font-medium">{t.tieu_de}</div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       {t.phu !== undefined && <Badge tone="accent">{LOAI_THANH_PHAM[t.phu ?? "chinh"]}</Badge>}
@@ -369,6 +420,7 @@ function ChiTiet({ d, dong }: { d: KetQuaChiTiet; dong?: KetQuaDong }) {
                       {t.duyet_tay && <Badge tone="accent">Duyệt tay {gio(t.duyet_tay.at)}</Badge>}
                       {t.mat_file && <Badge tone="err">Mất file</Badge>}
                     </div>
+                    <ChuAnhBiaStudio t={t} />
                     {t.ly_do.length > 0 && (
                       <ul className="mt-1.5 text-[12px] leading-5 text-muted">
                         {t.ly_do.map((l, i) => (

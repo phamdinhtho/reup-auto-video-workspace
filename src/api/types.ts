@@ -378,6 +378,20 @@ export interface ThanhPhamKetQua {
   san_sang: boolean;
   ly_do: string[];
   tao_luc: string | null;
+  /** ảnh bìa tầng Studio đặt khi đăng (server từ 12/12/2026); null = server không đọc được */
+  anh_bia?: AnhBiaKhiDang | null;
+}
+export interface AnhBiaKhiDang {
+  /** ảnh ở `/api/library/{ma}/thumb`, `vi` = ảnh bìa riêng của thành phẩm (`?lang=vi`); null = không đặt ảnh nào (xem `ly_do`) */
+  anh: { ma: string; vi: boolean } | null;
+  kieu: KieuAnhBia;
+  /** việc «Đăng thành phẩm» quyết định kiểu ảnh; null = chưa việc nào nhận thành phẩm này */
+  viec: { id: string; ten: string; bat: boolean } | null;
+  ly_do: string | null;
+  /** kết quả đặt ảnh bìa của lần đăng, theo nền tảng (cùng các mã với `NoiDang.anh_bia.kq`) */
+  ket_qua: Record<string, string>;
+  /** ảnh đổi sau khi bài đã lên: bài trên nền tảng có thể còn mang ảnh cũ */
+  doi_sau_dang: boolean;
 }
 export interface KetQuaChiTiet {
   ma: string;

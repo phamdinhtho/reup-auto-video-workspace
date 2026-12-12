@@ -57,7 +57,7 @@ export const HIEN_THI_YT: { value: HienThiYt; label: string }[] = [
 /** Chế độ YouTube của một việc đăng (`tham_so`) hay dấu đăng (`publish`); chưa chọn là công khai. */
 export const hienThiYt = (x: { yt_hien_thi?: unknown } | null | undefined): HienThiYt => (x?.yt_hien_thi === "rieng_tu" ? "rieng_tu" : "cong_khai");
 export const NHAN_CHE_DO: Record<string, string> = { dub: "Dịch & lồng tiếng", original: "Giữ video gốc" };
-const TEN_NEN_TANG: Record<string, string> = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
+export const TEN_NEN_TANG: Record<string, string> = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const THU_TU_NEN_TANG = ["youtube", "facebook", "tiktok"];
 
 export function tenViec(quyTrinh: string | null | undefined, chiTiet = ""): string {

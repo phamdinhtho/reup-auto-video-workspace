@@ -459,3 +459,12 @@ Người dùng (ảnh hộp sửa việc đăng): "sửa lại youtube có chọ
 - **Vẫn bắt gõ `ĐĂNG` kể cả khi chỉ đăng Riêng tư** (`LOAI_CONG_KHAI` xét theo loại việc): câu xác nhận nói rõ nơi nào công khai, nơi nào riêng tư.
 - **How to apply:** câu nào ghi "đăng công khai" cho cả lượt đăng phải xét YouTube Riêng tư trước.
 - **Đã kiểm:** `npm run build`, `kiem-giao-dien` (1440 / 390px, sáng / tối, kèm ca mới `lich-dang-rieng-tu`, 0 lỗi); bấm đủ ba màn hình với API giả chặn mọi lệnh ghi: thân yêu cầu đều có `yt_hien_thi`. CHƯA đăng thật.
+
+## Kết quả video: ảnh bìa khi đăng của từng thành phẩm (12/12/2026)
+
+Người dùng: "hiển thị thumbnail studio vào /ket-qua?id= luôn". Hiểu là: ở chi tiết video, mỗi dòng Thành phẩm có ảnh bìa mà tầng Studio sẽ đặt (hoặc đã đặt) khi đăng, kèm kiểu ảnh và kết quả trên từng nền tảng. Ảnh ở đầu trang vẫn là ảnh bìa của video gốc.
+- **Nguồn:** `thanh_pham[].anh_bia` của `GET /api/tang/ket-qua/{mã}` (repo autoreup, `tang_studio.anh_bia_khi_dang`). Giao diện KHÔNG tự suy kiểu ảnh từ việc đăng: luật chọn ảnh (kiểu của việc, Shorts, còn chờ ảnh AI) nằm ở server, cùng chỗ với lúc đăng thật.
+- **Ảnh là theo cài đặt hiện tại:** dấu đăng không ghi ảnh nào đã dùng. `doi_sau_dang` (file ảnh mới hơn lúc đăng xong) thì hiện dòng vàng "Ảnh này được đổi sau khi đăng: bài đã lên có thể vẫn mang ảnh bìa cũ"; đừng bỏ dòng này, không có nó thì trang khẳng định sai về bài đã đăng.
+- **`object-contain`, không `object-cover`:** ảnh bìa của video dọc là ảnh dọc, cắt giữa thì mất chữ in trên ảnh.
+- Server cũ chưa có trường (hoặc `null` khi đọc lỗi) thì dòng như trước, chỉ có biểu tượng.
+- **Đã kiểm:** `npm run build`, `kiem-giao-dien` ba video thật (ảnh bìa gốc đã đăng, ghép nhân vật ảnh dọc, không có ảnh; 1440 / 390px, sáng / tối, 0 lỗi), xem ảnh chụp. CHƯA gặp video thật nào đang chờ ảnh AI (dòng "Chờ việc «Chuẩn bị ảnh bìa»..." mới chỉ có test ở server).
