@@ -62,6 +62,8 @@ Lồng tiếng và nhận dạng giọng nói (`/api/dub/*`, `/api/stt/*`): cùn
 ./run-mac.sh                       # một lệnh: tạo .venv, cài thư viện, chạy http://127.0.0.1:8000
 run-windows.bat                    # tương đương trên Windows (đặt PYTHONUTF8=1, dùng py launcher); chạy qua tools/chay_an_toan.py:
                                    #   sửa code backend thì CHỈ nạp lại khi máy rảnh (GET /api/he-thong/ban); NAP_LAI=ngay = --reload như cũ
+                                   #   mở luôn giao diện ../autoreup-web (npm run dev, cửa sổ thu nhỏ); NO_WEB=1 = chỉ API
+stop-windows.bat                   # tắt cả hai (tools/dung_ca_hai.py): API dừng êm qua bộ canh, đang có việc thì hỏi lại
 # hoặc thủ công (từ thư mục gốc):
 source .venv/bin/activate
 python tools/chay_an_toan.py       # hoặc: uvicorn backend.dev:app --reload (nạp lại NGAY, cắt cả việc đang chạy)

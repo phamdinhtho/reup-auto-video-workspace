@@ -91,9 +91,11 @@ Rồi bấm đúp `run-windows.bat`, hoặc chạy trong Terminal:
 run-windows.bat
 ```
 
-Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (dừng bằng `Ctrl + C`).
+Một file chạy cả hai project: script tự tạo `.venv`, cài thư viện, mở API ở cửa sổ đang chạy và giao diện `autoreup-web` (`npm run dev`, lần đầu tự `npm install`; cần Node.js 20+) ở một cửa sổ thu nhỏ, rồi mở trình duyệt khi cả hai sẵn sàng.
 
-- Đổi cổng: `set "PORT=9000" && run-windows.bat`. Không tự mở trình duyệt: `set "NO_OPEN=1" && run-windows.bat`. Chỉ định Python: `set "PYTHON=py -3.12" && run-windows.bat`.
+**Tắt cả hai:** bấm đúp `stop-windows.bat`. API dừng êm; đang có việc (dựng video, đăng bài...) thì script liệt kê và hỏi lại trước khi tắt. `Ctrl + C` ở cửa sổ `run-windows.bat` chỉ dừng API.
+
+- Đổi cổng: `set "PORT=9000" && run-windows.bat`. Không tự mở trình duyệt: `set "NO_OPEN=1" && run-windows.bat`. Chỉ chạy API: `set "NO_WEB=1" && run-windows.bat`. Đổi cổng giao diện: `WEB_PORT`; `autoreup-web` không nằm cạnh thư mục này: `AUTOREUP_WEB_DIR`. Đã đổi cổng thì đặt đúng `PORT` / `WEB_PORT` đó khi chạy `stop-windows.bat`. Chỉ định Python: `set "PYTHON=py -3.12" && run-windows.bat`.
 - Mọi dữ liệu sinh ra khi chạy (kho video, tác vụ, mô hình nhận dạng giọng nói, logo, cấu hình) mặc định nằm ở `data/` trong dự án. Ổ C: ít chỗ thì đặt biến môi trường `DATA_DIR` sang ổ khác. Chỉ cho lần chạy này: `set "DATA_DIR=D:\clipnest-data" && run-windows.bat`. Đặt lâu dài: `setx DATA_DIR D:\clipnest-data` rồi mở lại Terminal. Dữ liệu cũ ở `data/` không tự chuyển; muốn giữ thì chép sang thư mục mới.
 - Cài `ffmpeg` xong cần mở lại cửa sổ Terminal để `PATH` có hiệu lực.
 
@@ -116,7 +118,8 @@ Script tự tạo `.venv`, cài thư viện và mở **http://127.0.0.1:8000** (
 ├── tests/             # unittest chia theo domain (tests/<domain>/test_*.py; python -m unittest discover -s tests -t .)
 ├── tools/             # script phụ trợ (cập nhật yt-dlp...)
 ├── run-mac.sh         # chạy local trên macOS bằng một lệnh
-├── run-windows.bat    # chạy local trên Windows bằng một lệnh
+├── run-windows.bat    # chạy local trên Windows bằng một lệnh (API + giao diện autoreup-web)
+├── stop-windows.bat   # tắt cả API lẫn giao diện
 ├── data/autoreup.db   # cơ sở dữ liệu chính SQLite: kênh đã lưu, quy trình, chỉ mục Kho, lịch, nơi đăng (tự tạo, không commit)
 ├── data/library/      # Kho: file video đã lưu (tự tạo, không commit)
 ├── requirements.txt   # fastapi, yt-dlp[default,curl-cffi] (không ghim phiên bản), sqlmodel (thí điểm ở lich_tang.db)
@@ -154,7 +157,7 @@ Không còn gì khác cần gỡ: AutoReup không cài dịch vụ nền và kh�
 
 Mọi thứ của dự án nằm trong thư mục này (và thư mục `DATA_DIR` nếu bạn đã đặt); ngoài ra chỉ có vài công cụ cài bằng `winget` và các biến môi trường bạn tự đặt. AutoReup không cài dịch vụ nền, không tạo tác vụ định kỳ, không ghi registry và không tự chạy khi khởi động Windows (`run-windows.bat` chỉ thêm `PATH` cho riêng cửa sổ đang chạy). Mở **PowerShell** và làm theo thứ tự:
 
-1. **Dừng server**: bấm Ctrl+C ở cửa sổ đang chạy `run-windows.bat` (hoặc đóng cửa sổ đó). Nếu cổng vẫn bị giữ: `netstat -ano | findstr :8000` rồi `taskkill /PID <PID> /F`.
+1. **Dừng server**: chạy `stop-windows.bat` (tắt cả API lẫn giao diện). Nếu cổng vẫn bị giữ: `netstat -ano | findstr :8000` rồi `taskkill /PID <PID> /F`.
 2. **Xem dữ liệu nằm ở đâu và sao lưu nếu cần** trước khi xoá, vì xoá là mất hết:
 
    ```powershell

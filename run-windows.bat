@@ -1,8 +1,11 @@
 @echo off
-rem Chạy ClipNest trên Windows: tìm Python 3.10+, tạo .venv nếu chưa có, cài thư viện, mở server local.
-rem   run-windows.bat                  (API http://127.0.0.1:8000, hoặc bấm đúp vào file; giao diện là autoreup-web, cổng 5173)
+rem Chạy AutoReup trên Windows, một file cho cả hai project: API (thư mục này) và giao diện web (autoreup-web đặt cạnh, npm run dev).
+rem Tự tìm Python 3.10+, tạo .venv nếu chưa có, cài thư viện, mở API ở cửa sổ này và giao diện ở một cửa sổ thu nhỏ. Tắt cả hai: stop-windows.bat
+rem   run-windows.bat                  (API http://127.0.0.1:8000, giao diện http://127.0.0.1:5173; hoặc bấm đúp vào file)
 rem   set "PORT=9000" && run-windows.bat     đổi cổng
 rem   set "NO_OPEN=1" && run-windows.bat     không tự mở trình duyệt
+rem   set "NO_WEB=1" && run-windows.bat      chỉ chạy API, không chạy giao diện web
+rem   set "WEB_PORT=5174" && run-windows.bat     đổi cổng giao diện; AUTOREUP_WEB_DIR = thư mục autoreup-web nếu không đặt cạnh
 rem   set "PYTHON=py -3.12" && run-windows.bat    chỉ định Python muốn dùng
 rem   set "DATA_DIR=D:\clipnest-data" && run-windows.bat    lưu mọi dữ liệu (kho video, tác vụ, mô hình) ở ổ khác
 rem   (đặt vĩnh viễn: setx DATA_DIR D:\clipnest-data, rồi mở lại Terminal)
@@ -11,6 +14,11 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 if not defined PORT set "PORT=8000"
+if not defined WEB_PORT set "WEB_PORT=5173"
+if not defined AUTOREUP_WEB_DIR set "AUTOREUP_WEB_DIR=%~dp0..\autoreup-web"
+rem Hai bên trỏ đúng vào nhau kể cả khi đổi cổng (biến của cửa sổ này thắng file .env của autoreup-web)
+if not defined AUTOREUP_API set "AUTOREUP_API=http://127.0.0.1:%PORT%"
+if not defined AUTOREUP_WEB_URL set "AUTOREUP_WEB_URL=http://127.0.0.1:%WEB_PORT%"
 set "PYTHONUTF8=1"
 
 if defined DATA_DIR (
@@ -71,11 +79,15 @@ if not defined VIENEU_MODEL_DIR if exist "%~d0\Tools\vieneu-spike\model\main\" s
 rem Cập nhật yt-dlp (tối đa một lần mỗi 24 giờ, không bao giờ chặn việc khởi động). Tắt: set "YTDLP_UPDATE=0"; ép ngay: set "YTDLP_UPDATE=now"
 "%VPY%" tools\update_ytdlp.py
 
+set "CHO_CONG=%PORT%"
+call :mo_web
+if not errorlevel 1 set "CHO_CONG=%PORT%,%WEB_PORT%"
+
+rem Đợi các cổng sẵn sàng rồi mới mở MỘT tab (cổng API tự chuyển sang giao diện), tránh trang lỗi vì mở quá sớm.
 if not defined NO_OPEN (
-  start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 2; Start-Process 'http://127.0.0.1:%PORT%'"
+  start "" /b powershell -NoProfile -WindowStyle Hidden -Command "foreach ($p in %CHO_CONG%) { for ($i = 0; $i -lt 90; $i++) { try { (New-Object Net.Sockets.TcpClient('127.0.0.1', $p)).Close(); break } catch { Start-Sleep -Seconds 1 } } }; Start-Process 'http://127.0.0.1:%PORT%'"
 )
-echo Đang chạy tại http://127.0.0.1:%PORT% ^(bấm Ctrl + C để dừng^)
-echo Giao diện: chạy npm run dev trong autoreup-web rồi mở http://127.0.0.1:5173 ^(mở cổng %PORT% cũng tự chuyển sang đó^)
+echo API đang chạy tại http://127.0.0.1:%PORT% ^(tắt cả API lẫn giao diện: chạy stop-windows.bat; Ctrl + C ở đây chỉ dừng API^)
 rem Sửa code backend thì server tự nạp lại, nhưng CHỈ KHI MÁY RẢNH (tools\chay_an_toan.py, 28/11/2026): --reload cũ khởi động lại ngay
 rem và cắt cả quy trình / việc đăng đang chạy. Muốn nạp lại ngay như cũ: set "NAP_LAI=ngay" trước khi chạy.
 if /i "%NAP_LAI%"=="ngay" (
@@ -84,6 +96,40 @@ if /i "%NAP_LAI%"=="ngay" (
   "%VPY%" tools\chay_an_toan.py --host 127.0.0.1 --port %PORT%
 )
 exit /b %errorlevel%
+
+:mo_web
+rem Mở giao diện autoreup-web ở cửa sổ riêng. Trả 0 = đang / sẽ chạy, 1 = không có. Không bao giờ chặn API: thiếu gì thì chỉ báo rồi đi tiếp
+rem (npm install lần đầu cũng chạy trong cửa sổ riêng đó, vì lịch và việc đăng chỉ cần API).
+setlocal
+if defined NO_WEB (
+  echo Giao diện web: bỏ qua ^(NO_WEB^).
+  exit /b 1
+)
+if not exist "!AUTOREUP_WEB_DIR!\package.json" (
+  echo Lưu ý: không thấy autoreup-web tại !AUTOREUP_WEB_DIR! nên chỉ chạy API ^(đặt AUTOREUP_WEB_DIR nếu để chỗ khác^).
+  exit /b 1
+)
+"%VPY%" -c "import socket, sys; s = socket.socket(); s.settimeout(1); sys.exit(0 if s.connect_ex(('127.0.0.1', %WEB_PORT%)) == 0 else 1)"
+if not errorlevel 1 (
+  echo Giao diện web: cổng %WEB_PORT% đang được dùng, coi như đã chạy sẵn nên không mở thêm.
+  exit /b 0
+)
+where npm >nul 2>nul
+if errorlevel 1 (
+  echo Lưu ý: chưa có Node.js nên chỉ chạy API ^(cài bằng: winget install OpenJS.NodeJS.LTS, rồi mở lại cửa sổ^).
+  exit /b 1
+)
+set "LENH_WEB=npm run dev"
+if not exist "!AUTOREUP_WEB_DIR!\node_modules\vite\" (
+  echo Giao diện web: chạy lần đầu, đang npm install ở cửa sổ thu nhỏ ^(mất vài phút^).
+  set "LENH_WEB=npm install && npm run dev"
+)
+rem NO_OPEN chỉ cho cửa sổ này: trình duyệt do phần trên mở, không để Vite mở thêm tab thứ hai. Lỗi thì cửa sổ dừng lại để đọc.
+rem "title AutoReup Web" là dấu để stop-windows.bat tìm đúng cửa sổ (tools\dung_ca_hai.py, DAU_WEB): đổi thì đổi cả hai nơi.
+set "NO_OPEN=1"
+start "AutoReup Web" /min /d "!AUTOREUP_WEB_DIR!" cmd /c "title AutoReup Web& (!LENH_WEB!) || pause"
+echo Giao diện web: http://127.0.0.1:%WEB_PORT% ^(chạy ở cửa sổ thu nhỏ dưới thanh tác vụ^)
+exit /b 0
 
 :find_python
 rem Python phải từ 3.10 trở lên. Ưu tiên py launcher (bản Microsoft Store/python.exe giả thường không dùng được).

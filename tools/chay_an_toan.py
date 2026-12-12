@@ -7,7 +7,8 @@ có 16 lần chạy tầng Xử lý lỗi "Server đã khởi động lại khi 
 3. thấy đổi thì đợi code đứng yên LANG giây (đang sửa nhiều file), rồi hỏi `GET /api/he-thong/ban` (he_thong/services/nap_lai.py) mỗi HOI giây;
    rảnh hai lần liền mới khởi động lại; đang bận thì in ra việc đang chạy và đợi tiếp;
 4. dừng server ÊM: gửi Ctrl+Break (Windows) / SIGINT để uvicorn chạy đủ bước tắt của `lifespan` (đóng trình duyệt chung...), quá DUNG_TOI_DA giây mới giết.
-Server tự thoát (lỗi cú pháp lúc nạp, cổng đã bị chiếm...) thì sửa code xong sẽ chạy lại ngay. Ctrl+C ở cửa sổ này dừng cả server.
+Server tự thoát (lỗi cú pháp lúc nạp, cổng đã bị chiếm...) thì sửa code xong sẽ chạy lại ngay. Ctrl+C ở cửa sổ này dừng cả server;
+stop-windows.bat dừng từ cửa sổ khác bằng file báo dừng (`file_dung`), cũng êm như Ctrl+C.
 
 Biến môi trường: NAP_LAI_CHO_TOI_DA = số giây chờ máy rảnh tối đa rồi vẫn nạp (mặc định 0 = chờ mãi). Chỉ dùng thư viện chuẩn.
 Cách gọi: python tools/chay_an_toan.py [--host 127.0.0.1] [--port 8000] [--app backend.dev:app]"""
@@ -103,6 +104,11 @@ class BoCanh:
         self.cho_tu, self.file, self.ranh, self.viec_da_in = None, set(), 0, None
 
 
+def file_dung(cong) -> Path:
+    """File báo dừng: tools/dung_ca_hai.py (stop-windows.bat) tạo ra, bộ canh đang chạy cổng đó thấy thì xoá file, dừng server êm rồi thoát."""
+    return GOC / f".dung-{cong}"
+
+
 def in_ra(chu: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] [nạp code] {chu}", flush=True)
 
@@ -144,12 +150,19 @@ def main() -> int:
     canh = BoCanh(cho_toi_da)
     thu_muc = GOC / "backend"
     anh = chup(thu_muc)
+    bao_tat = file_dung(a.port)
+    bao_tat.unlink(missing_ok=True)                        # file sót của lần trước không được tắt server vừa mở
     p = khoi_dong(lenh)
     in_ra(f"Đang canh {len(anh)} file .py trong backend/: sửa code thì server tự nạp lại khi KHÔNG có việc nào đang chạy.")
     bao_dung = False
     try:
         while True:
             time.sleep(NHIP)
+            if bao_tat.exists():
+                bao_tat.unlink(missing_ok=True)
+                in_ra("Nhận lệnh tắt từ stop-windows.bat: đang dừng server...")
+                dung(p)
+                return 0
             bay_gio = time.time()
             con_song = p.poll() is None
             if not con_song and not bao_dung:

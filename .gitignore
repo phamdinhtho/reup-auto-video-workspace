@@ -6,6 +6,9 @@ cookies.txt
 *.cookies.txt
 .playwright-mcp/
 
+# File báo dừng tạm của stop-windows.bat (tools/chay_an_toan.py, file_dung)
+.dung-*
+
 server.err.log
 server.out.log
 
