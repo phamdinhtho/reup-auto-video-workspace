@@ -10,6 +10,8 @@ Project này CHỈ là giao diện. Mọi dữ liệu và thao tác đi qua API 
 
 ## Chạy
 
+Trên Windows chỉ cần một file: `autoreup\run-windows.bat` bật cả API lẫn giao diện này, `autoreup\stop-windows.bat` tắt cả hai. Chạy riêng giao diện thì:
+
 1. AutoReup (backend) phải đang chạy, mặc định ở http://127.0.0.1:8000 (`autoreup\run-windows.bat`). Giao diện không tự bật backend.
 2. Ở thư mục này: `npm install` (lần đầu, cần Node.js 20+) rồi `npm run dev` → mở http://127.0.0.1:5173.
 
