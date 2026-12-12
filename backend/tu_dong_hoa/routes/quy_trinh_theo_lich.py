@@ -82,7 +82,7 @@ async def chay_quy_trinh(ma_quy_trinh: str, yeu_cau: ChayQuyTrinh | None = None)
 
 @bo_dinh_tuyen.put("/api/workflows/{ma_quy_trinh}/thu-tu")
 async def xep_thu_tu_video(ma_quy_trinh: str, yeu_cau: XepThuTuVideo):
-    """Thứ tự xử lý video chờ (kéo thả ở danh sách quy trình, Việc lịch › Xử lý video); `ids` rỗng = về thứ tự mặc định (làm lại trước, rồi cũ nhất trước)."""
+    """Thứ tự xử lý video chờ (kéo thả ở danh sách quy trình, Việc lịch › Xử lý video); `ids` rỗng = về thứ tự mặc định (làm lại trước, rồi cũ nhất trước, các phần của một video liền nhau)."""
     return await run_in_threadpool(dich_vu_quy_trinh.dat_thu_tu, ma_quy_trinh, yeu_cau.ids)
 
 

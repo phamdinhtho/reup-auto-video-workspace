@@ -165,6 +165,17 @@ class XemTruocTest(_Chung):
             self.assertIsNone(run["error"])
         self.assertEqual(truoc, ["a4", "a1"])
 
+    def test_lan_chay_that_lam_het_cac_phan_cua_mot_video_truoc(self):
+        """Phần 1 của mọi video về Kho trước, phần 2 về sau: lần chạy vẫn lấy phần 1, 2 của video đầu (12/12/2026)."""
+        phan = lambda i, bv, p: self._video(i, "A", nhieu_phan={"bvid": bv, "p": p, "tong": 2})
+        self._kho(phan("a1", "BVa", 1), phan("a2", "BVb", 1), phan("a3", "BVa", 2), phan("a4", "BVb", 2))
+        truoc = self._ma(self._xem(("wA", "auto", None))[0])
+        run = self._dang_chay("wA", trigger="auto")
+        with mock.patch.object(quy_trinh, "_process_item", side_effect=lambda i, o, n, st, r: st.update(status="done")), \
+                mock.patch.object(quy_trinh, "khoi_phuc_video_da_dang", return_value=[]):
+            quy_trinh._run(self.wfs[0], run)
+        self.assertEqual(([m["id"] for m in run["items"]], truoc), (["a1", "a3"], ["a1", "a3"]))
+
 
 class HangDoiTest(_Chung):
     def test_lich_toi_gio_luc_may_dang_chay_video_khac(self):

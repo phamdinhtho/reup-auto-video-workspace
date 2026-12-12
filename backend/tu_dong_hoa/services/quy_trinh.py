@@ -2,7 +2,7 @@
 nguồn riêng (nền tảng/kênh trong Kho) và lịch riêng.
 
 Mỗi lần chạy lấy các video đã có file trong Kho và CHƯA xử lý thành công (chưa có dấu `flow`, hoặc dấu lỗi mà chưa thử
-quá MAX_ATTEMPTS lần; xem kho_video/services/kho.py) khớp nguồn, tối đa `limit` video, cũ nhất trước, rồi lần lượt từng video: nhận diện ngôn ngữ → dịch tên/mô tả → tạo tác vụ lồng tiếng (`dub.create_dub_job`).
+quá MAX_ATTEMPTS lần; xem kho_video/services/kho.py) khớp nguồn, tối đa `limit` video, cũ nhất trước (các phần của một video liền nhau), rồi lần lượt từng video: nhận diện ngôn ngữ → dịch tên/mô tả → tạo tác vụ lồng tiếng (`dub.create_dub_job`).
 Các bước giống Chạy thủ công kiểu tuỳ chọn riêng của giao diện (gọi /api/library/{id}/transcript rồi /process), chỉ khác là chạy ở server nên
 không cần mở trình duyệt; không có bước duyệt phụ đề (cần người ngồi duyệt) và nhạc nền (file tải lên hết hạn).
 Mỗi lần chỉ một quy trình chạy (ffmpeg và nhận dạng giọng nặng trên máy cá nhân); quy trình đến hạn mà máy đang bận thì
@@ -392,13 +392,42 @@ def _uu_tien_lam_lai(todo: list, pm: dict | None = None) -> list:
     return lai + [i for i in todo if i["id"] not in ma_lai]
 
 
+def _gom_theo_video(todo: list) -> list:
+    """Các phần của CÙNG một video nguồn (`chuoi_phan.vi_tri_trong_video`) đứng liền nhau, đúng thứ tự phần; `todo` đang xếp cũ nhất trước. Cả video đứng ở chỗ
+    của phần vào Kho SỚM NHẤT, kể cả phần đã làm xong hay đã dọn: video đang làm dở được làm nốt rồi mới tới video vào Kho sau nó (12/12/2026: các phần về Kho
+    theo từng đợt nên hàng cũ làm phần 1 của mọi video rồi mới tới phần 2). Không có phần nào trong `todo` thì trả nguyên."""
+    if not any(i.get("part_of") or chuoi_phan.phan_bilibili(i) for i in todo):
+        return list(todo)
+    ca_kho = lib.list_items()
+    theo_ma = {i["id"]: i for i in ca_kho}
+
+    def vi_tri(i: dict) -> tuple | None:
+        return chuoi_phan.vi_tri_trong_video(i, theo_ma.get((i.get("part_of") or {}).get("source_id")))
+
+    vt = [vi_tri(i) for i in todo]
+    can = {v[0] for v in vt if v}
+    som: dict = {}                                      # video nguồn -> lúc phần đầu tiên của nó vào Kho
+    for i, v in [*zip(todo, vt), *((i, vi_tri(i)) for i in ca_kho)]:
+        if v and v[0] in can and (i.get("added_at") or "") < som.get(v[0], "~"):
+            som[v[0]] = i.get("added_at") or ""
+    dau: dict = {}                                      # video nguồn -> vị trí phần đứng đầu trong `todo`: tách hai video vào Kho cùng giây
+    for n, v in enumerate(vt):
+        if v:
+            dau.setdefault(v[0], n)
+
+    def thu_tu(n: int) -> tuple:
+        v = vt[n]
+        return (som[v[0]], dau[v[0]], v[1], v[2], n) if v else (todo[n].get("added_at") or "", n, 0, 0, n)
+    return [todo[n] for n in sorted(range(len(todo)), key=thu_tu)]
+
+
 def _xep_cho_xu_ly(wf: dict, todo: list, pm: dict | None = None) -> list:
     """Thứ tự xử lý video chờ của một quy trình (28/11/2026, người dùng: "video sẽ chạy lần tới ... có thể sắp xếp thứ tự video chạy"): video người dùng đã
     xếp (`wf["thu_tu"]`, PUT /api/workflows/{id}/thu-tu) đứng trước, đúng thứ tự đã xếp; video chưa được xếp (mới về sau lần xếp) đứng sau theo thứ tự mặc
-    định (`_uu_tien_lam_lai`: làm lại trước, rồi cũ nhất trước). Dùng chung cho `_run`, khối "video sẽ chạy lần tới" (`_public`) và `hang_tu_chay`."""
+    định (`_uu_tien_lam_lai`: làm lại trước; rồi cũ nhất trước, các phần của một video liền nhau: `_gom_theo_video`). Dùng chung cho `_run`, khối "video sẽ chạy lần tới" (`_public`) và `hang_tu_chay`."""
     vi_tri = {m: k for k, m in enumerate(wf.get("thu_tu") or [])}
     da_xep = sorted((i for i in todo if i["id"] in vi_tri), key=lambda i: vi_tri[i["id"]])
-    return da_xep + _uu_tien_lam_lai([i for i in todo if i["id"] not in vi_tri], pm)
+    return da_xep + _uu_tien_lam_lai(_gom_theo_video([i for i in todo if i["id"] not in vi_tri]), pm)
 
 
 def _phu_da_ra_ngoai(products: list, kieu: str) -> bool:

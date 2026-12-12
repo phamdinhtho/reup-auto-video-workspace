@@ -157,6 +157,23 @@ def phan_bilibili(item) -> tuple | None:
     return bv, (p or int(m.group(1)))
 
 
+def vi_tri_trong_video(item, goc=None) -> tuple | None:
+    """(khoá video nguồn, số phần, số mảnh) nếu mục Kho chỉ là MỘT PHẦN của một video nguồn: phần của video Bilibili nhiều phần (`bili:<mã BV>`), mảnh của
+    phần đó, hoặc mảnh của video dài đã chia (`chia:<mã video gốc>`). None nếu mục là cả một video. Các mục cùng khoá là cùng một video nguồn, xếp theo hai
+    số sau ra đúng thứ tự xem. `goc`: mục video gốc của mảnh (nếu còn), để nhận ra số phần khi chính mảnh không còn mang nó. Thành phẩm không tính."""
+    if not isinstance(item, dict) or item.get("product"):
+        return None
+    manh = item.get("part_of") if isinstance(item.get("part_of"), dict) else {}
+    try:
+        k = int(manh.get("so_phan") or 0)
+    except (TypeError, ValueError):
+        k = 0
+    bili = phan_bilibili(item) or (phan_bilibili(goc) if goc and manh.get("source_id") else None)
+    if bili:
+        return f"{TIEN_TO_BILI}{bili[0]}", bili[1], k
+    return (f"chia:{manh['source_id']}", 0, k) if manh.get("source_id") else None
+
+
 # Nhãn do máy ghép: kiểu mới ở cuối "(Phần p - k/n)", kiểu 20/11–08/12/2026 ở đầu "Phần p (k/n) - " (đọc lại dữ liệu cũ)
 _NHAN_MANH_CUOI = re.compile(r"\(\s*Phần\s+(\d+)\s*[-–—]\s*(\d+)\s*/\s*(\d+)\s*\)\s*$", re.I)
 _NHAN_MANH_DAU = re.compile(r"^Phần\s+(\d+)\s*\(\s*(\d+)\s*/\s*(\d+)\s*\)\s*[-–—]", re.I)
