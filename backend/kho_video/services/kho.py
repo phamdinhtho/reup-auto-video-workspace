@@ -378,6 +378,23 @@ def _thumb_path(item: dict) -> Path | None:
     return p if _inside(p) and p.is_file() else None
 
 
+def chep_anh_bia_goc(nguon: dict | None, dich: Path) -> bool:
+    """Chép ảnh bìa gốc của mục `nguon` ra `dich` (ảnh bìa của một PHẦN cắt từ nó). False nếu `nguon` không có ảnh hoặc chép lỗi: người gọi tự lấy khung hình.
+    Ghi qua file tạm rồi đổi tên (không để lại ảnh dở) và KHÔNG giữ giờ của file nguồn: bản JPEG để đăng (`dang_trinh_duyet.anh_bia_goc_dang`) so giờ để biết
+    ảnh đã đổi."""
+    goc = _thumb_path(nguon) if nguon else None
+    if goc is None:
+        return False
+    tam = dich.with_name(dich.name + ".part")
+    try:
+        shutil.copyfile(goc, tam)
+        os.replace(tam, dich)
+        return True
+    except OSError:
+        tam.unlink(missing_ok=True)
+        return False
+
+
 def _thumb_vi_path(item: dict) -> Path | None:
     """Ảnh bìa tiếng Việt / ảnh bìa mới do AI làm (`.vi.jpg`, `ai/services/anh_bia_viet.py`, `quy_trinh.tao_anh_bia_moi`), nằm cạnh ảnh gốc."""
     rel = item.get("thumb_vi_rel")
@@ -1830,10 +1847,12 @@ _THONG_SO_THUA_HUONG = ("src_lang", "hard_subs", "hard_sub_lang", "hard_sub_pos"
 def add_part(parent: dict, item_id: str, so_phan: int, tong: int, final: Path, rel: str, tu: float, den: float, cach_cat: str | None = None) -> dict:
     """Ghi một PHẦN của video dài đã chia (`dung_video/chia_video_dai.py`) vào chỉ mục như MỘT VIDEO GỐC MỚI: cùng nền tảng, kênh, quy trình đã gán và thông số
     xử lý riêng với video gốc (nên mọi quy trình lấy video theo nguồn đều thấy phần), tên "<tên> (k/n)", `part_of` ghi video gốc, số phần, tổng số phần và đoạn [tu, den]
-    (giây) của video gốc. Khoá `<khoá video gốc>#p<k>` để không trùng khoá của video gốc; `added_at` bằng video gốc nên các phần xếp ngay chỗ video gốc và theo thứ tự phần."""
+    (giây) của video gốc. Khoá `<khoá video gốc>#p<k>` để không trùng khoá của video gốc; `added_at` bằng video gốc nên các phần xếp ngay chỗ video gốc và theo thứ tự phần.
+    Ảnh bìa là BẢN CHÉP ảnh bìa gốc của video gốc (12/12/2026; trước đó là khung hình giây 0,5 của phần nên đăng "nguyên ảnh bìa gốc" ra ảnh phong cảnh), chép riêng để
+    còn ảnh khi video gốc bị xoá; video gốc không có ảnh thì mới lấy khung hình."""
     thumb = final.with_suffix(".jpg")
     ffmpeg = shutil.which("ffmpeg")
-    co_anh = bool(ffmpeg) and subprocess.run(
+    co_anh = chep_anh_bia_goc(parent, thumb) or bool(ffmpeg) and subprocess.run(
         [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "0.5", "-i", str(final), "-frames:v", "1", "-vf", "scale=480:-2", str(thumb)],
         capture_output=True).returncode == 0 and thumb.is_file()
     rong, cao = probe_size(final)

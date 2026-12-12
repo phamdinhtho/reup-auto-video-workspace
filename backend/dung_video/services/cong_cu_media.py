@@ -98,10 +98,10 @@ def _inputs(clips: list) -> tuple:
     return cmd, idx
 
 
-def _register(job_id: str, job: dict, final: Path, rel: str, title: str, duration: float, item_id: str) -> None:
-    """Ghi mục mới vào chỉ mục Kho (kèm ảnh xem trước lấy từ khung hình đầu)."""
+def _register(job_id: str, job: dict, final: Path, rel: str, title: str, duration: float, item_id: str, goc: dict | None = None) -> None:
+    """Ghi mục mới vào chỉ mục Kho. `goc`: mục mà video này là một PHẦN của nó, lấy luôn ảnh bìa gốc của mục đó; không có thì ảnh là khung hình đầu."""
     thumb = final.with_suffix(".jpg")
-    has_thumb = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "0.5" if duration > 1 else "0",
+    has_thumb = lib.chep_anh_bia_goc(goc, thumb) or subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", "0.5" if duration > 1 else "0",
                                 "-i", str(final), "-frames:v", "1", "-vf", "scale=480:-2", str(thumb)],
                                capture_output=True).returncode == 0 and thumb.is_file()
     info = {}
@@ -158,7 +158,7 @@ def _split_worker(job_id: str, clip: dict, parts: int) -> None:
                 final = lib.LIBRARY_DIR / rel
                 final.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(src), final)
-                _register(job_id, job, final, rel, title, dur / len(outs), item_id)
+                _register(job_id, job, final, rel, title, dur / len(outs), item_id, goc=lib.get_item(clip["id"]))
                 first = first or job["item"]
                 job["percent"] = 95 + 5 * k / len(outs)
             job["item"] = first

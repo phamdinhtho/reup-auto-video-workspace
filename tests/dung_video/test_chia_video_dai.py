@@ -209,6 +209,18 @@ class ChiaThatTest(unittest.TestCase):
         self.assertTrue((self.root / goc["rel"]).is_file(), "giu_goc=True thì giữ file video gốc")
         self.assertEqual(len({lib.get_item(p["id"])["key"] for p in phan} | {goc["key"]}), 4, "khoá không trùng nhau")
 
+    def test_every_part_keeps_its_own_copy_of_the_original_cover(self):
+        """12/12/2026, người dùng: "video mà bị tách thành nhiều phần hình như không gắn được ảnh bìa gốc": phần từng lấy khung hình giây 0,5 làm ảnh bìa."""
+        bia = b"RIFF-anh-bia-goc-cua-nen-tang"                                  # bytes gốc của nền tảng (có thể là WebP), chép nguyên chứ không mã hoá lại
+        self._muc(thumb_rel="YouTube/K/v.jpg")
+        (self.root / "YouTube/K/v.jpg").write_bytes(bia)
+        phan = cv.chia_muc("a1", 6, 5)
+        self.assertEqual(len(phan), 3)
+        for p in phan:
+            self.assertEqual(lib._thumb_path(lib.get_item(p["id"])).read_bytes(), bia)
+        lib.delete_item("a1")
+        self.assertTrue(all(lib._thumb_path(lib.get_item(p["id"])) for p in phan), "xoá video gốc thì các phần vẫn còn ảnh bìa")
+
     def test_second_call_returns_the_same_parts_without_cutting_again(self):
         self._muc()
         a = cv.chia_muc("a1", 6, 5, giu_goc=True)

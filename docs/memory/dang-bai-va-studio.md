@@ -239,3 +239,14 @@ Người dùng: "có 1 studio đăng đang bị treo". Hai việc YouTube liền
 - **Nguyên nhân:** trình duyệt chung chỉ còn `edge://newtab`, cửa sổ YouTube đã mất (cửa sổ Facebook, TikTok đáng lẽ được giữ lại cũng mất). Không có đường nào trong code đóng cả ba mà vẫn để trình duyệt chạy, server không khởi động lại, nên nhiều khả năng bị đóng bằng tay; chưa hỏi lại người dùng. `_CuaSo.cho` nuốt mọi lỗi JS nên chờ một cửa sổ không còn tới hết hạn (ít nhất `TAI_LEN_TOI_THIEU` = 15 phút). Nút Dừng và đồng hồ canh chỉ đóng cửa sổ nên cũng không cắt được vòng chờ đó.
 - **Đã làm:** `_CuaSo.da_mat` (hỏi `Target.getTargets`), `cho` thấy mất `MAT_CUA_SO_LAN` = 3 lần liền thì báo "Cửa sổ ... đã bị đóng khi đang chờ ...". Trình duyệt chỉ bận ("không trả lời") thì KHÔNG coi là mất: máy hay chạy 90%+ CPU khi dựng video, cắt nhầm là mất lần tải lên.
 - **How to apply:** lỗi đăng YouTube "Hết thời gian chờ" mà KHÔNG kèm đoạn "[Trang lúc lỗi: ...]" nghĩa là trang không đọc được nữa, nghi cửa sổ đã mất trước khi nghi YouTube đổi giao diện. Vòng chờ mới đừng nuốt lỗi mà không hỏi `da_mat`. Test: `MatCuaSoTest`.
+
+## Phần của video dài mang ảnh bìa gốc (12/12/2026)
+
+Người dùng: "video mà bị tách thành nhiều phần hình như không gắn được ảnh bìa gốc" (ví dụ phần 1/2 `32d26889f057`).
+- **Nguyên nhân:** `kho.add_part` lấy khung hình giây 0,5 của phần (rộng 480px) làm ảnh bìa. Việc đăng kiểu `goc` đọc ảnh từ `product.source_id`, tức là từ PHẦN chứ không phải video gốc chưa chia, nên bài lên với một khung hình bất kỳ. Kiểu AI "vẽ lại từ ảnh bìa gốc" cũng nhận khung hình đó làm mẫu.
+- **Đã làm:** `kho.chep_anh_bia_goc` chép ảnh bìa của video gốc cho từng phần, ở cả tự chia video dài (`add_part`) lẫn nút Chia của Kho (`cong_cu_media._split_worker`). Phần đã có từ trước được bù một lần lúc khởi động (`tang/services/bo_sung_anh_bia_phan.py`).
+- **Why chép ra từng phần, không trỏ về video gốc:** mỗi mục Kho tự xoá file ảnh của nó khi bị xoá hay dọn; trỏ chung một file thì xoá một phần là mất ảnh của mọi phần.
+- **Why không giữ giờ của file nguồn khi chép:** `anh_bia_goc_dang` so giờ file để biết bản JPEG đã đổi có còn mới không; giữ giờ cũ thì nó dùng lại bản JPEG làm từ khung hình.
+- **Không sửa được:** phần mà video gốc đã bị xoá hẳn khỏi Kho (17 phần lúc làm, đều đã dọn); bài đã đăng trước đó giữ ảnh cũ trên nền tảng, muốn đổi thì đổi tay ở YouTube Studio / Business Suite.
+- **Cố ý không đổi:** công cụ Cắt đoạn (`/trim`) vẫn lấy khung hình: đoạn cắt là một video khác, người dùng chưa yêu cầu.
+- **How to apply:** chỗ mới nào tạo mục Kho cắt từ một video khác mà vẫn là video đó thì gọi `chep_anh_bia_goc`. Test: `tests/tang/test_bo_sung_anh_bia_phan.py`, `tests/dung_video/test_chia_video_dai.py`, `tests/dung_video/test_cat_doan_kho.py`.

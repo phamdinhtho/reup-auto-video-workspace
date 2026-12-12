@@ -57,8 +57,19 @@ class CatDoanTest(unittest.TestCase):
         }])
         self.bam_truoc = _bam(self.nguon)
 
+    def test_chia_thanh_cac_phan_thi_phan_nao_cung_mang_anh_bia_goc(self):
+        bia = b"anh-bia-goc"
+        self.nguon.with_suffix(".jpg").write_bytes(bia)
+        muc = dict(lib.get_item("nguon1"), thumb_rel=self.nguon.with_suffix(".jpg").relative_to(self.root).as_posix())
+        lib._save_index([muc])
+        self._cho(cc.start_split("nguon1", 2)["job_id"])
+        phan = [i for i in lib.list_items() if i["id"] != "nguon1"]
+        self.assertEqual([lib._thumb_path(p).read_bytes() for p in phan], [bia, bia])
+
     def chay(self, start, seconds, name=""):
-        job_id = cc.start_trim("nguon1", start, seconds, name)["job_id"]
+        return self._cho(cc.start_trim("nguon1", start, seconds, name)["job_id"])
+
+    def _cho(self, job_id):
         han = time.time() + 120
         while time.time() < han:
             job = lib._jobs[job_id]
