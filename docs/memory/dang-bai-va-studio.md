@@ -232,3 +232,10 @@ Người dùng (ảnh hộp "Sửa việc: Thơ Phạm Review · YouTube + Faceb
 - **Why không bấm Đăng khi chưa chắc đã chọn Riêng tư:** chọn hụt thì YouTube dùng chế độ mặc định của kênh (có thể công khai), mà bài đã công khai thì khó thu hồi.
 - **How to apply:** video Riêng tư vẫn bị dọn khỏi Kho sau hạn như bài thường (bản trên YouTube còn nguyên). Người dùng tự đổi sang công khai ở YouTube Studio thì lần kiểm bài sau bỏ dấu. Không có link thì không tự tìm được trên trang kênh (video riêng tư không hiện ở đó): dùng «Thêm link».
 - **CHƯA đăng thật bài Riêng tư nào:** mới kiểm bằng cửa sổ giả và giao diện trỏ vào API giả. Lần đầu nên Chạy thử; nếu báo "chưa ghi nhận chế độ Riêng tư" thì YouTube đã đổi cách đánh dấu nút radio, sửa ở `_yt_chac_rieng_tu`.
+
+## Cửa sổ đăng bị đóng giữa chừng làm treo cả hàng đăng (12/12/2026)
+
+Người dùng: "có 1 studio đăng đang bị treo". Hai việc YouTube liền nhau của nơi đăng "AI Short Videos" đứng ở "Đang chờ YouTube tải xong video..." (việc đầu mất 24 phút), việc Facebook phía sau phải chờ theo.
+- **Nguyên nhân:** trình duyệt chung chỉ còn `edge://newtab`, cửa sổ YouTube đã mất (cửa sổ Facebook, TikTok đáng lẽ được giữ lại cũng mất). Không có đường nào trong code đóng cả ba mà vẫn để trình duyệt chạy, server không khởi động lại, nên nhiều khả năng bị đóng bằng tay; chưa hỏi lại người dùng. `_CuaSo.cho` nuốt mọi lỗi JS nên chờ một cửa sổ không còn tới hết hạn (ít nhất `TAI_LEN_TOI_THIEU` = 15 phút). Nút Dừng và đồng hồ canh chỉ đóng cửa sổ nên cũng không cắt được vòng chờ đó.
+- **Đã làm:** `_CuaSo.da_mat` (hỏi `Target.getTargets`), `cho` thấy mất `MAT_CUA_SO_LAN` = 3 lần liền thì báo "Cửa sổ ... đã bị đóng khi đang chờ ...". Trình duyệt chỉ bận ("không trả lời") thì KHÔNG coi là mất: máy hay chạy 90%+ CPU khi dựng video, cắt nhầm là mất lần tải lên.
+- **How to apply:** lỗi đăng YouTube "Hết thời gian chờ" mà KHÔNG kèm đoạn "[Trang lúc lỗi: ...]" nghĩa là trang không đọc được nữa, nghi cửa sổ đã mất trước khi nghi YouTube đổi giao diện. Vòng chờ mới đừng nuốt lỗi mà không hỏi `da_mat`. Test: `MatCuaSoTest`.

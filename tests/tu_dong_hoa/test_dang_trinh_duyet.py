@@ -1011,6 +1011,72 @@ class TabMoiTest(unittest.TestCase):
         self.assertEqual((cs.sid, cs.target), ("phien-moi", "moi"))
 
 
+class CdpCuaSoGia:
+    """DevTools giả: `Target.getTargets` trả các cửa sổ trong `con`; `Runtime.evaluate` chỉ chạy được khi cửa sổ "w" còn. `loi`: mọi lệnh ném lỗi này."""
+
+    def __init__(self, con=("w",), loi=None, gia_tri=None):
+        self.con, self.loi, self.gia_tri, self.so_lan_js = list(con), loi, gia_tri, 0
+
+    def call(self, method, params=None, session=None, timeout=30):
+        if method == "Runtime.evaluate":
+            self.so_lan_js += 1
+        if self.loi:
+            raise self.loi
+        if method == "Target.getTargets":
+            return {"targetInfos": [{"targetId": t} for t in self.con]}
+        if "w" not in self.con:
+            raise RuntimeError("Session with given id not found.")
+        return {"result": {"value": self.gia_tri}}
+
+
+class MatCuaSoTest(unittest.TestCase):
+    """Cửa sổ đăng bài bị đóng giữa lúc chờ tải lên (12/12/2026): phải báo lỗi ngay, không treo cả hàng đăng tới hết hạn."""
+
+    def cua_so(self, cdp, poll=None):
+        cs = dang._CuaSo("youtube")
+        cs.proc, cs.cdp, cs.sid, cs.target = mock.Mock(poll=lambda: poll), cdp, "s", "w"
+        return cs
+
+    def cho(self, cs, han=900, tien_do=True):
+        """Chạy `cho` với đồng hồ giả (mỗi lần ngủ là trôi đúng ngần ấy giây); trả (lỗi, số giây đã chờ)."""
+        dong_ho = [1000.0]
+        with mock.patch.object(dang.time, "time", side_effect=lambda: dong_ho[0]), \
+                mock.patch.object(dang.time, "sleep", side_effect=lambda s: dong_ho.__setitem__(0, dong_ho[0] + s)):
+            with self.assertRaises(dang.DangLoi) as e:
+                cs.cho("x", han, "YouTube tải xong video", tien_do=tien_do)
+        return str(e.exception), dong_ho[0] - 1000.0
+
+    def test_cua_so_bi_dong_thi_bao_loi_ngay(self):
+        for tien_do in (True, False):
+            loi, giay = self.cho(self.cua_so(CdpCuaSoGia(con=["cua-so-khac"])), tien_do=tien_do)
+            self.assertIn("Cửa sổ YouTube đã bị đóng khi đang chờ YouTube tải xong video", loi)
+            self.assertLess(giay, 5)
+
+    def test_bam_dung_hoac_trinh_duyet_tat_thi_thoat_vong_cho(self):
+        loi, giay = self.cho(self.cua_so(CdpCuaSoGia(loi=RuntimeError("Cửa sổ trình duyệt đã đóng")), poll=0))
+        self.assertIn("đã bị đóng", loi)
+        self.assertLess(giay, 5)
+
+    def test_trinh_duyet_chi_dang_ban_thi_cho_tiep_toi_het_han(self):
+        # poll=0: ở trình duyệt chung, `poll` cũng hỏi DevTools nên máy quá tải thì nó báo "đã thoát" nhầm
+        loi, giay = self.cho(self.cua_so(CdpCuaSoGia(loi=RuntimeError("Trình duyệt không trả lời (Runtime.evaluate)")), poll=0), han=60)
+        self.assertIn("Hết thời gian chờ", loi)
+        self.assertGreaterEqual(giay, 60)
+
+    def test_trang_loi_nhat_thoi_ma_cua_so_con_thi_cho_tiep(self):
+        cdp = CdpCuaSoGia(gia_tri="ok")
+        goc, lan = cdp.call, []
+
+        def call(method, params=None, session=None, timeout=30):
+            if method == "Runtime.evaluate" and len(lan) < 10:
+                lan.append(1)
+                raise RuntimeError("Execution context was destroyed.")
+            return goc(method, params, session, timeout)
+        cdp.call = call
+        with mock.patch.object(dang.time, "sleep"):
+            self.assertEqual(self.cua_so(cdp).cho("x", 60, "trang"), "ok")
+
+
 class CuaSoTuDoiKenh(CuaSoDoiKenh):
     """YouTube KHÔNG hiện trang "không có quyền" mà tự mở Studio của kênh ĐANG HOẠT ĐỘNG dù địa chỉ yêu cầu kênh khác (giả thuyết xấu nhất, chưa
     đo ngoài đời; ngược với ghi chú 28/10/2026): địa chỉ hiện ra mang mã kênh hoạt động và trang tải lên vẫn mở được như bình thường."""

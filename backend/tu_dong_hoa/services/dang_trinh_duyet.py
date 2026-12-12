@@ -123,6 +123,7 @@ THUC_DAY_NHIP = 300             # giây giữa hai lần quét việc đăng b�
 BUOC_DA_BAM = "Đã bấm Đăng"     # bộ đăng gọi buoc() với chữ mở đầu này NGAY SAU khi bấm nút đăng cuối: từ đó bài có thể đã lên dù báo lỗi
 TRANG_TOI_DA = 60               # giây chờ một trang/hộp thoại hiện ra
 BUOC_NGHI = 0.5
+MAT_CUA_SO_LAN = 3              # số lần LIỀN NHAU thấy cửa sổ không còn thì `_CuaSo.cho` báo lỗi ngay, không chờ hết hạn tải lên
 LOI_TOI_DA = 700                # ký tự của lỗi một việc đăng được giữ (đủ chỗ cho đoạn "[Chẩn đoán: ...]"); trước đây cắt ở 300 làm mất đoạn đó
 DANG_NHAP_TOI_DA = 600
 DANG_NHAP_NHIP = 2.0
@@ -602,6 +603,17 @@ class _CuaSo:
         except Exception:
             return False
 
+    def da_mat(self) -> bool:
+        """Cửa sổ đang điều khiển CHẮC CHẮN không còn (người dùng bấm X, trình duyệt tắt, nút Dừng / đồng hồ canh đã đóng)? Khác `con_song`: trang hay
+        trình duyệt chỉ đang BẬN (không trả lời kịp) thì chưa phải là mất, nên trả False để việc tải lên được chờ tiếp."""
+        if self.proc is None:
+            return False
+        try:
+            ds = self.cdp.call("Target.getTargets", timeout=5).get("targetInfos") or []
+        except Exception as e:
+            return "không trả lời" not in str(e) and self.proc.poll() is not None
+        return self.target not in {t.get("targetId") for t in ds}
+
     def dat_lai(self) -> None:
         """Đưa cửa sổ GIỮ LẠI từ việc trước về trang trống để việc sau bắt đầu sạch (trang dở có thể đang treo hộp thoại "Rời khỏi trang?")."""
         self.khi_co_tien_do = None
@@ -612,14 +624,22 @@ class _CuaSo:
 
     def cho(self, bieu_thuc: str, timeout: float, mo_ta: str, tien_do: bool = False):
         """Chờ biểu thức JS cho giá trị thật (khác false/null/0/chuỗi rỗng); hết giờ thì DangLoi nêu đang chờ gì.
-        `tien_do`: đang chờ một lần TẢI LÊN, gia hạn khi trang còn dấu hiệu tiến triển (xem `_GiaHan`)."""
+        `tien_do`: đang chờ một lần TẢI LÊN, gia hạn khi trang còn dấu hiệu tiến triển (xem `_GiaHan`).
+        Lỗi JS thì chờ tiếp (trang đang chuyển), TRỪ khi cửa sổ đã mất hẳn (`da_mat`): báo ngay, nếu không việc treo tới hết hạn tải lên và giữ cả hàng
+        đăng (12/12/2026: cửa sổ YouTube bị đóng, hai việc liền treo 24 và 15 phút; nút Dừng và đồng hồ canh cũng chỉ đóng cửa sổ nên không cắt được)."""
         gia_han = _GiaHan(self, timeout) if tien_do else None
         han = time.time() + timeout
+        mat = 0
         while (not gia_han.het_gio()) if gia_han else time.time() < han:
             try:
                 v = self.js(bieu_thuc)
+                mat = 0
             except Exception:
                 v = None
+                mat = mat + 1 if self.da_mat() else 0
+                if mat >= MAT_CUA_SO_LAN:
+                    raise DangLoi(f"Cửa sổ {NEN_TANG[self.nen_tang]['ten']} đã bị đóng khi đang chờ {mo_ta}. Hãy đăng lại và đừng đóng cửa sổ đăng bài "
+                                  "cho tới khi việc xong.") from None
             if v:
                 return v
             time.sleep(BUOC_NGHI)
