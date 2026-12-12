@@ -410,7 +410,7 @@ Người dùng (ảnh trang Kết quả video): "hiển thị thêm độ phân 
 ## Nút kiểm bài đăng ở từng thẻ Hoàn thành / Chờ dọn (12/12/2026)
 
 Người dùng: "mỗi video thêm nút kiểm tra bài đăng trên nền tảng riêng (mục đích để user chủ động tự xử lý)". Mỗi thẻ cụm có thành phẩm có nút "Kiểm tra bài đăng" ("Kiểm tra lại" khi đã có kết quả) → `useThaoTac().kiemBaiDang(<mã video gốc>)`; "Đang kiểm..." / "Chờ kiểm" lấy từ `muc` / `cho` của `GET /api/kiem-bai-dang`, không giữ trạng thái riêng ở trình duyệt. Bấm nhiều thẻ liên tiếp được: server xếp hàng.
-- **Thẻ "Đã lên đủ nền tảng" mà vẫn ở Hoàn thành:** video còn bản chưa Hoàn thành (thường là Shorts chờ đăng), thẻ ghi rõ câu đó (`conBanCho` = server không liệt kê cụm ở `cleanup-completed`). Nút chung ở trên bỏ qua các video này, chú thích của nút nói rõ.
+- **Thẻ "Đã lên đủ nền tảng" mà vẫn ở Hoàn thành:** đã thay bằng danh sách từng bản trên thẻ, xem mục "Thẻ Hoàn thành ghi từng bản" bên dưới.
 - **Đã kiểm:** `npm run build`, `kiem-giao-dien` (1440 / 390px, sáng / tối, 0 lỗi), bấm thử hai thẻ liên tiếp trên bản dựng với API kiểm bài giả lập (dữ liệu Kho thật, chỉ đọc). CHƯA bấm kiểm thật trên nền tảng.
 
 ## Khối "Hàng đợi xử lý" ở tab Xử lý video (12/12/2026)
@@ -421,3 +421,11 @@ Người dùng: "tới lịch thì thêm video đó vào hàng đợi xử lý k
 - **Khoá truy vấn** `["tang", "hang-doi-xu-ly"]` nằm dưới `tang` để mọi thao tác làm mới `tang` làm mới luôn khối này.
 - **Đã kiểm:** `npm run build`; `kiem-giao-dien` dữ liệu thật (máy rảnh, sáng / tối, kèm mọi hộp thoại, 0 lỗi); bản tạm của bộ kiểm trả JSON giả cho riêng hai GET `/api/tang` và `/hang-doi` (1440 / 390px: đang chạy + 6 lượt chờ, chỉ đang chạy, trống). CHƯA thấy lượt chờ thật nào vì lúc làm máy rảnh.
 - **How to apply:** trong khung hai cột, danh sách cuộn riêng chỉ bật từ `lg` (`lg:max-h-... lg:overflow-y-auto`); trên điện thoại cuộn lồng nhau rất khó dùng.
+
+## Thẻ Hoàn thành ghi từng bản, bản nào chờ đăng và bao giờ đăng (12/12/2026)
+
+Người dùng (ảnh thẻ ghi xanh "Đã lên đủ nền tảng"): "đã lên đủ nền tảng sao không nhảy qua chờ dọn", rồi "giao diện hiện tại khó xử lý và quản lý quá?". Luật server đúng (bản Shorts chưa đăng, dọn là xoá luôn file của nó), nhưng thẻ chỉ kiểm bản ĐÃ đăng rồi báo xanh cho cả video, và không nói bản nào còn chờ.
+- **Đã làm (`pages/Kho.tsx`):** mỗi bản một dòng (`DanhSachBan`, thay nút "kèm N thành phẩm"), bấm để mở bản đó: bản đã đăng ghi "Đã lên YouTube, Facebook" / "Thiếu ..." / "Chưa kiểm bài đăng"; bản chờ ghi "Tự đăng lượt tới: HH:MM", "Thứ N trong hàng chờ đăng", "Đang đăng", hoặc lý do bị chặn (`banChoDang`). Nhãn thẻ là "Chờ đăng Shorts", chỉ xanh khi MỌI bản đã lên đủ. Nút "Mở Shorts để đăng sớm" chỉ mở hộp chi tiết, không tự đăng. Khung trên lưới đếm số video theo việc còn lại; nút kiểm chung khoá khi không video nào đủ điều kiện (trước đó bấm vào kiểm 0 bài).
+- **Nguồn:** bản chờ nằm ở tab Thành phẩm nên đọc thêm `/api/library?tab=product&limit=500` (khoá `["kho", "cho-dang"]`) và `hang-cho` của các việc đăng có quy trình trùng (`useQueries`), chỉ ở tab Hoàn thành. Server chỉ trả 60 bản đầu của hàng chờ: không thấy thì ghi "Chờ đăng", đừng kết luận là không việc nào nhận.
+- **How to apply:** nhãn tổng của một video phải tính cả bản CHƯA đăng; lỗi (thiếu bài) đứng trước "chưa kiểm" và "chờ đăng".
+- **Đã kiểm:** `npm run build`, `kiem-giao-dien` (1440 / 390px, sáng / tối, 0 lỗi); dữ liệu thật gặp đủ "Tự đăng lượt tới", "Đã xếp hàng", "Đang đăng" rồi "Chưa kiểm bài đăng"; "Thiếu", "Chưa có việc đăng nào nhận" qua API giả. CHƯA nhìn bằng mắt: "Việc đăng đang tắt", "Đăng lỗi".
