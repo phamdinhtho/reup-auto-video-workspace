@@ -160,7 +160,7 @@ export interface QuyTrinh {
   next: VideoKe[];
   /** video chờ xử lý theo ĐÚNG thứ tự sẽ chạy (tối đa 50) */
   pick: VideoKe[];
-  /** đang dùng thứ tự người dùng tự xếp thay cho mặc định (làm lại trước, rồi cũ nhất trước) */
+  /** đang dùng thứ tự người dùng tự xếp thay cho mặc định (làm lại trước, rồi cũ nhất trước, các phần của một video liền nhau) */
   thu_tu_rieng?: boolean;
   run: LanChayQt | null;
   history: LanChayQt[];

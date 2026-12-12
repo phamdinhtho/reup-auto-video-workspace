@@ -53,13 +53,13 @@ export function HangChoQt({ w }: { w: QuyTrinh }) {
         <span className="nhan-nho whitespace-nowrap">Hàng chờ xử lý ({w.stats.pending})</span>
         <span className="text-[11.5px] whitespace-nowrap text-subtle">· lần tới chạy {soLanToi + lamNot.length} video</span>
         {w.thu_tu_rieng && (
-          <Button size="xs" variant="ghost" className="ml-auto" icon={<RotateCcw className="size-3" />} title="Bỏ thứ tự đã xếp: video làm lại trước, rồi video cũ nhất trước" onClick={() => gui([])}>
+          <Button size="xs" variant="ghost" className="ml-auto" icon={<RotateCcw className="size-3" />} title="Bỏ thứ tự đã xếp: video làm lại trước, rồi video cũ nhất trước, hết các phần của một video mới sang video khác" onClick={() => gui([])}>
             Về thứ tự mặc định
           </Button>
         )}
       </div>
       <p className="mb-1.5 text-[11.5px] text-subtle">
-        Kéo thả hoặc dùng mũi tên để đổi thứ tự, video đứng đầu chạy trước{w.thu_tu_rieng ? "; video mới về sau xếp cuối theo thứ tự mặc định" : " (mặc định: video làm lại trước, rồi video cũ nhất)"}.
+        Kéo thả hoặc dùng mũi tên để đổi thứ tự, video đứng đầu chạy trước{w.thu_tu_rieng ? "; video mới về sau xếp cuối theo thứ tự mặc định" : " (mặc định: video làm lại trước, rồi video cũ nhất, hết các phần của một video mới sang video khác)"}.
       </p>
       {lamNot.length > 0 && (
         <ul className="mb-2 divide-y divide-line rounded-lg border border-line">
