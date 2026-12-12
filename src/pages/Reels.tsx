@@ -6,12 +6,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, Film, Send } from "lucide-react";
 import { useDang, useKetQua } from "@/api/queries";
 import { canXuLy, TEN_NEN_TANG, TONE_DANG, trangThaiDang, viecDangChay } from "@/api/dang-trang-thai";
-import type { MucKho } from "@/api/types";
+import type { HienThiYt, MucKho } from "@/api/types";
 import { get, post } from "@/lib/api";
 import { dongHo, so } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Badge, Button, Card, CardHeader, Empty, PageHeader, Seg, SkeletonRows, Switch } from "@/components/ui/core";
 import { useConfirm, useToast } from "@/components/ui/feedback";
+import { ChonHienThiYt, GhiChuRiengTu } from "@/features/HienThiYt";
 import type { Tone } from "@/components/ui/tone";
 
 const NT = ["tiktok", "facebook", "youtube"];
@@ -40,6 +41,7 @@ export function Reels() {
   const [dest, setDest] = useState<Record<string, string>>({});
   const [nhanAi, setNhanAi] = useState(false);
   const [anhBiaGoc, setAnhBiaGoc] = useState(false);
+  const [ytHienThi, setYtHienThi] = useState<HienThiYt>("cong_khai");      // như nơi đăng: không nhớ qua lần mở trang
   const [thu, setThu] = useState(false);
   const [ban, setBan] = useState(false);
   const [ketQua, setKetQua] = useState<{ ok: boolean; text: string; loi: string[] } | null>(null);
@@ -73,14 +75,19 @@ export function Reels() {
   const dangBai = async () => {
     const ma = [...chon];
     if (!ma.length || !dichChon.length || ban) return;
-    const ten = dichChon.map((id) => {
+    const noi = dichChon.map((id) => {
       const d = dich.find((x) => x.id === id);
-      return `${d?.ten ?? id} (${TEN_NEN_TANG[d?.nen_tang ?? ""] ?? d?.nen_tang ?? ""})`;
+      return { ten: `${d?.ten ?? id} (${TEN_NEN_TANG[d?.nen_tang ?? ""] ?? d?.nen_tang ?? ""})`, rieng: d?.nen_tang === "youtube" && ytHienThi === "rieng_tu" };
     });
+    const congKhai = noi.filter((n) => !n.rieng).map((n) => n.ten);
+    const rieng = noi.filter((n) => n.rieng).map((n) => n.ten);
     if (!thu) {
       const ok = await confirm({
-        title: "Đăng công khai?",
-        body: `${ma.length > 1 ? `${ma.length} video` : "Video"} sẽ được đăng CÔNG KHAI lên: ${ten.join(", ")}. Đăng công khai khó thu hồi, hãy chắc chắn.`,
+        title: congKhai.length ? "Đăng công khai?" : "Đăng Riêng tư lên YouTube?",
+        body: [
+          `${ma.length > 1 ? `${ma.length} video` : "Video"} sẽ được đăng`,
+          [congKhai.length ? `CÔNG KHAI lên: ${congKhai.join(", ")}` : "", rieng.length ? `RIÊNG TƯ (chỉ chủ kênh xem được) lên: ${rieng.join(", ")}` : ""].filter(Boolean).join("; "),
+        ].join(" ") + (congKhai.length ? ". Đăng công khai khó thu hồi, hãy chắc chắn." : "."),
         confirm: "Đăng",
         danger: true,
         typeToConfirm: "ĐĂNG",
@@ -89,7 +96,7 @@ export function Reels() {
     }
     setBan(true);
     try {
-      const d = await post<{ xep: number; bo_qua: number; loi?: { ma: string; loi: string }[] }>("/api/tang/studio/dang", { ma_muc: ma, dich_ids: dichChon, nhan_ai: nhanAi, chay_thu: thu, anh_bia_goc: anhBiaGoc });
+      const d = await post<{ xep: number; bo_qua: number; loi?: { ma: string; loi: string }[] }>("/api/tang/studio/dang", { ma_muc: ma, dich_ids: dichChon, nhan_ai: nhanAi, chay_thu: thu, anh_bia_goc: anhBiaGoc, yt_hien_thi: ytHienThi });
       setKetQua({
         ok: true,
         text: `${thu ? "Đã xếp hàng chạy thử" : "Đã xếp hàng đăng"} ${d.xep} video${d.bo_qua ? ` · bỏ qua ${d.bo_qua} (đã đăng đủ các nơi hoặc đang có việc)` : ""}`,
@@ -137,6 +144,14 @@ export function Reels() {
                     ))}
                   </select>
                 </div>
+                {nt === "youtube" && id && (
+                  <div className="mt-2 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[12px] text-muted">
+                      Chế độ hiển thị <ChonHienThiYt value={ytHienThi} onChange={setYtHienThi} />
+                    </div>
+                    {ytHienThi === "rieng_tu" && <GhiChuRiengTu />}
+                  </div>
+                )}
                 {(!logged || !ds_.length) && (
                   <Link to="/dang" className="mt-1.5 inline-block text-[11.5px] text-accent hover:underline">
                     {!logged ? "Chưa đăng nhập" : "Chưa lưu nơi đăng"}: mở trang Đăng
@@ -210,7 +225,7 @@ export function Reels() {
                     <div className="mt-1 flex flex-wrap gap-1">
                       {st.map((s) => (
                         <Badge key={s.nt} tone={TONE_DANG[s.state]} dot pulse={s.live} title={`${s.kenh ? `${s.kenh}: ` : ""}${s.detail}`}>
-                          {s.state === "done" ? `${s.ten} · đã đăng` : s.chip}
+                          {s.state === "done" ? `${s.ten} · đã đăng${s.riengTu ? " (Riêng tư)" : ""}` : s.chip}
                         </Badge>
                       ))}
                       {!st.length && <span className="text-[11.5px] text-subtle">Chưa đăng</span>}

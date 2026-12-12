@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useDang, useDieuPhoi, useKenh, useTang } from "@/api/queries";
 import { useThaoTac, type ViecMoi } from "@/api/thao-tac";
-import { chiTietNoiDang, HE_THONG, KHUNG_GOI_Y, KIEU_ANH_BIA, KIEU_ANH_BIA_AI, kieuAnhBia, LOAI_CONG_KHAI, LOAI_HE_THONG, NHAN_CHE_DO, NHAN_LOAI, NHAN_TANG, tenViec } from "@/api/viec";
+import { chiTietNoiDang, HE_THONG, hienThiYt, KHUNG_GOI_Y, KIEU_ANH_BIA, KIEU_ANH_BIA_AI, kieuAnhBia, LOAI_CONG_KHAI, LOAI_HE_THONG, NHAN_CHE_DO, NHAN_LOAI, NHAN_TANG, tenViec } from "@/api/viec";
 import { LichChay } from "@/features/LichChay";
 import type { KieuAnhBia, NoiDang, Tang, ViecLich } from "@/api/types";
 import { AnhNoiDang } from "@/features/AnhNoiDang";
+import { ChonHienThiYt, GhiChuRiengTu } from "@/features/HienThiYt";
 import { cn } from "@/lib/cn";
 import { Button, Field, Switch } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
@@ -191,6 +192,11 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
   };
 
   const dichIds = lay<string[]>("dich_ids", []);
+  // Chế độ hiển thị trên YouTube (12/12/2026): chỉ YouTube chọn được, Facebook / TikTok luôn công khai
+  const ytHienThi = hienThiYt({ yt_hien_thi: lay("yt_hien_thi", "cong_khai") });
+  const ntChon = [...new Set(noiDang.filter((d) => dichIds.includes(d.id)).map((d) => d.nen_tang))];
+  const ytRieng = loai === "dang_thanh_pham" && ytHienThi === "rieng_tu" && ntChon.includes("youtube");
+  const ntCongKhai = ntChon.filter((nt) => nt !== "youtube").map((nt) => NEN_TANG_TEN[nt] ?? nt);
   const chonNoi = (id: string, on: boolean) => {
     const n = noiDang.find((d) => d.id === id);
     // mỗi nền tảng một nơi đăng: chọn nơi mới thì bỏ nơi cũ cùng nền tảng
@@ -216,11 +222,19 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
           <input className="o-nhap" value={ten} maxLength={80} onChange={(e) => setTen(e.target.value)} placeholder={tenGoiY || "Tên việc"} />
         </Field>
 
-        {congKhai && (
+        {congKhai && ytRieng && !ntCongKhai.length && (
+          <div className="flex gap-2.5 rounded-lg border border-warn/30 bg-warn/8 px-3 py-2.5 text-[12.5px] leading-5">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" />
+            <div>
+              Việc này tự đăng thành phẩm lên YouTube ở chế độ <b className="text-fg">Riêng tư</b>, mỗi lần tối đa {String(lay("limit", 1))} video. Chạy thử ở trang Reels trước để chắc chắn đúng kênh.
+            </div>
+          </div>
+        )}
+        {congKhai && !(ytRieng && !ntCongKhai.length) && (
           <div className="flex gap-2.5 rounded-lg border border-err/30 bg-err/8 px-3 py-2.5 text-[12.5px] leading-5">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-err" />
             <div>
-              Việc này <b className="text-err">ĐĂNG CÔNG KHAI</b> thành phẩm lên nơi đăng đã chọn, mỗi lần tối đa {String(lay("limit", 1))} video. Để tắt cho tới khi đã chạy thử ở trang Reels
+              Việc này <b className="text-err">ĐĂNG CÔNG KHAI</b> thành phẩm lên {ytRieng ? `${ntCongKhai.join(", ")} (riêng YouTube: Riêng tư)` : "nơi đăng đã chọn"}, mỗi lần tối đa {String(lay("limit", 1))} video. Để tắt cho tới khi đã chạy thử ở trang Reels
               và chắc chắn đúng kênh.
             </div>
           </div>
@@ -284,7 +298,11 @@ function BieuMau({ tang, viec, mau, onClose }: Omit<Props, "open">) {
               <div className="space-y-2.5">
                 {nhomNoi.map(([nt, ds]) => (
                   <div key={nt}>
-                    <div className="mb-1 text-[11.5px] font-medium text-muted">{NEN_TANG_TEN[nt] ?? nt}</div>
+                    <div className="mb-1 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] font-medium text-muted">
+                      <span className="mr-auto">{NEN_TANG_TEN[nt] ?? nt}</span>
+                      {nt === "youtube" ? <ChonHienThiYt value={ytHienThi} onChange={(v) => dat("yt_hien_thi", v)} /> : <span className="font-normal text-subtle">Luôn công khai</span>}
+                    </div>
+                    {nt === "youtube" && ytHienThi === "rieng_tu" && <GhiChuRiengTu className="mb-1.5 text-[11.5px] leading-4 text-muted" />}
                     <div className="grid grid-cols-2 gap-1.5">
                       {ds.map((d) => {
                         const on = dichIds.includes(d.id);

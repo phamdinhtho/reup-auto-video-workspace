@@ -260,6 +260,12 @@ async function cacHopThoai() {
   // tầng Studio: hộp tạo việc ĐĂNG THÀNH PHẨM (nơi đăng, nhãn AI, kiểu ảnh bìa; 11/12/2026); bấm chỉ MỞ hộp, không tạo việc
   ds.push({ ma: "lich-tao-viec-dang", ten: "Việc lịch: tạo việc đăng", duong: "/lich?tang=studio", goc: "dialog[open]",
     js: `(() => { const b = [...document.querySelectorAll("main button")].find((x) => x.textContent.trim().startsWith("Thêm việc")); b && b.click(); return !!b; })()` });
+  // cùng hộp đó với YouTube chọn Riêng tư (12/12/2026): bấm chỉ đổi lựa chọn trong hộp, không lưu
+  ds.push({ ma: "lich-dang-rieng-tu", ten: "Việc lịch: đăng YouTube Riêng tư", duong: "/lich?tang=studio", goc: "dialog[open]",
+    js: `(async () => { const nut = (g, t) => [...document.querySelectorAll(g)].find((x) => x.textContent.trim().startsWith(t));
+      const b = nut("main button", "Thêm việc"); if (!b) return false; b.click(); await new Promise((r) => setTimeout(r, 1200));
+      const o = [...document.querySelectorAll("dialog[open] label")].find((x) => x.closest("div.grid")?.parentElement?.textContent.startsWith("YouTube")); o && o.click();
+      await new Promise((r) => setTimeout(r, 200)); const c = nut("dialog[open] button", "Riêng tư"); c && c.click(); return !!c; })()` });
   // hàng chờ của một việc đăng thành phẩm (kiểu ảnh bìa của việc, trạng thái "Chờ ảnh bìa"; 11/12/2026): `?hang=` chỉ MỞ khung hàng chờ, chỉ đọc
   const vDang = ((await doc("/api/tang")) || []).flatMap((t) => t.viec || []).find((v) => v.loai === "dang_thanh_pham");
   if (vDang) ds.push({ ma: "lich-hang-cho-dang", ten: "Việc lịch: hàng chờ đăng", duong: `/lich?tang=studio&hang=${encodeURIComponent(vDang.id)}`, goc: "main" });
@@ -311,7 +317,7 @@ for (const theme of THEMES) {
     await gui("Page.navigate", { url: BASE + h.duong });
     await sleep(WAIT);
     if (h.js) {
-      await gui("Runtime.evaluate", { expression: h.js, returnByValue: true });
+      await gui("Runtime.evaluate", { expression: h.js, returnByValue: true, awaitPromise: true });
       await sleep(2500);
     }
     const kq = (await gui("Runtime.evaluate", { expression: DO(h.goc), returnByValue: true })).result?.result?.value || { khongThay: true, thap: [] };

@@ -451,3 +451,11 @@ Người dùng: "xem giao diện video gốc có cần thay đổi không", "vì
 - **Chọn:** ô ở góc thẻ chọn cả video (mọi phần, đúng thứ tự phần để nối), ô ở từng dòng chọn một phần. "Chọn cả trang" chỉ chọn thẻ ĐANG HIỆN, không lấy thẻ còn ẩn sau "Xem thêm" (nút Loại bỏ dùng cùng danh sách này).
 - **Số trên tab vẫn đếm theo mục** (124) để khớp "Chờ xử lý" ở thanh trên; số video ghi ở hàng mục lục. Phần đã Hoàn thành / Loại bỏ không ở tab này nên thẻ có thể thiếu phần 1.
 - **Đã kiểm:** `npm run build`, `kiem-giao-dien` mọi tab của Kho (1440 sáng / tối kèm hộp thoại, 390px, 0 lỗi); bấm thử trên bản chỉ đọc: chọn cả video, bỏ một phần, "Chọn cả trang", "Xem thêm", mở một phần, lọc theo quy trình / trạng thái / đã dọn; trạng thái đang chạy, lỗi, thử lại, mất file, không lịch, không quy trình, route 404 qua API giả. CHƯA bấm thật Loại bỏ / Nối / Chia (không đổi phần gọi API).
+
+## Đăng YouTube chọn Công khai / Riêng tư (12/12/2026)
+
+Người dùng (ảnh hộp sửa việc đăng): "sửa lại youtube có chọn chọn Riêng tư và công khai, còn facebook là mặc định công khai không cần sửa". `features/HienThiYt.tsx` (`ChonHienThiYt`, `GhiChuRiengTu`) dùng ở `HopThoaiViec` (ngay hàng tiêu đề YouTube của "Nơi đăng"; Facebook / TikTok ghi "Luôn công khai"), `HopDangKho` (chọn sẵn chế độ đã dùng cho video) và Reels (không nhớ qua lần mở trang, như nơi đăng); gửi `yt_hien_thi`, đọc bằng `hienThiYt()` ở `src/api/viec.ts`.
+- **Nhãn:** dòng việc thêm "YouTube: Riêng tư"; việc chỉ đăng YouTube Riêng tư thì nhãn "Riêng tư" thay cho "Công khai". Bài đã lên hiện "YouTube · Riêng tư" (`publish.dang.youtube.hien_thi`) ở hộp chi tiết, Reels, thẻ Hoàn thành; hàng chờ đăng ghi ở đầu hộp.
+- **Vẫn bắt gõ `ĐĂNG` kể cả khi chỉ đăng Riêng tư** (`LOAI_CONG_KHAI` xét theo loại việc): câu xác nhận nói rõ nơi nào công khai, nơi nào riêng tư.
+- **How to apply:** câu nào ghi "đăng công khai" cho cả lượt đăng phải xét YouTube Riêng tư trước.
+- **Đã kiểm:** `npm run build`, `kiem-giao-dien` (1440 / 390px, sáng / tối, kèm ca mới `lich-dang-rieng-tu`, 0 lỗi); bấm đủ ba màn hình với API giả chặn mọi lệnh ghi: thân yêu cầu đều có `yt_hien_thi`. CHƯA đăng thật.

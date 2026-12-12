@@ -8,8 +8,9 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ListOrdered, ListX, Pencil, Play, Trash2 } from "lucide-react";
 import { laLichQuyTrinh, type ViecBatKy, type ViecLich } from "@/api/types";
+import { useDang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
-import { boTienToHeThong, NHAN_LOAI, NHAN_TANG, keTiep, ketQuaViec, LOAI_CONG_KHAI, moTaLich } from "@/api/viec";
+import { boTienToHeThong, hienThiYt, NHAN_LOAI, NHAN_TANG, keTiep, ketQuaViec, LOAI_CONG_KHAI, moTaLich } from "@/api/viec";
 import { cn } from "@/lib/cn";
 import { gio } from "@/lib/format";
 import { Badge, Button, Dot, IconButton, Switch, Xoay } from "@/components/ui/core";
@@ -43,6 +44,7 @@ export function KetQuaO({ v, className }: { v: ViecBatKy; className?: string }) 
 /** `heThong`: dòng nằm trong khối "Việc hệ thống" của trang Việc lịch, bỏ tiền tố "Hệ thống · " vì tiêu đề khối đã nói (tooltip giữ tên đủ). */
 export function DongViec({ v, onSua, hienTang, gon, heThong }: { v: ViecBatKy; onSua?: (v: ViecLich) => void; hienTang?: boolean; gon?: boolean; heThong?: boolean }) {
   const tt = useThaoTac();
+  const dang = useDang();
   const [thamSo] = useSearchParams();
   const [moHang, setMoHang] = useState(() => thamSo.get("hang") === v.id);
   if (laLichQuyTrinh(v)) {
@@ -70,6 +72,10 @@ export function DongViec({ v, onSua, hienTang, gon, heThong }: { v: ViecBatKy; o
     );
   }
   const congKhai = LOAI_CONG_KHAI.has(v.loai);
+  // Việc đăng để YouTube Riêng tư (12/12/2026): có nhãn riêng; chỉ đăng YouTube thì không còn gì công khai nên bỏ nhãn "Công khai"
+  const ntDang = congKhai && hienThiYt(v.tham_so) === "rieng_tu" ? (dang.data?.dich ?? []).filter((d) => ((v.tham_so.dich_ids as string[] | undefined) ?? []).includes(d.id)).map((d) => d.nen_tang) : [];
+  const ytRieng = ntDang.includes("youtube");
+  const chiRieng = ytRieng && ntDang.every((nt) => nt === "youtube");
   const coHang = v.loai === "dang_thanh_pham";
   const choLuot = !!v.cho || !!v.den_han || !!v.cho_may;
   // Tên tự đặt kiểu "Đăng thành phẩm: Cậu Vàng Review" lặp lại nhãn loại việc đã có ở dòng phụ, mà cột tên hẹp thì cắt mất đúng phần phân biệt: bỏ tiền tố trùng
@@ -86,9 +92,14 @@ export function DongViec({ v, onSua, hienTang, gon, heThong }: { v: ViecBatKy; o
           <span className="line-clamp-2 text-[13px] leading-[17px] font-medium break-words text-fg" title={v.ten}>
             {tenHien}
           </span>
-          {congKhai && (
+          {congKhai && !chiRieng && (
             <Badge tone="err" className="h-[18px] px-1.5 text-[10.5px]">
               Công khai
+            </Badge>
+          )}
+          {ytRieng && (
+            <Badge tone="idle" title="Video lên YouTube ở chế độ Riêng tư: chỉ chủ kênh xem được" className="h-[18px] px-1.5 text-[10.5px]">
+              {chiRieng ? "Riêng tư" : "YouTube: Riêng tư"}
             </Badge>
           )}
           {choLuot && (

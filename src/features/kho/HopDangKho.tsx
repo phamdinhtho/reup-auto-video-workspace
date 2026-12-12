@@ -3,13 +3,16 @@
 // - mỗi nền tảng chọn MỘT nơi, mặc định là nơi đã định cho video (`noiDinh`: muc_tieu → dang_do.dich → page), KHÔNG đoán theo thứ tự danh sách
 //   (bản cũ từng đăng nhầm kênh YouTube vì vậy); không có nơi đã định thì để người dùng tự chọn, chọn nơi khác nơi đã định thì cảnh báo;
 // - đăng thật phải gõ ĐĂNG; chạy thử dừng trước nút đăng cuối, không đăng và không ghi dấu;
-// - "Dùng nguyên ảnh bìa gốc" (`anh_bia_goc`, 11/12/2026) đặt ảnh bìa của video nguồn thay ảnh bìa AI của thành phẩm; mỗi lần mở hộp về tắt.
+// - "Dùng nguyên ảnh bìa gốc" (`anh_bia_goc`, 11/12/2026) đặt ảnh bìa của video nguồn thay ảnh bìa AI của thành phẩm; mỗi lần mở hộp về tắt;
+// - YouTube chọn Công khai / Riêng tư (`yt_hien_thi`, 12/12/2026), chọn sẵn chế độ đã dùng cho video này; Facebook / TikTok luôn công khai.
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { enc, post } from "@/lib/api";
 import { useDang } from "@/api/queries";
-import type { MucKho, NoiDang } from "@/api/types";
+import type { HienThiYt, MucKho, NoiDang } from "@/api/types";
+import { hienThiYt } from "@/api/viec";
+import { ChonHienThiYt, GhiChuRiengTu } from "@/features/HienThiYt";
 import { noiDinh, quaTrinhDuyet, TEN_NEN_TANG, viecDangChay } from "@/api/dang-trang-thai";
 import { Button, ErrorBox, SkeletonRows } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
@@ -35,6 +38,7 @@ export function HopDangKho({ yc, onClose }: { yc: YeuCauDang | null; onClose: ()
   const [go, setGo] = useState("");
   const [ban, setBan] = useState(false);
   const [anhBiaGoc, setAnhBiaGoc] = useState(false);
+  const [ytHienThi, setYtHienThi] = useState<HienThiYt>("cong_khai");
   const m = yc?.m;
   const chayThu = !!yc?.chayThu;
   const dangLai = !!yc?.dangLai;
@@ -67,19 +71,22 @@ export function HopDangKho({ yc, onClose }: { yc: YeuCauDang | null; onClose: ()
     setChon(c);
     setGo("");
     setAnhBiaGoc(false);
+    setYtHienThi(hienThiYt(yc.m.publish));
     // chỉ đặt lại khi mở hộp cho một yêu cầu mới, không đặt lại mỗi lần /api/dang làm mới
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [yc, !!tinh]);
 
   if (!yc || !m) return null;
   const ids = Object.values(chon).filter(Boolean);
+  const ytRieng = !!chon.youtube && ytHienThi === "rieng_tu";
+  const chiRieng = ytRieng && ids.length === 1;                 // mọi nơi đang chọn đều Riêng tư
   const canGo = !chayThu && go.trim().toUpperCase() !== "ĐĂNG";
 
   const gui = async () => {
     if (!ids.length) return;
     setBan(true);
     try {
-      const out = await post<{ viec?: unknown[] }>(`/api/library/${enc(m.id)}/dang`, { dich: ids, force: dangLai && !chayThu, chay_thu: chayThu, anh_bia_goc: anhBiaGoc });
+      const out = await post<{ viec?: unknown[] }>(`/api/library/${enc(m.id)}/dang`, { dich: ids, force: dangLai && !chayThu, chay_thu: chayThu, anh_bia_goc: anhBiaGoc, ...(chon.youtube ? { yt_hien_thi: ytHienThi } : {}) });
       const n = out?.viec?.length ?? 0;
       toast(
         n
@@ -116,7 +123,7 @@ export function HopDangKho({ yc, onClose }: { yc: YeuCauDang | null; onClose: ()
             Huỷ
           </Button>
           <Button variant={chayThu ? "primary" : "danger"} disabled={!ids.length || canGo} loading={ban} onClick={gui}>
-            {chayThu ? `Chạy thử ${ids.length || ""} nơi` : dangLai ? "Đăng thêm một bài" : `Đăng công khai ${ids.length || ""} nơi`}
+            {chayThu ? `Chạy thử ${ids.length || ""} nơi` : dangLai ? "Đăng thêm một bài" : chiRieng ? "Đăng Riêng tư lên YouTube" : `Đăng công khai ${ids.length - (ytRieng ? 1 : 0) || ""} nơi${ytRieng ? " + YouTube Riêng tư" : ""}`}
           </Button>
         </>
       }
@@ -130,7 +137,9 @@ export function HopDangKho({ yc, onClose }: { yc: YeuCauDang | null; onClose: ()
           <p className="text-muted">
             {chayThu
               ? "AutoReup mở trình duyệt, tải video lên và DỪNG trước nút đăng cuối, KHÔNG đăng. YouTube giữ một bản nháp, xoá được ở YouTube Studio."
-              : "AutoReup mở trình duyệt, tải video lên và đăng CÔNG KHAI ngay. Bài công khai khó thu hồi: chỉ chọn đúng nơi bạn muốn."}
+              : chiRieng
+                ? "AutoReup mở trình duyệt, tải video lên YouTube và đăng ở chế độ RIÊNG TƯ."
+                : "AutoReup mở trình duyệt, tải video lên và đăng CÔNG KHAI ngay. Bài công khai khó thu hồi: chỉ chọn đúng nơi bạn muốn."}
           </p>
           {tinh?.nhom.length ? (
             tinh.nhom.map((g) => {
@@ -157,6 +166,14 @@ export function HopDangKho({ yc, onClose }: { yc: YeuCauDang | null; onClose: ()
                           {g.dinh === x.id && <span className="rounded bg-ok/15 px-1.5 text-[11px] text-ok">nơi đã định</span>}
                         </label>
                       ))}
+                      {g.nt === "youtube" && dangChon && (
+                        <div className="space-y-1.5 pt-1">
+                          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted">
+                            Chế độ hiển thị <ChonHienThiYt value={ytHienThi} onChange={setYtHienThi} />
+                          </div>
+                          {ytHienThi === "rieng_tu" && <GhiChuRiengTu />}
+                        </div>
+                      )}
                       {dangChon && g.dinh && dangChon !== g.dinh && (
                         <p className="flex gap-1.5 text-[12px] text-warn">
                           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
@@ -193,7 +210,7 @@ export function HopDangKho({ yc, onClose }: { yc: YeuCauDang | null; onClose: ()
           {!chayThu && (
             <label className="block space-y-1.5">
               <span className="block text-[12px] text-muted">
-                Gõ <b className="text-fg">ĐĂNG</b> để xác nhận đăng công khai
+                Gõ <b className="text-fg">ĐĂNG</b> để xác nhận {chiRieng ? "đăng lên YouTube" : "đăng công khai"}
               </span>
               <input className="o-nhap" value={go} onChange={(e) => setGo(e.target.value)} />
             </label>

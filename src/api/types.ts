@@ -478,7 +478,10 @@ export interface DauDang {
   via?: string;
   page?: string;
   targets?: string[];
-  dang?: Record<string, { link?: string }>;
+  /** `hien_thi` chỉ có ở bài YouTube đăng Riêng tư (bài công khai không có khoá này) */
+  dang?: Record<string, { link?: string; hien_thi?: HienThiYt }>;
+  /** chế độ YouTube đã chọn ở lần xếp hàng gần nhất: đăng lại giữ đúng chế độ này */
+  yt_hien_thi?: HienThiYt | null;
   error?: string | null;
   sent_at?: string;
   attempts?: number;
@@ -842,7 +845,12 @@ export interface HangChoDang {
   ds: MucHangChoDang[];
   /** kiểu ảnh bìa của việc (`KIEU_ANH_BIA` ở viec.ts); server cũ chưa có */
   anh_bia?: KieuAnhBia;
+  /** chế độ hiển thị trên YouTube của việc; server cũ chưa có */
+  yt_hien_thi?: HienThiYt;
 }
+
+/** Chế độ hiển thị khi đăng YouTube, `tham_so.yt_hien_thi` của việc `dang_thanh_pham` (12/12/2026). Facebook và TikTok luôn công khai. */
+export type HienThiYt = "cong_khai" | "rieng_tu";
 
 /** Kiểu ảnh bìa khi đăng, `tham_so.anh_bia` của việc `dang_thanh_pham` (11/12/2026): ai | nhan_vat cần việc «Chuẩn bị ảnh bìa» tạo trước. */
 export type KieuAnhBia = "ai" | "nhan_vat" | "goc" | "co_san";

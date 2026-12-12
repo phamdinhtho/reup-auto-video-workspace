@@ -88,13 +88,15 @@ function kiemCum(cacTp: MucKho[], kq: Record<string, KiemThanhPham>): KiemCum {
     for (const [k, v] of nt) {
       if (v.kq !== "co") thieu.add(TEN_NT[k] ?? k);
       // "không thấy bài": chi tiết của server đã nói rõ vì sao (chưa ghi nhận đăng, chưa có bản rút gọn...)
-      const kq = v.kq === "khong_thay" && v.chi_tiet ? v.chi_tiet : `${NHAN_KQ[v.kq]}${v.kq !== "co" && v.chi_tiet ? `, ${v.chi_tiet}` : ""}`;
+      const kq = v.kq === "khong_thay" && v.chi_tiet ? v.chi_tiet : v.kq === "co" && ytRieng(tp, k) ? "đã lên (Riêng tư)" : `${NHAN_KQ[v.kq]}${v.kq !== "co" && v.chi_tiet ? `, ${v.chi_tiet}` : ""}`;
       dong.push(`${ban}${TEN_NT[k] ?? k}${v.ten_noi ? ` (${v.ten_noi})` : ""}: ${kq}`);
     }
   }
   return { tt: ds.every((d) => d.x?.du) ? "du" : "thieu", dong, thieuNt: [...thieu], tpThieu, luc };
 }
 
+/** Bài YouTube của bản này đăng ở chế độ Riêng tư (người dùng chọn lúc đăng, 12/12/2026). */
+const ytRieng = (m: MucKho, nt: string) => nt === "youtube" && m.publish?.dang?.youtube?.hien_thi === "rieng_tu";
 /** Thứ tự các bản trên thẻ của một video: bản dài, Shorts, bản Facebook, bản phụ khác. */
 const hangBan = (m: MucKho) => (m.shorts ? 1 : m.phu === "fb_ngan" ? 2 : m.phu ? 3 : 0);
 const tenBan = (m: MucKho) => (m.shorts ? "Shorts" : m.phu === "fb_ngan" ? "Bản Facebook" : m.phu ? "Bản phụ" : "Video dài");
@@ -127,7 +129,7 @@ function banDaDang(m: MucKho, kq: Record<string, KiemThanhPham>): BanCum {
   const k = kiemCum([m], kq);
   if (k.tt === "chua") return { m, tone: "idle", chu: "Chưa kiểm bài đăng" };
   if (k.tt === "thieu") return { m, tone: "err", chu: k.thieuNt.length ? `Thiếu ${k.thieuNt.join(", ")}` : "Chưa đủ bài đăng", title: k.dong.join("\n") };
-  return { m, tone: "ok", chu: `Đã lên ${Object.keys(kq[m.id].nen_tang).map((n) => TEN_NT[n] ?? n).join(", ")}`, title: `${k.dong.join("\n")}\nKiểm lúc ${gio(k.luc)}` };
+  return { m, tone: "ok", chu: `Đã lên ${Object.keys(kq[m.id].nen_tang).map((n) => (TEN_NT[n] ?? n) + (ytRieng(m, n) ? " (Riêng tư)" : "")).join(", ")}`, title: `${k.dong.join("\n")}\nKiểm lúc ${gio(k.luc)}` };
 }
 
 /** Ô chọn từng bản (tab Thành phẩm: nối, chia, xoá làm theo từng bản chứ không theo video). */

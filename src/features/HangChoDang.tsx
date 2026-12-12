@@ -95,6 +95,11 @@ export function HangChoDang({ viecId }: { viecId: string }) {
             · ảnh bìa: {KIEU_ANH_BIA.find((k) => k.kieu === hc.anh_bia)?.nhan ?? hc.anh_bia}
           </span>
         )}
+        {hc.yt_hien_thi === "rieng_tu" && hc.ds.some((m) => m.dich.some((d) => d.startsWith("YouTube"))) && (
+          <span className="text-[11.5px] whitespace-nowrap text-subtle" title="Video lên YouTube ở chế độ Riêng tư (chỉ chủ kênh xem được); Facebook và TikTok vẫn công khai">
+            · YouTube: Riêng tư
+          </span>
+        )}
         {hc.thu_tu_rieng && (
           <Button size="xs" variant="ghost" className="ml-auto" icon={<RotateCcw className="size-3" />} title="Bỏ thứ tự đã xếp: thành phẩm cũ nhất đăng trước" onClick={() => gui([])}>
             Về thứ tự mặc định

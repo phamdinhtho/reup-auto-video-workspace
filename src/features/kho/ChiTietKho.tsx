@@ -30,6 +30,7 @@ import { dungLuong, ngayGio, thoiLuong } from "@/lib/format";
 import { useDang } from "@/api/queries";
 import type { MucKho } from "@/api/types";
 import { canXuLy, quaTrinhDuyet, TONE_DANG, trangThaiDang, type DangNoi } from "@/api/dang-trang-thai";
+import { hienThiYt } from "@/api/viec";
 import { Badge, Button, Tag } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 import { useConfirm, useToast } from "@/components/ui/feedback";
@@ -605,7 +606,15 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
             {!hopDaLen.themLink && (
               <p>
                 Ghi nhận video này ĐÃ đăng lên {hopDaLen.s.ten}? AutoReup sẽ không đăng lên {hopDaLen.s.ten} nữa. Chỉ bấm khi bạn đã thấy video{" "}
-                <b className="text-fg">công khai</b> trên {hopDaLen.s.ten} (bản nháp hay riêng tư thì chưa phải đã lên).
+                {hopDaLen.s.nt === "youtube" && hienThiYt(m.publish) === "rieng_tu" ? (
+                  <>
+                    ở chế độ <b className="text-fg">Riêng tư</b> trong YouTube Studio, đúng chế độ đã chọn cho video này (bản nháp thì chưa phải đã lên).
+                  </>
+                ) : (
+                  <>
+                    <b className="text-fg">công khai</b> trên {hopDaLen.s.ten} (bản nháp hay riêng tư thì chưa phải đã lên).
+                  </>
+                )}
               </p>
             )}
             <label className="block space-y-1.5">

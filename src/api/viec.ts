@@ -2,7 +2,7 @@
 import { docJson } from "@/lib/api";
 import { gio } from "@/lib/format";
 import type { Tone } from "@/components/ui/tone";
-import { laLichQuyTrinh, type KieuAnhBia, type LanChay, type Tang, type ViecBatKy, type ViecLich } from "./types";
+import { laLichQuyTrinh, type HienThiYt, type KieuAnhBia, type LanChay, type Tang, type ViecBatKy, type ViecLich } from "./types";
 
 export const NHAN_TANG: Record<Tang, string> = { luu_tru: "Lưu trữ", xu_ly: "Xử lý video", studio: "Studio" };
 export const STT_TANG: Record<Tang, number> = { luu_tru: 1, xu_ly: 2, studio: 3 };
@@ -48,6 +48,14 @@ export function kieuAnhBia(ts: Record<string, unknown> | null | undefined): Kieu
   if (typeof k === "string" && KIEU_ANH_BIA.some((x) => x.kieu === k)) return k as KieuAnhBia;
   return ts?.anh_bia_goc ? "goc" : "co_san";
 }
+
+// ---------------------------------------------------------------- chế độ hiển thị trên YouTube (12/12/2026)
+export const HIEN_THI_YT: { value: HienThiYt; label: string }[] = [
+  { value: "cong_khai", label: "Công khai" },
+  { value: "rieng_tu", label: "Riêng tư" },
+];
+/** Chế độ YouTube của một việc đăng (`tham_so`) hay dấu đăng (`publish`); chưa chọn là công khai. */
+export const hienThiYt = (x: { yt_hien_thi?: unknown } | null | undefined): HienThiYt => (x?.yt_hien_thi === "rieng_tu" ? "rieng_tu" : "cong_khai");
 export const NHAN_CHE_DO: Record<string, string> = { dub: "Dịch & lồng tiếng", original: "Giữ video gốc" };
 const TEN_NEN_TANG: Record<string, string> = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const THU_TU_NEN_TANG = ["youtube", "facebook", "tiktok"];

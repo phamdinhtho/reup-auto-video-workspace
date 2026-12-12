@@ -7,7 +7,7 @@ import { createElement as h } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { del, enc, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
-import { LOAI_CONG_KHAI, NHAN_TANG } from "./viec";
+import { hienThiYt, LOAI_CONG_KHAI, NHAN_TANG } from "./viec";
 import type { DangNhapCookie, KetQuaKhoiPhuc, KiemBaiDang, Tang, TrangThaiCookie, ViecLich } from "./types";
 
 export interface ViecMoi {
@@ -23,12 +23,14 @@ export interface ViecMoi {
   khung_den: string;
 }
 
-const CANH_BAO_DANG = h(
-  "div",
-  { className: "space-y-2" },
-  h("p", null, "Việc này ĐĂNG CÔNG KHAI thành phẩm lên các nơi đăng đã chọn (YouTube / Facebook / TikTok). Bài đã lên rất khó thu hồi."),
-  h("p", null, "Chỉ bật khi đã chạy thử và chắc chắn đúng kênh, đúng quy trình."),
-);
+const canhBaoDang = (thamSo: Record<string, unknown> | undefined) =>
+  h(
+    "div",
+    { className: "space-y-2" },
+    h("p", null, "Việc này ĐĂNG CÔNG KHAI thành phẩm lên các nơi đăng đã chọn (YouTube / Facebook / TikTok). Bài đã lên rất khó thu hồi."),
+    hienThiYt(thamSo) === "rieng_tu" ? h("p", null, "Riêng YouTube đăng ở chế độ Riêng tư (chỉ chủ kênh xem được); Facebook và TikTok vẫn công khai.") : null,
+    h("p", null, "Chỉ bật khi đã chạy thử và chắc chắn đúng kênh, đúng quy trình."),
+  );
 
 /** Công tắc của từng AI trong chuỗi dịch (`GET /api/translate/status` `chain[].id`); Meta AI / Grok / Qwen chỉ tắt phần DỊCH, vẫn nghe lời gốc được. */
 const urlCongTacDich = (id: string) =>
@@ -67,7 +69,7 @@ export function useThaoTac() {
   const batTatViec = useCallback(
     async (v: ViecLich, bat: boolean) => {
       if (bat && LOAI_CONG_KHAI.has(v.loai)) {
-        const ok = await confirm({ title: `Bật việc đăng công khai «${v.ten}»?`, body: CANH_BAO_DANG, confirm: "Bật đăng tự động", danger: true, typeToConfirm: "ĐĂNG" });
+        const ok = await confirm({ title: `Bật việc đăng công khai «${v.ten}»?`, body: canhBaoDang(v.tham_so), confirm: "Bật đăng tự động", danger: true, typeToConfirm: "ĐĂNG" });
         if (!ok) return;
       }
       return chay(() => put(`/api/tang/${v.tang}/viec/${enc(v.id)}`, { bat }), bat ? `Đã bật «${v.ten}»` : `Đã tắt «${v.ten}»`);
@@ -78,7 +80,7 @@ export function useThaoTac() {
   const chayViecNgay = useCallback(
     async (v: ViecLich) => {
       if (LOAI_CONG_KHAI.has(v.loai)) {
-        const ok = await confirm({ title: `Chạy ngay «${v.ten}»?`, body: CANH_BAO_DANG, confirm: "Chạy và đăng", danger: true });
+        const ok = await confirm({ title: `Chạy ngay «${v.ten}»?`, body: canhBaoDang(v.tham_so), confirm: "Chạy và đăng", danger: true });
         if (!ok) return;
       }
       return chay(() => post(`/api/tang/${v.tang}/viec/${enc(v.id)}/chay`), `Đã xếp «${v.ten}» chạy ngay`);
@@ -109,7 +111,7 @@ export function useThaoTac() {
   const taoViec = useCallback(
     async (tang: Tang, body: ViecMoi, { hoi = true }: { hoi?: boolean } = {}) => {
       if (hoi && body.bat && LOAI_CONG_KHAI.has(body.loai)) {
-        const ok = await confirm({ title: `Tạo và BẬT ngay «${body.ten}»?`, body: CANH_BAO_DANG, confirm: "Tạo và bật", danger: true, typeToConfirm: "ĐĂNG" });
+        const ok = await confirm({ title: `Tạo và BẬT ngay «${body.ten}»?`, body: canhBaoDang(body.tham_so), confirm: "Tạo và bật", danger: true, typeToConfirm: "ĐĂNG" });
         if (!ok) return;
       }
       return chay(() => post<ViecLich>(`/api/tang/${tang}/viec`, body), `Đã tạo «${body.ten}»${body.bat ? " (đang bật)" : " (đang tắt)"}`);
@@ -120,7 +122,7 @@ export function useThaoTac() {
   const suaViec = useCallback(
     async (v: ViecLich, body: Partial<ViecMoi>) => {
       if (body.bat && !v.bat && LOAI_CONG_KHAI.has(v.loai)) {
-        const ok = await confirm({ title: `Bật việc đăng công khai «${v.ten}»?`, body: CANH_BAO_DANG, confirm: "Lưu và bật", danger: true, typeToConfirm: "ĐĂNG" });
+        const ok = await confirm({ title: `Bật việc đăng công khai «${v.ten}»?`, body: canhBaoDang(body.tham_so ?? v.tham_so), confirm: "Lưu và bật", danger: true, typeToConfirm: "ĐĂNG" });
         if (!ok) return;
       }
       return chay(() => put<ViecLich>(`/api/tang/${v.tang}/viec/${enc(v.id)}`, body), `Đã lưu «${body.ten ?? v.ten}»`);

@@ -25,6 +25,8 @@ export interface DangNoi {
   loiLai: string;
   kenhId: string;
   kenh: string;
+  /** bài YouTube đã lên ở chế độ Riêng tư (người dùng chọn lúc đăng) */
+  riengTu: boolean;
 }
 
 export const quaTrinhDuyet = (i: Pick<MucKho, "publish">) => !!i.publish && (i.publish as { via?: string }).via === "browser";
@@ -46,7 +48,7 @@ export function trangThaiDang(i: MucKho, viec: ViecDang[], dsDich: NoiDang[], no
   const da = p.dang || {};
   const targets = [...new Set([...(p.targets || []), ...Object.keys(da)])];
   const moi = p.status === "sent" && !!p.sent_at && now - Date.parse(p.sent_at) / 1000 < MOI_GIAY;
-  const tinh = (nt: string): Omit<DangNoi, "kenhId" | "kenh"> => {
+  const tinh = (nt: string): Omit<DangNoi, "kenhId" | "kenh" | "riengTu"> => {
     const ten = TEN_NEN_TANG[nt] || nt;
     const out = (state: TrangThaiDang, chip: string, detail: string, more: Partial<DangNoi> = {}) => ({
       nt,
@@ -68,7 +70,7 @@ export function trangThaiDang(i: MucKho, viec: ViecDang[], dsDich: NoiDang[], no
     if (nt in da && !dangChay) {
       const link = da[nt]?.link || "";
       const loiLai = p.error && p.error.startsWith(tienTo) ? p.error.slice(tienTo.length) : v && v.trang_thai === "error" ? v.loi || "" : "";
-      return out("done", "", link || `Đã đăng lên ${ten} (không đọc được link bài).`, { link, loiLai });
+      return out("done", da[nt]?.hien_thi === "rieng_tu" ? "Riêng tư" : "", link || `Đã đăng lên ${ten} (không đọc được link bài).`, { link, loiLai });
     }
     if (dangChay) {
       const live = { live: true, viecId: v.id, viecTT: v.trang_thai, link: da[nt]?.link || "" };
@@ -87,6 +89,6 @@ export function trangThaiDang(i: MucKho, viec: ViecDang[], dsDich: NoiDang[], no
   };
   return targets.map((nt) => {
     const kenhId = noiDinh(i, nt, dsDich) || "";
-    return { ...tinh(nt), kenhId, kenh: dsDich.find((x) => x.id === kenhId)?.ten ?? "" };
+    return { ...tinh(nt), kenhId, kenh: dsDich.find((x) => x.id === kenhId)?.ten ?? "", riengTu: da[nt]?.hien_thi === "rieng_tu" };
   });
 }
