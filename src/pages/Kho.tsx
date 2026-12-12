@@ -2,15 +2,15 @@
 // Bấm một thẻ mở hộp xem video (features/kho/ChiTietKho.tsx: phát, so sánh với video gốc, đăng từng nơi, mọi thao tác của menu "⋯" cũ).
 // Thanh chọn nhiều: loại bỏ / khôi phục / xoá thành phẩm / dọn Hoàn thành, nối (theo thứ tự chọn) và chia đều thành N phần.
 // ?mo=<mã> mở thẳng một video (link "library.html?open=" của server đi qua chuyenLienKet).
-import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
-import { Archive, ChevronDown, ChevronRight, CircleCheck, CircleDashed, Clock, Film, Layers, Link2, ListChecks, ListVideo, Plus, RefreshCw, Scissors, Search, Send, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, CircleCheck, CircleDashed, Clock, Film, Link2, ListChecks, ListVideo, Plus, RefreshCw, Scissors, Search, Send, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import { del, enc, get, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { khoa, useDang, useKho, useKiemBaiDang, useQuyTrinhNhe, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
-import type { HangChoDang, KiemThanhPham, KqNenTang, MucKho, TabKho, TrangKho } from "@/api/types";
+import type { HangChoDang, KiemThanhPham, KqNenTang, MucHangChoDang, MucKho, TabKho, TrangKho } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { docLuu, ghiLuu } from "@/lib/clipboard";
 import { dongHo, dungLuong, gio, so } from "@/lib/format";
@@ -99,32 +99,15 @@ function kiemCum(cacTp: MucKho[], kq: Record<string, KiemThanhPham>): KiemCum {
   return { tt: ds.every((d) => d.x?.du) ? "du" : "thieu", dong, thieuNt: [...thieu], tpThieu, luc };
 }
 
-/** Thứ tự các bản trong khung của một video gốc ở tab Thành phẩm: bản dài, Shorts, bản Facebook, bản phụ khác. */
+/** Thứ tự các bản trên thẻ của một video: bản dài, Shorts, bản Facebook, bản phụ khác. */
 const hangBan = (m: MucKho) => (m.shorts ? 1 : m.phu === "fb_ngan" ? 2 : m.phu ? 3 : 0);
 const tenBan = (m: MucKho) => (m.shorts ? "Shorts" : m.phu === "fb_ngan" ? "Bản Facebook" : m.phu ? "Bản phụ" : "Video dài");
-// Tên lớp viết đầy đủ để Tailwind quét được; khung chiếm đúng số cột bằng số bản (tối đa 4)
-const KHUNG_SPAN: Record<number, string> = { 2: "col-span-2", 3: "col-span-2 md:col-span-3", 4: "col-span-2 md:col-span-3 xl:col-span-4" };
-const KHUNG_COT: Record<number, string> = { 2: "grid-cols-2", 3: "grid-cols-2 md:grid-cols-3", 4: "grid-cols-2 md:grid-cols-3 xl:grid-cols-4" };
-
-/** Tab Thành phẩm (28/11/2026, người dùng: "cần đóng khung cho rõ vì reels and short đều là của 1 video dài"): các bản của CÙNG một video gốc chung một khung. */
-function KhungVideoGoc({ ds, children }: { ds: MucKho[]; children: ReactNode }) {
-  const n = Math.min(ds.length, 4);
-  const dai = ds.find((m) => hangBan(m) === 0) ?? ds[0];
-  return (
-    <div role="group" aria-label={`Các bản của video «${dai.title}»`} className={cn("rounded-xl border border-line-strong bg-surface-2 p-2", KHUNG_SPAN[n])}>
-      <div className="mb-2 flex items-center gap-1.5 px-1 text-[11.5px]">
-        <Layers className="size-3.5 shrink-0 text-accent-fg" aria-hidden />
-        <span className="min-w-0 truncate font-medium text-fg" title={dai.title}>
-          {dai.title}
-        </span>
-        <span className="so ml-auto shrink-0 text-subtle">
-          {ds.map(tenBan).join(" + ")} · {dungLuong(ds.reduce((s, m) => s + (m.size || 0), 0))}
-        </span>
-      </div>
-      <div className={cn("grid gap-2", KHUNG_COT[n])}>{children}</div>
-    </div>
-  );
-}
+/**
+ * Tình trạng của một bản chờ đăng, xếp theo mức cần chú ý: chan = không tự đăng được, dang = đang đăng / vừa xếp, luot_toi = lượt tới sẽ đăng,
+ * hang = còn xếp sau (hoặc chờ video dài), tay = không việc đăng nào lo, xong = đã đăng đủ, lượt tới mới chuyển sang Hoàn thành.
+ */
+type LoaiCho = "chan" | "dang" | "luot_toi" | "hang" | "tay" | "xong";
+const THU_TU_CHO: LoaiCho[] = ["chan", "dang", "luot_toi", "hang", "tay", "xong"];
 
 /** Một bản (video dài, Shorts, bản Facebook) của video trong thẻ cụm: đã lên đâu, hoặc còn chờ gì và bao giờ đăng. */
 interface BanCum {
@@ -133,9 +116,11 @@ interface BanCum {
   chu: string;
   title?: string;
   /** bản CHƯA Hoàn thành (chờ đăng): còn bản này thì video chưa vào «Chờ dọn» */
-  cho?: boolean;
-  /** bản chờ mà đã vào hàng đăng (đang đăng, sắp đăng, vừa đăng xong): không còn nút đăng sớm */
-  daXep?: boolean;
+  cho?: LoaiCho;
+  /** không mời đăng sớm: đã vào hàng đăng, đã đăng đủ, mất file, hoặc phải chờ video dài lên trước */
+  khongSom?: boolean;
+  /** giờ của lượt đăng tới ("11:21"), chỉ khi `cho` = luot_toi */
+  luc?: string;
 }
 const BIEU_TUONG_BAN: Partial<Record<Tone, typeof Clock>> = { ok: CircleCheck, run: Clock, warn: TriangleAlert, err: TriangleAlert };
 /** số bản hiện sẵn trên thẻ, nhiều hơn thì bấm mới hiện */
@@ -149,24 +134,41 @@ function banDaDang(m: MucKho, kq: Record<string, KiemThanhPham>): BanCum {
   return { m, tone: "ok", chu: `Đã lên ${Object.keys(kq[m.id].nen_tang).map((n) => TEN_NT[n] ?? n).join(", ")}`, title: `${k.dong.join("\n")}\nKiểm lúc ${gio(k.luc)}` };
 }
 
-/** Các bản của video trong thẻ cụm, mỗi bản một dòng; bấm để mở bản đó. */
-function DanhSachBan({ ban, onMoId }: { ban: BanCum[]; onMoId: (id: string) => void }) {
+/** Ô chọn từng bản (tab Thành phẩm: nối, chia, xoá làm theo từng bản chứ không theo video). */
+interface ChonBan {
+  /** số thứ tự chọn, 0 = chưa chọn */
+  thuTu: (id: string) => number;
+  dat: (id: string, on: boolean) => void;
+}
+
+/** Các bản của video trong thẻ cụm, mỗi bản một dòng; bấm để mở bản đó. Bản có tên khác tên thẻ (Shorts có tiêu đề riêng) thì ghi thêm tên. */
+function DanhSachBan({ ban, tenThe, chon, onMoId }: { ban: BanCum[]; tenThe: string; chon?: ChonBan; onMoId: (id: string) => void }) {
   const [moHet, setMoHet] = useState(false);
   const hien = moHet ? ban : ban.slice(0, BAN_HIEN);
   return (
     <ul className="divide-y divide-line rounded-md border border-line">
-      {hien.map(({ m, tone, chu, title }) => {
+      {hien.map(({ m, tone, chu, title, cho }) => {
         const Icon = BIEU_TUONG_BAN[tone] ?? CircleDashed;
+        const thuTu = chon?.thuTu(m.id) ?? 0;
         return (
-          <li key={m.id}>
-            <button type="button" onClick={() => onMoId(m.id)} title={`${m.title}${title ? `\n${title}` : ""}\nBấm để mở bản này`} className="flex w-full items-start gap-1.5 px-2 py-1.5 text-left text-[11.5px] leading-4 hover:bg-surface-2">
-              <Icon className={cn("mt-px size-3.5 shrink-0", TONE_TEXT[tone])} aria-hidden />
+          <li key={m.id} className={cn("flex items-stretch", thuTu > 0 && "bg-accent-soft")}>
+            <button type="button" onClick={() => onMoId(m.id)} title={`${m.title}${title ? `\n${title}` : ""}\nBấm để mở bản này`} className="flex min-w-0 flex-1 items-start gap-1.5 px-2 py-1.5 text-left text-[11.5px] leading-4 hover:bg-surface-2">
+              {cho === "dang" ? <Xoay nho /> : <Icon className={cn("mt-px size-3.5 shrink-0", TONE_TEXT[tone])} aria-hidden />}
               <span className="min-w-0 flex-1">
-                <span className="block font-medium text-fg">{tenBan(m)}</span>
-                <span className={tone === "warn" || tone === "err" ? TONE_TEXT[tone] : "text-muted"}>{chu}</span>
+                <span className="block truncate text-muted">
+                  <span className="font-medium text-fg">{tenBan(m)}</span>
+                  {m.title !== tenThe && ` · ${m.title}`}
+                </span>
+                <span className={cn("line-clamp-3", tone === "warn" || tone === "err" ? TONE_TEXT[tone] : "text-muted")}>{chu}</span>
               </span>
-              <ChevronRight className="mt-px size-3 shrink-0 text-subtle" aria-hidden />
+              {!chon && <ChevronRight className="mt-px size-3 shrink-0 text-subtle" aria-hidden />}
             </button>
+            {chon && cho && (
+              <label className="flex min-w-8 cursor-pointer items-center justify-center gap-1 px-2 hover:bg-surface-2" title="Chọn bản này để nối, chia hoặc xoá (thứ tự chọn là thứ tự nối)">
+                {thuTu > 0 && <span className="so text-[10.5px] font-semibold text-accent-fg">{thuTu}</span>}
+                <input type="checkbox" className="accent-[var(--btn)]" checked={thuTu > 0} onChange={(e) => chon.dat(m.id, e.target.checked)} aria-label={`Chọn ${tenBan(m)}: ${m.title}`} />
+              </label>
+            )}
           </li>
         );
       })}
@@ -182,10 +184,14 @@ function DanhSachBan({ ban, onMoId }: { ban: BanCum[]; onMoId: (id: string) => v
   );
 }
 
-/** Tab Hoàn thành: một thẻ cho cả CỤM (video gốc + các thành phẩm của nó). */
+/** Tab Thành phẩm / Hoàn thành / Chờ dọn: một thẻ cho cả CỤM (các bản của cùng một video gốc). */
 interface Cum {
   /** mọi bản của video, kể cả bản còn chờ đăng (nằm ở tab Thành phẩm): mỗi bản một dòng trên thẻ */
   ban: BanCum[];
+  /** tab Thành phẩm: nhãn của cả video theo bản cần chú ý nhất, và ô chọn từng bản thay cho ô chọn ở góc thẻ */
+  nhan?: { tone: Tone; chu: string };
+  loai?: LoaiCho;
+  chonBan?: ChonBan;
   size: number;
   onDon?: () => void;
   kiem?: KiemCum;
@@ -221,15 +227,17 @@ function TheVideo({
 }) {
   const [anhLoi, setAnhLoi] = useState(false);
   const banCho = cum?.ban.filter((b) => b.cho) ?? [];
-  const dangSom = banCho.find((b) => !b.daXep);
+  const dangSom = banCho.find((b) => !b.khongSom);
   const f = m.flow ? FLOW[m.flow.status] : null;
   const p = m.publish ? PUB[m.publish.status] : null;
   return (
     <Card as="article" className={cn("group relative flex flex-col overflow-hidden transition-colors hover:border-line-strong", chon && "border-accent/60 ring-1 ring-accent/30")}>
-      <label className="absolute top-1.5 right-1.5 z-10 flex h-6 min-w-6 items-center justify-center gap-1 rounded-md bg-black/60 px-1" title="Chọn để thao tác hàng loạt (thứ tự chọn là thứ tự nối)">
-        {chon && thuTu > 0 && <span className="so text-[10.5px] font-semibold text-white">{thuTu}</span>}
-        <input type="checkbox" className="accent-[var(--btn)]" checked={chon} onChange={(e) => onChon(e.target.checked)} aria-label={`Chọn ${m.title}`} />
-      </label>
+      {!cum?.chonBan && (
+        <label className="absolute top-1.5 right-1.5 z-10 flex h-6 min-w-6 items-center justify-center gap-1 rounded-md bg-black/60 px-1" title="Chọn để thao tác hàng loạt (thứ tự chọn là thứ tự nối)">
+          {chon && thuTu > 0 && <span className="so text-[10.5px] font-semibold text-white">{thuTu}</span>}
+          <input type="checkbox" className="accent-[var(--btn)]" checked={chon} onChange={(e) => onChon(e.target.checked)} aria-label={`Chọn ${m.title}`} />
+        </label>
+      )}
       {/* overflow-hidden: không có thì ảnh dọc 9:16 (bản Shorts) đẩy khung aspect-video cao ra (min-height tự động của aspect-ratio) */}
       <button type="button" onClick={onMo} className="relative block aspect-video overflow-hidden bg-[#0a0a0b]" aria-label={`Mở ${m.title}`}>
         {m.has_thumb && !anhLoi ? (
@@ -267,9 +275,13 @@ function TheVideo({
             ) : (
               <Badge tone="accent">Chờ xử lý</Badge>
             ))}
-          {m.shorts && <Badge tone="accent">Shorts</Badge>}
-          {m.phu === "fb_ngan" && <Badge tone="accent">Bản Facebook</Badge>}
-          {p && <Badge tone={p.tone}>{p.nhan}</Badge>}
+          {/* thẻ cụm: loại bản và tình trạng đăng đã ghi ở từng dòng bên dưới */}
+          {!cum && m.shorts && <Badge tone="accent">Shorts</Badge>}
+          {!cum && m.phu === "fb_ngan" && <Badge tone="accent">Bản Facebook</Badge>}
+          {!cum && p && <Badge tone={p.tone}>{p.nhan}</Badge>}
+          {cum?.nhan && (
+            <Badge tone={cum.nhan.tone}>{cum.nhan.chu}</Badge>
+          )}
           {m.part_of && <Badge tone="idle">Phần {m.part_of.so_phan}/{m.part_of.tong}</Badge>}
           {m.nhieu_phan && (
             <Badge tone="idle" title={`Phần ${m.nhieu_phan.p} trong ${m.nhieu_phan.tong} phần của video này trên Bilibili; các phần còn thiếu được tự lấy khi quét kênh`}>
@@ -282,6 +294,7 @@ function TheVideo({
             </Badge>
           )}
           {cum &&
+            !cum.nhan &&
             !m.archived &&
             (banCho.length > 0 && cum.kiem?.tt !== "thieu" ? (
               <Badge tone={banCho.find((b) => b.tone === "err" || b.tone === "warn")?.tone ?? "run"} title="Mọi bản của video phải đăng xong thì video mới vào «Chờ dọn»: dọn là xoá luôn file của bản chưa đăng.">
@@ -302,7 +315,7 @@ function TheVideo({
             ))}
           <span className="so ml-auto text-[11px] text-subtle">{dungLuong(cum ? cum.size : m.size)}</span>
         </div>
-        {!!cum?.ban.length && <DanhSachBan ban={cum.ban} onMoId={onMoId} />}
+        {!!cum?.ban.length && <DanhSachBan ban={cum.ban} tenThe={m.title} chon={cum.chonBan} onMoId={onMoId} />}
         {cum?.kiem?.tt === "thieu" && !m.archived && (
           <div className="space-y-1 rounded-md border border-err/30 bg-err/5 px-2 py-1.5 text-[11.5px] leading-4">
             {cum.kiem.dong.map((d, i) => (
@@ -323,7 +336,7 @@ function TheVideo({
         )}
         {dangSom && (
           <Button size="xs" variant="secondary" className="w-full" icon={<Send className="size-3 shrink-0" />} onClick={() => onMoId(dangSom.m.id)} title="Mở bản này để đăng ngay, không đợi tới lượt. Mở ra chưa đăng gì, còn bước xác nhận.">
-            Mở {tenBan(dangSom.m)} để đăng sớm
+            Mở {tenBan(dangSom.m)} để {dangSom.cho === "chan" ? "xem lại" : "đăng sớm"}
           </Button>
         )}
         {cum?.hanDon != null && (
@@ -504,7 +517,8 @@ export function Kho() {
   const duocDon = new Map((donQ.data?.items ?? []).map((c) => [c.id, c]));
   // Kiểm bài đã đăng THẬT trên nền tảng (27/11/2026): chỉ cụm có MỌI thành phẩm đã thấy đủ bài mới vào "Dọn dẹp tất cả"
   const tt = useThaoTac();
-  const kbd = useKiemBaiDang(cumTab);
+  const tpTab = tab === "product";
+  const kbd = useKiemBaiDang(cumTab || tpTab);
   const kqKiem = kbd.data?.ket_qua;
   const cumDaLenDu = (ma: string, soTp: number) => {
     const cua = Object.values(kqKiem ?? {}).filter((x) => x.nguon === ma);
@@ -526,14 +540,15 @@ export function Kho() {
   const lanToiDon = viecDonBat.reduce<number | null>((n, v) => (v.lan_toi != null && (n == null || v.lan_toi < n) ? v.lan_toi : n), null);
   // Bản CÒN CHỜ ĐĂNG của các video ở Hoàn thành (12/12/2026, người dùng: "đã lên đủ nền tảng sao không nhảy qua chờ dọn"): chúng nằm ở tab Thành phẩm nên
   // trước đó thẻ chỉ nói "còn bản khác". Lấy kèm hàng chờ của đúng việc đăng sẽ đăng chúng để ghi bao giờ đăng / vì sao chưa.
+  // Tab Thành phẩm cũng dùng danh sách ĐỦ này: thẻ luôn có mọi bản của video dù bộ lọc hay phân trang chỉ trúng một bản.
   const choDangQ = useQuery({
     queryKey: ["kho", "cho-dang"],
-    enabled: tab === "completed",
+    enabled: tab === "completed" || tpTab,
     queryFn: ({ signal }) => get<TrangKho>("/api/library?tab=product&limit=500", signal),
     refetchInterval: 30_000,
   });
   const maGoc = new Set((kho.data?.items ?? []).filter((m) => !m.archived).map(khoaCum));
-  const choDang = tab === "completed" ? (choDangQ.data?.items ?? []).filter((m) => m.source_id && maGoc.has(m.source_id)) : [];
+  const choDang = tab === "completed" || tpTab ? (choDangQ.data?.items ?? []).filter((m) => maGoc.has(khoaCum(m))) : [];
   const viecDang = (tang.data?.find((x) => x.tang === "studio")?.viec ?? []).filter(
     (v) => v.loai === "dang_thanh_pham" && (!v.tham_so.quy_trinh || choDang.some((m) => m.product === v.tham_so.quy_trinh)),
   );
@@ -547,34 +562,47 @@ export function Kho() {
     })),
   });
   const dangQ = useDang();
+  const tpTheoMa = new Map((choDangQ.data?.items ?? []).map((m) => [m.id, m]));
+  /** bản đã có bài ở MỌI nơi việc đăng nhắm tới: việc đăng bỏ qua nó (không đăng trùng, không tính vào số video mỗi lượt), chỉ chuyển sang Hoàn thành */
+  const daDangDu = (x: MucHangChoDang) => {
+    const p = tpTheoMa.get(x.id)?.publish;
+    const co = Object.keys(p?.dang ?? {}).map((n) => `${TEN_NT[n] ?? n} ·`);
+    return p?.status === "published" && x.dich.length > 0 && x.dich.every((noi) => co.some((n) => noi.startsWith(n)));
+  };
   const banChoDang = (m: MucKho): BanCum => {
-    const ra = (tone: Tone, chu: string, title?: string): BanCum => ({ m, tone, chu, title, cho: true });
+    const ra = (cho: LoaiCho, tone: Tone, chu: string, them?: Partial<BanCum>): BanCum => ({ m, tone, chu, cho, ...them });
     const viecCua = dangQ.data?.viec.filter((v) => v.ma_muc === m.id && !v.chay_thu) ?? [];
-    if (viecCua.some((v) => v.trang_thai === "running")) return { ...ra("run", "Đang đăng"), daXep: true };
-    if (viecCua.some((v) => v.trang_thai === "queued")) return { ...ra("run", "Đã xếp hàng, sắp đăng"), daXep: true };
-    if (m.missing) return ra("err", "Mất file, không đăng được");
+    const dangLam = viecCua.find((v) => v.trang_thai === "running");
+    if (dangLam) return ra("dang", "run", `Đang đăng lên ${TEN_NT[dangLam.nen_tang] ?? dangLam.nen_tang}`, { title: dangLam.buoc, khongSom: true });
+    if (viecCua.some((v) => v.trang_thai === "queued")) return ra("dang", "run", "Đã xếp hàng, sắp đăng", { khongSom: true });
+    if (m.missing) return ra("chan", "err", "Mất file, không đăng được", { khongSom: true });
     const nhan = viecDang
       .flatMap((v, i) => {
-        const ds = hangDang[i]?.data?.ds ?? [];
-        const x = ds.find((y) => y.id === m.id);
-        return x && x.trang_thai !== "khong_noi" ? [{ v, x, thu: ds.filter((y) => y.trang_thai === "san_sang").indexOf(x) + 1 }] : [];
+        const hc = hangDang[i]?.data;
+        const x = hc?.ds.find((y) => y.id === m.id);
+        return hc && x && x.trang_thai !== "khong_noi" ? [{ v, x, hc, thu: hc.ds.filter((y) => y.trang_thai === "san_sang" && !daDangDu(y)).indexOf(x) + 1 }] : [];
       })
       .sort((a, b) => Number(b.v.bat) - Number(a.v.bat) || (a.v.lan_toi ?? Infinity) - (b.v.lan_toi ?? Infinity))[0];
     if (nhan) {
-      const { v, x, thu } = nhan;
-      const noi = `Việc đăng «${v.ten}»: ${x.dich.join(", ")}`;
-      if (!v.bat) return ra("warn", "Việc đăng đang tắt", noi);
-      if (x.trang_thai !== "san_sang") return ra(x.trang_thai === "cho_video_dai" ? "run" : "warn", x.ly_do[0] ?? "Chưa đủ điều kiện đăng", noi);
+      const { v, x, hc, thu } = nhan;
+      const daCo = Object.keys(m.publish?.dang ?? {}).map((n) => TEN_NT[n] ?? n);
+      const title = [`Việc đăng «${v.ten}»: ${x.dich.join(", ")}`, daCo.length ? `Đã có bài trên ${daCo.join(", ")}` : "", m.publish?.error ? `Lần đăng trước lỗi: ${m.publish.error}` : ""].filter(Boolean).join("\n");
+      if (daDangDu(x)) return ra("xong", "ok", `Đã đăng ${daCo.join(", ")}, ${v.bat ? "lượt đăng tới sẽ chuyển sang Hoàn thành" : "chưa chuyển sang Hoàn thành"}`, { title, khongSom: true });
+      if (!v.bat) return ra("chan", "warn", "Việc đăng đang tắt", { title });
+      if (x.trang_thai === "cho_video_dai") return ra("hang", "idle", "Đăng sau khi video dài lên YouTube", { title, khongSom: true });
+      if (x.trang_thai !== "san_sang") return ra("chan", "warn", x.ly_do[0] ?? "Chưa đủ điều kiện đăng", { title });
       const luc = v.lan_toi == null ? "" : v.lan_toi * 1000 <= Date.now() ? "sắp tới" : gio(v.lan_toi);
-      if (x.lan_toi) return ra("run", luc ? `Tự đăng lượt tới: ${luc}` : "Tự đăng ở lượt tới", noi);
-      return ra("run", `Thứ ${thu} trong hàng chờ đăng${luc ? `, lượt tới ${luc}` : ""}`, noi);
+      if (thu <= hc.limit) return ra("luot_toi", "run", luc ? `Tự đăng lượt tới: ${luc}` : "Tự đăng ở lượt tới", { title, luc });
+      return ra("hang", "idle", `Thứ ${thu} trong hàng chờ đăng${luc ? `, lượt tới ${luc}` : ""}`, { title });
     }
-    if (m.publish?.error) return ra("err", "Đăng lỗi, cần xem lại", m.publish.error);
+    if (m.publish?.error) return ra("chan", "err", `Đăng lỗi: ${m.publish.error}`);
     // đăng xong rồi mà danh sách Kho chưa kịp tải lại
-    if (viecCua.length && viecCua.every((v) => v.trang_thai === "done")) return { ...ra("run", "Vừa đăng xong, đang cập nhật"), daXep: true };
+    if (viecCua.length && viecCua.every((v) => v.trang_thai === "done")) return ra("dang", "run", "Vừa đăng xong, đang cập nhật", { khongSom: true });
+    // video nối / chia / chỉnh sửa tay, không thuộc quy trình nào: vốn không có việc đăng tự động
+    if (!m.product) return ra("tay", "idle", "Không thuộc quy trình nào, đăng tay");
     // chưa tải xong, hoặc hàng chờ dài hơn phần server trả về (60 bản đầu): không kết luận là không việc nào nhận
-    if (!tang.data || hangDang.some((h) => !h.data || h.data.tong > h.data.ds.length)) return ra("run", "Chờ đăng");
-    return ra("warn", "Chưa có việc đăng nào nhận bản này");
+    if (!tang.data || hangDang.some((h) => !h.data || h.data.tong > h.data.ds.length)) return ra("hang", "idle", "Chờ đăng");
+    return ra("chan", "warn", "Chưa có việc đăng nào nhận bản này");
   };
   const donChon = [
     ...new Set(
@@ -715,9 +743,50 @@ export function Kho() {
     </div>
   );
   const d = kho.data;
+  // Danh sách nhẹ của tab Hoàn thành khi đang ở tab khác: đếm số trên tab (xem `soCumTab`) và lấy bản đã đăng cho thẻ ở tab Thành phẩm
+  const htQ = useQuery({
+    queryKey: ["kho-ht-cum", "completed", hienDaDon],
+    enabled: tab !== "completed",
+    queryFn: ({ signal }) => get<TrangKho>(`/api/library?tab=completed&limit=300${hienDaDon ? "&cleaned=true" : ""}`, signal),
+    refetchInterval: 60_000,
+  });
+  const datChon = (id: string, on: boolean) => {
+    const x = new Set(chon);
+    if (on) x.add(id);
+    else x.delete(id);
+    setChon(x);
+  };
+  // Tab Thành phẩm: mỗi VIDEO một thẻ, mỗi bản một dòng (12/12/2026, người dùng: "làm tiếp tab Thành phẩm giống vậy luôn"; thay khung nhiều thẻ của 28/11).
+  // Bản đã Hoàn thành của cùng video (bản dài đăng trước, Shorts còn chờ) cũng có một dòng để thấy đủ, nhưng không chọn được vì nó thuộc tab Hoàn thành.
+  const theThanhPham = (items: MucKho[]): { m: MucKho; cum?: Cum }[] =>
+    [...new Set(items.map(khoaCum))].map((k) => {
+      const tai = items.filter((x) => khoaCum(x) === k);
+      const cho = choDang.filter((x) => khoaCum(x) === k);
+      const tp = cho.length ? cho : tai;
+      const xong = (htQ.data?.items ?? []).filter((x) => x.product && x.source_id === k && !x.archived && !tp.some((y) => y.id === x.id));
+      const ban = [...tp, ...xong].sort((a, b) => hangBan(a) - hangBan(b)).map((x) => (tp.includes(x) ? banChoDang(x) : { ...banDaDang(x, kqKiem ?? {}), cho: undefined }));
+      const chinh = [...ban].filter((b) => b.cho).sort((a, b) => THU_TU_CHO.indexOf(a.cho!) - THU_TU_CHO.indexOf(b.cho!))[0];
+      const nhan: Cum["nhan"] =
+        chinh.cho === "chan"
+          ? { tone: chinh.tone, chu: "Cần xem lại" }
+          : chinh.cho === "dang"
+            ? { tone: "run", chu: "Đang đăng" }
+            : chinh.cho === "luot_toi"
+              ? { tone: "run", chu: `Lượt tới${chinh.luc ? ` ${chinh.luc}` : ""}` }
+              : chinh.cho === "hang"
+                ? { tone: "idle", chu: "Đang xếp hàng" }
+                : chinh.cho === "tay"
+                  ? { tone: "idle", chu: "Đăng tay" }
+                  : { tone: "ok", chu: "Đã đăng" };
+      return {
+        m: [...tp].sort((a, b) => hangBan(a) - hangBan(b))[0],
+        cum: { ban, nhan, loai: chinh.cho, size: tp.reduce((n, x) => n + (x.size || 0), 0), chonBan: { thuTu: (id) => ids.indexOf(id) + 1, dat: datChon } },
+      };
+    });
   // Tab Hoàn thành / Chờ dọn: gom video gốc với các thành phẩm của nó thành MỘT thẻ (thẻ đại diện là video gốc, không có thì thành phẩm đầu)
   const cacThe: { m: MucKho; cum?: Cum }[] = (() => {
     if (!d) return [];
+    if (tpTab) return theThanhPham(d.items);
     if (!cumTab) return d.items.map((m) => ({ m }));
     const nhom = new Map<string, { goc?: MucKho; tp: MucKho[] }>();
     for (const m of d.items) {
@@ -751,40 +820,22 @@ export function Kho() {
       };
     });
   })();
-  // Tab Thành phẩm: gom các bản theo video gốc (giữ thứ tự xuất hiện đầu tiên của server), trong nhóm bản dài trước rồi Shorts, bản Facebook
-  const nhomTp: MucKho[][] = (() => {
-    if (tab !== "product" || !d) return [];
-    const nhom = new Map<string, MucKho[]>();
-    for (const m of d.items) nhom.set(khoaCum(m), [...(nhom.get(khoaCum(m)) ?? []), m]);
-    return [...nhom.values()].map((g) => [...g].sort((a, b) => hangBan(a) - hangBan(b)));
-  })();
   const veThe = (m: MucKho, cum?: Cum) => (
     <TheVideo
       key={m.id}
       m={m}
       cum={cum}
       tab={tab}
-      chon={chon.has(m.id)}
+      chon={cum?.chonBan ? cum.ban.some((b) => chon.has(b.m.id)) : chon.has(m.id)}
       thuTu={ids.indexOf(m.id) + 1}
       onMo={() => datMo(m.id)}
       onMoId={datMo}
-      onChon={(on) => {
-        const x = new Set(chon);
-        if (on) x.add(m.id);
-        else x.delete(m.id);
-        setChon(x);
-      }}
+      onChon={(on) => datChon(m.id, on)}
     />
   );
   // Số trên tab Hoàn thành / Chờ dọn đếm theo VIDEO (mỗi cụm gốc + thành phẩm một thẻ) cho khớp với số thẻ, ở mọi tab: đang xem tab đó thì đếm từ dữ
   // liệu đang hiện, ở tab khác thì đọc nhẹ danh sách của tab đó; danh sách chưa tải đủ (còn trang sau) thì giữ số mục của server.
   // Chờ dọn không có video đã dọn (dọn rồi thì về Hoàn thành) nên không theo công tắc «Hiện video đã dọn».
-  const htQ = useQuery({
-    queryKey: ["kho-ht-cum", "completed", hienDaDon],
-    enabled: tab !== "completed",
-    queryFn: ({ signal }) => get<TrangKho>(`/api/library?tab=completed&limit=300${hienDaDon ? "&cleaned=true" : ""}`, signal),
-    refetchInterval: 60_000,
-  });
   const cdQ = useQuery({
     queryKey: ["kho-ht-cum", "cho_don"],
     enabled: tab !== "cho_don",
@@ -804,6 +855,13 @@ export function Kho() {
       else if (cum.kiem?.tt === "chua") viecCon.chuaKiem++;
     }
   const coViecCon = viecCon.thieu + viecCon.choDang + viecCon.chuaKiem > 0;
+  // Tab Thành phẩm: mỗi video đếm một lần theo nhãn trên thẻ của nó, và lượt đăng sớm nhất của các việc đăng có bản sẵn sàng
+  const demCho = (l: LoaiCho) => (tpTab ? cacThe.filter((x) => x.cum?.loai === l).length : 0);
+  const viecToi = tpTab
+    ? viecDang
+        .filter((v, i) => v.bat && v.lan_toi != null && hangDang[i]?.data?.ds.some((x) => x.trang_thai === "san_sang" && !daDangDu(x)))
+        .sort((x, y) => x.lan_toi! - y.lan_toi!)[0]
+    : undefined;
   /** không video nào đủ điều kiện dọn thì nút kiểm chung không có gì để kiểm (server chỉ kiểm video không còn bản chờ đăng) */
   const khongCoGiKiem = !!donQ.data && donQ.data.items.length === 0;
   const dem = d?.counts ?? {};
@@ -905,6 +963,28 @@ export function Kho() {
             )}
             {d && <span className="ml-auto text-[12px] text-subtle">{cumTab && soCum != null ? `${so(soCum)} video (${so(d.tab_total)} mục gốc + thành phẩm) · ${dungLuong(d.tab_bytes)}` : `${so(d.tab_total)} mục · ${dungLuong(d.tab_bytes)}`}</span>}
           </div>
+          {tpTab && d?.enabled && cacThe.length > 0 && (
+            <Card className="mb-3 space-y-0.5 px-4 py-3 text-[12.5px]">
+              <div className="flex flex-wrap items-center gap-1.5 text-muted">
+                <span>
+                  {so(cacThe.length)} video chờ đăng ({so(cacThe.reduce((n, x) => n + (x.cum?.ban.filter((b) => b.cho).length ?? 0), 0))} bản):
+                </span>
+                {demCho("chan") > 0 && <Badge tone="warn">{so(demCho("chan"))} cần xem lại</Badge>}
+                {demCho("dang") > 0 && <Badge tone="run">{so(demCho("dang"))} đang đăng</Badge>}
+                {demCho("luot_toi") > 0 && <Badge tone="run">{so(demCho("luot_toi"))} đăng ở lượt tới</Badge>}
+                {demCho("hang") > 0 && <Badge tone="idle">{so(demCho("hang"))} đang xếp hàng</Badge>}
+                {demCho("tay") > 0 && <Badge tone="idle">{so(demCho("tay"))} đăng tay</Badge>}
+                {demCho("xong") > 0 && <Badge tone="ok">{so(demCho("xong"))} đã đăng, chờ vào Hoàn thành</Badge>}
+                {d.has_more && <span className="text-subtle">(tính trên các video đang hiện)</span>}
+              </div>
+              <div className="text-[11.5px] text-subtle">
+                {viecToi ? `Lượt đăng gần nhất: ${viecToi.lan_toi! * 1000 <= Date.now() ? "sắp tới" : gio(viecToi.lan_toi)}, việc «${viecToi.ten}». ` : ""}
+                <Link to="/lich?tang=studio" className="underline hover:text-fg">
+                  Đổi giờ hoặc thứ tự đăng ở Việc lịch
+                </Link>
+              </div>
+            </Card>
+          )}
           {cumTab && d?.enabled && (
             <Card className="mb-3 flex flex-wrap items-center gap-3 px-4 py-3 text-[12.5px]">
               <div className="min-w-0 flex-1 basis-full space-y-0.5 sm:basis-0">
@@ -991,11 +1071,8 @@ export function Kho() {
           ) : (
             <>
               {thanhChon}
-              {/* grid-flow-row-dense: khung nhiều cột để lại chỗ trống cuối hàng thì thẻ lẻ phía sau lấp vào */}
-              <div className={cn("grid grid-flow-row-dense grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6", kho.isPlaceholderData && "opacity-70")}>
-                {tab === "product"
-                  ? nhomTp.map((g) => (g.length === 1 ? veThe(g[0]) : <KhungVideoGoc key={khoaCum(g[0])} ds={g}>{g.map((m) => veThe(m))}</KhungVideoGoc>))
-                  : cacThe.map(({ m, cum }) => veThe(m, cum))}
+              <div className={cn("grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6", kho.isPlaceholderData && "opacity-70")}>
+                {cacThe.map(({ m, cum }) => veThe(m, cum))}
               </div>
               {d.has_more && (
                 <div className="mt-5 text-center">

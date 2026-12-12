@@ -202,6 +202,8 @@ Người dùng (ảnh khối "Video sẽ chạy lần tới"): "cần hiển th�
 
 ## Tab Thành phẩm: khung chung cho các bản của một video gốc (28/11/2026)
 
+**Đã thay 12/12/2026:** khung nhiều thẻ (`KhungVideoGoc`) thành MỘT thẻ mỗi video, xem mục "Tab Thành phẩm: mỗi video một thẻ". Đoạn dưới là lịch sử, trừ bẫy ảnh dọc trong khung `aspect-*` vẫn đúng.
+
 Người dùng (ảnh ba thẻ rời: bản dài, Shorts, bản Facebook): "biết là tách riêng ra rồi nhưng trên giao diện cần đóng khung cho rõ vì reels and short đều là của 1 video dài". `KhungVideoGoc` (pages/Kho.tsx) gom thẻ theo `khoaCum` (= `source_id`), thứ tự bản dài → Shorts → bản Facebook (`hangBan`), đầu khung ghi tên + "Video dài + Shorts + Bản Facebook · dung lượng"; khung chiếm đúng số cột bằng số bản (`KHUNG_SPAN` / `KHUNG_COT`, tối đa 4), lưới `grid-flow-row-dense` để thẻ lẻ lấp chỗ trống cuối hàng. Video chỉ có một bản trong trang thì vẽ như cũ.
 - **Sửa kèm:** thẻ Shorts cao vọt vì ảnh 9:16 đẩy khung `aspect-video` (min-height tự động của `aspect-ratio` khi overflow visible): thêm `overflow-hidden` cho khung ảnh. Gặp lại ở chỗ khác có ảnh dọc trong khung `aspect-*` thì sửa y như vậy.
 - Trang Kho nhận `?tab=product|completed|excluded` (kiểm bằng `TRANG="/kho?tab=product"`); từ 29/11/2026 mọi bộ lọc đều trên URL, xem mục "Bộ lọc trang Kho nằm trên URL".
@@ -429,3 +431,13 @@ Người dùng (ảnh thẻ ghi xanh "Đã lên đủ nền tảng"): "đã lên
 - **Nguồn:** bản chờ nằm ở tab Thành phẩm nên đọc thêm `/api/library?tab=product&limit=500` (khoá `["kho", "cho-dang"]`) và `hang-cho` của các việc đăng có quy trình trùng (`useQueries`), chỉ ở tab Hoàn thành. Server chỉ trả 60 bản đầu của hàng chờ: không thấy thì ghi "Chờ đăng", đừng kết luận là không việc nào nhận.
 - **How to apply:** nhãn tổng của một video phải tính cả bản CHƯA đăng; lỗi (thiếu bài) đứng trước "chưa kiểm" và "chờ đăng".
 - **Đã kiểm:** `npm run build`, `kiem-giao-dien` (1440 / 390px, sáng / tối, 0 lỗi); dữ liệu thật gặp đủ "Tự đăng lượt tới", "Đã xếp hàng", "Đang đăng" rồi "Chưa kiểm bài đăng"; "Thiếu", "Chưa có việc đăng nào nhận" qua API giả. CHƯA nhìn bằng mắt: "Việc đăng đang tắt", "Đăng lỗi".
+
+## Tab Thành phẩm: mỗi video một thẻ, mỗi bản ghi bao giờ đăng (12/12/2026)
+
+Người dùng: "làm tiếp tab Thành phẩm giống vậy luôn" (ngay sau khi sửa thẻ Hoàn thành). Trước đó 21 bản là 21 thẻ trong khung, không thẻ nào nói bao giờ đăng hay vì sao chưa.
+- **Đã làm (`theThanhPham` ở `pages/Kho.tsx`):** dùng chung `DanhSachBan` / `banChoDang` với tab Hoàn thành; nhãn thẻ theo bản cần chú ý nhất (`LoaiCho`, `THU_TU_CHO`: bị chặn → đang đăng → lượt tới → xếp hàng → đăng tay → đã đăng); khung trên lưới đếm video theo nhãn và ghi lượt đăng gần nhất kèm link Việc lịch. Bản đã Hoàn thành của cùng video (lấy từ `htQ`) cũng có dòng nhưng không chọn được.
+- **Ô chọn ở TỪNG BẢN, không ở góc thẻ:** nối / chia / xoá làm theo từng bản; chọn cả thẻ thì nối sẽ lẫn Shorts vào video dài, xoá thì mất cả hai.
+- **Thẻ luôn đủ bản** dù tìm kiếm hay phân trang chỉ trúng một bản: bản lấy từ `["kho", "cho-dang"]` (cả tab), `d.items` chỉ quyết định thẻ nào hiện.
+- **Số trên tab vẫn đếm theo BẢN** (21) để khớp "Chờ đăng" ở thanh trên; số video ghi ở khung tóm tắt.
+- **Bẫy `daDangDu`:** server nạp lại giữa lúc đăng thì bản đã lên đủ nơi mà không được đánh dấu Hoàn thành; `hang-cho` vẫn xếp nó đầu hàng với `lan_toi: true`, nhưng việc đăng bỏ qua nó (không đăng trùng, không tính vào `limit`) và chỉ chuyển nó sang Hoàn thành. Vì vậy giao diện tự tính lại thứ tự và "lượt tới" sau khi bỏ các bản này, đừng dùng thẳng `lan_toi` của server.
+- **Đã kiểm:** `npm run build`, `kiem-giao-dien` (1440 / 390px, sáng / tối, 0 lỗi); bấm thử trên bản chỉ đọc: chọn từng bản theo thứ tự, "Chọn cả trang", "Bỏ chọn", tìm kiếm trúng một bản, nút mở hộp; trạng thái việc đăng tắt / lỗi đăng / chờ ảnh bìa / đang đăng qua API giả. CHƯA bấm thật nối / chia / xoá (không đổi phần gọi API).
