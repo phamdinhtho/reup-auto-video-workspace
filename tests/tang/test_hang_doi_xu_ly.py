@@ -284,5 +284,47 @@ class HangDoiTest(_Chung):
         self.assertEqual({t["tang"]: (t["dang_cho"], t["luot_cho"]) for t in ds}, {"luu_tru": (0, 0), "xu_ly": (0, 1), "studio": (0, 0)})
 
 
+class ChoTheoQuyTrinhTest(_Chung):
+    """`GET /api/tang/xu_ly/cho-xu-ly` (tab Video gốc của trang Kho): video thuộc quy trình nào, đứng thứ mấy, lượt tới lấy video nào."""
+
+    def _xem(self):
+        ra = asyncio.run(route.xem_cho_xu_ly())
+        return {w["id"]: w for w in ra["quy_trinh"]}, {ma: (v["wf"], v["vi_tri"]) for ma, v in ra["video"].items()}
+
+    def test_thu_tu_trong_hang_va_video_luot_toi(self):
+        self._kho(*(self._video(f"a{n}", "A") for n in range(1, 5)), self._video("b1", "B"), self._video("x1", "Kênh lạ"))
+        self.wfs[0]["thu_tu"] = ["a3"]
+        viec = self._viec("Trẻ em · Xử lý", "wA")
+        self._viec("Tán gái · Xử lý", "wB", bat=False)
+        qt, video = self._xem()
+        self.assertEqual(video, {"a3": ("wA", 0), "a1": ("wA", 1), "a2": ("wA", 2), "a4": ("wA", 3), "b1": ("wB", 0), "x1": (None, None)})
+        self.assertEqual((qt["wA"]["ten"], qt["wA"]["lich"], qt["wA"]["luot_toi"], qt["wA"]["ghi_chu"]), ("Trẻ em", True, ["a3", "a1"], None))
+        self.assertEqual(qt["wA"]["lan_toi"], next(v for v in lich_tang.danh_sach("xu_ly") if v["id"] == viec)["lan_toi"])
+        self.assertEqual((qt["wB"]["lich"], qt["wB"]["lan_toi"], qt["wB"]["luot_toi"]), (False, None, []))       # việc lịch tắt: có hàng nhưng không tự chạy
+
+    def test_du_thanh_pham_cho_dang_thi_luot_toi_khong_lay_video_moi(self):
+        self._kho(self._video("a1", "A"), self._video("a2", "A"))
+        self._viec("Trẻ em · Xử lý", "wA")
+        self.con_duoc["wA"] = 0
+        qt, video = self._xem()
+        self.assertEqual((qt["wA"]["luot_toi"], video["a1"]), ([], ("wA", 0)))
+        self.assertIn("5 thành phẩm chờ đăng", qt["wA"]["ghi_chu"])
+
+    def test_quy_trinh_tam_dung_va_dang_chay(self):
+        self._kho(self._video("a1", "A"), self._video("b1", "B", flow={"status": "running", "by": "Tán gái đường phố", "at": "2026-12-12T09:00:00"}))
+        self._viec("Trẻ em · Xử lý", "wA")
+        self.wfs[0]["tam_dung"] = {"luc": 1.0}
+        self._dang_chay("wB", [{"id": "b1", "status": "running"}])
+        qt, video = self._xem()
+        self.assertEqual((qt["wA"]["tam_dung"], qt["wA"]["lich"], qt["wA"]["luot_toi"]), (True, False, []))
+        self.assertEqual({m: w["dang_chay"] for m, w in qt.items()}, {"wA": False, "wB": True, "wC": False})
+        self.assertEqual(video["b1"], ("wB", None))                # đang xử lý: thuộc quy trình B nhưng không còn đứng trong hàng
+
+    def test_khong_ke_thanh_pham_video_hoan_thanh_va_loai_bo(self):
+        self._kho(self._video("a1", "A"), self._video("a2", "A", completed=True), self._video("a3", "A", excluded={"at": "2026-12-01T00:00:00"}),
+                  {**self._video("p1", "A"), "product": {"workflow": "Trẻ em", "source_id": "a1"}})
+        self.assertEqual(list(self._xem()[1]), ["a1"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -58,6 +58,13 @@ async def xem_hang_doi_xu_ly():
     return await run_in_threadpool(hang_doi_xu_ly.xem)
 
 
+@bo_dinh_tuyen.get("/api/tang/xu_ly/cho-xu-ly")
+async def xem_cho_xu_ly():
+    """Mỗi video gốc thuộc quy trình nào, đứng thứ mấy trong hàng và lượt tự chạy tới lấy video nào (`hang_doi_xu_ly.cho_theo_quy_trinh`, tab Video gốc của
+    trang Kho). Chỉ đọc."""
+    return await run_in_threadpool(hang_doi_xu_ly.cho_theo_quy_trinh)
+
+
 @bo_dinh_tuyen.get("/api/tang/{tang}/viec")
 async def danh_sach_viec(tang: str):
     return await run_in_threadpool(lich_tang.danh_sach, tang)

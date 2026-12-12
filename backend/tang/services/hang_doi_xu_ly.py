@@ -153,3 +153,31 @@ def xem() -> dict:
         l.update(xem_truoc)
     cho = [{"vi_tri": n + 1, **{k: v for k, v in l.items() if k not in ("trigger", "only_ids")}} for n, l in enumerate(luot)]
     return {"now": bay_gio, "dang_chay": _dang_chay(dang, viec_chay, cua_lan_chay), "cho": cho}
+
+
+# ---------------------------------------------------------------- video gốc chờ xử lý, nhìn từ Kho
+def cho_theo_quy_trinh() -> dict:
+    """Mỗi video gốc thuộc quy trình nào, đứng thứ mấy trong hàng của quy trình đó, và lượt tự chạy tới sẽ lấy video nào (tab Video gốc của trang Kho, 12/12/2026,
+    người dùng: "xem giao diện video gốc có cần thay đổi không", "vì đang khá rời rạc": 114 thẻ cùng ghi "Chờ xử lý", không thẻ nào nói chờ ai và bao giờ).
+
+    {quy_trinh: [{id, ten, lich: có việc lịch đang bật và không tạm dừng, lan_toi, tam_dung, dang_chay, luot_toi: [mã video lượt tự chạy tới sẽ lấy],
+    ghi_chu: lý do lượt tới lấy ít hơn (đủ thành phẩm chờ đăng, ổ đầy)}], video: {mã video gốc: {wf: mã quy trình | None, vi_tri: 0 = đầu hàng | None = không
+    đứng trong hàng nào}}}. Chỉ đọc; không có video đã Hoàn thành / Loại bỏ và thành phẩm. Thứ tự lấy từ `quy_trinh.hang_tu_chay`, `luot_toi` từ
+    `quy_trinh.xem_truoc_hang` (cùng cách chọn với lần chạy thật), nên đừng tự tính lại ở giao diện từ `vi_tri` và số video mỗi lượt: giới hạn tồn thành phẩm chỉ cắt
+    video MỚI, video làm lại vẫn được lấy."""
+    from backend.kho_video.services import kho
+    from backend.tu_dong_hoa.services import quy_trinh
+    snap = quy_trinh._snapshot()                                 # đọc cả Kho (~0,4 giây với 600 mục): một lần cho cả hai hàm bên dưới
+    hang, lich, cua = quy_trinh.hang_tu_chay(snap), quy_trinh.lich_viec_tu_chay(), quy_trinh.quy_trinh_theo_muc()
+    dang = (quy_trinh.hang_doi()["dang_chay"] or {}).get("workflow_id")
+    ra = []
+    for w in quy_trinh.danh_sach_nhe():
+        tam_dung = quy_trinh.dang_tam_dung(w["id"])
+        ra.append({"id": w["id"], "ten": w["name"], "lich": w["id"] in lich and not tam_dung, "lan_toi": lich.get(w["id"]),
+                   "tam_dung": tam_dung, "dang_chay": w["id"] == dang, "luot_toi": [], "ghi_chu": None})
+    # Xem trước mọi quy trình trong MỘT lần gọi, lượt sớm hơn đứng trước: video khớp hai quy trình thì lượt sớm lấy
+    tu_chay = sorted((w for w in ra if w["lich"]), key=lambda w: w["lan_toi"] or float("inf"))
+    for w, xem_truoc in zip(tu_chay, quy_trinh.xem_truoc_hang([{"workflow_id": w["id"], "trigger": "auto", "only_ids": None} for w in tu_chay], snap)):
+        w.update(luot_toi=[v["id"] for v in xem_truoc["video"]], ghi_chu=xem_truoc["ghi_chu"])
+    goc = (i["id"] for i in kho.list_items() if i.get("id") and not (i.get("product") or i.get("completed") or i.get("excluded")))
+    return {"quy_trinh": ra, "video": {ma: {"wf": hang[ma]["wf_id"] if ma in hang else cua.get(ma), "vi_tri": hang[ma]["vi_tri"] if ma in hang else None} for ma in goc}}

@@ -2850,18 +2850,18 @@ def hang_doi() -> dict:
                      "only_ids": m.get("only_ids"), "queued_at": m.get("queued_at")} for m in hang]}
 
 
-def xem_truoc_hang(luot: list) -> list:
+def xem_truoc_hang(luot: list, snap: list | None = None) -> list:
     """Video mà từng lượt đang chờ SẼ lấy khi tới lượt, tính theo Kho LÚC NÀY. `luot` = [{workflow_id, trigger, only_ids}] đúng thứ tự sẽ chạy; trả
     [{video: [`_dong_video` + `so_phan`], ghi_chu}] cùng thứ tự. Video mà lần đang chạy hoặc lượt đứng trước đã lấy thì lượt sau không kể lại. `so_phan`: video dài
     sẽ được chia thành từng ấy phần trước khi xử lý (None = không chia). `ghi_chu`: lượt tự động bị giới hạn tồn thành phẩm / ổ đĩa cắt bớt. Chỉ đọc, và cùng
-    cách chọn với `_run` (`_chon_video`, `_chon_theo_ma`, `_cat_theo_gioi_han_kho`); một lượt tính lỗi thì chỉ lượt đó không có danh sách."""
+    cách chọn với `_run` (`_chon_video`, `_chon_theo_ma`, `_cat_theo_gioi_han_kho`); một lượt tính lỗi thì chỉ lượt đó không có danh sách. `snap`: bản `_snapshot()` đã có sẵn."""
     if not luot:
         return []
     with _lock:
         wfs = {w.get("id"): json.loads(json.dumps(w)) for w in _load()}
         dang = _runs.get(_active) if _active else None
         bo = {m.get("id") for m in (dang or {}).get("items") or [] if m.get("status") in ("queued", "preparing", "running")}
-    snap, pm = _snapshot(), _product_map()
+    snap, pm = _snapshot() if snap is None else snap, _product_map()
     theo_ma = {i["id"]: pub for i, pub in snap}
     ra = []
     for l in luot:
@@ -3050,11 +3050,10 @@ def _quy_trinh_cua_muc(item: dict, wfs: list) -> dict | None:
 LOC_KHAC = "khac"
 
 
-def ma_muc_theo_quy_trinh(chon: str) -> set:
-    """Mã các mục Kho thuộc quy trình `chon` (mã quy trình), hoặc KHÔNG thuộc quy trình nào đang có khi `chon` = `LOC_KHAC` (bộ lọc Quy trình ở trang Kho,
-    29/11/2026, người dùng: "cho lọc theo quy trình", "cái nào không có trong quy trình thì ở mục khác"). Video gốc: theo `quy_trinh_cua_muc` (gán tay,
-    quy trình đã xử lý nó theo tên, rồi nguồn; quy trình đã xoá thì coi như không có); thành phẩm: quy trình ghi trên thành phẩm (`product.workflow`), không
-    có hoặc đã xoá thì theo video gốc của nó. Chỉ đọc; đọc cấu hình quy trình một lần cho cả Kho."""
+def quy_trinh_theo_muc() -> dict:
+    """{mã mục Kho: mã quy trình của nó, None = không thuộc quy trình nào đang có}. Video gốc: theo `quy_trinh_cua_muc` (gán tay, quy trình đã xử lý nó theo
+    tên, rồi nguồn; quy trình đã xoá thì coi như không có); thành phẩm: quy trình ghi trên thành phẩm (`product.workflow`), không có hoặc đã xoá thì theo
+    video gốc của nó. Chỉ đọc; đọc cấu hình quy trình một lần cho cả Kho."""
     with _lock:
         wfs = _load()
     ten_ma = {w.get("name"): w["id"] for w in wfs if w.get("name")}
@@ -3077,9 +3076,14 @@ def ma_muc_theo_quy_trinh(chon: str) -> set:
         nho[ma] = kq
         return kq
 
-    if chon == LOC_KHAC:
-        return {i["id"] for i in items if i.get("id") and not cua(i)}
-    return {i["id"] for i in items if i.get("id") and cua(i) == chon}
+    return {i["id"]: cua(i) for i in items if i.get("id")}
+
+
+def ma_muc_theo_quy_trinh(chon: str) -> set:
+    """Mã các mục Kho thuộc quy trình `chon` (mã quy trình), hoặc KHÔNG thuộc quy trình nào đang có khi `chon` = `LOC_KHAC` (bộ lọc Quy trình ở trang Kho,
+    29/11/2026, người dùng: "cho lọc theo quy trình", "cái nào không có trong quy trình thì ở mục khác"). Luật thuộc quy trình nào: `quy_trinh_theo_muc`."""
+    can = None if chon == LOC_KHAC else chon
+    return {ma for ma, wf in quy_trinh_theo_muc().items() if wf == can}
 
 
 def _canh_bao_da_co_quy_trinh(cur: dict, dich: str) -> str:
@@ -3341,15 +3345,15 @@ def lich_viec_tu_chay() -> dict:
     return out
 
 
-def hang_tu_chay() -> dict:
+def hang_tu_chay(snap: list | None = None) -> dict:
     """Video gốc nào sẽ được LẦN TỰ CHẠY của quy trình nào nhặt và đứng thứ mấy trong hàng: {mã video gốc: {wf_id, wf, vi_tri (0 = đầu hàng), limit, lich,
     kieu_lich, next_run}}. Cùng thứ tự với `_run`: làm nốt (`_ke_hoach_lam_not`) trước, rồi video chờ xử lý theo `_xep_cho_xu_ly` (thứ tự người dùng xếp,
     rồi video làm lại, rồi video mới).
     Không tính giới hạn tồn Kho và ổ đĩa (video làm lại không bị giới hạn chặn; ổ đầy có mục cảnh báo riêng). Video khớp nhiều quy trình thì lấy chỗ sớm nhất.
-    Chỉ đọc; "Cần chú ý" dùng để nói thành phẩm đang kẹt sẽ TỰ được làm tiếp lúc nào (27/11/2026: 5 thành phẩm kẹt cả ngày chỉ ghi "chưa xong")."""
+    Chỉ đọc; "Cần chú ý" dùng để nói thành phẩm đang kẹt sẽ TỰ được làm tiếp lúc nào (27/11/2026: 5 thành phẩm kẹt cả ngày chỉ ghi "chưa xong"). `snap`: bản `_snapshot()` đã có sẵn."""
     with _lock:
         wfs = [dict(w) for w in _load()]
-    snap, pm, out = _snapshot(), _product_map(), {}
+    snap, pm, out = _snapshot() if snap is None else snap, _product_map(), {}
     viec = lich_viec_tu_chay()
     for w in wfs:
         try:
