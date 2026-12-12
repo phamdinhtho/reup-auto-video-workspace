@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from backend.tang.models.yeu_cau import DangThanhPhamTay, DuyetStudioTay, ThuTuDang, ViecTangSua, ViecTangTao
 from backend.he_thong.services import lich_tang
 from backend.tang import MO_TA, thong_ke
-from backend.tang.services import dieu_phoi, san_sang, tang_studio
+from backend.tang.services import dieu_phoi, hang_doi_xu_ly, san_sang, tang_studio
 
 bo_dinh_tuyen = APIRouter()
 
@@ -17,8 +17,14 @@ bo_dinh_tuyen = APIRouter()
 async def tong_quan_cac_tang():
     def lam():
         so_lieu = thong_ke()
-        return [{"tang": t, **MO_TA[t], "stt": i + 1, "dang_chay": lich_tang.dang_chay(t), "dang_cho": lich_tang.so_dang_cho(t), "thong_ke": so_lieu.get(t),
-                 "loai_viec": lich_tang.cac_loai(t), "viec": lich_tang.danh_sach(t)} for i, t in enumerate(lich_tang.TANG)]
+        ra = []
+        for i, t in enumerate(lich_tang.TANG):
+            viec = lich_tang.danh_sach(t)
+            # `luot_cho`: mọi lượt đang đợi (bấm tay, tới giờ theo lịch; tầng Xử lý còn cả hàng đợi quy trình); `dang_cho` chỉ là lượt bấm tay
+            luot_cho = hang_doi_xu_ly.danh_dau(viec) if t == hang_doi_xu_ly.TANG else sum(bool(v["cho"]) + v["den_han"] for v in viec)
+            ra.append({"tang": t, **MO_TA[t], "stt": i + 1, "dang_chay": lich_tang.dang_chay(t), "dang_cho": lich_tang.so_dang_cho(t), "luot_cho": luot_cho,
+                       "thong_ke": so_lieu.get(t), "loai_viec": lich_tang.cac_loai(t), "viec": viec})
+        return ra
     return await run_in_threadpool(lam)
 
 
@@ -43,6 +49,13 @@ async def sua_gioi_han_kho(body: dict):
 async def bang_dieu_phoi():
     """Mỗi quy trình lớn (lấy video → xử lý → đăng) với trạng thái Lỗi / Đang chờ / Tốt của từng khâu và lý do (tang/services/dieu_phoi.py). Chỉ đọc."""
     return await run_in_threadpool(dieu_phoi.bang)
+
+
+@bo_dinh_tuyen.get("/api/tang/xu_ly/hang-doi")
+async def xem_hang_doi_xu_ly():
+    """Hàng đợi xử lý: lượt đang chạy (video nào, tới bước mấy) và các lượt đang chờ đúng thứ tự sẽ chạy, kèm video mỗi lượt sẽ lấy
+    (tang/services/hang_doi_xu_ly.py). Chỉ đọc."""
+    return await run_in_threadpool(hang_doi_xu_ly.xem)
 
 
 @bo_dinh_tuyen.get("/api/tang/{tang}/viec")

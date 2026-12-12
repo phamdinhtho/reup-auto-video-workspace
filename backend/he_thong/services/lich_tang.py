@@ -42,6 +42,7 @@ XET_LAI_NGOAI_KHUNG = 1800   # giây: việc có điều kiện "ngoài khung gi
 _dang_ky: dict[tuple[str, str], dict] = {}
 _khoa_tang = {t: threading.Lock() for t in TANG}      # mỗi tầng một lúc một việc
 _cho: dict[str, list[str]] = {t: [] for t in TANG}    # hàng đợi chạy tay của từng tầng (mã việc, đầu danh sách chạy trước); chỉ trong bộ nhớ
+_cho_luc: dict[tuple[str, str], float] = {}           # (tầng, mã việc) -> lúc bấm chạy mà phải xếp hàng (cùng `_cho_lock`), để giao diện ghi "chờ từ 22:20"
 _cho_lock = threading.Lock()                          # chỉ giữ ngắn, không bao giờ chờ khoá tầng khi đang giữ nó
 _da_bat: set[str] = set()
 _bat_lock = threading.Lock()
@@ -191,17 +192,33 @@ def dat_meta(khoa: str, gia_tri: str) -> None:
 
 
 # ---------------------------------------------------------------- CRUD
-def danh_sach(tang: str) -> list[dict]:
+def danh_sach(tang: str, bay_gio: float | None = None) -> list[dict]:
+    """Các việc lịch của tầng, kèm: `lan_cuoi` (lần chạy gần nhất), `cho` (vị trí trong hàng đợi chạy TAY của tầng) và `cho_tu` (lúc bấm), `den_han` (12/12/2026:
+    việc bật đã TỚI GIỜ mà chưa bắt đầu, thường vì tầng đang chạy việc khác; trước đó giao diện vẫn ghi "Kế tiếp 22:20" dù đã quá 22:20). Việc đang chạy theo lịch
+    vẫn còn `lan_toi` cũ cho tới khi xong (`_chay_viec`), nên nó không tính là đến hạn."""
     _kiem_tang(tang)
+    bay_gio = time.time() if bay_gio is None else bay_gio
     with _cho_lock:
         hang = list(_cho[tang])
+        luc = {ma: t for (tg, ma), t in _cho_luc.items() if tg == tang}
     with phien() as s:
         ds = []
         for viec in s.exec(select(Viec).where(Viec.tang == tang).order_by(Viec.tao_luc)).all():
             gan = s.exec(select(LanChay).where(LanChay.viec_id == viec.id).order_by(col(LanChay.bat_dau).desc()).limit(1)).first()
             ds.append({**_ra(viec), "lan_cuoi": _ra(gan) if gan else None,
-                       "cho": hang.index(viec.id) + 1 if viec.id in hang else None})      # vị trí trong hàng đợi chạy tay của tầng
+                       "cho": hang.index(viec.id) + 1 if viec.id in hang else None,      # vị trí trong hàng đợi chạy tay của tầng
+                       "cho_tu": luc.get(viec.id) if viec.id in hang else None,
+                       "den_han": bool(viec.bat and viec.lan_toi and viec.lan_toi <= bay_gio and not (gan and gan.trang_thai == "chay"))})
         return ds
+
+
+def hang_doi(tang: str, bay_gio: float | None = None) -> dict:
+    """Tầng đang chạy việc nào và những việc nào đang đợi tới lượt, đúng thứ tự sẽ chạy: {dang_chay: việc | None, tay: [việc bấm chạy tay], den_han: [việc tới
+    giờ theo lịch, tới trước chạy trước]}. `tay` chạy hết rồi mới tới `den_han` (xem `quet_den_han`). Chỉ đọc."""
+    ds = danh_sach(tang, bay_gio)
+    chay = next((v for v in ds if (v["lan_cuoi"] or {}).get("trang_thai") == "chay"), None) if dang_chay(tang) else None
+    return {"dang_chay": chay, "tay": sorted((v for v in ds if v["cho"]), key=lambda v: v["cho"]),
+            "den_han": sorted((v for v in ds if v["den_han"]), key=lambda v: v["lan_toi"])}
 
 
 def viec_loi_gan_day(trong_giay: float = 24 * 3600, bay_gio: float | None = None) -> list[dict]:
@@ -342,6 +359,7 @@ def chay_ngay(tang: str, viec_id: str) -> dict:
         chay_luon = not _cho[tang] and _khoa_tang[tang].acquire(blocking=False)
         if not chay_luon:
             _cho[tang].append(viec_id)
+            _cho_luc[(tang, viec_id)] = time.time()
             vi_tri = len(_cho[tang])
     if not chay_luon:
         threading.Thread(target=_cho_toi_luot, args=(tang, viec_id), name=f"tang-{tang}-cho", daemon=True).start()
@@ -366,6 +384,7 @@ def _cho_toi_luot(tang: str, viec_id: str) -> None:
                 return
             if _cho[tang][0] == viec_id and _khoa_tang[tang].acquire(blocking=False):
                 _cho[tang].pop(0)
+                _cho_luc.pop((tang, viec_id), None)
                 break
         time.sleep(NHIP_CHO)
     try:
@@ -382,6 +401,7 @@ def bo_cho(tang: str, viec_id: str) -> bool:
     with _cho_lock:
         if viec_id in _cho[tang]:
             _cho[tang].remove(viec_id)
+            _cho_luc.pop((tang, viec_id), None)
             return True
     return False
 
@@ -400,7 +420,7 @@ def quet_den_han(tang: str, bay_gio: float | None = None) -> int:
                                                          Viec.lan_toi <= bay_gio).order_by(Viec.lan_toi)).all()]
     da_chay = 0
     for viec in den:
-        if not trong_khung(viec, bay_gio) and not _ly_do_ngoai_khung(viec):
+        if not trong_khung(viec, bay_gio) and not ly_do_ngoai_khung(viec):
             # đến hạn mà ngoài khung giờ (vd. vừa bật khung): dời tới lúc khung mở, không chạy. Loại việc có điều kiện "ngoài khung vẫn chạy" thì xét lại
             # sau XET_LAI_NGOAI_KHUNG giây (điều kiện có thể đổi trong đêm/ngày, vd. thành phẩm chờ đăng vừa hết)
             with phien() as s:
@@ -420,7 +440,7 @@ def quet_den_han(tang: str, bay_gio: float | None = None) -> int:
     return da_chay
 
 
-def _ly_do_ngoai_khung(viec: dict) -> str | None:
+def ly_do_ngoai_khung(viec: dict) -> str | None:
     """Lý do loại việc cho chạy dù đang ngoài khung giờ (None = không). Lỗi khi xét thì coi như không (theo khung giờ)."""
     ham = _dang_ky.get((viec["tang"], viec["loai"]), {}).get("ngoai_khung")
     if not ham:
