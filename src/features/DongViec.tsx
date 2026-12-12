@@ -12,7 +12,7 @@ import { useThaoTac } from "@/api/thao-tac";
 import { boTienToHeThong, NHAN_LOAI, NHAN_TANG, keTiep, ketQuaViec, LOAI_CONG_KHAI, moTaLich } from "@/api/viec";
 import { cn } from "@/lib/cn";
 import { gio } from "@/lib/format";
-import { Badge, Button, Dot, IconButton, Switch, Tag, Xoay } from "@/components/ui/core";
+import { Badge, Button, Dot, IconButton, Switch, Xoay } from "@/components/ui/core";
 import { HangChoDang } from "@/features/HangChoDang";
 
 export function KetQuaO({ v, className }: { v: ViecBatKy; className?: string }) {
@@ -23,14 +23,16 @@ export function KetQuaO({ v, className }: { v: ViecBatKy; className?: string }) 
         : { tone: v.lan_cuoi.ket_qua.ok ? ("ok" as const) : ("idle" as const), text: v.lan_cuoi.ket_qua.ok ? `Xong ${v.lan_cuoi.ket_qua.ok} video` : "Không có video", msg: "" }
       : { tone: "idle" as const, text: "Chưa chạy", msg: "" }
     : ketQuaViec(v.loai, v.lan_cuoi);
-  const dangChay = (laLichQuyTrinh(v) && v.dang_chay) || (!laLichQuyTrinh(v) && v.lan_cuoi?.trang_thai === "chay");
+  // Việc lịch đã bắt đầu nhưng quy trình của nó còn đứng sau một lần chạy khác (`cho_may`): chưa xử lý gì nên không ghi "Đang chạy"
+  const choMay = !laLichQuyTrinh(v) && !!v.cho_may;
+  const dangChay = !choMay && ((laLichQuyTrinh(v) && v.dang_chay) || (!laLichQuyTrinh(v) && v.lan_cuoi?.trang_thai === "chay"));
   // câu phụ (lý do, chi tiết) chỉ hiện khi kết quả có vấn đề; ổn thì là chú thích khi rê chuột (29/11/2026: trang Việc lịch nhiều chữ)
   const hienMsg = !!kq.msg && (kq.tone === "warn" || kq.tone === "err");
   return (
     <div className={cn("min-w-0", className)} title={kq.msg || undefined}>
       <div className="flex items-center gap-1.5 text-[12.5px]">
-        {dangChay ? <Xoay nho /> : <Dot tone={kq.tone} />}
-        <span className={cn("font-medium", dangChay ? "text-run" : "text-fg")}>{dangChay ? "Đang chạy" : kq.text}</span>
+        {dangChay ? <Xoay nho /> : <Dot tone={choMay ? "run" : kq.tone} />}
+        <span className={cn("font-medium", dangChay ? "text-run" : "text-fg")}>{dangChay ? "Đang chạy" : choMay ? "Chờ máy rảnh" : kq.text}</span>
         {v.lan_cuoi?.bat_dau ? <span className="text-subtle">· {gio(v.lan_cuoi.bat_dau)}</span> : null}
       </div>
       {hienMsg && <div className="mt-0.5 truncate text-[11.5px] text-subtle">{kq.msg}</div>}
@@ -69,6 +71,7 @@ export function DongViec({ v, onSua, hienTang, gon, heThong }: { v: ViecBatKy; o
   }
   const congKhai = LOAI_CONG_KHAI.has(v.loai);
   const coHang = v.loai === "dang_thanh_pham";
+  const choLuot = !!v.cho || !!v.den_han || !!v.cho_may;
   // Tên tự đặt kiểu "Đăng thành phẩm: Cậu Vàng Review" lặp lại nhãn loại việc đã có ở dòng phụ, mà cột tên hẹp thì cắt mất đúng phần phân biệt: bỏ tiền tố trùng
   const nhanLoai = NHAN_LOAI[v.loai];
   const tenGoc = heThong ? boTienToHeThong(v.ten) : v.ten;
@@ -88,7 +91,11 @@ export function DongViec({ v, onSua, hienTang, gon, heThong }: { v: ViecBatKy; o
               Công khai
             </Badge>
           )}
-          {v.cho ? <Tag>Trong hàng đợi</Tag> : null}
+          {choLuot && (
+            <Badge tone="run" title={`Tầng ${NHAN_TANG[v.tang]} đang chạy việc khác: việc này tự chạy khi tới lượt`} className="h-[18px] px-1.5 text-[10.5px]">
+              Chờ tới lượt
+            </Badge>
+          )}
         </div>
         <div className="truncate text-[11.5px] text-subtle" title={moTaLich(v)}>
           {hienTang ? `${NHAN_TANG[v.tang]} · ` : ""}

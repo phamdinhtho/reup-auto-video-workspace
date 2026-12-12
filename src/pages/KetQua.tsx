@@ -2,8 +2,8 @@
 // thành phẩm vào được hàng chờ Studio. Chưa chọn video thì bên phải là bảng tổng quan theo quy trình và bước hay kẹt nhất.
 import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Eye, Film, ListChecks, PackageCheck, RotateCcw, Search, ShieldCheck, X } from "lucide-react";
-import { useKetQua, useKetQuaChiTiet } from "@/api/queries";
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronDown, Eye, Film, ListChecks, ListOrdered, PackageCheck, RotateCcw, Search, ShieldCheck, X } from "lucide-react";
+import { useKetQua, useKetQuaChiTiet, useTang } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { KetQuaChiTiet, KetQuaDong, NhomBuoc, NhomKetQua, ThanhPhamKetQua } from "@/api/types";
 import { cn } from "@/lib/cn";
@@ -577,6 +577,7 @@ function DauNhom({ k, n, mo, onBat }: { k: NhomHien; n: number; mo: boolean; onB
 
 export function KetQua() {
   const ds = useKetQua();
+  const luotCho = useTang().data?.find((t) => t.tang === "xu_ly")?.luot_cho ?? 0;
   const [sp, setSp] = useSearchParams();
   const chon = sp.get("id");
   const loc = (sp.get("nhom") as Loc) || "tat_ca";
@@ -672,7 +673,20 @@ export function KetQua() {
 
   return (
     <>
-      <PageHeader title="Kết quả video" goiY="Mỗi video gốc đi qua những bước nào, kẹt ở đâu và vì sao, thành phẩm nào đủ điều kiện vào hàng chờ đăng." />
+      <PageHeader
+        title="Kết quả video"
+        goiY="Mỗi video gốc đi qua những bước nào, kẹt ở đâu và vì sao, thành phẩm nào đủ điều kiện vào hàng chờ đăng."
+        actions={
+          <Link
+            to="/lich?tang=xu_ly#hang-doi"
+            title="Máy đang xử lý video nào, và các lượt đang chờ tới lượt"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-3 text-[13px] font-medium hover:border-line-strong"
+          >
+            <ListOrdered className="size-4" /> Hàng đợi xử lý
+            {luotCho > 0 && <Badge tone="run">{luotCho} lượt chờ</Badge>}
+          </Link>
+        }
+      />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Seg
           value={loc}

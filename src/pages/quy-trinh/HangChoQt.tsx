@@ -3,24 +3,14 @@
 // tối đa 50) kèm ảnh bìa; kéo thả hoặc ↑ ↓ ⤒ để đổi thứ tự (PUT /api/workflows/{id}/thu-tu, server dùng thứ tự đó ở mọi lần chạy).
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { ArrowDown, ArrowUp, ChevronsUp, Film, GripVertical, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUp, GripVertical, RotateCcw } from "lucide-react";
 import { enc } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dongHo } from "@/lib/format";
 import { useThaoTac } from "@/api/thao-tac";
 import { Badge, Button, IconButton } from "@/components/ui/core";
+import { AnhBiaNho } from "@/features/AnhBiaNho";
 import type { QuyTrinh, VideoKe } from "./kieu";
-
-function AnhBia({ v }: { v: VideoKe }) {
-  const [loi, setLoi] = useState(false);
-  return v.anh && !loi ? (
-    <img src={`/api/library/${enc(v.id)}/thumb${v.anh_vi ? "?lang=vi" : ""}`} alt="" loading="lazy" onError={() => setLoi(true)} className="aspect-video w-20 shrink-0 self-start rounded bg-surface-3 object-cover" />
-  ) : (
-    <div className="flex aspect-video w-20 shrink-0 items-center justify-center self-start rounded bg-surface-3 text-subtle">
-      <Film className="size-4" />
-    </div>
-  );
-}
 
 /** Dời phần tử `tu` sang chỗ của `den` (thả lên một hàng = lấy đúng vị trí của hàng đó). */
 function doi<T>(ds: T[], tu: number, den: number): T[] {
@@ -75,7 +65,7 @@ export function HangChoQt({ w }: { w: QuyTrinh }) {
         <ul className="mb-2 divide-y divide-line rounded-lg border border-line">
           {lamNot.map((v) => (
             <li key={v.id} className="flex items-center gap-2.5 px-3 py-1.5 text-[12.5px]">
-              <AnhBia v={v} />
+              <AnhBiaNho m={v} />
               <span className="min-w-0 flex-1 truncate" title={v.title}>{v.title}</span>
               <Badge tone="accent" title="Đã dựng xong: lần tới chỉ lưu thành phẩm / cắt bản phụ, không dựng lại; luôn làm trước video chờ xử lý">
                 Làm nốt
@@ -120,7 +110,7 @@ export function HangChoQt({ w }: { w: QuyTrinh }) {
             >
               <GripVertical className="size-3.5 shrink-0 cursor-grab text-subtle" aria-hidden />
               <span className="so w-5 shrink-0 text-right text-[11px] text-subtle">{k + 1}</span>
-              <AnhBia v={v} />
+              <AnhBiaNho m={v} />
               <div className="min-w-0 flex-1">
                 <Link to={`/kho?mo=${enc(v.id)}`} className="line-clamp-2 leading-[17px] hover:text-accent" title={v.title} draggable={false}>
                   {v.title}

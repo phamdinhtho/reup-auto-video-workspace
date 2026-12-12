@@ -91,6 +91,10 @@ export interface ViecLich {
   khung_den: string;
   lan_cuoi: LanChay | null;
   cho: unknown | null;
+  /** đã tới giờ mà chưa bắt đầu (tầng đang chạy việc khác); server cũ chưa có */
+  den_han?: boolean;
+  /** tầng Xử lý: việc "đang chạy" mà quy trình của nó mới chỉ đứng chờ máy rảnh (máy bận một quy trình bấm tay); server cũ chưa có */
+  cho_may?: boolean;
 }
 /** Lịch riêng của một quy trình (khâu Xử lý), dieu_phoi dựng giả thành một "việc". */
 export interface LichQuyTrinh {
@@ -123,6 +127,8 @@ export interface TangTongQuan {
   stt: number;
   dang_chay: boolean;
   dang_cho: number;
+  /** mọi lượt đang đợi của tầng (bấm tay, lịch đã tới giờ, hàng đợi quy trình); `dang_cho` chỉ là lượt bấm tay. Server cũ chưa có */
+  luot_cho?: number;
   thong_ke: Record<string, number> | null;
   loai_viec: LoaiViec[];
   viec: ViecLich[];
@@ -735,6 +741,75 @@ export interface MucHangChoDang {
   ly_do: string[];
   /** lần chạy tới của việc sẽ đăng thành phẩm này */
   lan_toi: boolean;
+}
+
+// ---------------------------------------------------------------- /api/tang/xu_ly/hang-doi (12/12/2026)
+/** Một video của lần đang chạy: `xong`/`tong` bước (cùng số đếm với trang Kết quả video), `buoc` là bước đang đứng. */
+export interface VideoDangChay {
+  id: string;
+  title: string;
+  platform: string;
+  duration: number | null;
+  anh: boolean;
+  anh_vi: boolean;
+  trang_thai: "queued" | "preparing" | "running" | "done" | "error" | "skipped" | "cancelled" | "paused";
+  dang: string | null;
+  phan_tram: number | null;
+  loi: string | null;
+  lam_not: boolean;
+  buoc: { key: string | null; label: string; state: string; error: string | null; tien_do: string | null; phan_tram: number | null } | null;
+  xong: number | null;
+  tong: number | null;
+}
+export interface LuotDangChay {
+  loai: "quy_trinh" | "viec" | "thu_cong";
+  nguon: "lich" | "tay";
+  ten: string;
+  workflow_id: string | null;
+  viec_id: string | null;
+  viec_ten: string | null;
+  bat_dau: number | null;
+  dang_huy: boolean;
+  ghi_chu: string | null;
+  video: VideoDangChay[];
+}
+/** Video mà một lượt đang chờ sẽ lấy (dự kiến theo Kho lúc này). */
+export interface VideoSeLay {
+  id: string;
+  title: string;
+  platform: string;
+  channel: string;
+  duration: number | null;
+  retry: boolean;
+  error: string | null;
+  attempts: number;
+  finishing: boolean;
+  anh: boolean;
+  anh_vi: boolean;
+  /** video dài sẽ được chia thành từng ấy phần trước khi xử lý */
+  so_phan: number | null;
+}
+export interface LuotCho {
+  id: string;
+  vi_tri: number;
+  loai: "quy_trinh" | "viec";
+  nguon: "lich" | "tay";
+  ten: string;
+  workflow_id: string | null;
+  viec_id: string | null;
+  viec_ten: string | null;
+  cho_tu: number | null;
+  khung: string | null;
+  /** lý do tới lượt sẽ KHÔNG chạy (hết khung giờ, quy trình đang tạm dừng) */
+  bo_qua: string | null;
+  ghi_chu: string | null;
+  video: VideoSeLay[];
+}
+export interface HangDoiXuLy {
+  now: number;
+  dang_chay: LuotDangChay[];
+  /** đúng thứ tự sẽ chạy */
+  cho: LuotCho[];
 }
 
 export interface HangChoDang {

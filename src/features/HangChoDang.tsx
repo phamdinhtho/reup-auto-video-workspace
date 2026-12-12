@@ -4,7 +4,7 @@
 // Giống `pages/quy-trinh/HangChoQt.tsx` của quy trình.
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { ArrowDown, ArrowUp, ChevronsUp, Film, GripVertical, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUp, GripVertical, RotateCcw } from "lucide-react";
 import { ApiError, enc } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dongHo } from "@/lib/format";
@@ -14,6 +14,7 @@ import { KIEU_ANH_BIA } from "@/api/viec";
 import type { MucHangChoDang } from "@/api/types";
 import { Badge, Button, IconButton, SkeletonRows } from "@/components/ui/core";
 import type { Tone } from "@/components/ui/tone";
+import { AnhBiaNho } from "@/features/AnhBiaNho";
 
 const LOAI: Record<string, string> = { chinh: "Video dài", shorts: "Shorts", fb_ngan: "Bản Facebook" };
 const TRANG_THAI: Record<MucHangChoDang["trang_thai"], { nhan: string; tone: Tone }> = {
@@ -23,17 +24,6 @@ const TRANG_THAI: Record<MucHangChoDang["trang_thai"], { nhan: string; tone: Ton
   cho_video_dai: { nhan: "Chờ video dài lên YouTube", tone: "idle" },
   khong_noi: { nhan: "Không có nơi đăng hợp", tone: "idle" },
 };
-
-function AnhBia({ m }: { m: MucHangChoDang }) {
-  const [loi, setLoi] = useState(false);
-  return m.anh && !loi ? (
-    <img src={`/api/library/${enc(m.id)}/thumb${m.anh_vi ? "?lang=vi" : ""}`} alt="" loading="lazy" onError={() => setLoi(true)} className="aspect-video w-20 shrink-0 self-start rounded bg-surface-3 object-cover" />
-  ) : (
-    <div className="flex aspect-video w-20 shrink-0 items-center justify-center self-start rounded bg-surface-3 text-subtle">
-      <Film className="size-4" />
-    </div>
-  );
-}
 
 /** Dời phần tử `tu` sang chỗ của `den` (thả lên một hàng = lấy đúng vị trí của hàng đó). */
 function doi<T>(ds: T[], tu: number, den: number): T[] {
@@ -152,7 +142,7 @@ export function HangChoDang({ viecId }: { viecId: string }) {
               >
                 <GripVertical className="size-3.5 shrink-0 cursor-grab text-subtle" aria-hidden />
                 <span className="so w-5 shrink-0 text-right text-[11px] text-subtle">{k + 1}</span>
-                <AnhBia m={m} />
+                <AnhBiaNho m={m} />
                 <div className="min-w-0 flex-1">
                   <Link to={`/kho?mo=${enc(m.id)}`} className="line-clamp-2 leading-[17px] hover:text-accent" title={m.title} draggable={false}>
                     {m.title}

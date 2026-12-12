@@ -2,7 +2,7 @@
 import { docJson } from "@/lib/api";
 import { gio } from "@/lib/format";
 import type { Tone } from "@/components/ui/tone";
-import type { KieuAnhBia, LanChay, Tang, ViecBatKy, ViecLich } from "./types";
+import { laLichQuyTrinh, type KieuAnhBia, type LanChay, type Tang, type ViecBatKy, type ViecLich } from "./types";
 
 export const NHAN_TANG: Record<Tang, string> = { luu_tru: "Lưu trữ", xu_ly: "Xử lý video", studio: "Studio" };
 export const STT_TANG: Record<Tang, number> = { luu_tru: 1, xu_ly: 2, studio: 3 };
@@ -229,5 +229,6 @@ export function ketQuaViec(loai: string, l: LanChay | ViecBatKy["lan_cuoi"] | nu
 
 export function keTiep(v: ViecBatKy): string {
   if (!v.bat) return "Đang tắt";
+  if (!laLichQuyTrinh(v) && v.den_han) return `Chờ lượt từ ${gio(v.lan_toi)}`;
   return v.lan_toi ? `Kế tiếp ${gio(v.lan_toi)}` : "Chờ lịch";
 }

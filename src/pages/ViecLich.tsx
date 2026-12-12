@@ -12,6 +12,7 @@ import { Badge, Button, Card, CardHeader, Dot, Empty, ErrorBox, PageHeader, Skel
 import { DongViec } from "@/features/DongViec";
 import { HopThoaiViec } from "@/features/HopThoaiViec";
 import { GioiHanKho } from "@/features/GioiHanKho";
+import { HangDoiXuLy } from "@/features/HangDoiXuLy";
 import { DanhSachQuyTrinh } from "@/pages/quy-trinh/QuyTrinh";
 
 const NHAN_TK: Record<string, string> = {
@@ -150,13 +151,14 @@ export function ViecLichTrang() {
                   {bat}/{d?.viec.length ?? 0} việc đang bật
                 </span>
                 {loi > 0 && <Badge tone="err">{loi} lỗi lần cuối</Badge>}
-                {(d?.dang_cho ?? 0) > 0 && <Badge tone="idle">{d!.dang_cho} chờ lượt</Badge>}
+                {(d?.luot_cho ?? d?.dang_cho ?? 0) > 0 && <Badge tone="idle">{d!.luot_cho ?? d!.dang_cho} chờ lượt</Badge>}
               </div>
             </button>
           );
         })}
       </div>
 
+      {tang === "xu_ly" && <HangDoiXuLy />}
       {(tang === "luu_tru" || tang === "xu_ly") && <GioiHanKho tang={tang} />}
       {tang === "xu_ly" && <DanhSachQuyTrinh />}
       <div className="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1.6fr)_minmax(360px,1fr)]">

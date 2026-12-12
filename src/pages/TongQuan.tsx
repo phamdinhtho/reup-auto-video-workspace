@@ -254,7 +254,7 @@ function DangChay() {
   const runs = (hd.data?.runs ?? []).filter((r) => r.status === "running" || r.status === "queued");
   const crawls = (hd.data?.crawls ?? []).filter((c) => c.status === "running" || c.status === "listing");
   const jobs = hd.data?.jobs ?? [];
-  const tangChay = (tang.data ?? []).filter((t) => t.dang_chay || t.dang_cho);
+  const tangChay = (tang.data ?? []).filter((t) => t.dang_chay || (t.luot_cho ?? t.dang_cho));
   const dangBai = (dang.data?.viec ?? []).filter((v) => v.trang_thai === "running" || v.trang_thai === "queued");
   const tong = runs.length + crawls.length + jobs.length + dangBai.length + tangChay.length;
   const ganDay = (hd.data?.runs ?? []).filter((r) => r.status !== "running" && r.status !== "queued").slice(0, 4);
@@ -315,7 +315,7 @@ function DangChay() {
           <div key={t.tang} className="flex items-center gap-2 px-4 py-2.5 text-[13px]">
             <Dot tone="run" pulse={t.dang_chay} />
             <span>Tầng {NHAN_TANG[t.tang]}</span>
-            <span className="ml-auto text-[12px] text-muted">{t.dang_chay ? "đang chạy việc lịch" : `${t.dang_cho} việc chờ lượt`}</span>
+            <span className="ml-auto text-[12px] text-muted">{[t.dang_chay ? "đang chạy việc lịch" : "", (t.luot_cho ?? t.dang_cho) ? `${t.luot_cho ?? t.dang_cho} lượt chờ` : ""].filter(Boolean).join(" · ")}</span>
           </div>
         ))}
         {!hd.isPending && !tong && (

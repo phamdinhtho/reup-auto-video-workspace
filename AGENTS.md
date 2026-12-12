@@ -25,6 +25,7 @@ src/
 │   └── VongKhepKin.tsx      # sơ đồ vòng 4 trạm (dùng ở Tổng quan và Dây chuyền)
 ├── features/                # khối dùng ở nhiều trang: DongViec (một dòng việc lịch), HopThoaiViec (tạo/sửa việc), KhepKin (trình khép kín), HanhDongNut,
 │                            #   KhungDemo (vẽ vùng che / khung cắt của quy trình), AnhNoiDang (ảnh đại diện nơi đăng), AnhKenh (logo kênh nguồn),
+│                            #   HangDoiXuLy (khối Hàng đợi xử lý ở tab Xử lý video), AnhBiaNho (ảnh bìa nhỏ của mọi danh sách chờ),
 │                            #   video/ (kho-luu.ts: lưu link vào Kho + theo dõi, tìm link đã có; LuoiVideo: lưới video + khung chi tiết; NhapDouyin: dấu trang Douyin),
 │                            #   kho/ (ChiTietKho: hộp xem từng video; HopDangKho: đăng từng nơi; AnhBiaViet; ChonQuyTrinh; ThemLink; kho-lib.ts: quy tắc của Kho),
 │                            #   chinh-sua/ (Timeline, PhuDeChinhSua, theo-doi.ts: vùng che theo thời gian / theo vật thể), phu-de/ (cong-cu.ts, DuyetPhuDe),

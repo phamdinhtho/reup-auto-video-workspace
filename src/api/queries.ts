@@ -3,7 +3,7 @@
 // và ô người dùng đang gõ (state cục bộ) không bị mất như kiểu "xoá rồi dựng lại cả khung" của giao diện cũ.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { enc, get } from "@/lib/api";
-import type { BanTin, BinhLuanFb, ChuYPhanHoi, ClaudeCli, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, GiongDoc, HangChoDang, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, NgonNguLongTieng, NguonLoiGoc, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiDich, TrangThaiSnapwc, TrinhDuyet } from "./types";
+import type { BanTin, BinhLuanFb, ChuYPhanHoi, ClaudeCli, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, GiongDoc, HangChoDang, HangDoiXuLy, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, NgonNguLongTieng, NguonLoiGoc, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiDich, TrangThaiSnapwc, TrinhDuyet } from "./types";
 
 export const khoa = {
   quanTri: (n: number) => ["quan-tri", n] as const,
@@ -29,6 +29,7 @@ export const khoa = {
   luotXem: ["luot-xem"] as const,
   binhLuanFb: ["binh-luan-fb"] as const,
   hangChoDang: (viec: string) => ["hang-cho-dang", viec] as const,
+  hangDoiXuLy: ["tang", "hang-doi-xu-ly"] as const, // nằm dưới "tang": thao tác nào làm mới "tang" thì làm mới luôn hàng đợi
   cookie: ["cookie"] as const,
   dangNhapCookie: ["cookie-dang-nhap"] as const,
   snapwc: ["snapwc"] as const,
@@ -201,6 +202,16 @@ export const useHangChoDang = (viecId: string, bat: boolean) =>
     enabled: bat,
     queryFn: ({ signal }) => get<HangChoDang>(`/api/tang/studio/viec/${enc(viecId)}/hang-cho`, signal),
     refetchInterval: 30_000,
+    retry: false,
+  });
+
+/** Hàng đợi xử lý video: lượt đang chạy + các lượt đang chờ (khối ở tab Xử lý video). Máy đang chạy / có lượt chờ thì hỏi dày để thấy tiến độ; server cũ chưa
+ * có route thì 404, không thử lại. */
+export const useHangDoiXuLy = () =>
+  useQuery({
+    queryKey: khoa.hangDoiXuLy,
+    queryFn: ({ signal }) => get<HangDoiXuLy>("/api/tang/xu_ly/hang-doi", signal),
+    refetchInterval: (q) => (q.state.data?.dang_chay.length || q.state.data?.cho.length ? 6_000 : 15_000),
     retry: false,
   });
 

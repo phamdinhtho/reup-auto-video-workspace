@@ -226,8 +226,8 @@ function OLich({ w, viec, onLich }: { w: Qt; viec: ViecLich[]; onLich: (v: ViecL
         {chinh ? (
           <>
             <div className="truncate text-muted">{moTaLich(chinh)}</div>
-            <div className="truncate text-subtle">
-              {keTiep(chinh)}
+            <div className={chinh.den_han || chinh.cho_may ? "truncate text-run" : "truncate text-subtle"}>
+              {chinh.cho_may ? "Đang chờ máy rảnh" : keTiep(chinh)}
               {viec.length > 1 ? ` · ${viec.length} việc lịch` : ""}
             </div>
           </>
@@ -255,8 +255,7 @@ function HangQt({ w, mo, onMo, onSua, viec, onLich }: { w: Qt; mo: boolean; onMo
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "err");
     }
-    qc.invalidateQueries({ queryKey: ["quy-trinh"] });
-    qc.invalidateQueries({ queryKey: ["dieu-phoi"] });
+    for (const k of ["quy-trinh", "dieu-phoi", "tang"]) qc.invalidateQueries({ queryKey: [k] });   // "tang": cả khối Hàng đợi xử lý
   };
   const lanCuoi = w.history.find((h) => h.status !== "running");
   // Việc lịch của 3 tầng đang trỏ tới quy trình này (chạy quy trình theo mã, đăng thành phẩm theo tên): xoá quy trình thì chúng không chạy được nữa
