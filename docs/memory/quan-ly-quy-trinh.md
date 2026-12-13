@@ -251,3 +251,10 @@ Tuỳ chọn `thumb_vi`, `new_cover`, `cover_style` đã gỡ khỏi quy trình;
 Người dùng: "xem kết quả Lưu thành phẩm vào Kho hiện đang bị Short ghi đè không xem video dài được". File video dài không bị ghi đè: `xem_ket_qua_buoc._product` lấy thành phẩm MỚI NHẤT của video gốc, mà bản Shorts / bản Facebook được cắt sau video dài nên luôn mới hơn.
 - **Đã làm:** `_san_pham_cua` xếp thành phẩm chính trước bản phụ; chỉ còn bản phụ thì báo "Thành phẩm chính không còn trong Kho", không đưa bản phụ ra thay.
 - **How to apply:** chỗ nào lấy "thành phẩm của video gốc" theo `product.source_id` phải xét `kho.kieu_phu` trước, đừng lấy phần tử đầu của `list_items` (mới nhất trước). Test: `tests/dung_video/test_xem_ket_qua_buoc.py`.
+
+## Dây chuyền không có kênh nguồn, chỉ nhận link thêm tay (13/12/2026)
+
+Người dùng: "tạo giúp tôi dây chuyền cho đệ nhất review phim", rồi "không có kênh cụ thể để lấy phim, tôi sẽ thêm từng link video vào quy trình". Tạo qua API: quy trình «Đệ Nhất Review Phim» (`7e0f86981756`, mẫu là Thơ Phạm Review), việc xử lý mỗi 3 giờ khung 06:00–19:00 (bật), việc đăng YouTube hằng ngày 20:00 (TẮT theo lựa chọn của người dùng, chờ xem thành phẩm đầu tiên). Không có việc lấy video.
+- **Nguồn của quy trình là chuỗi giữ chỗ "Link thêm tay", ĐỪNG xoá:** `sources` rỗng (và không có kênh `crawl`) nghĩa là CẢ KHO (`quy_trinh._matches`), quy trình sẽ lấy luôn video của các dây chuyền khác. Chuỗi không trùng nền tảng / kênh nào thì chỉ video được gán (`workflow_id`, hộp "Thêm bằng link" chọn quy trình, hoặc "Chuyển vào quy trình") mới khớp.
+- **Hệ quả bình thường, không phải lỗi:** Dây chuyền luôn báo thiếu khâu "Lấy video vào Kho" ("chưa có kênh nguồn nào trong Kênh đã lưu").
+- **How to apply:** dây chuyền khác chỉ nhận link tay thì đặt nguồn giống vậy. Khung cắt của mẫu không chép sang vì canh riêng cho một kênh Bilibili.

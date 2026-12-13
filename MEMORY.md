@@ -24,7 +24,7 @@ Mục lục memory của project. Memory lưu trong repo (không dùng `~/.claud
 | [csdl-va-ba-tang.md](docs/memory/csdl-va-ba-tang.md) | SQLite là CSDL chính (Firebase đã thay), ba tầng, series, cột trạng thái ở `ban_ghi` |
 | [dang-bai-va-studio.md](docs/memory/dang-bai-va-studio.md) | Đăng bằng trình duyệt thật, gửi Studio, reup bài đăng, tab Nội dung, cổng vào hàng chờ Studio |
 | [chinh-sua-tu-dong.md](docs/memory/chinh-sua-tu-dong.md) | Che theo vật thể / theo nội dung / ở góc, crop, logo, watermark, thứ tự dựng |
-| [quan-ly-quy-trinh.md](docs/memory/quan-ly-quy-trinh.md) | Chạy song song, bước con, chạy lại, xoá thành phẩm, dọn Hoàn thành, ghi công, chia video dài |
+| [quan-ly-quy-trinh.md](docs/memory/quan-ly-quy-trinh.md) | Chạy song song, bước con, chạy lại, xoá thành phẩm, dọn Hoàn thành, ghi công, chia video dài, dây chuyền chỉ nhận link thêm tay |
 | [toi-uu-quy-trinh.md](docs/memory/toi-uu-quy-trinh.md) | Số liệu thời gian thật, mô hình CPU / chờ mạng, hạng mục tối ưu đã làm và việc còn mở |
 | [giao-dien.md](docs/memory/giao-dien.md) | Các đợt thiết kế lại giao diện, rà UI/UX, quyết định về bản điện thoại |
 
