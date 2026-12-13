@@ -17,7 +17,8 @@ from backend.he_thong.services import ban_tin, thong_bao_windows
 from backend.tu_dong_hoa.routes.luot_xem import bo_dinh_tuyen as luot_xem_bo_dinh_tuyen
 from backend.tu_dong_hoa.routes.suc_khoe_bai import bo_dinh_tuyen as suc_khoe_bai_bo_dinh_tuyen
 from backend.tu_dong_hoa.routes.binh_luan_fb import bo_dinh_tuyen as binh_luan_fb_bo_dinh_tuyen
-from backend.tu_dong_hoa.services import binh_luan_fb, luot_xem
+from backend.tu_dong_hoa.routes.ten_phim import bo_dinh_tuyen as ten_phim_bo_dinh_tuyen
+from backend.tu_dong_hoa.services import binh_luan_fb, luot_xem, ten_phim
 from backend.he_thong.routes.quan_tri import bo_dinh_tuyen as quan_tri_bo_dinh_tuyen
 from backend.he_thong.routes.sao_luu import bo_dinh_tuyen as sao_luu_bo_dinh_tuyen
 from backend.he_thong.routes.dong_bo_firebase import bo_dinh_tuyen as dong_bo_firebase_bo_dinh_tuyen
@@ -103,6 +104,7 @@ async def lifespan(_app):
     await run_in_threadpool(dong_bo_firebase.khoi_dong)   # chỉ còn tác dụng khi SQLITE_CHINH=0: nạp dữ liệu nhẹ từ Firebase TRƯỚC khi các bộ định giờ đọc (tắt thì bỏ qua; mất mạng thì đọc/ghi báo 503 chứ không coi là trống)
     if not _buoc_khoi_dong_kho():   # Firebase (nguồn chính) chưa với tới được: vẫn mở app, thử lại nền thay vì sập
         threading.Thread(target=_thu_lai_buoc_khoi_dong_kho, name="khoi-dong-kho", daemon=True).start()
+    ten_phim.khoi_dong()   # đặt tên phim ngay khi Kho có video mới (quy trình bật «Đặt tên phim riêng»); trước các bộ định giờ lấy video
     start_scheduler()      # bộ định giờ của tab Lịch: luồng nền chạy cùng server
     start_workflows()      # bộ định giờ của các quy trình theo lịch
     start_login_refresh()  # cookie đăng nhập sắp hết hạn: làm mới êm bằng hồ sơ trình duyệt riêng (LOGIN_AUTO_REFRESH=0 để tắt)
@@ -135,6 +137,7 @@ app.include_router(nap_lai_bo_dinh_tuyen)
 app.include_router(luot_xem_bo_dinh_tuyen)
 app.include_router(suc_khoe_bai_bo_dinh_tuyen)
 app.include_router(binh_luan_fb_bo_dinh_tuyen)
+app.include_router(ten_phim_bo_dinh_tuyen)
 app.include_router(quan_tri_bo_dinh_tuyen)
 app.include_router(sao_luu_bo_dinh_tuyen)
 app.include_router(dong_bo_firebase_bo_dinh_tuyen)

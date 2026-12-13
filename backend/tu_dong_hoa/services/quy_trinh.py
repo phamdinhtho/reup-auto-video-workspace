@@ -747,7 +747,9 @@ def _ten_theo_chuoi(item: dict, title: str, description: str, genre, note, cues:
         return _ten_theo_chuoi_phan(item, title, description, genre, note, cues, p, ten_phim)
     ten_goc, so_phan = chuoi_phan.tach_phan(title)
     if so_phan is None:
-        return _translate_meta(title, description, genre, note, cues, ten_phim=ten_phim)
+        ten_kho = _ten_phim_o_kho(item)                                         # tên phim đã đặt ở Kho là tên thành phẩm; AI chỉ còn viết mô tả và hashtag
+        t, d, tags = _translate_meta(title, description, genre, note, cues, ten_phim=ten_phim and not ten_kho)
+        return ten_kho or t, d, tags
     try:
         chuoi = chuoi_phan.tim_chuoi(item, ten_goc, so_phan)
     except Exception:                      # noqa: BLE001 - chỉ là gợi ý nối series
@@ -766,6 +768,17 @@ def _ten_theo_chuoi(item: dict, title: str, description: str, genre, note, cues:
     return tieu_de, d, tags
 
 
+def _ten_phim_o_kho(item: dict) -> str | None:
+    """Tên phim đã đặt ở Kho cho video KHÔNG thuộc series (`kho.dat_ten_phim`, xem ten_phim.py); mảnh đã chia thì lấy của video gốc. Đọc lại từ Kho vì `item` có thể là bản chụp
+    lúc bắt đầu lượt chạy. Không có hoặc lỗi thì None."""
+    try:
+        muc = lib.get_item(item.get("id") or "") or item
+        ma_goc = (muc.get("part_of") or {}).get("source_id")
+        return muc.get("ten_phim") or ((lib.get_item(ma_goc) or {}).get("ten_phim") if ma_goc else None) or None
+    except Exception:                      # noqa: BLE001
+        return None
+
+
 def _ten_theo_chuoi_phan(item: dict, title: str, description: str, genre, note, cues, p: dict, ten_phim: bool = False) -> tuple:
     """`_ten_theo_chuoi` cho một PHẦN của video dài đã chia (`dung_video/chia_video_dai.py`): các phần của MỘT video gốc thành MỘT series riêng, tên "<tên series> (Phần k/n)"; lúc đăng
     YouTube, bộ đăng lấy tên series làm tên DANH SÁCH PHÁT nên các phần tự vào một danh sách phát. Khác series thường: series tìm theo các mục anh em (cùng `part_of.source_id`),
@@ -779,7 +792,7 @@ def _ten_theo_chuoi_phan(item: dict, title: str, description: str, genre, note, 
         chuoi = chuoi_phan.tim_chuoi(item, ten_goc, so_phan, anh_em=anh_em)
     except Exception:                      # noqa: BLE001 - chỉ là gợi ý nối series
         anh_em, chuoi = None, None
-    ten_series = (chuoi or {}).get("ten_moi") or None
+    ten_series = (chuoi or {}).get("ten_moi") or _ten_phim_o_kho(item)
     t, d, tags = _translate_meta(ten_goc, description, genre, note, cues, chuoi={"so_phan": so_phan, "ten_series": ten_series, "nhan": nhan}, ten_phim=ten_phim)
     if not ten_series:
         ten_moi, so = chuoi_phan.tach_phan(t)

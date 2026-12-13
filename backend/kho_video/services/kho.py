@@ -14,6 +14,7 @@ hai file `<tiêu đề> (hình).mp4` + `<tiêu đề> (tiếng).m4a`, không gh�
 import copy
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -1981,6 +1982,41 @@ def set_src_lang(item_id: str, lang: str | None) -> bool:
 
 TIEU_DE_TOI_DA = 100      # khớp dich.META_TITLE_MAX (YouTube nhận tối đa 100 ký tự)
 
+# Việc làm thêm khi Kho vừa có video gốc mới (lưu xong, hoặc vừa chia thành các phần). Kho không import tầng quy trình nên tầng trên tự đăng ký (ten_phim.py)
+_nghe_muc_moi: list = []
+
+
+def dang_ky_muc_moi(ham) -> None:
+    """`ham(item_id)` được gọi sau mỗi lần lưu xong / chia xong một video gốc; phải trả về ngay (việc lâu thì tự chạy nền)."""
+    if ham not in _nghe_muc_moi:
+        _nghe_muc_moi.append(ham)
+
+
+def bao_muc_moi(item_id: str) -> None:
+    """Báo cho các bên đã đăng ký. Lỗi của họ không bao giờ làm hỏng việc lưu."""
+    for ham in _nghe_muc_moi:
+        try:
+            ham(item_id)
+        except Exception:                  # noqa: BLE001
+            logging.getLogger("autoreup.kho").exception("Việc sau khi lưu video %s lỗi", item_id)
+
+
+def dat_ten_phim(item_id: str, ten: str) -> bool:
+    """Ghi tên phim ("<Tên Phim> | <tình tiết>") cho video gốc KHÔNG thuộc series nào (video có nhiều phần thì tên nằm ở `chuoi_phan`, dùng chung với danh sách phát). Quy trình lấy
+    đúng tên này làm tên thành phẩm. Rỗng = bỏ tên. False nếu không có mục hoặc là thành phẩm."""
+    ten = " ".join(re.sub(r"[\x00-\x1f\x7f<>]", " ", str(ten or "")).split())[:TIEU_DE_TOI_DA]
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if not item or item.get("product"):
+            return False
+        if ten:
+            item["ten_phim"] = ten
+        else:
+            item.pop("ten_phim", None)
+        _save_index(items)
+    return True
+
 
 def doi_tieu_de(item_id: str, tieu_de: str) -> dict:
     """Đổi tiêu đề (tên sẽ đăng) của một THÀNH PHẨM chưa gửi đi đăng (08/12/2026, người dùng: "sửa lại tên" các thành phẩm mang tên dịch sát chữ
@@ -2111,7 +2147,9 @@ def item_detail(item_id: str) -> dict | None:
     item = get_item(item_id)
     if not item:
         return None
-    return {**public_item(item), "description": item.get("description") or ""}
+    from backend.kho_video.services import chuoi_phan        # nhập muộn: chuoi_phan nhập ngược lại Kho
+    ten_phim = chuoi_phan.ten_cua_cac_muc([item_id]).get(item_id) or item.get("ten_phim") or None
+    return {**public_item(item), "description": item.get("description") or "", "ten_phim": ten_phim}
 
 
 def source_path(item_id: str, track: str = "video") -> tuple:

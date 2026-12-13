@@ -880,6 +880,7 @@ def _run_link_job(job_id: str, url: str, platform: str, key: str, profile_id: st
             job["percent"] = 100
             _ghi_nhat_ky(job, "Đã lưu xong")
             job["status"] = "done"
+            lib.bao_muc_moi(item["id"])
     except _Cancelled:
         job["status"] = "cancelled"
     except HTTPException as e:
@@ -947,6 +948,7 @@ def _run_cdn_job(job_id: str, url: str, key: str, profile_id: str | None = None)
             job["percent"] = 100
             _ghi_nhat_ky(job, "Đã lưu xong")
             job["status"] = "done"
+            lib.bao_muc_moi(item["id"])
     except _Cancelled:
         job["status"] = "cancelled"
     except HTTPException as e:
@@ -1239,6 +1241,7 @@ def _run_job(job_id: str, url: str, platform: str, key: str, profile_id: str | N
             job["percent"] = 100
             _ghi_nhat_ky(job, "Đã lưu xong")
             job["status"] = "done"
+            lib.bao_muc_moi(item["id"])
     except _Cancelled:
         job["status"] = "cancelled"
     except HTTPException as e:

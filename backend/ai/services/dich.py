@@ -1358,6 +1358,51 @@ def _ghep_ten_phim(arr: list, hoi) -> tuple:
     return clip_text(ten, META_TITLE_MAX), clip_text(arr[2], META_DESC_MAX, keep_lines=True), clean_hashtags(arr[3])
 
 
+def dat_ten_phim(title: str, description: str, genre=None, note=None, da_dung: list | None = None) -> str:
+    """"<Tên Phim> | <tình tiết>" đặt NGAY Ở KHO, chỉ từ tên và mô tả gốc (chưa có lời thoại; 13/12/2026, người dùng: "làm tiêu đề phim ở /kho luôn vì đa số tiêu đề gốc đã có
+    sẵn tên rồi"). Cùng luật tên phim với bước viết tên của quy trình (`_loi_nhac_ten_phim`). Trả "" khi tên và mô tả gốc không cho biết phim kể chuyện gì ("10 mùa, ai xem cũng có
+    lỗi!"): lúc đó để bước xử lý đặt, có lời thoại. `da_dung`: tên các phim khác, để AI không đặt trùng. Hỏi Claude, ChatGPT, DeepSeek như `compose_meta`; AI cuối lỗi thì ném lỗi đó."""
+    style = " " + GENRES[genre][1] if genre in GENRES else ""
+    n = re.sub(r"\s+", " ", (note or "")).strip()[:STYLE_NOTE_MAX]
+    if n:
+        style += " Extra notes from the user: " + n
+    instruction = (
+        "You name films for a Vietnamese audience. For the film / drama recap whose ORIGINAL title and description are in the JSON below, write one Vietnamese MOVIE NAME and one short "
+        "Vietnamese TITLE: natural, dramatic, correct diacritics, no emoji, no special symbols such as 【】, true to the input." + style + _loi_nhac_ten_phim()
+        + " There is NO transcript, so rely only on the original title and description. The original title very often already carries the story's own name, inside 《》 or as a short phrase at "
+        "the very beginning followed by '!' or ','; then use it as the base of the movie name. Ignore the uploader's advertising: season counts (【1-10季】), duration, 'the best of the year', "
+        "'watch it all at once', thanks to viewers. If nothing is left that tells what the story is about (who, where, which power or threat), reply [\"\", \"\"]: never guess a story. "
+        "The names in 'used_names' belong to OTHER films: choose a clearly different one."
+        " Reply with a JSON array of exactly two items: [movie_name, title], both strings."
+    )
+    payload = json.dumps({"original_title": title or "", "original_description": (description or "")[:1200], "used_names": list(da_dung or [])[:60]}, ensure_ascii=False)
+
+    def hop_le(arr) -> bool:
+        return bool(arr) and len(arr) == 2 and all(isinstance(x, str) for x in arr)
+
+    def qua(ask_fn, label: str) -> str:
+        def hoi(them: str = "") -> list:
+            arr = chat_web.extract_json_array(ask_fn(instruction + them + WEB_FORMAT_NOTE + "\n\n" + payload, lambda tra: hop_le(chat_web.extract_json_array(tra))))
+            if not hop_le(arr):
+                raise chat_web.WebChatError(f"{label} trả về tên phim sai định dạng.")
+            return [*arr, "", []]
+        arr = hoi()
+        return _ghep_ten_phim(arr, hoi)[0] if _sach_ten_phim(arr[0]) else ""
+
+    cac = ([(lambda p, done: claude_code.hoi(p, done), "Claude")] if claude_code.san_sang() else []) \
+        + ([(lambda p, done: chatgpt_web.ask(p, done, url=chatgpt_web.CUOC_VAN_BAN)[0], "ChatGPT")] if chatgpt_web.van_ban_san_sang() else []) \
+        + ([(lambda p, done: chat_web.ask(p, done), "DeepSeek")] if chat_web.enabled() else [])
+    if not cac:
+        raise RuntimeError("Chưa bật Claude, ChatGPT hoặc DeepSeek để đặt tên phim (trang AI dịch).")
+    for k, (ask_fn, label) in enumerate(cac):
+        try:
+            return qua(ask_fn, label)
+        except Exception:
+            if k + 1 == len(cac):
+                raise
+    return ""
+
+
 def compose_meta_chatgpt(title: str, description: str, lines: list, genre=None, note=None, chuoi=None, ten_phim: bool = False) -> tuple:
     """ChatGPT viết MỘT tên tiếng Việt (tối đa META_TITLE_MAX ký tự), MỘT mô tả và các hashtag gợi ý cho video, dựa trên tên gốc, mô tả
     gốc và lời thoại (một lần hỏi cho cả ba). Có đủ thể loại, ghi chú và lời thoại. Mỗi lượt mở một cuộc trò chuyện MỚI (không

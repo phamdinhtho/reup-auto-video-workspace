@@ -255,7 +255,14 @@ def khoa_kenh(item: dict) -> str:
 
 def _muc_con(muc_id: str) -> bool:
     from backend.kho_video.services import kho            # nhập muộn: tránh vòng nhập khi kho nạp sớm
-    return bool(kho.get_item(muc_id))
+    muc = kho.get_item(muc_id)
+    return bool(muc) and not muc.get("excluded")          # video đã loại bỏ không còn giữ chỗ phần của nó (từ 13/12/2026 phần vào series ngay khi lưu, chưa cần xử lý)
+
+
+def _da_chia(muc_id: str) -> bool:
+    """Video gốc đã chia thành các mảnh: chỉ các mảnh là phần của danh sách phát (dòng của video gốc ghi từ lúc lưu vào Kho, trước khi chia)."""
+    from backend.kho_video.services import kho
+    return bool((kho.get_item(muc_id) or {}).get("split_into"))
 
 
 def _bay_gio() -> str:
@@ -415,6 +422,73 @@ def ten_danh_sach_phat(muc: dict) -> dict | None:
     return {"chuoi_id": c["id"], "ten": ten} if c and ten else None
 
 
+def ten_cua_cac_muc(ids: list) -> dict:
+    """{mã video gốc: "<tên series hiện tại> (Phần ...)"} cho các mục đang thuộc một series: tên sẽ dùng khi xử lý, để Kho hiện trước. Chỉ đọc."""
+    ids, ra = [m for m in dict.fromkeys(ids or []) if m], {}
+    db = csdl_chinh.ket_noi()
+    try:
+        for i in range(0, len(ids), 500):
+            lo = ids[i:i + 500]
+            for r in db.execute("SELECT m.muc_id, m.so_phan, m.ten_moi_day_du, c.ten_moi FROM chuoi_phan_muc m JOIN chuoi_phan c ON c.id = m.chuoi_id WHERE m.muc_id IN ("
+                                + ",".join("?" * len(lo)) + ")", lo):
+                nhan = (nhan_cuoi(r["ten_moi_day_du"]) or (0, ""))[1] or nhan_cua_phan(r["so_phan"], r["ten_moi_day_du"])
+                ra[r["muc_id"]] = ghep_ten(r["ten_moi"], r["so_phan"], nhan)
+        return ra
+    finally:
+        db.close()
+
+
+def ds_phat_da_co() -> list:
+    """Các series đã có danh sách phát trên YouTube: [{chuoi_id, ten, ten_goc, noi: [{dich_id, ten}], de_xuat}]. `de_xuat`: tên phim đề xuất (`ghi_de_xuat`), "" = người
+    dùng chọn giữ tên cũ, None = chưa có. Chỉ đọc."""
+    db = csdl_chinh.ket_noi()
+    try:
+        ra: dict = {}
+        for r in db.execute("SELECT c.id, c.ten_moi, c.ten_goc, d.dich_id, d.ten AS ten_yt, x.ten AS de_xuat FROM chuoi_phan_ds_phat d JOIN chuoi_phan c ON c.id = d.chuoi_id "
+                            "LEFT JOIN chuoi_phan_de_xuat x ON x.chuoi_id = c.id ORDER BY d.tao_luc"):
+            s = ra.setdefault(r["id"], {"chuoi_id": r["id"], "ten": r["ten_moi"], "ten_goc": r["ten_goc"], "noi": [], "de_xuat": r["de_xuat"]})
+            s["noi"].append({"dich_id": r["dich_id"], "ten": r["ten_yt"]})
+        return list(ra.values())
+    finally:
+        db.close()
+
+
+def ghi_de_xuat(chuoi_id: str, ten: str) -> None:
+    """Nhớ tên phim đề xuất cho series đã có danh sách phát trên YouTube; rỗng = người dùng giữ tên cũ (không đề xuất lại)."""
+    db = csdl_chinh.ket_noi()
+    try:
+        db.execute("INSERT INTO chuoi_phan_de_xuat (chuoi_id, ten, tao_luc) SELECT id, ?, ? FROM chuoi_phan WHERE id = ? ON CONFLICT(chuoi_id) DO UPDATE SET ten = excluded.ten",
+                   (" ".join(str(ten or "").split())[:TEN_TOI_DA], _bay_gio(), chuoi_id))
+    finally:
+        db.close()
+
+
+def da_doi_ds_phat(chuoi_id: str, ten: str) -> bool:
+    """Người dùng ĐÃ tự đổi tên danh sách phát của series này trên YouTube thành `ten`: ghi lại tên đó cho mọi nơi đăng (bộ đăng tìm danh sách phát theo đúng tên đã ghi,
+    `ten_ds_phat`, và không tạo lại) và làm tên series cho các phần sau. False nếu series không có hoặc chưa có danh sách phát nào."""
+    ten = " ".join(str(ten or "").split())[:TEN_TOI_DA]
+    if not ten:
+        raise ValueError("Tên danh sách phát không được để trống.")
+    with _khoa:
+        db = csdl_chinh.ket_noi()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                n = db.execute("UPDATE chuoi_phan_ds_phat SET ten = ? WHERE chuoi_id = ?", (ten, chuoi_id)).rowcount
+                if n:
+                    # kèm các series cùng kênh đang mượn đúng tên cũ (bản đăng lại của cùng phim): các phần của chúng cũng vào danh sách phát này
+                    db.execute("UPDATE chuoi_phan SET ten_moi = ?1, sua_luc = ?2 WHERE id = ?3 OR ((kenh, ten_moi) IN (SELECT kenh, ten_moi FROM chuoi_phan WHERE id = ?3) "
+                               "AND id NOT IN (SELECT chuoi_id FROM chuoi_phan_ds_phat))", (ten, _bay_gio(), chuoi_id))
+                    db.execute("DELETE FROM chuoi_phan_de_xuat WHERE chuoi_id = ?", (chuoi_id,))
+                db.execute("COMMIT")
+                return n > 0
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        finally:
+            db.close()
+
+
 def ghi_ds_phat(chuoi_id: str, dich_id: str, ten: str) -> None:
     """Nhớ rằng series này đã có danh sách phát (tên `ten`) trên nơi đăng `dich_id`. Gọi lại thì cập nhật."""
     db = csdl_chinh.ket_noi()
@@ -511,7 +585,7 @@ def danh_sach_phat(kenh: str | None = None) -> list:
         for c in cac_chuoi:
             phan = [{"so_phan": m["so_phan"], "nhan": nhan_cua_phan(m["so_phan"], m["ten_moi_day_du"]), "p": m["so_phan"] // HE_SO_MANH or m["so_phan"],
                      "muc_id": m["muc_id"], "ten_goc": m["ten_goc_day_du"], "ten_moi": m["ten_moi_day_du"], "con_trong_kho": _muc_con(m["muc_id"])}
-                    for m in db.execute("SELECT * FROM chuoi_phan_muc WHERE chuoi_id = ? ORDER BY so_phan", (c["id"],))]
+                    for m in db.execute("SELECT * FROM chuoi_phan_muc WHERE chuoi_id = ? ORDER BY so_phan", (c["id"],)) if not _da_chia(m["muc_id"])]
             ds_phat = [{"dich_id": d["dich_id"], "ten": d["ten"]} for d in db.execute("SELECT * FROM chuoi_phan_ds_phat WHERE chuoi_id = ? ORDER BY tao_luc", (c["id"],))]
             k = theo_kenh.setdefault(c["kenh"], {"kenh": c["kenh"], "nen_tang": c["nen_tang"], "ten_kenh": c["ten_kenh"], "series": []})
             k["series"].append({"id": c["id"], "ten": c["ten_moi"], "ten_goc": c["ten_goc"], "tao_luc": c["tao_luc"], "phan": phan, "ds_phat": ds_phat})

@@ -147,6 +147,11 @@ Các endpoint dưới đây đều có thật trong app (đối chiếu với da
 | `GET /api/series` | Danh sách phát theo kênh nguồn: mỗi kênh có các series, mỗi series có các phần xếp theo số phần |
 | `POST /api/series/quet?thu=` | Quét Kho rồi ghi vào series những video có số phần trong tên gốc và đã được viết lại tên; `thu=true` chỉ đếm, không ghi |
 | `PATCH/DELETE /api/series/{id}` | Đổi tên series (các phần viết SAU dùng tên mới) / xoá series (không đụng video trong Kho) |
+| `GET /api/ten-phim` | Tên phim ở Kho (quy trình bật «Đặt tên phim riêng»): `chua_co`, `da_co` (chưa đăng), `sua_youtube` (danh sách phát đã có trên YouTube cần người dùng sửa tên, kèm `de_xuat`), `luot` đang chạy / vừa xong |
+| `POST /api/ten-phim/dat` | Chạy nền: AI đặt tên mọi phim chưa có tên và đề xuất tên cho phim đã đăng; `{khoa: [...]}` = đặt LẠI các phim đó. 409 nếu đang chạy, chưa AI nào sẵn sàng hoặc không còn phim cần đặt |
+| `POST /api/ten-phim/dung` | Dừng lượt sau phim đang hỏi AI |
+| `PUT /api/ten-phim` | `{khoa, ten}`: tự sửa tên một phim chưa đăng (cả series và thành phẩm chưa gửi đăng) |
+| `PUT /api/ten-phim/youtube/{id series}` | `{ten}`: người dùng ĐÃ tự đổi tên danh sách phát trên YouTube thành `ten`, AutoReup ghi theo; `ten` null = giữ tên cũ. Không gọi YouTube |
 | `GET /api/csdl`, `POST /api/csdl/sao-luu` | Trạng thái cơ sở dữ liệu SQLite chính; sao lưu ngay một bản vào `data/backup/` |
 | `GET /api/firebase`, `POST /api/firebase/sync`, `POST /api/firebase/backup`, `POST /api/firebase/restore` | Di sản (mặc định tắt, xem [kien-truc-3-tang.md](kien-truc-3-tang.md)): trạng thái; đẩy lại mọi file trong danh sách trắng (chế độ bản sao); tạo bản sao lưu hôm nay; khôi phục từ một bản sao lưu (tự chụp bản hiện tại trước, trả `before`) |
 | `GET /api/browser` | Trình duyệt dùng chung: bật chưa, có hiện không, đang chạy không và các cửa sổ (`owner` = `autoreup` hoặc `other`, chỉ có tên miền) |

@@ -25,7 +25,7 @@ import unicodedata
 
 from backend.database import csdl_chinh
 from backend.database.dong_bo_firebase import NUT_CHI_MUC
-from backend.kho_video.services import kho
+from backend.kho_video.services import chuoi_phan, kho
 
 TABS = ("source", "product", "completed", "cho_don", "excluded")
 TAB_AN_DA_DON = ("source", "completed")            # tab ẩn mục đã dọn (`archived`) trừ khi `cleaned`
@@ -242,6 +242,7 @@ def _trang_python(tab, q, platform, channel, status, sort, cleaned, offset, limi
 def _muc_cua_trang(trang: list) -> list:
     """Mục công khai của các mã trong trang, kèm vài trường mà giao diện trước đây tự tính từ CẢ Kho."""
     ra = []
+    ten_phim = chuoi_phan.ten_cua_cac_muc([ma for ma, _, _ in trang])
     for ma, xong, co_tp in trang:
         item = kho.get_item(ma)
         if not item:                                      # vừa bị xoá giữa hai lần đọc
@@ -249,6 +250,7 @@ def _muc_cua_trang(trang: list) -> list:
         pub = kho.public_item(item)
         pub["completed_unit"] = xong                      # thuộc tab Hoàn thành (kể cả video gốc mà mọi thành phẩm đã Hoàn thành)
         pub["has_product"] = co_tp                        # video gốc đã có thành phẩm: không loại bỏ được
+        pub["ten_phim"] = ten_phim.get(ma) or item.get("ten_phim") or None   # tên đã đặt cho video gốc (series kèm nhãn phần, hoặc tên phim của video lẻ): quy trình sẽ dùng tên này
         if pub.get("source_id"):                          # thành phẩm: dấu quy trình của video gốc (nút "Xem kết quả ở Quy trình", so sánh)
             src = kho.get_item(pub["source_id"])
             pub["source"] = {"flow": kho._public_flow(src), "missing": kho.public_item(src)["missing"]} if src else None

@@ -298,4 +298,5 @@ def chia_muc(item_id: str, nguong_phut: float = NGUONG_MAC_DINH, phan_phut: floa
     lib.mark_split(item_id, [ma for ma, _ in da_tao])
     if not giu_goc:
         lib.archive_item(item_id, "Đã chia phần")
+    lib.bao_muc_moi(da_tao[0][0])                                 # các phần vào series (danh sách phát) của phim ngay, nếu phim đã có tên
     return cac_phan(item_id)

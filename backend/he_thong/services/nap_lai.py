@@ -85,9 +85,15 @@ def _binh_luan_fb() -> list:
     return ["Đang bình luận link YouTube trên Facebook"] if binh_luan_fb._chay.get("dang_chay") else []
 
 
+def _ten_phim() -> list:
+    from backend.tu_dong_hoa.services import ten_phim
+    n = ten_phim.dang_lam()
+    return [f"Đang đặt tên phim ở Kho ({n} việc)"] if n else []
+
+
 _NGUON = (("quy_trinh", _quy_trinh), ("lay_kenh", _lay_kenh), ("luu_kho", _luu_kho), ("tac_vu", _tac_vu), ("dang_bai", _dang_bai),
           ("viec_lich", _viec_lich), ("lich_kenh", _lich_kenh), ("bai_dang", _bai_dang), ("noi_dung", _noi_dung), ("kiem_bai", _kiem_bai),
-          ("luot_xem", _luot_xem), ("binh_luan_fb", _binh_luan_fb))
+          ("luot_xem", _luot_xem), ("binh_luan_fb", _binh_luan_fb), ("ten_phim", _ten_phim))
 
 
 def viec_dang_chay() -> dict:

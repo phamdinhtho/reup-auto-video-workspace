@@ -105,6 +105,12 @@ CREATE TABLE IF NOT EXISTS chuoi_phan_ds_phat (
     tao_luc TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (chuoi_id, dich_id)
 );
+-- Tên phim đề xuất cho series ĐÃ có danh sách phát trên YouTube: máy không tự đổi, người dùng sửa trên YouTube rồi xác nhận ở Kho (tu_dong_hoa/services/ten_phim.py). ten rỗng = giữ tên cũ
+CREATE TABLE IF NOT EXISTS chuoi_phan_de_xuat (
+    chuoi_id TEXT PRIMARY KEY REFERENCES chuoi_phan(id) ON DELETE CASCADE,
+    ten TEXT NOT NULL,
+    tao_luc TEXT NOT NULL DEFAULT ''
+);
 -- Lỗi của các AI web chat (DeepSeek, ChatGPT, Claude, Gemini, Grok, Qwen, Meta AI): AI đổi giao diện là lỗi hay gặp nhất (xem ai/services/loi_ai_web.py).
 -- Cùng nguồn + thao tác + loại + thông báo (đã chuẩn hoá) thì gộp một dòng và tăng so_lan; đã 'da_sua' mà lỗi lại thì mở lại thành 'moi'.
 CREATE TABLE IF NOT EXISTS loi_ai_web (
