@@ -468,3 +468,8 @@ Người dùng: "hiển thị thumbnail studio vào /ket-qua?id= luôn". Hiểu 
 - **`object-contain`, không `object-cover`:** ảnh bìa của video dọc là ảnh dọc, cắt giữa thì mất chữ in trên ảnh.
 - Server cũ chưa có trường (hoặc `null` khi đọc lỗi) thì dòng như trước, chỉ có biểu tượng.
 - **Đã kiểm:** `npm run build`, `kiem-giao-dien` ba video thật (ảnh bìa gốc đã đăng, ghép nhân vật ảnh dọc, không có ảnh; 1440 / 390px, sáng / tối, 0 lỗi), xem ảnh chụp. CHƯA gặp video thật nào đang chờ ảnh AI (dòng "Chờ việc «Chuẩn bị ảnh bìa»..." mới chỉ có test ở server).
+
+## Công tắc "Đặt tên phim riêng" ở form quy trình (13/12/2026)
+
+Người dùng muốn video review phim có tên phim riêng, bật theo từng quy trình, mặc định tắt. `FormTuyChon` (mục Thành phẩm, dùng chung với Chạy thủ công) có công tắc `ten_phim`, chỉ hiện khi tên được viết lại (`save_product && (!goc || rewrite_meta)`); dòng tóm tắt của mục thêm "tên phim riêng". Luật đặt tên nằm ở server (repo autoreup, `docs/memory/csdl-va-ba-tang.md`, mục cùng ngày).
+- `ten_phim` là trường tuỳ chọn ở `Options`: quy trình lưu trước ngày này không có khoá, đọc là tắt.

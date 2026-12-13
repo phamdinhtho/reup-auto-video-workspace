@@ -528,9 +528,17 @@ export function FormTuyChon({
           )}
         </Muc>
   
-        <Muc ten="Thành phẩm" tom={[o.save_product ? "lưu vào Kho" : "không lưu", o.rewrite_meta && goc ? "viết lại tên" : "", o.hashtags ? "hashtag" : "không hashtag", o.shorts ? `bản Shorts ${o.shorts_giay ?? 50} giây` : "", o.fb_ngan ? `Facebook ${o.fb_ngan_phut ?? 15} phút đầu` : "", binhLuanBat(o) ? "bình luận link YouTube" : ""].filter(Boolean).join(" · ")}>
+        <Muc ten="Thành phẩm" tom={[o.save_product ? "lưu vào Kho" : "không lưu", o.rewrite_meta && goc ? "viết lại tên" : "", o.ten_phim && (!goc || o.rewrite_meta) ? "tên phim riêng" : "", o.hashtags ? "hashtag" : "không hashtag", o.shorts ? `bản Shorts ${o.shorts_giay ?? 50} giây` : "", o.fb_ngan ? `Facebook ${o.fb_ngan_phut ?? 15} phút đầu` : "", binhLuanBat(o) ? "bình luận link YouTube" : ""].filter(Boolean).join(" · ")}>
           <CongTac nhan="Lưu thành phẩm vào Kho" goiY="Cần để tầng Studio đăng được" on={o.save_product} set={(v) => set("save_product", v)} />
           {goc && o.save_product && <CongTac nhan="Viết lại tên và mô tả bằng AI" on={o.rewrite_meta} set={(v) => set("rewrite_meta", v)} />}
+          {o.save_product && (!goc || o.rewrite_meta) && (
+            <CongTac
+              nhan="Đặt tên phim riêng"
+              goiY="Dành cho review phim: AI nghĩ một tên phim ngắn, tên video thành «Tên Phim | tình tiết ngắn (Phần 1/3)». Tắt thì tên là một câu tình tiết như cũ. Áp dụng cho video xử lý từ lúc bật; bộ đã có phần được đặt tên thì giữ tên cũ"
+              on={!!o.ten_phim}
+              set={(v) => set("ten_phim", v)}
+            />
+          )}
           {o.save_product && (!goc || o.rewrite_meta) && <CongTac nhan="Gợi ý hashtag bằng AI và gắn vào bài đăng" on={o.hashtags} set={(v) => set("hashtags", v)} />}
           {/* Ảnh bìa chuyển hẳn sang tầng Studio (11/12/2026, người dùng: "cần chuyển luôn phần ảnh bìa sang studio luôn quản lý chung"): kiểu ảnh bìa chọn ở
               việc «Đăng thành phẩm», việc «Chuẩn bị ảnh bìa» tạo ảnh AI trước giờ đăng. Quy trình chỉ dựng video (các khoá new_cover / cover_style / thumb_vi cũ server bỏ qua). */}

@@ -62,6 +62,8 @@ export interface Options {
   save_product: boolean;
   dang: unknown | null;
   rewrite_meta: boolean;
+  /** đặt tên phim riêng: tên thành "Tên Phim | tình tiết ngắn (Phần 1/3)" (server từ 13/12/2026) */
+  ten_phim?: boolean;
   hashtags: boolean;
   /** cắt thêm một bản Shorts dọc 9:16 từ thành phẩm dài, đăng riêng lên YouTube (server từ 28/11/2026) */
   shorts?: boolean;
@@ -214,6 +216,7 @@ export function tuyChonMoi(loai: "dub" | "original"): Options {
     save_product: true,
     dang: null,
     rewrite_meta: false,
+    ten_phim: false,
     hashtags: true,
     shorts: false,
     shorts_giay: 50,
