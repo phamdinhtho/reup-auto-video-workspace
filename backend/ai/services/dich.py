@@ -1209,10 +1209,10 @@ def clip_text(text: str, limit: int, keep_lines: bool = False) -> str:
     return (cut[:sp] if sp >= limit * 0.6 else cut).rstrip(" ,;:-")
 
 
-def _loi_nhac_chuoi(chuoi) -> str:
+def _loi_nhac_chuoi(chuoi, ten_phim: bool = False) -> str:
     """Đoạn lời nhắc thêm khi tên gốc có số phần ("Phần 1", "Part 2"...). `chuoi` = {"so_phan": N, "ten_series": tên series tiếng Việt đã có hoặc None,
     "nhan": nhãn phần do máy ghép}. Số phần KHÔNG do AI viết: máy ghép "<tên series> (<nhãn>)" (nhãn ở CUỐI, 08/12/2026) sau khi nhận kết quả (xem
-    kho_video/services/chuoi_phan.py), nên AI chỉ viết phần tên chung, ngắn đủ để cả tiêu đề vừa `chuoi_phan.TEN_NEN` ký tự."""
+    kho_video/services/chuoi_phan.py), nên AI chỉ viết phần tên chung, ngắn đủ để cả tiêu đề vừa `chuoi_phan.TEN_NEN` ký tự. `ten_phim`: độ dài do `_loi_nhac_ten_phim` dặn (ngắn hơn)."""
     if not chuoi or not chuoi.get("so_phan"):
         return ""
     n = int(chuoi["so_phan"])
@@ -1225,16 +1225,52 @@ def _loi_nhac_chuoi(chuoi) -> str:
     return (f" SERIES: the original title marks this video as PART {n} of a multi-part series. Write the Vietnamese title WITHOUT any part, "
             f"episode, season or order number (no 'Phần', 'Tập', 'Mùa', 'P1', 'Part', digits marking order): the app appends ' ({nhan})' at the END "
             f"of it itself. Because every part of the series will share this title, follow the title formula for the WHOLE story (its most gripping "
-            f"premise + the main character's special power or extraordinary event), not one single event of this part, and keep it at most {toi_da} "
-            f"characters so the full title with the part label stays within {TEN_SERIES_NEN} characters.")
+            f"premise + the main character's special power or extraordinary event), not one single event of this part"
+            + ("." if ten_phim else f", and keep it at most {toi_da} characters so the full title with the part label stays within {TEN_SERIES_NEN} characters."))
 
 
-def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:
+# Tên phim riêng (13/12/2026, công tắc `WorkflowOptions.ten_phim`, mặc định tắt; người dùng: "cần tạo 1 tên phim riêng ngắn gọn nhưng hay và đúng nội dung", chốt dạng
+# "Tên Phim | tình tiết (Phần 1/3)" và "tên hiện tại quá dài, cần ngắn gọn để người dùng nhìn vào dễ gây ấn tượng và nhận diện"). Ngăn bằng " | " nên ảnh bìa AI chỉ in
+# tên phim (`lam_moi_thumbnail.bo_hau_to` giữ đoạn đầu từ 3 từ trở lên).
+NGAN_TEN_PHIM = " | "
+TEN_PHIM_NEN, TEN_PHIM_MAX = 22, 28      # ký tự của tên phim: dặn AI / quá thì hỏi lại một lần
+TINH_TIET_NEN, TINH_TIET_MAX = 36, 44    # ký tự của câu tình tiết sau tên phim: dặn AI / quá thì hỏi lại một lần
+
+
+def _loi_nhac_ten_phim() -> str:
+    """Lời dặn của công tắc Tên phim riêng: AI trả THÊM tên phim (mục đầu của mảng), câu tình tiết ngắn lại. Máy ghép "<Tên Phim> | <tình tiết>"."""
+    return (
+        " MOVIE NAME MODE: this video is a film / drama recap. Besides the title, create a separate Vietnamese MOVIE NAME, like the name printed big on a film poster. "
+        "It is the most important text: viewers decide to click by glancing at it, so it must be instantly readable, striking and easy to remember and recognise. "
+        f"MOVIE NAME RULES: 3 to 5 words, at most {TEN_PHIM_NEN} characters counting spaces; a strong noun phrase or image, not a sentence, no comma, no colon; built on the ONE "
+        "most distinctive thing of the WHOLE story (its unique premise, the main character's identity or power, or the central threat) so that nobody could mistake it for another "
+        "story; avoid empty generic names that fit any film ('Nghịch Thiên', 'Cuộc Chiến Sinh Tử', 'Hành Trình Định Mệnh'). Good examples of the style (never reuse "
+        "them): 'Kẻ Gác Xác Đêm', 'Tiệm Cầm Đồ Âm Phủ', 'Ngôi Làng Không Bóng'. It must be true to the input and never promise something that is not in the story. If the input clearly states the story's own name "
+        "(for example inside 《》), base the movie name on it: its established Vietnamese name when you are sure of it, otherwise a short natural Vietnamese rendering of its meaning (this "
+        "overrides any note about keeping film names unchanged); when that name has only one or two words, add the one or two words that make this story unique so it still has at least "
+        "three words. If not, create a new name; never borrow the name of a different existing film. No part, episode or season number, no "
+        "channel name, no word like 'review', 'phim', 'tập'. Silently draft at least five different candidates, then keep the one that is shortest, most vivid and most faithful. "
+        f"The app joins them as '<movie name>{NGAN_TEN_PHIM}<title>', therefore the TITLE is now only a short hook: at most {TINH_TIET_NEN} characters (this REPLACES the 60 to 90 "
+        "limit above), one complete phrase with a single gripping situation, not repeating the words of the movie name and not stopping in the middle of an idea."
+    )
+
+
+def _sach_ten_phim(ten) -> str:
+    """Tên phim AI trả về: bỏ ngoặc, nháy, dấu ngăn và dấu câu thừa, viết hoa chữ đầu mỗi từ ("Tà Thần Giáng Thế"). Không còn chữ thì rỗng."""
+    ten = " ".join(re.sub(r"[《》〈〉【】\[\]\"“”«»|｜]", " ", str(ten or "")).split()).strip(" -–—:.,;!?'")
+    if ten.isupper():
+        ten = ten.lower()
+    return " ".join(t[:1].upper() + t[1:] for t in ten.split())
+
+
+def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: list, genre=None, note=None, chuoi=None, ten_phim: bool = False) -> tuple:
     """Lõi dùng chung để viết tên, mô tả và hashtag bằng một AI chat web: cùng lời dặn (văn phong truyện audio, quy tắc đổi tệ, thể
     loại/ghi chú, hashtag) và cùng cách hỏi lại MỘT lần khi tên còn giống tên gốc. `ask_fn(prompt, done) -> str` gửi một tin MỚI và trả
     chữ trả lời (người gọi tự chuyển đổi theo quy ước của AI đó, ví dụ `chatgpt_web.ask` trả thêm link cuộc trò chuyện). `label` chỉ dùng
-    cho thông báo lỗi. Trả (tên, mô tả, hashtag không có dấu #); lỗi định dạng là WebChatError."""
-    transcript = " ".join(str(x).strip() for x in lines if str(x).strip())[:1800]
+    cho thông báo lỗi. Trả (tên, mô tả, hashtag không có dấu #); lỗi định dạng là WebChatError. `ten_phim`: tên là "<Tên Phim> | <tình tiết ngắn>"
+    (`_loi_nhac_ten_phim`); phần nối tiếp của series đã có tên cố định thì không đặt tên phim nữa (mọi phần giữ một tên)."""
+    ten_phim = bool(ten_phim) and not (chuoi or {}).get("ten_series")
+    transcript = " ".join(str(x).strip() for x in lines if str(x).strip())[:LOI_THOAI_TEN_PHIM if ten_phim else 1800]
     style = ""
     if genre in GENRES:
         style += " " + GENRES[genre][1]
@@ -1259,15 +1295,18 @@ def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: l
         "symbols such as 【】. "
         "Use everyday modern Vietnamese in the description, do not translate word for word, do not copy channel names, watermarks or hashtags. "
         + quy_tac_tien_te("vi") + quy_tac_phan("vi").rstrip()
-        + style + _loi_nhac_chuoi(chuoi) + " Also suggest " + _HASHTAG_GUIDE
-        + " Reply with a JSON array of exactly three items: [title, description, hashtags] where title and description are strings "
-        "and hashtags is an array of strings."
+        + style + _loi_nhac_chuoi(chuoi, ten_phim) + (_loi_nhac_ten_phim() if ten_phim else "") + " Also suggest " + _HASHTAG_GUIDE
+        + (" Reply with a JSON array of exactly four items: [movie_name, title, description, hashtags] where movie_name, title and description are strings "
+           if ten_phim else " Reply with a JSON array of exactly three items: [title, description, hashtags] where title and description are strings ")
+        + "and hashtags is an array of strings."
     )
     payload = json.dumps({"original_title": title or "", "original_description": (description or "")[:1200], "transcript": transcript},
                          ensure_ascii=False)
 
     def hop_le(arr) -> bool:
-        # hai mục đầu là chuỗi; mục thứ ba (hashtag) là danh sách hoặc chuỗi, có thể thiếu (AI quên) mà tên và mô tả vẫn dùng được
+        # hai mục đầu là chuỗi; mục thứ ba (hashtag) là danh sách hoặc chuỗi, có thể thiếu (AI quên) mà tên và mô tả vẫn dùng được. Tên phim đứng trước cả ba
+        if ten_phim:
+            return bool(arr) and len(arr) == 4 and isinstance(arr[0], str) and bool(_sach_ten_phim(arr[0])) and isinstance(arr[1], str) and isinstance(arr[2], str)
         return bool(arr) and len(arr) in (2, 3) and isinstance(arr[0], str) and isinstance(arr[1], str) and (len(arr) == 2 or isinstance(arr[2], (list, str)))
 
     def done(answer: str) -> bool:
@@ -1280,6 +1319,8 @@ def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: l
         return arr
 
     arr = hoi()
+    if ten_phim:
+        return _ghep_ten_phim(arr, hoi)
     if not (chuoi or {}).get("ten_series") and giong_ten_goc(arr[0], title):         # phần nối tiếp có tên series cố định: không hỏi lại
         # Người dùng cần tên MỚI khác hẳn tên gốc: AI viết gần như y nguyên thì hỏi lại đúng một lần; hỏi lại lỗi hoặc vẫn giống thì giữ bản đầu (tên vẫn dùng được)
         try:
@@ -1292,7 +1333,32 @@ def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: l
     return clip_text(arr[0], META_TITLE_MAX), clip_text(arr[1], META_DESC_MAX, keep_lines=True), clean_hashtags(arr[2] if len(arr) == 3 else [])
 
 
-def compose_meta_chatgpt(title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:
+LOI_THOAI_TEN_PHIM = 8000    # ký tự lời thoại gửi kèm khi đặt tên phim (bình thường 1.800): tên phải đúng cả câu chuyện, không chỉ đoạn mở đầu
+
+
+def _dai_qua(arr: list) -> int:
+    """Số ký tự vượt mức của tên phim và câu tình tiết trong câu trả lời [tên phim, tình tiết, ...]; 0 = đủ ngắn."""
+    return max(0, len(_sach_ten_phim(arr[0])) - TEN_PHIM_MAX) + max(0, len(" ".join(arr[1].split())) - TINH_TIET_MAX)
+
+
+def _ghep_ten_phim(arr: list, hoi) -> tuple:
+    """(tên, mô tả, hashtag) từ câu trả lời 4 mục của chế độ tên phim. Còn dài quá thì hỏi lại đúng MỘT lần (người dùng: "tên hiện tại quá dài"), giữ bản ngắn hơn; hỏi lại lỗi thì
+    dùng bản đầu. Vẫn dài thì cắt ở chỗ trọn ý (`chuoi_phan.cat_gon`), tên phim không bao giờ bị cắt cụt quá `META_TITLE_MAX`."""
+    from backend.kho_video.services import chuoi_phan          # nhập muộn: domain Kho nhập ngược lại AI
+    if _dai_qua(arr):
+        try:
+            lai = hoi(f" IMPORTANT: your previous answer was too long (movie name '{_sach_ten_phim(arr[0])}', title '{' '.join(arr[1].split())}'). Rewrite both much shorter and punchier: "
+                      f"movie name at most {TEN_PHIM_NEN} characters, title at most {TINH_TIET_NEN} characters, each still a complete idea.")
+            arr = min(arr, lai, key=_dai_qua)
+        except Exception:
+            pass
+    phim, tinh_tiet = chuoi_phan.cat_gon(_sach_ten_phim(arr[0]), TEN_PHIM_MAX), " ".join(arr[1].replace("|", " ").split())
+    tinh_tiet = chuoi_phan.cat_gon(tinh_tiet, TINH_TIET_MAX)
+    ten = f"{phim}{NGAN_TEN_PHIM}{tinh_tiet}" if tinh_tiet else phim
+    return clip_text(ten, META_TITLE_MAX), clip_text(arr[2], META_DESC_MAX, keep_lines=True), clean_hashtags(arr[3])
+
+
+def compose_meta_chatgpt(title: str, description: str, lines: list, genre=None, note=None, chuoi=None, ten_phim: bool = False) -> tuple:
     """ChatGPT viết MỘT tên tiếng Việt (tối đa META_TITLE_MAX ký tự), MỘT mô tả và các hashtag gợi ý cho video, dựa trên tên gốc, mô tả
     gốc và lời thoại (một lần hỏi cho cả ba). Có đủ thể loại, ghi chú và lời thoại. Mỗi lượt mở một cuộc trò chuyện MỚI (không
     giữ ngữ cảnh giữa các video). Chưa bật công tắc "Dùng để dịch và viết nội dung" (hoặc chưa đăng nhập/đang nghỉ) thì ném RuntimeError;
@@ -1304,10 +1370,10 @@ def compose_meta_chatgpt(title: str, description: str, lines: list, genre=None, 
         text, _link = chatgpt_web.ask(prompt, done, url=chatgpt_web.CUOC_VAN_BAN)
         return text
 
-    return _compose_meta_via(ask_fn, "ChatGPT", title, description, lines, genre, note, chuoi)
+    return _compose_meta_via(ask_fn, "ChatGPT", title, description, lines, genre, note, chuoi, ten_phim)
 
 
-def compose_meta_deepseek(title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:
+def compose_meta_deepseek(title: str, description: str, lines: list, genre=None, note=None, chuoi=None, ten_phim: bool = False) -> tuple:
     """DeepSeek viết MỘT tên tiếng Việt (tối đa META_TITLE_MAX ký tự), MỘT mô tả và các hashtag gợi ý cho video, dựa trên tên gốc, mô tả
     gốc và lời thoại (một lần hỏi cho cả ba). Chưa bật DeepSeek (trang AI dịch) thì ném RuntimeError; lỗi trang chat là WebChatError."""
     if not chat_web.enabled():
@@ -1316,14 +1382,14 @@ def compose_meta_deepseek(title: str, description: str, lines: list, genre=None,
     def ask_fn(prompt: str, done) -> str:
         return chat_web.ask(prompt, done)
 
-    return _compose_meta_via(ask_fn, "DeepSeek", title, description, lines, genre, note, chuoi)
+    return _compose_meta_via(ask_fn, "DeepSeek", title, description, lines, genre, note, chuoi, ten_phim)
 
 
-def compose_meta_claude(title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:
+def compose_meta_claude(title: str, description: str, lines: list, genre=None, note=None, chuoi=None, ten_phim: bool = False) -> tuple:
     """Claude (Claude Code CLI, hạn mức gói) viết tên, mô tả và hashtag như `compose_meta_chatgpt`. Chưa sẵn sàng thì RuntimeError; lỗi CLI là ClaudeCodeLoi."""
     if not claude_code.san_sang():
         raise RuntimeError("Claude (Claude Code) chưa bật hoặc đang nghỉ.")
-    return _compose_meta_via(lambda prompt, done: claude_code.hoi(prompt, done), "Claude", title, description, lines, genre, note, chuoi)
+    return _compose_meta_via(lambda prompt, done: claude_code.hoi(prompt, done), "Claude", title, description, lines, genre, note, chuoi, ten_phim)
 
 
 def compose_meta(title: str, description: str, lines: list, genre=None, note=None, chuoi=None) -> tuple:

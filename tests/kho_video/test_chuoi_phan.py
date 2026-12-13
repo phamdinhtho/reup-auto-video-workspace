@@ -362,7 +362,7 @@ class NoiVaoBuocVietTenTest(NenSeries):
         """Gọi `_ten_theo_chuoi` với AI giả; trả (kết quả, tham số `chuoi` đã đưa cho AI)."""
         da_nhan = {}
 
-        def ai_gia(title, description, genre, note, cues=None, chuoi=None):
+        def ai_gia(title, description, genre, note, cues=None, chuoi=None, ten_phim=False):
             da_nhan["chuoi"] = chuoi
             return ai_tra
 
@@ -423,7 +423,7 @@ class SeriesCuaCacPhanTest(NenSeries):
     def chay(self, item, tieu_de, ai_tra):
         da_nhan = {}
 
-        def ai_gia(title, description, genre, note, cues=None, chuoi=None):
+        def ai_gia(title, description, genre, note, cues=None, chuoi=None, ten_phim=False):
             da_nhan["chuoi"] = chuoi
             return ai_tra
 
@@ -524,7 +524,7 @@ class SeriesBilibiliNhieuPhanTest(NenSeries):
     def chay(self, item, ai_tra):
         da_nhan = {}
 
-        def ai_gia(title, description, genre, note, cues=None, chuoi=None):
+        def ai_gia(title, description, genre, note, cues=None, chuoi=None, ten_phim=False):
             da_nhan.update(title=title, chuoi=chuoi)
             return ai_tra
 

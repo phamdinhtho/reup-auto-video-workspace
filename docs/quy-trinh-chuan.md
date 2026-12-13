@@ -48,7 +48,7 @@ công đoạn đã có bản ghi thì làm y như vậy. Trang Kết quả video
 | `render` | Che phụ đề cứng, in phụ đề mới, gắn các luồng tiếng | `burn_subs`, `sub_style`, `hard_subs`, `hard_sub_lang`, `cover` | (chưa có) |
 | `edit` | Khung hình 9:16, cắt, logo, watermark, che vùng | `auto_edit` | (chưa có) |
 | `qc` | Kiểm tra thành phẩm | (không có) | số đo trong kết quả tác vụ |
-| `meta` | Viết lại tên, mô tả và hashtag (chế độ dịch: luôn; giữ video gốc: khi bật `rewrite_meta`). Hashtag chỉ gắn vào thành phẩm khi `hashtags` bật (mặc định); `hashtags` cố ý KHÔNG vào chữ ký | `rewrite_meta`, `genre`, `style_note` | `meta_vi` trong chỉ mục Kho |
+| `meta` | Viết lại tên, mô tả và hashtag (chế độ dịch: luôn; giữ video gốc: khi bật `rewrite_meta`). Hashtag chỉ gắn vào thành phẩm khi `hashtags` bật (mặc định); `ten_phim` bật thì tên có dạng "<Tên Phim> \| <tình tiết ngắn>". `hashtags` và `ten_phim` cố ý KHÔNG vào chữ ký | `rewrite_meta`, `genre`, `style_note` | `meta_vi` trong chỉ mục Kho |
 | `product` | Lưu thành phẩm vào Kho | `save_product` | mục thành phẩm |
 | `newcover` | (TẮT từ 11/12/2026, ảnh bìa ở tầng Studio) Ảnh bìa mới bằng AI (bước độc lập, xem trên) | `new_cover`, `cover_style` | `<tiêu đề>.voice/anh-bia-moi.jpg` của video gốc, chép sang thành phẩm |
 | `cover` | (TẮT từ 11/12/2026, ảnh bìa ở tầng Studio) Ảnh bìa tiếng Việt | `thumb_vi` | ảnh cạnh ảnh bìa gốc |
