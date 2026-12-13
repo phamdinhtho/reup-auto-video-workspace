@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { enc, get, put } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { thoiLuong } from "@/lib/format";
 import { Badge, Button, Field, Seg, Switch } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/feedback";
@@ -50,6 +51,39 @@ const XUONG_DONG = String.fromCharCode(10);
 const So = ({ v, set, min, max, step = 1, className }: { v: number; set: (n: number) => void; min?: number; max?: number; step?: number; className?: string }) => (
   <input type="number" className={cn("o-nhap so", className)} value={Number.isFinite(v) ? v : ""} min={min} max={max} step={step} onChange={(e) => set(Number(e.target.value))} />
 );
+
+/** Nhập khoảng thời gian dài bằng hai ô giờ + phút; giá trị vẫn là tổng số PHÚT như API nhận.
+ *  Đang gõ thì giữ nguyên chữ trong ô; rời khỏi cả cụm mới quy đổi (90 phút thành 1 giờ 30 phút) và kéo về khoảng min–max. */
+function GioPhut({ nhan, v, set, min, max }: { nhan: string; v: number; set: (n: number) => void; min: number; max: number }) {
+  const [go, setGo] = useState<{ g: string; p: string } | null>(null);
+  const tong = Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0;
+  const o = go ?? { g: String(Math.floor(tong / 60)), p: String(tong % 60) };
+  const doi = (moi: { g: string; p: string }) => {
+    setGo(moi);
+    set(Math.round(Math.max(0, Number(moi.g) || 0) * 60 + Math.max(0, Number(moi.p) || 0)));
+  };
+  return (
+    <div
+      role="group"
+      aria-label={nhan}
+      className="space-y-1.5"
+      title={`Từ ${thoiLuong(min * 60)} đến ${max / 60} giờ`}
+      onBlur={(e) => {
+        if (!go || e.currentTarget.contains(e.relatedTarget)) return;
+        setGo(null);
+        set(Math.min(max, Math.max(min, tong)));
+      }}
+    >
+      <span className="block text-[12px] font-medium text-muted">{nhan}</span>
+      <div className="flex items-center gap-2 text-[13px] text-muted">
+        <input type="number" className="o-nhap so min-w-0 flex-1" aria-label={`${nhan}: số giờ`} value={o.g} min={0} max={max / 60} onChange={(e) => doi({ ...o, g: e.target.value })} />
+        giờ
+        <input type="number" className="o-nhap so min-w-0 flex-1" aria-label={`${nhan}: số phút`} value={o.p} min={0} onChange={(e) => doi({ ...o, p: e.target.value })} />
+        phút
+      </div>
+    </div>
+  );
+}
 
 function NoiDungSua({ w, onClose }: { w: QuyTrinh; onClose: () => void }) {
   const qc = useQueryClient();
@@ -138,12 +172,8 @@ function NoiDungSua({ w, onClose }: { w: QuyTrinh; onClose: () => void }) {
         <CongTac nhan="Tự chia video dài thành nhiều phần" goiY="Video dài hơn ngưỡng được chia đều theo chỗ lặng rồi xử lý từng phần" on={o.split_over_min != null} set={(v) => set("split_over_min", v ? 110 : null)} />
         {o.split_over_min != null && (
           <>
-            <Field label="Chia khi dài hơn (phút)">
-              <So v={o.split_over_min} set={(n) => set("split_over_min", n)} min={10} max={3000} />
-            </Field>
-            <Field label="Mỗi phần khoảng (phút)">
-              <So v={o.split_part_min} set={(n) => set("split_part_min", n)} min={10} max={600} />
-            </Field>
+            <GioPhut nhan="Chia khi dài hơn" v={o.split_over_min} set={(n) => set("split_over_min", n)} min={10} max={3000} />
+            <GioPhut nhan="Mỗi phần khoảng" v={o.split_part_min} set={(n) => set("split_part_min", n)} min={10} max={600} />
             <CongTac nhan="Giữ file video gốc sau khi chia" goiY="Tắt (mặc định): xoá file gốc, giữ link để quét kênh không tải lại" on={o.split_keep_original} set={(v) => set("split_keep_original", v)} />
           </>
         )}
