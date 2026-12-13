@@ -3,7 +3,7 @@
 // và ô người dùng đang gõ (state cục bộ) không bị mất như kiểu "xoá rồi dựng lại cả khung" của giao diện cũ.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { enc, get } from "@/lib/api";
-import type { BanTin, BinhLuanFb, ChoXuLy, ChuYPhanHoi, ClaudeCli, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, GiongDoc, HangChoDang, HangDoiXuLy, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, NgonNguLongTieng, NguonLoiGoc, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiDich, TrangThaiSnapwc, TrinhDuyet } from "./types";
+import type { BanTin, BinhLuanFb, ChoXuLy, ChuYPhanHoi, ClaudeCli, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, GiongDoc, HangChoDang, HangDoiXuLy, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, NgonNguLongTieng, NguonLoiGoc, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, TenPhimKho, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiDich, TrangThaiSnapwc, TrinhDuyet } from "./types";
 
 export const khoa = {
   quanTri: (n: number) => ["quan-tri", n] as const,
@@ -37,6 +37,7 @@ export const khoa = {
   dichTrangThai: ["dich-trang-thai"] as const,
   claudeCli: ["claude-cli"] as const,
   loiGocNguon: ["loi-goc-nguon"] as const,
+  tenPhim: ["ten-phim"] as const,
 };
 
 /** Cookie đăng nhập để tải video của từng nền tảng (số lượng, hạn; không có giá trị). Thanh bên cũng đọc để báo cookie hết hạn. */
@@ -86,6 +87,15 @@ export const useKiemBaiDang = (bat = true) =>
     enabled: bat,
     queryFn: ({ signal }) => get<KiemBaiDang>("/api/kiem-bai-dang", signal),
     refetchInterval: (q) => (q.state.data?.dang_chay ? 3_000 : 60_000),
+  });
+
+/** Tên phim ở Kho (hộp «Tên phim»); server cũ chưa có thì lỗi 404 và nút không hiện. */
+export const useTenPhim = () =>
+  useQuery({
+    queryKey: khoa.tenPhim,
+    queryFn: ({ signal }) => get<TenPhimKho>("/api/ten-phim", signal),
+    refetchInterval: (q) => (q.state.data?.luot?.dang_chay ? 3_000 : 60_000),
+    retry: false,
   });
 
 export const useQuanTri = (soNgay = 7) =>

@@ -105,7 +105,7 @@ export function gomVideoGoc(items: MucKho[], cho: ChoXuLy | undefined, theoHang:
         .sort((a, b) => (a.p ?? 0) - (b.p ?? 0) || (a.manh?.so_phan ?? 0) - (b.manh?.so_phan ?? 0))
         .map(({ m, p, manh }): Phan => ({ m, ten: p ? `Phần ${p}${manh ? ` (${manh.so_phan}/${manh.tong})` : ""}` : manh ? `Phần ${manh.so_phan}/${manh.tong}` : null, ...trangThai(m, cho) }));
       const chinh = [...phan].sort((a, b) => THU_TU.indexOf(a.loai) - THU_TU.indexOf(b.loai) || (a.viTri ?? 1e9) - (b.viTri ?? 1e9))[0];
-      const dich = phan.find((x) => x.m.flow?.title_vi)?.m.flow?.title_vi;
+      const dich = phan.find((x) => x.m.flow?.title_vi)?.m.flow?.title_vi ?? phan.find((x) => x.m.ten_phim)?.m.ten_phim;
       const goc = dich ?? phan[0].m.title;
       return { khoa, ten: phan[0].ten ? boDuoi(goc) : goc, phan, chinh };
     });

@@ -233,6 +233,10 @@ async function cacHopThoai() {
   const kho = await doc("/api/library");
   const video = (kho?.items || []).find((m) => !m.product && !m.missing && !m.archived && !m.excluded);
   if (video) ds.push({ ma: "kho-chi-tiet", ten: "Kho: chi tiết video", duong: `/kho?mo=${encodeURIComponent(video.id)}`, goc: "dialog[open]" });
+  // Hộp «Tên phim» (13/12/2026): bấm chỉ MỞ hộp; nút chỉ có khi một quy trình bật «Đặt tên phim riêng»
+  if ((await doc("/api/ten-phim"))?.quy_trinh?.length)
+    ds.push({ ma: "kho-ten-phim", ten: "Kho: tên phim", duong: "/kho", goc: "dialog[open]",
+      js: `(() => { const b = document.querySelector("main button[title^='Đặt tên phim cho video gốc']"); b && b.click(); return !!b; })()` });
   // Hộp "Thêm link" (28/11/2026): thành phẩm đã đăng YouTube / TikTok mà chưa có link; bấm chỉ MỞ hộp, đo hộp con (dialog mở thứ hai)
   const ht = await doc("/api/library?tab=completed&limit=300");
   const chuaLink = (ht?.items || []).find((m) => m.product && Object.entries(m.publish?.dang || {}).some(([nt, d]) => (nt === "youtube" || nt === "tiktok") && !d?.link));
@@ -270,7 +274,7 @@ async function cacHopThoai() {
   const vDang = ((await doc("/api/tang")) || []).flatMap((t) => t.viec || []).find((v) => v.loai === "dang_thanh_pham");
   if (vDang) ds.push({ ma: "lich-hang-cho-dang", ten: "Việc lịch: hàng chờ đăng", duong: `/lich?tang=studio&hang=${encodeURIComponent(vDang.id)}`, goc: "main" });
   // hộp đăng một thành phẩm ở Kho (11/12/2026): nút "Chạy thử đăng" chỉ MỞ hộp (chạy thử còn phải bấm nút trong hộp; proxy chỉ đọc cũng chặn lệnh gửi)
-  const tp = (kho?.items || []).find((m) => m.product && !m.missing && !m.archived && !m.excluded && !m.split);
+  const tp = (kho?.items || []).find((m) => m.product && !m.missing && !m.archived && !m.excluded && !m.split && !m.completed);
   if (tp)
     ds.push({ ma: "kho-dang", ten: "Kho: đăng một thành phẩm", duong: `/kho?tab=product&mo=${encodeURIComponent(tp.id)}`, goc: "dialog[open] ~ dialog[open]",
       js: `(() => { const b = [...document.querySelectorAll("dialog[open] button")].find((x) => x.textContent.trim() === "Chạy thử đăng"); b && b.click(); return !!b; })()` });

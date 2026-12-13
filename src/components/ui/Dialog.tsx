@@ -49,7 +49,7 @@ export function Dialog({ open, onClose, title, sub, children, footer, size = "md
       )}
     >
       {open && (
-        <div className={cn("flex flex-col", side ? "h-full" : "max-h-[88dvh]")}>
+        <div className={cn("flex flex-col", side ? "h-full" : "max-h-[calc(88dvh-2px)]")}>
           <header className="flex items-start gap-3 border-b border-line px-4 py-3.5 sm:px-5 sm:py-4">
             <div className="min-w-0 flex-1">
               <h2 className="text-[15px] font-semibold leading-6">{title}</h2>

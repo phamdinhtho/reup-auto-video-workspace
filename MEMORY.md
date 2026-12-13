@@ -473,3 +473,13 @@ Người dùng: "hiển thị thumbnail studio vào /ket-qua?id= luôn". Hiểu 
 
 Người dùng muốn video review phim có tên phim riêng, bật theo từng quy trình, mặc định tắt. `FormTuyChon` (mục Thành phẩm, dùng chung với Chạy thủ công) có công tắc `ten_phim`, chỉ hiện khi tên được viết lại (`save_product && (!goc || rewrite_meta)`); dòng tóm tắt của mục thêm "tên phim riêng". Luật đặt tên nằm ở server (repo autoreup, `docs/memory/csdl-va-ba-tang.md`, mục cùng ngày).
 - `ten_phim` là trường tuỳ chọn ở `Options`: quy trình lưu trước ngày này không có khoá, đọc là tắt.
+
+## Hộp «Tên phim» ở Kho → Video gốc (13/12/2026)
+
+Người dùng: "làm tiêu đề phim ở /kho luôn ... làm thêm nút ở /kho để làm luôn các video gốc trong kho (chưa đăng) nếu video nào đăng rồi thì nói tôi để tôi sửa danh sách phát ở youtube". `features/kho/TenPhim.tsx`: nút cạnh «Thêm bằng link» (ẩn khi không quy trình nào bật «Đặt tên phim riêng» hoặc server cũ chưa có `/api/ten-phim`), hộp có ba nhóm: chưa có tên, đã đăng cần sửa danh sách phát trên YouTube, đã có tên chưa đăng.
+- Nút không dùng `loading` khi đang chạy (nó khoá nút): người dùng vẫn phải mở được hộp để xem tiến độ và bấm Dừng.
+- «Đã sửa trên YouTube» bắt nhập lại tên đang hiện trên YouTube (điền sẵn tên đề xuất): bộ đăng tìm danh sách phát theo đúng tên này.
+- Thẻ video gốc hiện `flow.title_vi`, chưa có thì `ten_phim` (tên sẽ dùng, kèm nhãn phần; `boDuoi` bỏ nhãn khi gom thẻ), rồi mới tới tên gốc.
+- **Không đặt `GoiY` ở tiêu đề `Dialog`:** `showModal` đưa focus vào nút đầu tiên của hộp nên chú giải tự bật ra. Để trong thân hộp.
+- `Dialog` thân cao `calc(88dvh - 2px)`: trước đó hai viền làm hộp cao hết cỡ có hai thanh cuộn.
+- **Đã kiểm:** `npm run build`, `kiem-giao-dien` `/kho` kèm các hộp (sáng, tối, 390px: 0 lỗi), xem ảnh chụp.

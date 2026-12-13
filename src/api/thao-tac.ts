@@ -218,6 +218,20 @@ export function useThaoTac() {
     [chay],
   );
 
+  /** Đặt tên phim ở Kho (chạy nền). Không truyền `khoa`: mọi phim chưa có tên; có thì nhờ AI đặt lại các phim đó. */
+  const datTenPhim = useCallback(
+    (khoa?: string[]) => chay(() => post("/api/ten-phim/dat", khoa ? { khoa } : undefined), khoa ? "Đang nhờ AI đặt tên khác" : "Đang đặt tên phim, xong phim nào hiện phim đó", ["ten-phim"]),
+    [chay],
+  );
+  const dungDatTenPhim = useCallback(() => chay(() => post("/api/ten-phim/dung"), "Sẽ dừng sau phim đang hỏi AI", ["ten-phim"]), [chay]);
+  const suaTenPhim = useCallback((khoa: string, ten: string) => chay(() => put("/api/ten-phim", { khoa, ten }), "Đã lưu tên phim", ["ten-phim", "kho", "series"]), [chay]);
+  /** `ten` = tên danh sách phát sau khi người dùng đã tự sửa trên YouTube; null = giữ tên cũ. Không gọi YouTube. */
+  const xacNhanTenYoutube = useCallback(
+    (chuoiId: string, ten: string | null) =>
+      chay(() => put(`/api/ten-phim/youtube/${enc(chuoiId)}`, { ten }), ten ? "Đã ghi: các phần sau vào danh sách phát theo tên này" : "Đã giữ tên cũ", ["ten-phim", "kho", "series"]),
+    [chay],
+  );
+
   const dungViecDang = useCallback(
     async (id: string, ten: string) => {
       const ok = await confirm({ title: `Dừng việc đăng «${ten}»?`, body: "Nếu đã bấm nút Đăng cuối, bài có thể đã lên: kiểm tra lại trên nền tảng trước khi đăng lại.", confirm: "Dừng", danger: true });
@@ -442,5 +456,5 @@ export function useThaoTac() {
     [chay],
   );
 
-  return { batTatAiDich, tatHetDuPhongDich, caiDatClaude, caiDatLoiGoc, batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, khoiPhucCauHinh, lamMoi, chay };
+  return { batTatAiDich, tatHetDuPhongDich, caiDatClaude, caiDatLoiGoc, batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, datTenPhim, dungDatTenPhim, suaTenPhim, xacNhanTenYoutube, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, khoiPhucCauHinh, lamMoi, chay };
 }

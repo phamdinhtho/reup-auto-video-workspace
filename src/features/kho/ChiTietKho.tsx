@@ -294,7 +294,7 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
         open
         onClose={() => onChon(null)}
         size="xl"
-        title={<span className="line-clamp-2">{m.flow?.title_vi && !sp ? m.flow.title_vi : m.title || "(Không có tiêu đề)"}</span>}
+        title={<span className="line-clamp-2">{(!sp && (m.flow?.title_vi || m.ten_phim)) || m.title || "(Không có tiêu đề)"}</span>}
         sub={
           <span className="flex flex-wrap items-center gap-1.5">
             <Tag>{m.platform}</Tag>

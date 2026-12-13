@@ -17,6 +17,7 @@ import { dungLuong, gio, so } from "@/lib/format";
 import { Badge, Button, Card, Empty, ErrorBox, PageHeader, Seg, Skeleton, Switch, Xoay } from "@/components/ui/core";
 import { TONE_TEXT, type Tone } from "@/components/ui/tone";
 import { ChiTietKho } from "@/features/kho/ChiTietKho";
+import { NutTenPhim } from "@/features/kho/TenPhim";
 import { ThemLink } from "@/features/kho/ThemLink";
 import { DanhSachPhat, useSeries } from "./kho/DanhSachPhat";
 import { LinkDaLuu } from "./kho/LinkDaLuu";
@@ -870,9 +871,12 @@ export function Kho() {
         sub={d ? `${so(d.total)} mục · ${dungLuong(d.bytes)} · thư mục ${d.dir}` : undefined}
         goiY="Video gốc tải về, thành phẩm sau xử lý, video đã đăng xong (Hoàn thành), video đã kiểm thấy đủ bài trên mọi nền tảng và đang chờ dọn (Chờ dọn), video đã loại bỏ."
         actions={
-          <Button variant="primary" size="md" icon={<Plus className="size-3.5" />} onClick={() => setThem(true)}>
-            Thêm bằng link
-          </Button>
+          <>
+            {gocTab && <NutTenPhim onMo={datMo} />}
+            <Button variant="primary" size="md" icon={<Plus className="size-3.5" />} onClick={() => setThem(true)}>
+              Thêm bằng link
+            </Button>
+          </>
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">

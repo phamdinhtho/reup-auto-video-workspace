@@ -469,6 +469,8 @@ export interface MucKho {
   /** mã mục Kho có cùng nội dung (hồ sơ giữ chỗ của phần trùng) */
   trung_voi?: string | null;
   part_of?: { so_phan: number; tong: number } | null;
+  /** video gốc: tên phim đã đặt, kèm nhãn phần ("<Tên Phim> | <tình tiết> (Phần 1/3)"); thành phẩm sẽ mang tên này (server từ 13/12/2026) */
+  ten_phim?: string | null;
   /** một phần của video Bilibili NHIỀU PHẦN (分P) trên chính nền tảng: phần `p` trên `tong` của mã `bvid`; `chi_phan` = người dùng dán `?p=N` để lấy riêng phần này */
   nhieu_phan?: { bvid: string; p: number; tong: number; ten_phan?: string; chi_phan?: boolean } | null;
   // các trường dưới có ở cả danh sách lẫn chi tiết (GET /api/library/{id})
@@ -485,6 +487,51 @@ export interface MucKho {
   source?: { flow: MucKho["flow"] & { job_id?: string | null }; missing?: boolean } | null;
   /** chỉ có ở chi tiết: Gemini còn lượt ảnh bìa chưa lấy được */
   thumb_pending?: boolean;
+}
+/** Một phim trong hộp «Tên phim»: mọi phần của cùng một video nguồn (`GET /api/ten-phim`). */
+export interface PhimKho {
+  khoa: string;
+  /** một video của phim, để mở */
+  id: string;
+  ten_goc: string;
+  ten: string | null;
+  so_phan: number;
+  quy_trinh: string;
+  dang_xu_ly: boolean;
+}
+/** Danh sách phát đã có trên YouTube mang tên kiểu cũ: người dùng tự sửa trên YouTube rồi xác nhận. */
+export interface SuaYoutube {
+  chuoi_id: string;
+  id: string;
+  ten_goc: string;
+  ten_youtube: string;
+  /** tên các nơi đăng có danh sách phát này */
+  noi: string[];
+  /** null = AI chưa đề xuất */
+  de_xuat: string | null;
+}
+export interface LuotTenPhim {
+  dang_chay: boolean;
+  tong: number;
+  xong: number;
+  da_dat?: number;
+  de_xuat?: number;
+  khong_ro?: number;
+  loi?: number;
+  loi_cuoi?: string;
+  /** vì sao lượt dừng sớm */
+  dung?: string;
+}
+export interface TenPhimKho {
+  /** quy trình đang bật «Đặt tên phim riêng» */
+  quy_trinh: { id: string; ten: string }[];
+  ai: boolean;
+  chua_co: PhimKho[];
+  da_co: PhimKho[];
+  sua_youtube: SuaYoutube[];
+  luot: LuotTenPhim | null;
+  /** tên gốc của phim đang hỏi AI */
+  dang: string | null;
 }
 /** Dấu đăng / gửi Studio của một thành phẩm (`publish` trong chỉ mục Kho). */
 export interface DauDang {
