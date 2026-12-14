@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -387,7 +388,9 @@ class CheTrongTacVuLongTieng(DubEnvCase):
         self.assertGreater(ngoai - trong, 30)                         # ngoài đoạn che: hình nguyên
 
     def test_khong_co_cua_so_thi_che_dai_co_dinh_nhu_cu(self):
-        job = self.chay(CoverSubs(mode="box", auto=True, windows=None, position="bottom", height=0.2))
+        # Tác vụ tự dò khi chưa có đoạn che (14/12/2026); ở đây dò mà không ra chỗ nào
+        with mock.patch.object(long_tieng.che_phu_de, "cua_so_cho_muc", return_value=None):
+            job = self.chay(CoverSubs(mode="box", auto=True, windows=None, position="bottom", height=0.2))
         self.assertEqual(job["status"], "done", job.get("error"))
         video = Path(job["files"]["video"][0])
         self.assertLess(self.dai(video, 0.3, 0.85, 0.95), 25)         # che suốt video, dải cố định phủ 79..99% phía dưới

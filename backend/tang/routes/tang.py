@@ -5,10 +5,11 @@ from fastapi.concurrency import run_in_threadpool
 
 from fastapi import HTTPException
 
-from backend.tang.models.yeu_cau import DangThanhPhamTay, DuyetStudioTay, ThuTuDang, ViecTangSua, ViecTangTao
+from backend.tang.models.yeu_cau import ChuanBiTruoc, DangThanhPhamTay, DuyetStudioTay, ThuTuDang, ViecTangSua, ViecTangTao
 from backend.he_thong.services import lich_tang
 from backend.tang import MO_TA, thong_ke
 from backend.tang.services import dieu_phoi, hang_doi_xu_ly, san_sang, tang_studio
+from backend.tu_dong_hoa.services import chuan_bi_truoc
 
 bo_dinh_tuyen = APIRouter()
 
@@ -63,6 +64,18 @@ async def xem_cho_xu_ly():
     """Mỗi video gốc thuộc quy trình nào, đứng thứ mấy trong hàng và lượt tự chạy tới lấy video nào (`hang_doi_xu_ly.cho_theo_quy_trinh`, tab Video gốc của
     trang Kho). Chỉ đọc."""
     return await run_in_threadpool(hang_doi_xu_ly.cho_theo_quy_trinh)
+
+
+@bo_dinh_tuyen.get("/api/tang/xu_ly/chuan-bi")
+async def xem_chuan_bi_truoc():
+    """Lớp chuẩn bị trước: đang làm phim nào, tới đâu, vì sao không làm, các phim đứng đầu hàng đã chuẩn bị tới mức nào
+    (tu_dong_hoa/services/chuan_bi_truoc.py). Chỉ đọc."""
+    return await run_in_threadpool(chuan_bi_truoc.trang_thai)
+
+
+@bo_dinh_tuyen.put("/api/tang/xu_ly/chuan-bi")
+async def sua_chuan_bi_truoc(yeu_cau: ChuanBiTruoc):
+    return await run_in_threadpool(chuan_bi_truoc.dat, yeu_cau.bat, yeu_cau.so_phim)
 
 
 @bo_dinh_tuyen.get("/api/tang/{tang}/viec")

@@ -31,6 +31,12 @@ class ViecTangSua(BaseModel):
     khung_den: str | None = Field(None, max_length=5)
 
 
+class ChuanBiTruoc(BaseModel):
+    """Lớp chuẩn bị trước của tầng Xử lý (tu_dong_hoa/services/chuan_bi_truoc.py); thiếu trường nào thì giữ nguyên trường đó."""
+    bat: bool | None = None
+    so_phim: int | None = Field(None, ge=1, le=5)
+
+
 class DangThanhPhamTay(BaseModel):
     """Trang Reels: đăng các thành phẩm đã chọn lên các nơi đã chọn (mỗi nền tảng một nơi)."""
     ma_muc: list[str] = Field(min_length=1, max_length=50)

@@ -6,7 +6,9 @@ Server chạy `uvicorn --reload` thì cứ sửa một file .py là khởi độ
 
 Mỗi nguồn kiểm riêng (`_NGUON`): nguồn nào lỗi khi kiểm thì bỏ qua nguồn đó và ghi vào `loi` (một chỗ hỏng không được chặn việc nạp code mãi).
 Chỉ tính việc ĐANG làm: quy trình tạm dừng (bền qua khởi động lại, chạy tiếp được), hàng chờ lưu trên đĩa (quy trình, việc lịch) không tính.
-Thêm loại việc nền mới chạy lâu thì thêm một hàm vào `_NGUON`."""
+Thêm loại việc nền mới chạy lâu thì thêm một hàm vào `_NGUON`.
+Lớp chuẩn bị trước (`tu_dong_hoa/services/chuan_bi_truoc.py`) cố ý KHÔNG tính: nó chạy suốt lúc máy rảnh nên tính thì code mới chờ hàng giờ, còn bị cắt thì chỉ
+mất đơn vị đang làm dở (mọi đơn vị xong đã lưu); lúc tắt server `chuan_bi_truoc.dung` tự dừng êm."""
 
 import time
 

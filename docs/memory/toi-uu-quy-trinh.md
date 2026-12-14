@@ -70,3 +70,22 @@ Người dùng: "làm 1 2 3" (sau bảng ba lựa chọn: xuất 720p khi nguồ
 - **Cảm xúc song song với dịch** (`long_tieng._NhanCamXuc`): `_buoc_cam_xuc` chạy ở luồng `clipnest-cam-xuc` ngay sau bước dò chữ; mỗi ngôn ngữ dịch xong mới `cx.lay(...)` (chưa xong thì giai đoạn "chờ gắn nhãn cảm xúc xong") rồi mới tính chữ ký giọng (`|cx:`) và đọc; `_DocSom` nhận HÀM chờ nhãn và chỉ đọc khi đã có nhãn (đọc trước sẽ sai khoá bộ nhớ của dòng có nhãn). Huỷ / tạm dừng / ngôn ngữ khác lỗi (`job["cancel"]`) thì luồng gắn nhãn dừng qua `check`. Chữ tiến độ chung ghép chữ của ngôn ngữ với chữ của bước gắn nhãn (`bao`). Chạy tiếp mà mọi ngôn ngữ đã xong thì không gắn nhãn nữa (trước đó vẫn gắn rồi bỏ). Gắn nhãn và dịch thường cùng đi Claude CLI (`cam_xuc.THU_TU_AI` bắt đầu bằng `claude`): `claude_code.GOI_CUNG_LUC` = 2 lượt cùng lúc, nên khi dịch đang dùng cả 2 lượt thì nhãn chờ chỗ, lợi ít hơn con số ~5 phút.
 - **Mã hoá mp3 + m4a song song** (`long_tieng._ma_hoa_song_song`, giai đoạn mới "đang mã hoá mp3 và m4a" để trang Kết quả đo riêng được): hai lệnh một luồng chạy cùng lúc. Ngoại lệ có chủ đích của "không chồng hai việc CPU" (người dùng đồng ý).
 - **CHƯA đo lại trên video thật** sau khi làm: lần chạy video dài tới thì so `work` của Dựng (kỳ vọng -40% với nguồn 720p), bước Lời gốc → Đọc giọng (kỳ vọng bớt ~5 phút cảm xúc) và giai đoạn mã hoá. Test: `KhungTheoNguonTest` (`tests/dung_video/test_khung_hinh_chinh_sua.py`), `tests/giong_noi/test_cam_xuc_song_song.py`, `tests/giong_noi/test_ma_hoa_song_song.py`.
+
+## Chuẩn bị trước lúc máy rảnh, và dò phụ đề gốc song song với dịch (14/12/2026)
+
+Người dùng: "cần 1 giải pháp sẽ có 1 lớp điều phối ... tránh thời gian máy rảnh thì lớp này sẽ bóc video quăng vào hàng đợi xử lý 1 công đoạn cũng được", rồi duyệt "2 và 3".
+
+**Số liệu trước khi làm** (5 phim ~3,4 giờ, đọc qua API): trung bình 179 phút mỗi phim = lời gốc + dò phụ đề 19, dịch 16, đọc giọng 60, dựng 77, khác 7. Trong 24 giờ máy rảnh ~7 giờ, trong đó ~6 giờ vì ổ chứa Kho dưới mức 5 GB của bước dựng.
+- **Dò vị trí phụ đề gốc** (`phu-de-goc`, 3,5 đến 8,4 phút) trước chạy xong mới bắt đầu dịch; nay chạy cùng lúc, chỉ bước dựng chờ nó. Ước tính bớt 4 đến 7 phút mỗi phim.
+- **Lớp chuẩn bị trước** (`tu_dong_hoa/services/chuan_bi_truoc.py`): phim đã chuẩn bị đủ thì lần chạy thật còn khoảng phần dựng (~84 phút, **ước tính, CHƯA đo trên video thật**). Nó KHÔNG làm máy nhanh hơn, chỉ lấp lúc rảnh: máy bận suốt thì lợi rất ít.
+
+**Quyết định (đừng đổi nếu không có số đo mới):**
+- Vẫn MỘT video chạy thật một lúc. Lúc máy đang đọc giọng / dựng chỉ chuẩn bị việc chờ mạng; đọc giọng hay OCR chồng lên việc CPU thì chỉ làm phim chính chậm lại (quy tắc "không chồng hai việc CPU" ở trên).
+- Chỉ 2 phim kế tiếp (`so_phim`): đổi giọng / cách dịch là phần chuẩn bị mất tác dụng, và dịch trước tiêu hạn mức Claude sớm hơn.
+- Ngưỡng ổ đĩa riêng 2 GB (`CHUAN_BI_O_DIA_GB`), thấp hơn 5 GB của bước dựng, và bỏ qua giới hạn thành phẩm tồn: đó chính là lúc máy rảnh nhiều nhất.
+- Quy trình giữ video gốc, video sắp bị chia thành nhiều phần, quy trình tạm dừng hoặc không có việc lịch đang bật thì không chuẩn bị.
+- Lỗi lúc chuẩn bị không ghi vào video (thử lại sau 30, 60 phút, tối đa 3 lần), lần chạy thật mới báo lỗi cho người dùng.
+
+**Đo CPU lúc dựng (14/12/2026, phim thật, 3 lần x 24 giây):** ffmpeg dùng 3,5 đến 3,9 trên 8 luồng, cả máy 61 đến 72%, tức còn dư khoảng một phần ba. Nhưng khi có việc khác đẩy máy lên 95% thì ffmpeg tụt còn 2,8 luồng (chậm ~24%). Vậy đọc giọng trước cho phim sau NGAY trong lúc dựng (một tiến trình VieNeu) CÓ THỂ có lợi, CHƯA làm: cần đo hai kiểu trên cùng một phim rồi mới quyết; khi đó đổi `may()` để bước dựng cho phép mức `doc`.
+
+**Cách kiểm lại:** phim đã có nhãn "Đã đọc giọng" ở `/lich?tang=xu_ly#hang-doi`, lần chạy thật của nó phải ghi "Dùng bản đã lưu" ở Lời gốc, không gọi AI dịch, không đọc lại giọng. Khác đi nghĩa là khoá bộ nhớ đệm lệch: so tham số `_build_request` của hai bên trước.

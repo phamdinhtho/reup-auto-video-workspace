@@ -388,6 +388,22 @@ async def _tts_co_nho(lib_item: str | None, items: list, giong_tung_dong: list, 
     return out
 
 
+LUOT_CHUAN_BI = 48                           # số dòng mỗi lượt đọc của việc chuẩn bị trước: đọc xong lượt nào lưu lượt đó
+
+
+async def _tts_tung_luot(lib_item: str | None, items: list, giong_tung_dong: list, job: dict, on_progress, rate: int = 0, nhan_dong: list | None = None) -> list:
+    """Như `_tts_co_nho` nhưng đọc từng lượt `LUOT_CHUAN_BI` dòng và kiểm huỷ giữa các lượt: việc chuẩn bị trước phải nhường máy bất cứ lúc nào mà giữ được
+    phần đã đọc (`_tts_co_nho` chỉ lưu các dòng mới sau khi cả mẻ xong)."""
+    out: list = []
+    for lo in range(0, len(items), LUOT_CHUAN_BI):
+        _kiem_tra_huy(job)
+        hi = lo + LUOT_CHUAN_BI
+        out += await _tts_co_nho(lib_item, items[lo:hi], giong_tung_dong[lo:hi], job,
+                                 lambda f, lo=lo, n=len(items[lo:hi]): on_progress((lo + f * n) / len(items)), rate,
+                                 **({"nhan_dong": list(nhan_dong[lo:hi])} if nhan_dong else {}))
+    return out
+
+
 DOC_SOM = os.environ.get("DUB_DOC_SOM", "1") != "0"                       # tắt (=0) để chỉ đọc giọng sau khi dịch xong như trước
 
 
@@ -1511,8 +1527,28 @@ def _buoc_dung_video(job, req, job_dir, base, v, a, done_tracks, src_export, src
     return want_video, qc
 
 
-def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None) -> None:
-    job = _cac_tac_vu[jid]
+CHUAN_BI_MANG = "mang"                       # chỉ việc chờ mạng (dịch, gắn nhãn cảm xúc): chạy được trong lúc máy đang đọc giọng / dựng phim khác
+CHUAN_BI_DOC = "doc"                         # thêm đọc giọng, rút gọn dòng quá dài và dò chữ trên hình: chỉ khi máy rảnh
+
+
+def chuan_bi_truoc(job: dict, req: DubJob) -> None:
+    """Làm TRƯỚC các bước của một tác vụ lồng tiếng mà không dựng gì (14/12/2026, `tu_dong_hoa/services/chuan_bi_truoc.py`): chạy chính `_run_dub_job` và dừng
+    trước bước ghép tiếng, nên mọi kết quả vào bộ nhớ đệm cạnh video dưới ĐÚNG khoá mà lần chạy thật sẽ tìm. `job` là tác vụ riêng của người gọi, KHÔNG nằm trong sổ
+    tác vụ và không đánh dấu `flow`; `job["chuan_bi"]` = `CHUAN_BI_MANG` | `CHUAN_BI_DOC`, `job["dir"]` là thư mục tạm. Kết quả ở `job["status"]`, `job["error"]`."""
+    _run_dub_job(job["id"], req, _giai_nguon(req.video), _giai_nguon(req.audio), job=job)
+
+
+def _cho_quet_truoc(job: dict, quet: dict | None) -> None:
+    """Việc chuẩn bị: chờ các lần dò chữ chạy song song xong để kết quả kịp vào bộ nhớ. Dò lỗi thì thôi, lần chạy thật tự dò lại."""
+    for fut in ((quet or {}).get("futs") or {}).values():
+        while not fut.done():
+            _kiem_tra_huy(job)
+            time.sleep(0.5)
+
+
+def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None, job: dict | None = None) -> None:
+    job = _cac_tac_vu[jid] if job is None else job
+    chuan_bi = job.get("chuan_bi")               # None = tác vụ thật; xem `chuan_bi_truoc`
     job_dir: Path = job["dir"]
     job.pop("_phase_locked", None)
     try:
@@ -1583,12 +1619,13 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
         # (lúc đó CPU thường rảnh vì chủ yếu chờ mạng) thay vì đợi dựng xong video rồi mới dò. Không dùng được (nguồn là link, không có OCR) thì
         # `_auto_edit` tự dò như trước trên video đã dựng.
         quet_truoc = None
-        if req.render and req.auto_edit and v is not None and (langs or src_export):
+        if req.render and req.auto_edit and v is not None and (langs or src_export) and chuan_bi != CHUAN_BI_MANG:
             try:
                 quet_truoc = _bat_dau_quet_truoc(job, req.auto_edit, v, total)
             except Exception:
                 quet_truoc = None
-        do_phu_de = _DoViTriPhuDe(job, lib_item) if v is not None and (langs or src_export) and _can_do_vi_tri(req, lib_item) else None
+        do_phu_de = _DoViTriPhuDe(job, lib_item) if (
+            v is not None and (langs or src_export) and chuan_bi != CHUAN_BI_MANG and _can_do_vi_tri(req, lib_item)) else None
 
         def chu_chung() -> None:
             """Chữ tiến độ chung = chữ của từng ngôn ngữ, rồi chữ của bước gắn nhãn cảm xúc nếu còn chạy (gọi khi đang giữ `lock`)."""
@@ -1656,7 +1693,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             if texts is None:
                 eng = current_engine()
                 step(lang, f"{label}: đang dịch bằng {engine_name(eng)}", 0.0)
-                if DOC_SOM and lib_item:
+                if DOC_SOM and lib_item and chuan_bi != CHUAN_BI_MANG:
                     som = _DocSom(lib_item, job, giong_dong, req.rate, job_dir / f"tts_som_{lang}", nhan_dong=cx.lay if cx else None)
                 if eng in TRINH_WEB and len(cues) > TRANSLATE_MAX_ITEMS:          # mọi AI web chat (ChatGPT, DeepSeek, Meta AI, Grok, Qwen; 20/11/2026)
                     # lời thoại dài: dịch nháp có ngữ cảnh rồi rà lại toàn bộ cho nhất quán (ai/services/dich_dai.py). DeepSeek (16/11/2026) cũng đi đường này vì
@@ -1784,6 +1821,9 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 if not cx.xong():
                     step(lang, f"{label}: chờ gắn nhãn cảm xúc xong", 0.14)
                 nhan_dong = cx.lay(lambda: _kiem_tra_huy(job))
+            if chuan_bi == CHUAN_BI_MANG:
+                step(lang, f"{label}: đã dịch sẵn", 1.0)
+                return
             if nhan_dong:                                # biểu cảm khác nhau thì bản tiếng khác nhau: đưa vào chữ ký giọng của khoá bản tiếng đã lưu
                 giong_chu_ky += "|cx:" + hashlib.sha1(",".join(nhan_dong).encode("utf-8")).hexdigest()[:10]
             # Ghi công người thuyết minh (14/11/2026): SAU khi dịch xong, chèn câu "Phim được thuyết minh bởi <tên>" thành MỘT dòng riêng vào khoảng trống không ai nói
@@ -1840,6 +1880,10 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                         warnings.append(f"{label}: làm lại bản tiếng vì {', '.join(doi)} khác với bản đã lưu (dòng nào đã đọc rồi thì dùng lại).")
             mp3 = job_dir / f"{lang}.mp3"
             m4a = job_dir / f"{lang}.m4a" if need_m4a else None
+            if chuan_bi and cached:
+                step(lang, f"{label}: đã có bản tiếng", 1.0)
+                return
+            doc_giong = _tts_tung_luot if chuan_bi else _tts_co_nho
             lich_g: list | None = None              # chỗ giọng thật sự nằm từng dòng ([bắt đầu, kết thúc] | None): phụ đề theo đó
             if cached:
                 step(lang, f"{label}: dùng bản tiếng đã lưu", 0.9)
@@ -1855,7 +1899,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 tdir.mkdir(exist_ok=True)
                 step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15)
                 items = [(t, tdir / f"{i:04d}.mp3") for i, t in enumerate(texts_g)]
-                paths = asyncio.run(_tts_co_nho(lib_item, items, giong_g, job,
+                paths = asyncio.run(doc_giong(lib_item, items, giong_g, job,
                                                     lambda f: step(lang, f"{label}: đang đọc bằng giọng {voice_name}", 0.15 + 0.65 * f), req.rate, **kw_nhan_g()))
                 _kiem_tra_huy(job)
                 retry = [i for i, p in enumerate(paths) if not p and _speakable(texts_g[i])]
@@ -1892,6 +1936,9 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                             kho.save_translation(lib_item, lang, tr_key, texts_de_luu())
                         if vkey:
                             vkey, vparts = khoa_tieng()
+                if chuan_bi:
+                    step(lang, f"{label}: đã đọc giọng sẵn", 1.0)
+                    return
                 step(lang, f"{label}: đang ghép vào mốc thời gian", 0.8)
                 tk: dict = {}
                 lich_g = []
@@ -1955,6 +2002,12 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
             ex.shutdown(wait=True, cancel_futures=True)
             raise
         ex.shutdown(wait=True)
+        if chuan_bi:                                 # chỉ chuẩn bị: mọi thứ đã nằm trong bộ nhớ đệm cạnh video, không ghép, không dựng, không có file kết quả
+            if do_phu_de is not None:
+                do_phu_de.cho(lambda: _kiem_tra_huy(job))
+            _cho_quet_truoc(job, quet_truoc)
+            job.update(status="done", percent=100.0, stage="Đã chuẩn bị xong")
+            return
         done_tracks = [(l, results[l][0], results[l][1], results[l][2]) for l in langs]
         # 4b. Tiếng gốc của video (khi người dùng chọn chính ngôn ngữ đó): tách mp3 và ghi phụ đề từ lời gốc
         src_item: list = []

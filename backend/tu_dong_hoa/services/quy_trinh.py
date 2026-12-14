@@ -68,6 +68,7 @@ PICK_MAX = 50                         # số video chờ xử lý tối đa li�
 THU_TU_TOI_DA = 300                   # số mã video tối đa trong thứ tự xử lý do người dùng xếp (`wf["thu_tu"]`, khớp XepThuTuVideo.ids)
 HISTORY_MAX = 10
 TICK_SECONDS = 20
+CHO_CHUAN_BI = 600                    # giây tối đa chờ lớp chuẩn bị trước buông đúng video sắp xử lý (lượt dịch đang gửi dở phải đợi AI trả lời)
 PLATFORM_SRC_LANG = lib.PLATFORM_SRC_LANG          # bảng ngôn ngữ nói theo nền tảng nằm ở kho_video/services/kho.py
 CN_PLATFORMS = ("Douyin", "Bilibili", "Kuaishou")     # nền tảng Trung Quốc: không rõ ngôn ngữ thì coi là tiếng Trung
 
@@ -2317,6 +2318,11 @@ def _process_item(item: dict, opts: WorkflowOptions, name: str, st: dict, run: d
     pre = {"steps": [], "bao": lambda chu: st.__setitem__("stage", chu)}
     st["steps"] = st["steps_truoc"] = pre["steps"]                # `steps_truoc` không ra API (`CAC_KHOA_MUC_QUY_TRINH_3` không có), chỉ để đọc tiến độ trực tiếp
     _mark(item["id"], opts, "running", ("transcript",))
+    # Lớp chuẩn bị trước nhường máy; đang chuẩn bị đúng video này thì chờ nó dừng hẳn (đặt SAU dấu "đang chạy": nó đọc lại dấu đó trước khi làm, nên hai bên
+    # không bao giờ cùng xử lý một video)
+    pre["bao"]("Đang nhận phần đã chuẩn bị trước...")
+    from backend.tu_dong_hoa.services import chuan_bi_truoc
+    chuan_bi_truoc.nhuong(item["id"], cho=CHO_CHUAN_BI, huy=lambda: run["cancel"])
     try:
         req, _ = _build_request(fresh, opts, run, buoc_truoc=pre)
         buoc_tt = _buoc_theo_cong_doan(pre["steps"])
@@ -2966,6 +2972,8 @@ def xem_truoc_hang(luot: list, snap: list | None = None) -> list:
 def _run_transcript_job(job: dict, item: dict, lang_hint: str | None, force_asr: bool = False, form_hard: dict | None = None) -> None:
     try:
         job["status"] = "running"
+        from backend.tu_dong_hoa.services import chuan_bi_truoc
+        chuan_bi_truoc.nhuong(item["id"], cho=CHO_CHUAN_BI, huy=lambda: job.get("cancel"))
         lang_hint = lang_hint or lib.src_lang_of(item)[0]
         form = form_hard or {}
         hard = hard_plan(item, bool(form.get("on")), form.get("pos"), form.get("lang"), lang_hint)
@@ -3053,6 +3061,8 @@ def process_now(item_id: str, opts: WorkflowOptions, cues: list | None = None, c
     flow = lib.public_item(item)["flow"]
     if flow and flow["status"] == "running":
         raise HTTPException(409, "Video đang trong quy trình, hãy chờ xong hoặc huỷ trước.")
+    from backend.tu_dong_hoa.services import chuan_bi_truoc
+    chuan_bi_truoc.nhuong(item_id, cho=20)                       # chạy trong yêu cầu HTTP nên chỉ chờ ngắn
     req, info = _build_request(item, opts, None, cues, cues_lang, cues_by)
     if cues and cues_by != "subtitles":                          # lời đã duyệt hoặc đã nhận dạng: lưu cạnh video để chạy lại khỏi làm lại
         lib.save_cues(item_id, cues_lang, cues, by=cues_by if cues_by in ("meta", "ocr", "asr", "grok", "qwen") else None)
