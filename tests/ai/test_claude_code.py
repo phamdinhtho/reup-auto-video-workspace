@@ -102,6 +102,16 @@ class GoiCliTest(CoCliGia):
         self.assertIn("5 giờ 6%", claude_code.ghi_chu())
         self.assertTrue(st["last"]["ok"])
 
+    def test_khong_ghi_duoc_cau_hinh_van_tra_loi(self):
+        """Lỗi thật 14/12/2026: Claude trả lời xong mà ghi sổ báo 503 thì câu trả lời bị vứt, cả bước gắn nhãn cảm xúc hỏng."""
+        with mock.patch.object(claude_code, "ghi_json", side_effect=HTTPException(503, "Không ghi được cấu hình Claude Code")):
+            self.assertEqual(claude_code.hoi("Xin chào"), "OK")
+
+    def test_doc_cau_hinh_hut_thi_khong_ghi_de_mat_cong_tac_bat(self):
+        with mock.patch.object(claude_code, "doc_json", side_effect=HTTPException(500, "bận")):
+            claude_code._set_last(True)
+        self.assertTrue(claude_code.enabled())
+
     def test_khong_dung_api_key_va_chay_cach_ly(self):
         claude_code.hoi("Xin chào")
         g = self.da_goi()

@@ -4,11 +4,31 @@
 import json
 import os
 from pathlib import Path
+import threading
+import time
 import uuid
 
 from fastapi import HTTPException
 
 from backend.database import csdl_chinh, dong_bo_firebase
+
+
+# Windows từ chối đổi tên đè lên file đang được đọc, và từ chối đọc file đang bị đổi tên (14/12/2026: giao diện hỏi trạng thái Claude đúng lúc Claude trả lời xong,
+# ghi cấu hình báo 503 làm hỏng cả bước gắn nhãn cảm xúc). Mỗi file một khoá để trong app đọc và đổi tên lần lượt; chương trình ngoài (diệt virus quét file vừa
+# đọc, sao lưu) cũng giữ file vài chục mili giây nên phải thử lại NGAY TRONG khoá: nhả khoá ra thì lượt đọc kế lại khiến file bị quét tiếp.
+_khoa_tep: dict[str, threading.Lock] = {}
+CHO_FILE_BAN = (0.01, 0.02, 0.05, 0.1, 0.2, 0.4, 0.8)
+
+
+def _khi_ranh(duong_dan: Path, viec):
+    """Chạy `viec()` (đọc hoặc đổi tên đè lên `duong_dan`) trong khoá của file đó; file đang bận (PermissionError) thì thử lại tới hết `CHO_FILE_BAN`."""
+    with _khoa_tep.setdefault(os.path.normcase(duong_dan), threading.Lock()):
+        for cho in CHO_FILE_BAN:
+            try:
+                return viec()
+            except PermissionError:
+                time.sleep(cho)
+        return viec()
 
 
 def tao_ma_moi() -> str:
@@ -35,7 +55,7 @@ def doc_json(duong_dan: Path, noi_dung: str):
         except ValueError:
             raise HTTPException(500, f"Không đọc được {noi_dung} (dữ liệu trên Firebase hỏng)") from None
     try:
-        return json.loads(duong_dan.read_text(encoding="utf-8"))
+        return json.loads(_khi_ranh(duong_dan, lambda: duong_dan.read_text(encoding="utf-8")))
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
@@ -61,12 +81,16 @@ def ghi_json(duong_dan: Path, du_lieu, noi_dung: str, vi_tri: str = "thư mục 
     if nut:
         dong_bo_firebase.ghi_chinh(nut, json.dumps(du_lieu, ensure_ascii=False, separators=(",", ":")))
         return
-    file_tam = duong_dan.with_name(duong_dan.name + ".tmp")
+    file_tam = duong_dan.with_name(f"{duong_dan.name}.{uuid.uuid4().hex[:8]}.tmp")      # tên riêng: hai luồng cùng ghi không giẫm lên file tạm của nhau
     try:
         duong_dan.parent.mkdir(parents=True, exist_ok=True)
         file_tam.write_text(json.dumps(du_lieu, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(file_tam, duong_dan)
+        _khi_ranh(duong_dan, lambda: os.replace(file_tam, duong_dan))
     except OSError:
+        try:
+            file_tam.unlink(missing_ok=True)
+        except OSError:
+            pass
         raise HTTPException(503, f"Không ghi được {noi_dung} (kiểm tra quyền ghi {vi_tri}).")
     dong_bo_firebase.sau_khi_ghi(duong_dan)   # bản sao lên Firebase (mặc định tắt, chỉ file trong danh sách trắng, không bao giờ ném lỗi)
 

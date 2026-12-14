@@ -111,10 +111,20 @@ def _read_config() -> dict:
 
 
 def _update_config(**changes) -> None:
+    """Đọc lỗi thì ném ra chứ KHÔNG ghi: coi như trống rồi ghi đè sẽ mất công tắc bật, mô hình và ngưỡng người dùng đã chọn."""
     with _cfg_khoa:
-        cfg = _read_config()
+        cfg = doc_json(CONFIG_FILE, "cấu hình Claude Code")
+        cfg = cfg if isinstance(cfg, dict) else {}
         cfg.update(changes)
         ghi_json(CONFIG_FILE, cfg, "cấu hình Claude Code")
+
+
+def _ghi_so(**changes) -> None:
+    """Ghi số liệu phụ (lần gần nhất, tạm nghỉ). Không ghi được thì chỉ báo ở cửa sổ server: đừng vứt câu trả lời Claude đã cho (14/12/2026)."""
+    try:
+        _update_config(**changes)
+    except HTTPException as e:
+        print(f"Claude Code: {e.detail}")
 
 
 def enabled() -> bool:
@@ -263,12 +273,12 @@ def con_tam_nghi_giay() -> int:
 
 
 def _tam_nghi(loi: BaseException) -> None:
-    _update_config(tam_nghi_den=time.time() + TAM_NGHI_LOI, tam_nghi_loi=str(loi)[:300])
+    _ghi_so(tam_nghi_den=time.time() + TAM_NGHI_LOI, tam_nghi_loi=str(loi)[:300])
 
 
 def _het_tam_nghi() -> None:
     if _read_config().get("tam_nghi_den"):
-        _update_config(tam_nghi_den=None, tam_nghi_loi=None)
+        _ghi_so(tam_nghi_den=None, tam_nghi_loi=None)
 
 
 def san_sang() -> bool:
@@ -280,7 +290,7 @@ def san_sang() -> bool:
 
 
 def _set_last(ok: bool, message: str = "", giay: float | None = None) -> None:
-    _update_config(last={"ok": ok, "message": message[:300], "at": time.time(), "giay": round(giay, 1) if giay is not None else None})
+    _ghi_so(last={"ok": ok, "message": message[:300], "at": time.time(), "giay": round(giay, 1) if giay is not None else None})
 
 
 def status() -> dict:
@@ -454,7 +464,7 @@ def _chay(prompt: str, timeout: float, anh: list | None = None) -> str:
         if str(rate.get("status") or "") == "rejected" or _HET_HAN_MUC_RE.search(chu):
             if not dang_het_luot():
                 den = float(rate.get("resetsAt") or 0) or time.time() + NGHI_KHI_KHONG_RO_GIO
-                _update_config(nghi_den=den, nghi_ly_do="hạn mức gói đã hết")
+                _ghi_so(nghi_den=den, nghi_ly_do="hạn mức gói đã hết")
             raise ClaudeCodeHetLuot(f"Claude hết hạn mức gói, nghỉ tới {_gio(float(_read_config().get('nghi_den') or 0))}: {chu}")
         if _CHUA_DANG_NHAP_RE.search(chu):
             raise ClaudeCodeLoi(f"Claude Code chưa đăng nhập hoặc phiên đăng nhập đã hết hạn: mở Claude Code, gõ /login bằng tài khoản gói Claude ({chu}).")

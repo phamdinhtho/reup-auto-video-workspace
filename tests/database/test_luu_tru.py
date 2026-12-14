@@ -1,11 +1,15 @@
 """Kiểm tra backend/database/luu_tru.py. Chạy: python -m unittest tests.database.test_luu_tru"""
 
+import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 from fastapi import HTTPException
 
+from backend.database import luu_tru
 from backend.database.luu_tru import doc_json, ghi_json, ghi_rieng_tu, tao_ma_moi
 
 
@@ -44,6 +48,59 @@ class LuuTruTest(unittest.TestCase):
             ghi_json(chan_tep / "con.json", {}, "file thử", "thư mục kho")   # cha là file, không tạo được
         self.assertEqual(ctx.exception.status_code, 503)
         self.assertIn("thư mục kho", ctx.exception.detail)
+
+    def test_file_dang_ban_thi_thu_lai(self):
+        """Lỗi thật 14/12/2026: giao diện đọc cấu hình Claude đúng lúc ghi, Windows từ chối đổi tên, bước gắn nhãn cảm xúc hỏng."""
+        p = self.thu_muc / "cau-hinh.json"
+        ghi_json(p, {"bat": True}, "file thử")
+        that, lan = os.replace, []
+
+        def ban_hai_lan(a, b):
+            lan.append(1)
+            if len(lan) <= 2:
+                raise PermissionError(13, "Access is denied")
+            return that(a, b)
+        with mock.patch.object(luu_tru.os, "replace", ban_hai_lan), mock.patch.object(luu_tru.time, "sleep"):
+            ghi_json(p, {"bat": False}, "file thử")
+        self.assertEqual((len(lan), doc_json(p, "file thử")), (3, {"bat": False}))
+
+    def test_ban_mai_thi_503_giu_ban_cu_va_khong_de_lai_file_tam(self):
+        p = self.thu_muc / "cau-hinh.json"
+        ghi_json(p, {"bat": True}, "file thử")
+        with mock.patch.object(luu_tru.os, "replace", side_effect=PermissionError(13, "x")), mock.patch.object(luu_tru.time, "sleep"), \
+                self.assertRaises(HTTPException):
+            ghi_json(p, {}, "file thử")
+        self.assertEqual(doc_json(p, "file thử"), {"bat": True})
+        self.assertEqual([f.name for f in self.thu_muc.iterdir()], ["cau-hinh.json"])
+
+    def test_nhieu_luong_vua_doc_vua_ghi_khong_loi(self):
+        p = self.thu_muc / "cau-hinh.json"
+        ghi_json(p, {"n": -1}, "file thử")
+        xong, loi = threading.Event(), []
+
+        def lam(viec):
+            try:
+                viec()
+            except Exception as e:
+                loi.append(e)
+
+        def doc():
+            while not xong.wait(0.002):
+                self.assertIn("n", doc_json(p, "file thử"))
+
+        def ghi():
+            for n in range(30):
+                ghi_json(p, {"n": n}, "file thử")
+        ds = [threading.Thread(target=lam, args=(doc,)) for _ in range(3)]
+        ghis = [threading.Thread(target=lam, args=(ghi,)) for _ in range(2)]
+        for t in ds + ghis:
+            t.start()
+        for t in ghis:
+            t.join()
+        xong.set()
+        for t in ds:
+            t.join()
+        self.assertEqual(loi, [])
 
     def test_ghi_rieng_tu_ghi_de_va_tra_ve_duong_dan(self):
         duong_dan = self.thu_muc / "bi-mat.txt"
