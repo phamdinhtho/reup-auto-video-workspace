@@ -1,12 +1,14 @@
-// Kho → Dọn dẹp: hai việc lấy lại dung lượng ổ đĩa, port pages/library/cleanup.js và features/data-files.js.
+// Kho → Dọn dẹp: ba việc lấy lại dung lượng ổ đĩa. Việc 1 và 2 port pages/library/cleanup.js và features/data-files.js.
 // 1. Dọn file gốc của video đã xử lý xong và có thành phẩm (GET/POST /api/library/cleanup): xoá file video/tiếng gốc, GIỮ hồ sơ
 //    để quét kênh sau không tải lại; thành phẩm không bị đụng.
 // 2. File AutoReup tự tạo (GET /api/data/usage, DELETE /api/data/items/{nhóm}/{mã}, DELETE /api/data/generated[?everything=true]):
 //    tác vụ lồng tiếng / chỉnh sửa, file tải lên, file tạm, mô hình nhận dạng giọng nói, logo. KHÔNG đụng tới Kho video.
 //    Xoá mô hình nhận dạng giọng nói phải gõ đúng tên (tải lại rất nặng và cần mạng).
+// 3. File sót trong Kho (GET /api/library/file-sot, POST /api/library/file-sot/xoa, 14/12/2026): file không video nào dùng. Có thể là
+//    thành phẩm CHƯA ĐĂNG nên KHÔNG có nút "Chọn tất cả": người dùng xem tên rồi chọn từng file.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { HardDrive, PackageOpen, Trash2 } from "lucide-react";
+import { FileQuestion, HardDrive, PackageOpen, Trash2 } from "lucide-react";
 import { del, enc, get, post } from "@/lib/api";
 import { dungLuong, ngayGio, so } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Empty, ErrorBox, SkeletonRows, Switch } from "@/components/ui/core";
@@ -41,6 +43,20 @@ interface DungLuongDuLieu {
   job_count: number;
   running: number;
   entries: MucDuLieu[];
+}
+interface FileSotTep {
+  tep: string;
+  bytes: number;
+  giai_phong: number;
+  sua_luc: number;
+  cho_xoa: boolean;
+  video: { id: string; title: string; ly_do: string } | null;
+}
+interface FileSotKq {
+  tep: FileSotTep[];
+  bytes: number;
+  giai_phong: number;
+  cho_xoa: number;
 }
 const NHOM: [string, string][] = [
   ["job", "Tác vụ (mp3, phụ đề, video lồng tiếng / chỉnh sửa)"],
@@ -301,9 +317,110 @@ function FileDaTao() {
   );
 }
 
+function FileSot() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [chon, setChon] = useState<Set<string>>(new Set());
+  const [ban, setBan] = useState(false);
+  // duyệt cả thư mục Kho: chỉ hỏi khi mở khu Dọn dẹp, không tự làm mới
+  const q = useQuery({ queryKey: ["kho-file-sot"], queryFn: ({ signal }) => get<FileSotKq>("/api/library/file-sot", signal), staleTime: 60_000 });
+  const ds = q.data?.tep ?? [];
+  const daChon = ds.filter((t) => chon.has(t.tep));
+  const xoa = async () => {
+    const ok = await confirm({
+      title: `Xoá ${daChon.length} file sót?`,
+      body: (
+        <>
+          <p>
+            Lấy lại khoảng {dungLuong(daChon.reduce((n, t) => n + t.giai_phong, 0))}. Không khôi phục được. Các file này có thể là thành phẩm CHƯA ĐĂNG: chỉ xoá file bạn chắc đã
+            đăng hoặc không cần nữa.
+          </p>
+          <ul className="mt-2 max-h-48 list-disc space-y-0.5 overflow-y-auto pl-4 text-[12px] text-muted">
+            {daChon.map((t) => (
+              <li key={t.tep} className="break-words">
+                {t.tep}
+              </li>
+            ))}
+          </ul>
+        </>
+      ),
+      confirm: "Xoá file",
+      danger: true,
+    });
+    if (!ok) return;
+    setBan(true);
+    try {
+      const r = await post<{ xoa: number; giai_phong: number; bo_qua: { tep: string; ly_do: string }[] }>("/api/library/file-sot/xoa", { tep: daChon.map((t) => t.tep) });
+      toast(`Đã xoá ${r.xoa} file, lấy lại ${dungLuong(r.giai_phong)}`, "ok");
+      if (r.bo_qua.length) toast(`${r.bo_qua.length} file chưa xoá. ${r.bo_qua[0].ly_do}`, "err");
+      setChon(new Set());
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "err");
+    }
+    setBan(false);
+    for (const k of ["kho-file-sot", "quan-tri"]) qc.invalidateQueries({ queryKey: [k] });
+  };
+  return (
+    <Card>
+      <CardHeader
+        icon={<FileQuestion className="size-4" />}
+        title="File sót trong Kho"
+        goiY="File hình / tiếng nằm trong thư mục Kho mà không video nào dùng, thường do lúc dọn file đang được chương trình khác mở. AutoReup không tự xoá vì có thể là thành phẩm chưa đăng."
+        sub={q.data && `${so(ds.length)} file · ${dungLuong(q.data.bytes)}${q.data.cho_xoa ? ` · ${so(q.data.cho_xoa)} file đang chờ tự xoá lại` : ""}`}
+        actions={
+          ds.length > 0 && (
+            <Button size="xs" variant="danger" loading={ban} disabled={!daChon.length} onClick={xoa}>
+              Xoá {daChon.length ? `${daChon.length} file đã chọn` : "file đã chọn"}
+            </Button>
+          )
+        }
+      />
+      {q.isPending ? (
+        <SkeletonRows n={4} className="p-4" />
+      ) : q.isError ? (
+        <ErrorBox className="m-4" error={q.error} onRetry={() => q.refetch()} />
+      ) : !ds.length ? (
+        <Empty title="Không có file sót">Mọi file trong Kho đều có video dùng.</Empty>
+      ) : (
+        <ul className="max-h-[420px] divide-y divide-line overflow-y-auto">
+          {ds.map((t) => (
+            <li key={t.tep}>
+              <label className="flex cursor-pointer items-center gap-3 px-4 py-2 text-[12.5px] hover:bg-surface-2/60">
+                <input
+                  type="checkbox"
+                  className="accent-[var(--btn)]"
+                  checked={chon.has(t.tep)}
+                  onChange={(e) => {
+                    const x = new Set(chon);
+                    if (e.target.checked) x.add(t.tep);
+                    else x.delete(t.tep);
+                    setChon(x);
+                  }}
+                />
+                <span className="min-w-0 flex-1" title={t.tep}>
+                  <span className="block truncate font-medium">{t.tep.split("/").pop()}</span>
+                  <span className="block truncate text-[11.5px] text-subtle">
+                    {t.tep.split("/").slice(0, -1).join(" / ")} · {ngayGio(t.sua_luc)}
+                    {t.video ? ` · Kho ghi: ${t.video.ly_do || "đã dọn"}` : ""}
+                    {t.giai_phong ? "" : " · còn bản khác, xoá chưa lấy lại chỗ"}
+                  </span>
+                </span>
+                {t.cho_xoa && <Badge tone="idle">chờ tự xoá</Badge>}
+                <b className="so w-20 text-right">{dungLuong(t.bytes)}</b>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 export function DonDep() {
   return (
     <div className="grid grid-cols-1 gap-5 2xl:grid-cols-2">
+      <FileSot />
       <DonFileGoc />
       <FileDaTao />
     </div>

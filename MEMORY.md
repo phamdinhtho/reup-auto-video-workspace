@@ -86,7 +86,7 @@ Người dùng: "/quy-trinh thêm nút xóa quy trình". Nút cũ có sẵn như
 
 ## Kiểm bài đã đăng THẬT trước khi dọn Hoàn thành (27/11/2026)
 
-Backend (repo autoreup, `kiem_bai_dang`) mở YouTube / TikTok Studio / Business Suite để xem bài; việc dọn chỉ dọn cụm đã thấy đủ bài. Ở đây: tab Hoàn thành của Kho có nhãn mỗi thẻ (Đã lên đủ nền tảng / Thiếu: … / Chưa kiểm bài đăng), các dòng nền tảng chưa ổn + nút "Mở thành phẩm để đăng lại", nút "Kiểm tra bài trên nền tảng" (`useThaoTac().kiemBaiDang`, `useKiemBaiDang` hỏi 3 giây/lần khi đang kiểm); "Dọn dẹp tất cả" chỉ gồm cụm đã kiểm đủ (gom kết quả theo `nguon` = mã video gốc, đủ khi số kết quả ≥ số thành phẩm và mọi kết quả `du`), dọn tay cụm chưa đủ thì hộp xác nhận "Vẫn dọn". Kết quả việc `don_hoan_thanh` ở Việc lịch: tone warn "Giữ N video chưa đăng đủ". Mặc định dọn 1 ngày (Khép kín, HopThoaiViec, VongKhepKin).
+Backend (repo autoreup, `kiem_bai_dang`) mở YouTube / TikTok Studio / Business Suite để xem bài; việc dọn chỉ dọn cụm đã thấy đủ bài. Ở đây: tab Hoàn thành của Kho có nhãn mỗi thẻ (Đã lên đủ nền tảng / Thiếu: … / Chưa kiểm bài đăng), các dòng nền tảng chưa ổn + nút "Mở thành phẩm để đăng lại", nút "Kiểm tra bài trên nền tảng" (`useThaoTac().kiemBaiDang`, `useKiemBaiDang` hỏi 3 giây/lần khi đang kiểm); "Dọn dẹp tất cả" chỉ gồm cụm đã kiểm đủ (gom kết quả theo `nguon` = mã video gốc, đủ khi số kết quả ≥ số thành phẩm và mọi kết quả `du`), cụm chưa đủ thì không có nút dọn (từ 14/12/2026, trước đó có "Vẫn dọn"). Kết quả việc `don_hoan_thanh` ở Việc lịch: tone warn "Giữ N video chưa đăng đủ". Mặc định dọn 1 ngày (Khép kín, HopThoaiViec, VongKhepKin).
 - **Kiểm giao diện không ghi gì:** Edge ẩn chặn `GET /api/kiem-bai-dang` và trả bản sửa (một cụm "thiếu TikTok") để xem phần cảnh báo; mọi lệnh ghi trả 403 ngay trong trình duyệt.
 
 ## Đang xử lý phải thấy xoay; xem kết quả từng bước (27/11/2026)
@@ -495,3 +495,11 @@ Người dùng muốn máy rảnh thì làm sẵn từng công đoạn cho phim 
 - Server cũ chưa có API thì cả dải ẩn, khối Hàng đợi vẫn bình thường.
 - `so_phim` (1 đến 5) đổi được qua API nhưng chưa có ô ở giao diện: mặc định 2 là con số đã chốt, có người cần mới thêm.
 - **Đã kiểm:** `npm run build`, `kiem-giao-dien` trang Việc lịch (sáng, tối, 390px: 0 lỗi) với trạng thái giả qua proxy chỉ GET. Chưa thấy với dữ liệu thật của server mới.
+
+## File sót trong Kho, gỡ nút "Vẫn dọn" (14/12/2026)
+
+Người dùng: video "đã làm xong nhưng chưa đăng thì không được xóa". Hai video dài không thấy trên kênh đã bị dọn bằng nút "Vẫn dọn" hoặc đường tương tự.
+- Tab Hoàn thành: nút Dọn (từng thẻ, chọn nhiều, tất cả) chỉ nhận cụm đã kiểm thấy đủ bài; server cũng chặn, phần giữ nguyên trả ở `chua_dang_du` và hiện trong toast.
+- Kho → Dọn dẹp có thẻ "File sót trong Kho" (`FileSot` ở `pages/kho/DonDep.tsx`, `GET /api/library/file-sot`). **Đừng thêm "Chọn tất cả"** ở thẻ này: file có thể là thành phẩm chưa đăng, phải xem tên từng file.
+- Mục "file sót" của Cần chú ý trỏ `library.html?khu=don`, `lien-ket.ts` chuyển sang `/kho?tab=don`.
+- **Đã kiểm:** `npm run build`, `kiem-giao-dien` với server cách ly có file giả (1440px sáng / tối: 0 lỗi; 390px đọc được, trang tràn ngang vì đường dẫn thư mục tạm dài ở đầu trang Kho).

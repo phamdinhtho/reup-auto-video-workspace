@@ -596,41 +596,39 @@ export function Kho() {
     ),
   ]
     .filter((id) => duocDon.has(id))
-    .map((id) => duocDon.get(id)!);
-  const donDep = async (cho: { id: string; size: number; products: number }[], kiem?: KiemCum) => {
+    .map((id) => duocDon.get(id)!)
+    .filter((c) => cumDaLenDu(c.id, c.products));
+  // Chỉ video đã thấy đủ bài trên nền tảng mới dọn được (14/12/2026); server cũng kiểm lại và trả phần giữ nguyên ở `chua_dang_du`
+  const donDep = async (cho: { id: string; size: number; products: number }[]) => {
     if (!cho.length) return;
     const bytes = cho.reduce((n, c) => n + (c.size || 0), 0);
     const sp = cho.reduce((n, c) => n + (c.products || 0), 0);
-    const chuaChac = kiem && kiem.tt !== "du";
     const ok = await confirm({
-      title: chuaChac ? "Dọn video CHƯA thấy đủ bài đăng?" : cho.length === 1 ? "Dọn video này?" : `Dọn ${cho.length} video?`,
+      title: cho.length === 1 ? "Dọn video này?" : `Dọn ${cho.length} video?`,
       body: (
         <>
           <p>
             Xoá file {cho.length === 1 ? "video gốc" : `${cho.length} video gốc`} và {sp} thành phẩm, lấy lại khoảng {dungLuong(bytes)}. Giữ link để quét kênh không tải
             lại. Không khôi phục được.
           </p>
-          {chuaChac && (
-            <p className="text-err">
-              {kiem.tt === "chua" ? "Video này chưa được kiểm bài trên nền tảng." : `Lần kiểm gần nhất chưa thấy đủ bài: ${kiem.dong.filter((d) => !d.includes(": đã lên")).join("; ")}.`} Dọn
-              rồi thì không còn file để đăng lại.
-            </p>
-          )}
         </>
       ),
-      confirm: chuaChac ? "Vẫn dọn" : "Dọn",
+      confirm: "Dọn",
       danger: true,
     });
     if (!ok) return;
     try {
       let n = 0;
       let giai = 0;
+      const giu: { title: string; ly_do: string }[] = [];
       for (let i = 0; i < cho.length; i += 400) {
-        const r = await post<{ cleaned: number; freed: number }>("/api/library/cleanup-completed", { item_ids: cho.slice(i, i + 400).map((c) => c.id) });
+        const r = await post<{ cleaned: number; freed: number; chua_dang_du?: { title: string; ly_do: string }[] }>("/api/library/cleanup-completed", { item_ids: cho.slice(i, i + 400).map((c) => c.id) });
         n += r.cleaned || 0;
         giai += r.freed || 0;
+        giu.push(...(r.chua_dang_du ?? []));
       }
-      toast(`Đã dọn ${n} video (kèm thành phẩm), lấy lại ${dungLuong(giai)}`, "ok");
+      if (n || !giu.length) toast(`Đã dọn ${n} video (kèm thành phẩm), lấy lại ${dungLuong(giai)}`, "ok");
+      if (giu.length) toast(`Giữ nguyên ${giu.length} video chưa thấy đủ bài đăng. ${giu[0].title}: ${giu[0].ly_do}`, "err");
       setChon(new Set());
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "err");
@@ -721,7 +719,7 @@ export function Kho() {
         </Button>
       )}
       {cumTab && (
-        <Button size="xs" variant="danger" disabled={!donChon.length} title={donChon.length ? undefined : "Các mục đang chọn chưa đủ điều kiện dọn"} onClick={() => donDep(donChon)}>
+        <Button size="xs" variant="danger" disabled={!donChon.length} title={donChon.length ? undefined : "Các mục đang chọn chưa đủ điều kiện dọn: chỉ dọn video đã kiểm thấy đủ bài trên nền tảng"} onClick={() => donDep(donChon)}>
           Dọn dẹp {donChon.length} video (kèm thành phẩm)
         </Button>
       )}
@@ -801,7 +799,7 @@ export function Kho() {
             .sort((a, b) => hangBan(a) - hangBan(b))
             .map((x) => (cho.includes(x) ? banChoDang(x) : kqKiem ? banDaDang(x, kqKiem) : { m: x, tone: "idle", chu: "Đang đọc kết quả kiểm..." })),
           size: (g.goc?.size ?? 0) + g.tp.reduce((n, x) => n + (x.size || 0), 0),
-          onDon: ung ? () => donDep([ung], kiem) : undefined,
+          onDon: ung && kiem?.tt === "du" ? () => donDep([ung]) : undefined,
           kiem,
           hanDon,
           onKiem: g.tp.length ? () => tt.kiemBaiDang(k) : undefined,

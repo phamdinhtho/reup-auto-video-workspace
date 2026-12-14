@@ -40,6 +40,8 @@ export function chuyenLienKet(href: string | null | undefined): { to?: string; h
   if (trang === "edit.html") return { to: u.searchParams.get("lib") ? `/chinh-sua?lib=${encodeURIComponent(u.searchParams.get("lib")!)}` : "/chinh-sua" };
   if (trang === "library.html") {
     const mo = u.searchParams.get("open") || u.searchParams.get("id");
+    // `library.html?khu=don`: mục "file sót trong Kho" của Cần chú ý (14/12/2026)
+    if (!mo && u.searchParams.get("khu") === "don") return { to: "/kho?tab=don" };
     return { to: mo ? `/kho?mo=${encodeURIComponent(mo)}` : "/kho" };
   }
   // link ngoài (trang nền tảng) giữ nguyên; trang cũ khác không còn (giao diện public/ đã gỡ 26/11/2026): về Trung tâm điều hành
