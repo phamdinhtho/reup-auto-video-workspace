@@ -51,6 +51,7 @@ import {
   moTaMuc,
   TEN_NGON_NGU,
   VI_TRI_PHU_DE,
+  cauDaLoaiBo,
 } from "./kho-lib";
 
 const LECH_TOI_DA = 0.5; // giây lệch giữa hai video so sánh trước khi kéo về cùng chỗ
@@ -166,11 +167,11 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
   const lamMoi = () => {
     for (const k of ["kho", "kho-muc", "kho-buoc", "tang", "ket-qua", "dang"]) qc.invalidateQueries({ queryKey: [k] });
   };
-  const chay = async (ten: string, fn: () => Promise<unknown>, ok: string) => {
+  const chay = async (ten: string, fn: () => Promise<unknown>, ok: string | ((r: unknown) => string)) => {
     setBan(ten);
     try {
-      await fn();
-      toast(ok, "ok");
+      const r = await fn();
+      toast(typeof ok === "function" ? ok(r) : ok, "ok");
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "err");
     }
@@ -215,7 +216,7 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
   };
   const loaiBo = async () => {
     if (!(await confirm({ title: "Loại bỏ video này?", body: "Không xử lý video này: xoá file nặng và dữ liệu đã xử lý, GIỮ link để lịch và quét kênh không lưu lại. Khôi phục được ở tab Loại bỏ (tải lại từ link).", confirm: "Loại bỏ", danger: true }))) return;
-    await chay("loai-bo", () => post("/api/library/exclude", { item_ids: [m.id] }), "Đã loại bỏ");
+    await chay("loai-bo", () => post("/api/library/exclude", { item_ids: [m.id] }), cauDaLoaiBo);
     onChon(null);
   };
   const chiaDai = async () => {

@@ -503,3 +503,7 @@ Người dùng: video "đã làm xong nhưng chưa đăng thì không được x
 - Kho → Dọn dẹp có thẻ "File sót trong Kho" (`FileSot` ở `pages/kho/DonDep.tsx`, `GET /api/library/file-sot`). **Đừng thêm "Chọn tất cả"** ở thẻ này: file có thể là thành phẩm chưa đăng, phải xem tên từng file.
 - Mục "file sót" của Cần chú ý trỏ `library.html?khu=don`, `lien-ket.ts` chuyển sang `/kho?tab=don`.
 - **Đã kiểm:** `npm run build`, `kiem-giao-dien` với server cách ly có file giả (1440px sáng / tối: 0 lỗi; 390px đọc được, trang tràn ngang vì đường dẫn thư mục tạm dài ở đầu trang Kho).
+
+## Loại bỏ thì phần còn lại sang tab Dọn dẹp (14/12/2026)
+
+Người dùng: "loại bỏ là đưa qua tab dọn dẹp luôn". Thẻ "Video đã loại bỏ" ở Kho → Dọn dẹp (`VideoLoaiBo`, `GET/POST /api/library/cleanup-excluded`): tác vụ lồng tiếng còn lại của video đã loại bỏ, chọn rồi dọn, trống thì ẩn cả thẻ. Toast sau khi loại bỏ nói còn bao nhiêu (`cauDaLoaiBo`, server trả `con_lai`). Tab Loại bỏ giữ nguyên (nơi khôi phục).

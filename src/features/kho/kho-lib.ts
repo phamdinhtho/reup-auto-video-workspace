@@ -1,7 +1,7 @@
 // Quy tắc của trang Kho, port từ giao diện cũ (autoreup/public/js/pages/library/core.js, exclude.js, quy-trinh.js, player.js):
 // video nào là thành phẩm, đã Hoàn thành chưa, được loại bỏ / gán quy trình / chia phần không. Máy chủ vẫn kiểm lại từng điều kiện.
 import { enc } from "@/lib/api";
-import { slugify } from "@/lib/format";
+import { dungLuong, slugify } from "@/lib/format";
 import type { MucKho } from "@/api/types";
 
 const NHOM_THANH_PHAM = ["AutoReup", "ClipNest"];
@@ -17,6 +17,11 @@ export const linkPhat = (id: string) => `/api/library/${enc(id)}/file`;
 
 /** Loại bỏ: chỉ video gốc chưa có thành phẩm, không đang xử lý (exclude.js `canExclude`). */
 export const coTheLoaiBo = (m: MucKho) => !laThanhPham(m) && !m.excluded && trangThaiXuLy(m) !== "running" && !m.has_product;
+/** Câu báo sau khi loại bỏ: server trả `con_lai` = tác vụ lồng tiếng còn trên đĩa, dọn ở Kho → Dọn dẹp (14/12/2026). */
+export const cauDaLoaiBo = (r: unknown) => {
+  const con = (r as { con_lai?: { count: number; bytes: number } } | null)?.con_lai;
+  return con?.count ? `Đã loại bỏ. Còn ${dungLuong(con.bytes)} tác vụ lồng tiếng, xoá ở Kho → Dọn dẹp` : "Đã loại bỏ";
+};
 /** Gán tay vào quy trình: video gốc còn file, chưa loại bỏ, không đang xử lý (quy-trinh.js `canAssignWorkflow`). */
 export const coTheGanQuyTrinh = (m: MucKho) => !laThanhPham(m) && !m.excluded && !m.missing && trangThaiXuLy(m) !== "running";
 /** Chia video dài thành các phần ~80 phút: video gốc > 10 phút, chưa chia, không phải một phần. */

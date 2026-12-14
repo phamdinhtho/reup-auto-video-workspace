@@ -1,4 +1,4 @@
-// Kho → Dọn dẹp: ba việc lấy lại dung lượng ổ đĩa. Việc 1 và 2 port pages/library/cleanup.js và features/data-files.js.
+// Kho → Dọn dẹp: bốn việc lấy lại dung lượng ổ đĩa. Việc 1 và 2 port pages/library/cleanup.js và features/data-files.js.
 // 1. Dọn file gốc của video đã xử lý xong và có thành phẩm (GET/POST /api/library/cleanup): xoá file video/tiếng gốc, GIỮ hồ sơ
 //    để quét kênh sau không tải lại; thành phẩm không bị đụng.
 // 2. File AutoReup tự tạo (GET /api/data/usage, DELETE /api/data/items/{nhóm}/{mã}, DELETE /api/data/generated[?everything=true]):
@@ -6,9 +6,11 @@
 //    Xoá mô hình nhận dạng giọng nói phải gõ đúng tên (tải lại rất nặng và cần mạng).
 // 3. File sót trong Kho (GET /api/library/file-sot, POST /api/library/file-sot/xoa, 14/12/2026): file không video nào dùng. Có thể là
 //    thành phẩm CHƯA ĐĂNG nên KHÔNG có nút "Chọn tất cả": người dùng xem tên rồi chọn từng file.
+// 4. Video đã loại bỏ (GET/POST /api/library/cleanup-excluded, 14/12/2026): tác vụ lồng tiếng còn lại của chúng. Người dùng đã nói không cần
+//    nên có "Chọn tất cả"; hồ sơ link giữ nguyên. Không có gì để dọn thì ẩn cả thẻ.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileQuestion, HardDrive, PackageOpen, Trash2 } from "lucide-react";
+import { Ban, FileQuestion, HardDrive, PackageOpen, Trash2 } from "lucide-react";
 import { del, enc, get, post } from "@/lib/api";
 import { dungLuong, ngayGio, so } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, Empty, ErrorBox, SkeletonRows, Switch } from "@/components/ui/core";
@@ -43,6 +45,15 @@ interface DungLuongDuLieu {
   job_count: number;
   running: number;
   entries: MucDuLieu[];
+}
+interface DonLoaiBo {
+  id: string;
+  title: string;
+  channel: string;
+  platform: string;
+  at?: string | null;
+  size: number;
+  jobs: { id: string; status: string; size: number }[];
 }
 interface FileSotTep {
   tep: string;
@@ -417,9 +428,99 @@ function FileSot() {
   );
 }
 
+function VideoLoaiBo() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [chon, setChon] = useState<Set<string>>(new Set());
+  const [ban, setBan] = useState(false);
+  const q = useQuery({ queryKey: ["kho-don-loai-bo"], queryFn: ({ signal }) => get<{ items: DonLoaiBo[]; bytes: number }>("/api/library/cleanup-excluded", signal) });
+  const ds = q.data?.items ?? [];
+  const daChon = ds.filter((v) => chon.has(v.id));
+  const tong = (x: DonLoaiBo[]) => dungLuong(x.reduce((n, v) => n + v.size, 0));
+  const don = async () => {
+    const ok = await confirm({
+      title: `Dọn ${daChon.length} video đã loại bỏ?`,
+      body: `Xoá tác vụ lồng tiếng còn lại (bản đã dựng, giọng đọc, phụ đề), lấy lại khoảng ${tong(daChon)}. Link vẫn giữ nên quét kênh không tải lại. Không khôi phục được.`,
+      confirm: "Dọn",
+      danger: true,
+    });
+    if (!ok) return;
+    setBan(true);
+    try {
+      const r = await post<{ cleaned: number; jobs: number; freed: number }>("/api/library/cleanup-excluded", { item_ids: daChon.map((v) => v.id) });
+      toast(`Đã xoá ${r.jobs} tác vụ của ${r.cleaned} video, lấy lại ${dungLuong(r.freed)}`, "ok");
+      setChon(new Set());
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "err");
+    }
+    setBan(false);
+    for (const k of ["kho-don-loai-bo", "du-lieu-tao", "quan-tri"]) qc.invalidateQueries({ queryKey: [k] });
+  };
+  if (!q.isError && !ds.length) return null;
+  return (
+    <Card>
+      <CardHeader
+        icon={<Ban className="size-4" />}
+        title="Video đã loại bỏ"
+        goiY="Loại bỏ xoá file trong Kho ngay, còn tác vụ lồng tiếng của video thì sang đây để dọn."
+        sub={q.data && `${so(ds.length)} video còn tác vụ · ${dungLuong(q.data.bytes)}`}
+      />
+      {q.isError ? (
+        <ErrorBox className="m-4" error={q.error} onRetry={() => q.refetch()} />
+      ) : (
+        <>
+          <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-[12.5px]">
+            <Button size="xs" variant="ghost" onClick={() => setChon(daChon.length === ds.length ? new Set() : new Set(ds.map((v) => v.id)))}>
+              {daChon.length === ds.length ? "Bỏ chọn tất cả" : "Chọn tất cả"}
+            </Button>
+            {daChon.length > 0 && (
+              <span className="text-muted">
+                Đã chọn {daChon.length}: {tong(daChon)}
+              </span>
+            )}
+            <Button size="xs" variant="danger" className="ml-auto" loading={ban} disabled={!daChon.length} onClick={don}>
+              Dọn
+            </Button>
+          </div>
+          <ul className="max-h-[420px] divide-y divide-line overflow-y-auto">
+            {ds.map((v) => (
+              <li key={v.id}>
+                <label className="flex cursor-pointer items-center gap-3 px-4 py-2 text-[12.5px] hover:bg-surface-2/60">
+                  <input
+                    type="checkbox"
+                    className="accent-[var(--btn)]"
+                    checked={chon.has(v.id)}
+                    onChange={(e) => {
+                      const x = new Set(chon);
+                      if (e.target.checked) x.add(v.id);
+                      else x.delete(v.id);
+                      setChon(x);
+                    }}
+                  />
+                  <span className="min-w-0 flex-1" title={v.title}>
+                    <span className="block truncate font-medium">{v.title || "(Không có tiêu đề)"}</span>
+                    <span className="block truncate text-[11.5px] text-subtle">
+                      {[v.platform, v.channel, v.at ? `loại bỏ ${ngayGio(v.at)}` : "", `${v.jobs.length} tác vụ ${[...new Set(v.jobs.map((j) => TT_VIEC[j.status] || j.status))].join(", ")}`]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
+                  <b className="so w-20 text-right">{dungLuong(v.size)}</b>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Card>
+  );
+}
+
 export function DonDep() {
   return (
     <div className="grid grid-cols-1 gap-5 2xl:grid-cols-2">
+      <VideoLoaiBo />
       <FileSot />
       <DonFileGoc />
       <FileDaTao />

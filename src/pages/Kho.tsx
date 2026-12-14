@@ -22,6 +22,7 @@ import { ThemLink } from "@/features/kho/ThemLink";
 import { DanhSachPhat, useSeries } from "./kho/DanhSachPhat";
 import { LinkDaLuu } from "./kho/LinkDaLuu";
 import { DonDep } from "./kho/DonDep";
+import { cauDaLoaiBo } from "@/features/kho/kho-lib";
 import { AnhThe, NhanAnh } from "./kho/AnhThe";
 import { gomVideoGoc, MucLucNhom, NhomVideoGoc, videoHien } from "./kho/VideoGoc";
 
@@ -478,15 +479,15 @@ export function Kho() {
   const ids = [...chon];
   const mo = sp.get("mo");
   const datMo = (id: string | null) => datSp({ mo: id });
-  const lam = async (fn: () => Promise<unknown>, ok: string) => {
+  const lam = async (fn: () => Promise<unknown>, ok: string | ((r: unknown) => string)) => {
     try {
-      await fn();
-      toast(ok, "ok");
+      const r = await fn();
+      toast(typeof ok === "function" ? ok(r) : ok, "ok");
       setChon(new Set());
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "err");
     }
-    for (const k of ["kho", "kho-ht-cum", "kho-don-hoan-thanh", "tang", "ket-qua", "dieu-phoi"]) qc.invalidateQueries({ queryKey: [k] });
+    for (const k of ["kho", "kho-ht-cum", "kho-don-hoan-thanh", "tang", "ket-qua", "dieu-phoi", "kho-don-loai-bo"]) qc.invalidateQueries({ queryKey: [k] });
   };
   // Dọn video Hoàn thành THEO CỤM (video gốc + mọi thành phẩm của nó): server nhận mã video gốc (`kho.clean_completed`), nên thẻ thành phẩm đang chọn
   // được quy về video gốc của nó; chỉ giữ mã server liệt kê là dọn được (GET /api/library/cleanup-completed), server vẫn tự kiểm lại từng mã.
@@ -656,7 +657,7 @@ export function Kho() {
             variant="danger"
             onClick={async () =>
               (await confirm({ title: `Loại bỏ ${chon.size} video gốc?`, body: "Xoá file video và dữ liệu đã xử lý, GIỮ link để lịch lấy video không tải lại. Video đang xử lý, đã có thành phẩm thì server bỏ qua. Khôi phục được ở tab Loại bỏ (tải lại từ link).", confirm: "Loại bỏ", danger: true })) &&
-              lam(() => post("/api/library/exclude", { item_ids: ids }), "Đã loại bỏ")
+              lam(() => post("/api/library/exclude", { item_ids: ids }), cauDaLoaiBo)
             }
           >
             Loại bỏ
