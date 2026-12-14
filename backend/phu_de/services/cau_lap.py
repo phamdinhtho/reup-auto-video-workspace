@@ -65,7 +65,19 @@ def _chon_chu(a: list, b: list) -> str:
 def gop_cau_lap(cues: list) -> tuple:
     """Lời gốc [[bắt đầu, độ dài, chữ], ...] -> (lời đã gộp, số dòng đã bỏ). Xếp theo mốc giờ (ổn định, như `long_tieng` xếp trước khi dịch) rồi:
     dòng giống dòng ngay trước nó (`lap_khong_duoc_phep`) và cách không quá `GOP_KHE` thì GỘP vào dòng trước (phủ tới hết dòng sau); cách tới `BO_KHE` thì BỎ
-    dòng sau; xa hơn thì giữ. Không có gì để gộp thì trả lại đúng các dòng đã xếp."""
+    dòng sau; xa hơn thì giữ. Không có gì để gộp thì trả lại đúng các dòng đã xếp.
+
+    Gộp lặp lại tới khi không còn gì để gộp: dòng vừa gộp dài ra / đổi chữ nên có thể lại giống dòng kế. Trước 14/12/2026 chỉ đi một lượt, lần chạy sau gộp
+    thêm vài dòng trên lời đã lưu (2631 → 2629), quy trình tưởng lời gốc đã đổi nên bỏ tác vụ đang tạm dừng và dịch lại từ đầu."""
+    tong = 0
+    while True:
+        cues, bo = _gop_mot_luot(cues)
+        tong += bo
+        if not bo:
+            return cues, tong
+
+
+def _gop_mot_luot(cues: list) -> tuple:
     ds = sorted((list(c) for c in (cues or []) if isinstance(c, (list, tuple)) and len(c) >= 3), key=lambda c: float(c[0]))
     out: list = []
     bo = 0

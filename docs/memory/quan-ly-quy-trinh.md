@@ -258,3 +258,7 @@ Người dùng: "tạo giúp tôi dây chuyền cho đệ nhất review phim", r
 - **Nguồn của quy trình là chuỗi giữ chỗ "Link thêm tay", ĐỪNG xoá:** `sources` rỗng (và không có kênh `crawl`) nghĩa là CẢ KHO (`quy_trinh._matches`), quy trình sẽ lấy luôn video của các dây chuyền khác. Chuỗi không trùng nền tảng / kênh nào thì chỉ video được gán (`workflow_id`, hộp "Thêm bằng link" chọn quy trình, hoặc "Chuyển vào quy trình") mới khớp.
 - **Hệ quả bình thường, không phải lỗi:** Dây chuyền luôn báo thiếu khâu "Lấy video vào Kho" ("chưa có kênh nguồn nào trong Kênh đã lưu").
 - **How to apply:** dây chuyền khác chỉ nhận link tay thì đặt nguồn giống vậy. Khung cắt của mẫu không chép sang vì canh riêng cho một kênh Bilibili.
+
+## Chạy tiếp mà lại làm từ đầu vì lời gốc "đổi" (14/12/2026)
+
+Tạm dừng rồi chạy tiếp «Đệ Nhất Review Phim» thì quy trình tạo tác vụ mới và dịch lại từ đầu. `chay_tiep_neu_bi_cat` đòi lời gốc giống hệt, mà `gop_cau_lap` chỉ đi một lượt nên lần chạy sau gộp thêm 2 dòng trên lời đã lưu. Nay gộp tới hết trong một lần. Bước nào biến đổi lời gốc ở mỗi lần chạy thì chạy lần hai phải ra đúng kết quả lần một; không thì mất tác vụ đang dở và để lại một tác vụ tạm dừng không ai nhận (không bao giờ tự dọn).

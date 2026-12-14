@@ -62,6 +62,14 @@ class GopCauLapTest(unittest.TestCase):
         gon, bo = cau_lap.gop_cau_lap([[1120.6, 0.8, "啊"], [1120.5, 1.4, "我来"], [1122.0, 1.0, "掉了"]])
         self.assertEqual(([c[2] for c in gon], bo), (["我来", "啊", "掉了"], 0))
 
+    def test_gop_mot_lan_la_het_chay_lai_khong_gop_them(self):
+        """Lỗi thật 14/12/2026 (tác vụ 4f7c7b825125): gộp lần hai trên lời đã lưu ra 2631 → 2629 dòng, quy trình tưởng lời gốc đổi nên dịch lại từ đầu."""
+        cues = [[0.0, 0.4, "爆浪连续五息4K超清漫剧3473SiliDili"], [0.6, 0.4, "爆浪连续五息4K超清"], [1.2, 0.4, "爆浪连续五息4K超清漫剧3473"]]
+        self.assertGreater(cau_lap._gop_mot_luot(cau_lap._gop_mot_luot(cues)[0])[1], 0, "ví dụ phải cần hơn một lượt")
+        gon, bo = cau_lap.gop_cau_lap(cues)
+        self.assertEqual((len(gon), bo), (1, 2))
+        self.assertEqual(cau_lap.gop_cau_lap(gon), (gon, 0))
+
     def test_khong_doi_dau_vao_va_bo_dong_hong(self):
         cues = [[0.0, 1.0, "好吧"], [1.0, 1.0, "好吧"], ["x"]]
         cau_lap.gop_cau_lap(cues)
