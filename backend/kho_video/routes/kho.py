@@ -146,9 +146,29 @@ async def liet_ke_don_hoan_thanh():
 
 @router.post("/api/library/exclude")
 async def loai_bo_cac_muc(req: LibraryExclude):
-    """LOẠI BỎ video gốc không muốn xử lý (KHÔNG hoàn tác tại chỗ): xoá file và dữ liệu suy ra, giữ hồ sơ link để lịch / quét kênh không lưu lại."""
+    """LOẠI BỎ video gốc không muốn xử lý (KHÔNG hoàn tác tại chỗ): xoá file và dữ liệu suy ra, giữ hồ sơ link để lịch / quét kênh không lưu lại.
+    Tác vụ lồng tiếng còn lại của chúng sang Kho → Dọn dẹp; `con_lai` {count, bytes} cho giao diện nhắc."""
     lib.require_library()
-    return await run_in_threadpool(lib.exclude_items, req.item_ids)
+
+    def loai_bo() -> dict:
+        kq = lib.exclude_items(req.item_ids)
+        con = don_kho.ung_vien_loai_bo(lib.list_items(), req.item_ids)
+        return {**kq, "con_lai": {"count": con["count"], "bytes": con["bytes"]}}
+    return await run_in_threadpool(loai_bo)
+
+
+@router.get("/api/library/cleanup-excluded")
+async def liet_ke_don_loai_bo():
+    """Video đã loại bỏ mà tác vụ lồng tiếng còn trên đĩa (`don_kho.ung_vien_loai_bo`)."""
+    lib.require_library()
+    return await run_in_threadpool(lambda: don_kho.ung_vien_loai_bo(lib.list_items()))
+
+
+@router.post("/api/library/cleanup-excluded")
+async def don_cac_muc_loai_bo(req: LibraryExclude):
+    """Xoá tác vụ còn lại của các video đã loại bỏ được chọn (KHÔNG hoàn tác được), giữ hồ sơ link."""
+    lib.require_library()
+    return await run_in_threadpool(don_kho.don_loai_bo, req.item_ids)
 
 
 @router.get("/api/library/links")

@@ -6,6 +6,7 @@ trùng. Máy chủ luôn tính lại danh sách ứng viên lúc dọn, không t
 import time
 
 from backend.kho_video.services import kho
+from backend.shared.tac_vu import co_so_tac_vu
 
 # "Đã đăng xong": mọi thành phẩm của video đều có dấu published (Studio báo đã lên Facebook/YouTube)
 LY_DO_DA_DANG_XONG = "Đã đăng xong"
@@ -127,3 +128,51 @@ def don_file_goc(ma_cac_muc: list, gom_ca_chua_dang: bool = False) -> dict:
         da_don += 1
         da_giai_phong += dung_luong
     return {"archived": da_don, "freed": da_giai_phong, "skipped": bo_qua}
+
+
+# ---------------------------------------------------------------- tác vụ còn lại của video đã Loại bỏ
+def _tac_vu_theo_video_loai_bo(cac_muc: list) -> dict:
+    """{mã video đã loại bỏ: [tác vụ lồng tiếng không còn chạy]}. Tác vụ nối với video bằng `meta.libId`: loại bỏ đã gỡ `flow` nên không còn đường nào khác."""
+    loai_bo = {m["id"] for m in cac_muc if m.get("excluded")}
+    ra: dict = {}
+    for tv in list(co_so_tac_vu._cac_tac_vu.values()):
+        meta = tv.get("meta")
+        ma = meta.get("libId") if isinstance(meta, dict) else None
+        if ma in loai_bo and tv.get("status") not in ("queued", "running"):
+            ra.setdefault(ma, []).append(tv)
+    return ra
+
+
+def ung_vien_loai_bo(cac_muc: list, chi_ma: list | None = None) -> dict:
+    """Video đã LOẠI BỎ mà tác vụ lồng tiếng của nó còn trên đĩa (14/12/2026, người dùng: "loại bỏ là đưa qua tab dọn dẹp luôn"). Trước đó loại bỏ xoá file
+    trong Kho rồi quên tác vụ: bản đã dựng nằm thêm tới 7 ngày, tác vụ TẠM DỪNG nằm mãi. Chỉ liệt kê, người dùng bấm mới xoá. Trả {items, count, bytes}."""
+    theo_ma = {m["id"]: m for m in cac_muc}
+    cac_ung_vien = []
+    for ma, ds in _tac_vu_theo_video_loai_bo(cac_muc).items():
+        if chi_ma is not None and ma not in chi_ma:
+            continue
+        muc = theo_ma[ma]
+        tac_vu = [{"id": tv["id"], "status": tv.get("status"), "size": co_so_tac_vu._tong_dung_luong(co_so_tac_vu.THU_MUC_BIEN_TAP / "jobs" / tv["id"])} for tv in ds]
+        cac_ung_vien.append({"id": ma, "title": muc.get("title") or "", "channel": muc.get("channel") or "", "platform": muc.get("platform") or "",
+                             "at": (muc.get("excluded") or {}).get("at"), "jobs": tac_vu, "size": sum(t["size"] for t in tac_vu)})
+    cac_ung_vien.sort(key=lambda u: -u["size"])
+    return {"items": cac_ung_vien, "count": len(cac_ung_vien), "bytes": sum(u["size"] for u in cac_ung_vien)}
+
+
+def don_loai_bo(ma_cac_muc: list) -> dict:
+    """Xoá tác vụ còn lại của các video đã chọn; máy chủ kiểm lại video vẫn đang bị loại bỏ và tác vụ không chạy. Hồ sơ link giữ nguyên.
+    Trả {"cleaned", "jobs", "freed", "skipped"}."""
+    con = _tac_vu_theo_video_loai_bo(kho.list_items())
+    da_don, so_tac_vu, giai_phong, bo_qua = 0, 0, 0, []
+    for ma in dict.fromkeys(ma_cac_muc):
+        if ma not in con:
+            bo_qua.append(ma)
+            continue
+        for tv in con[ma]:
+            thu_muc = co_so_tac_vu.THU_MUC_BIEN_TAP / "jobs" / tv["id"]
+            truoc = co_so_tac_vu._tong_dung_luong(thu_muc)
+            co_so_tac_vu._xoa_tac_vu(tv)
+            giai_phong += truoc - (co_so_tac_vu._tong_dung_luong(thu_muc) if thu_muc.exists() else 0)      # file đang mở thì còn lại, việc dọn định kỳ xoá sau
+            so_tac_vu += 1
+        da_don += 1
+    return {"cleaned": da_don, "jobs": so_tac_vu, "freed": giai_phong, "skipped": bo_qua}

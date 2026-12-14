@@ -19,6 +19,8 @@ import shutil
 import threading
 import time
 
+from backend.shared.tac_vu import thung_rac
+
 TEN_SO = ".cho-xoa.json"
 TUOI_TOI_THIEU = 24 * 3600          # giây: file mới hơn có thể đang tải / đang dựng, chưa kịp ghi vào chỉ mục
 CO_TOI_THIEU = 1024 * 1024          # byte: bỏ qua ảnh bìa, lời gốc, phụ đề... (hồ sơ đã dọn vẫn giữ ảnh bìa có chủ đích)
@@ -85,13 +87,14 @@ def _ghi_hut(goc: Path, p: Path, loi: Exception | str) -> None:
 
 
 def xoa_tep(goc: Path, p: Path | None) -> int:
-    """Xoá một file, trả số byte THẬT được giải phóng. File còn hard link khác (thành phẩm và `out.mp4` của tác vụ) thì xoá tên này chưa lấy lại chỗ nên trả 0.
+    """Bỏ một file vào thùng rác (`thung_rac`; nơi gọi `do` khi hết đợt), trả số byte THẬT được giải phóng. File còn hard link khác (thành phẩm và `out.mp4` của tác vụ) thì xoá tên này chưa lấy lại chỗ nên trả 0.
     Xoá hụt (file đang mở) thì ghi vào sổ để `thu_lai` và trả 0."""
     if p is None:
         return 0
     try:
         tt = p.stat()
-        p.unlink()
+        if not thung_rac.bo(p):
+            p.unlink()
         return tt.st_size if tt.st_nlink <= 1 else 0
     except FileNotFoundError:
         return 0
@@ -104,10 +107,25 @@ def xoa_cay(goc: Path, d: Path | None) -> int:
     """Xoá cả thư mục bản tiếng (`<tiêu đề>.voice/`), trả số byte thật được giải phóng; còn file nào chưa xoá được thì ghi cả thư mục vào sổ."""
     if d is None or not d.is_dir():
         return 0
-    tong = sum(xoa_tep_im(f) for f in list(d.rglob("*")) if f.is_file())
-    shutil.rmtree(d, ignore_errors=True)
+    tong = _bo_cay(d)
     if d.exists():
         _ghi_hut(goc, d, "còn file đang mở trong thư mục")
+    return tong
+
+
+def _bo_cay(d: Path) -> int:
+    """Chuyển cả thư mục vào thùng rác một lần; có file đang mở thì bỏ từng file được file nào hay file đó."""
+    tong = 0
+    for f in d.rglob("*"):
+        try:
+            tt = f.stat()
+            tong += tt.st_size if f.is_file() and tt.st_nlink <= 1 else 0
+        except OSError:
+            continue
+    if thung_rac.bo(d):
+        return tong
+    tong = sum(xoa_tep_im(f) for f in list(d.rglob("*")) if f.is_file())
+    shutil.rmtree(d, ignore_errors=True)
     return tong
 
 
@@ -115,7 +133,8 @@ def xoa_tep_im(p: Path) -> int:
     """Như `xoa_tep` nhưng không ghi sổ (file nằm trong thư mục được ghi sổ cả cụm)."""
     try:
         tt = p.stat()
-        p.unlink()
+        if not thung_rac.bo(p):
+            p.unlink()
         return tt.st_size if tt.st_nlink <= 1 else 0
     except OSError:
         return 0
@@ -161,8 +180,7 @@ def thu_lai(goc: Path, cac_muc: list) -> dict:
                 tep = [f for f in p.rglob("*") if f.is_file()]
                 if any(f.stat().st_mtime > luc for f in tep if f.exists()):
                     continue                               # thư mục bản tiếng đã có file mới: của video khác
-                giai += sum(xoa_tep_im(f) for f in tep)
-                shutil.rmtree(p, ignore_errors=True)
+                giai += _bo_cay(p)
             elif _dau(p) != ghi.get("dau"):
                 continue                                   # đã là file khác
             else:
@@ -172,6 +190,7 @@ def thu_lai(goc: Path, cac_muc: list) -> dict:
             else:
                 xoa += 1
         _ghi_so(goc, con)
+    thung_rac.do()
     return {"xoa": xoa, "giai_phong": giai, "con": len(con)}
 
 

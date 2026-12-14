@@ -28,7 +28,7 @@ from urllib.parse import parse_qs, urlparse
 from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
-from backend.shared.tac_vu import co_so_tac_vu
+from backend.shared.tac_vu import co_so_tac_vu, thung_rac
 from backend.kho_video.services import rac_kho
 from backend.tai_ve.services.phan_tich_video import MO_TA_TOI_DA
 from backend.database.luu_tru import chu_ky_file, doc_json, ghi_json, tao_ma_moi
@@ -2218,6 +2218,7 @@ def delete_item(item_id: str) -> bool:
         rac_kho.xoa_cay(LIBRARY_DIR, _voice_dir(item))
         _prune_empty_dirs(_file_path(item).parent)
         _save_index([i for i in items if i.get("id") != item_id])
+    thung_rac.do()
     return True
 
 
@@ -2247,6 +2248,7 @@ def archive_item(item_id: str, reason: str = "") -> int | None:
         item["archived"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "freed": freed, "reason": reason[:80]}
         _prune_empty_dirs(_file_path(item).parent)
         _save_index(items)
+    thung_rac.do()
     return freed
 
 
@@ -2325,6 +2327,7 @@ def clean_completed(source_ids: list) -> dict:
             cleaned += 1
         if cleaned:
             _save_index(items)
+    thung_rac.do()                                        # hết đợt thì đổ thùng rác, NGOÀI khoá chỉ mục
     return {"cleaned": cleaned, "products": n_products, "freed": freed, "skipped": skipped}
 
 
@@ -2369,6 +2372,7 @@ def exclude_items(item_ids: list) -> dict:
             n += 1
         if n:
             _save_index(items)
+    thung_rac.do()
     return {"excluded": n, "freed": freed, "skipped": skipped}
 
 

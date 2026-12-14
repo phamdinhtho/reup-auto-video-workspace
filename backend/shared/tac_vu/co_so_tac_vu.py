@@ -14,6 +14,7 @@ from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, CO_BIEN_TAP, FFMPEG, FFPROBE, THU_MUC_BIEN_TAP
 from backend.database.luu_tru import tao_ma_moi
+from backend.shared.tac_vu import thung_rac
 
 
 # ---------------------------------------------------------------------------
@@ -236,13 +237,16 @@ def _don_dep_tac_vu() -> None:
     so_byte = 0
     for d in xoa_thu_muc:
         so_byte += _tong_dung_luong(d)
-        shutil.rmtree(d, ignore_errors=True)
+        if not thung_rac.bo(d):
+            shutil.rmtree(d, ignore_errors=True)
     for f in xoa_tep:
         try:
             so_byte += f.stat().st_size if f.exists() else 0
-            f.unlink(missing_ok=True)
+            if not thung_rac.bo(f):
+                f.unlink(missing_ok=True)
         except OSError:
             pass
+    thung_rac.do()
     _lan_don_gan_nhat.update(luc=bay_gio, tac_vu=len(xoa_thu_muc), tep=len(xoa_tep), byte=so_byte)
 
 
@@ -488,7 +492,9 @@ def _xoa_tac_vu(tac_vu: dict) -> None:
     """Xoá tác vụ và toàn bộ file của nó (thư mục job, gồm job.json)."""
     with _khoa_bien_tap:
         _cac_tac_vu.pop(tac_vu["id"], None)
-    shutil.rmtree(tac_vu["dir"], ignore_errors=True)
+    if not thung_rac.bo(Path(tac_vu["dir"])):
+        shutil.rmtree(tac_vu["dir"], ignore_errors=True)
+    thung_rac.do()
 
 
 def _kiem_tra_huy(tac_vu: dict) -> None:

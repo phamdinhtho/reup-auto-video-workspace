@@ -7,9 +7,10 @@ import unittest
 from unittest import mock
 
 from backend.kho_video.routes import kho as cac_tuyen_kho
-from backend.kho_video.models.kho import LibraryCleanup
+from backend.kho_video.models.kho import LibraryCleanup, LibraryExclude
 from backend.kho_video.services import don_kho
 from backend.kho_video.services import kho
+from backend.shared.tac_vu import co_so_tac_vu
 
 DA_XONG = {"status": "done", "job_id": None, "langs": [], "error": None, "at": "2026-10-10T10:00:00", "by": "A", "attempts": 1}
 
@@ -142,6 +143,47 @@ class RouteTest(CaDonKho):
         ket_qua = asyncio.run(cac_tuyen_kho.don_cac_muc_kho(LibraryCleanup(item_ids=["s1"])))
         self.assertEqual(ket_qua["archived"], 1)
         self.assertEqual(asyncio.run(cac_tuyen_kho.liet_ke_ung_vien_don_kho(False))["count"], 0)
+
+
+class LoaiBoTest(unittest.TestCase):
+    """Video đã loại bỏ: tác vụ lồng tiếng còn lại sang tab Dọn dẹp (14/12/2026)."""
+
+    def setUp(self):
+        tam = tempfile.TemporaryDirectory()
+        self.addCleanup(tam.cleanup)
+        self.goc = Path(tam.name)
+        self.tac_vu = {}
+        for va in (mock.patch.object(kho, "LIBRARY_DIR", self.goc / "kho"), mock.patch.object(kho, "INDEX_FILE", self.goc / "kho" / "index.json"),
+                   mock.patch.object(kho, "_index_cache", None), mock.patch.object(co_so_tac_vu, "THU_MUC_BIEN_TAP", self.goc),
+                   mock.patch.object(co_so_tac_vu, "_cac_tac_vu", self.tac_vu), mock.patch.object(co_so_tac_vu.thung_rac, "THUNG", self.goc / "thung-rac")):
+            va.start()
+            self.addCleanup(va.stop)
+        (self.goc / "kho").mkdir()
+        kho._save_index([{"id": i, "key": "k" + i, "title": "Phim " + i, "platform": "YouTube", "channel": "K", "rel": i + ".mp4", "flow": {"status": "paused", "job_id": "j" + i}} for i in "abc"])
+        self.them("ja1", "a", "paused", 100)
+        self.them("ja2", "a", "done", 50)
+        self.them("ja3", "a", "running", 70)
+        self.them("jb", "b", "done", 30)
+        self.them("jx", None, "paused", 10)
+
+    def them(self, ma, video, tt, co):
+        d = self.goc / "jobs" / ma
+        d.mkdir(parents=True)
+        (d / "out.mp4").write_bytes(b"x" * co)
+        self.tac_vu[ma] = {"id": ma, "kind": "dub", "status": tt, "dir": d, "meta": {"libId": video} if video else None}
+
+    def test_loai_bo_thi_hien_o_don_dep_roi_don(self):
+        self.assertEqual(don_kho.ung_vien_loai_bo(kho.list_items())["items"], [])
+        kq = asyncio.run(cac_tuyen_kho.loai_bo_cac_muc(LibraryExclude(item_ids=["a", "c"])))
+        self.assertEqual((kq["excluded"], kq["con_lai"]), (2, {"count": 1, "bytes": 150}), "video c không có tác vụ nào")
+        ds = asyncio.run(cac_tuyen_kho.liet_ke_don_loai_bo())
+        self.assertEqual([(u["id"], u["title"], u["size"], sorted(t["id"] for t in u["jobs"])) for u in ds["items"]], [("a", "Phim a", 150, ["ja1", "ja2"])])
+        kq = asyncio.run(cac_tuyen_kho.don_cac_muc_loai_bo(LibraryExclude(item_ids=["a", "b", "c"])))
+        self.assertEqual(kq, {"cleaned": 1, "jobs": 2, "freed": 150, "skipped": ["b", "c"]}, "video không bị loại bỏ thì không đụng")
+        self.assertEqual(sorted(self.tac_vu), ["ja3", "jb", "jx"], "tác vụ đang chạy, của video khác, không rõ video: giữ")
+        self.assertFalse((self.goc / "jobs" / "ja1").exists())
+        self.assertTrue((self.goc / "jobs" / "jb" / "out.mp4").exists())
+        self.assertTrue(kho.get_item("a")["excluded"], "hồ sơ link vẫn giữ")
 
 
 if __name__ == "__main__":

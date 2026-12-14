@@ -6,12 +6,13 @@
 
 Mã thoát: 0 = ổn, 1 = rác vượt ngưỡng hoặc có file xoá hụt lâu chưa xoá lại được, 2 = không đọc được dữ liệu.
 
-Năm nhóm, mỗi nhóm là một cách rác từng sinh ra:
+Sáu nhóm, mỗi nhóm là một cách rác từng sinh ra:
 1. File sót: nằm trong thư mục Kho mà không video nào dùng. CÓ THỂ là thành phẩm chưa đăng: kiểm rồi tự xoá ở Kho → Dọn dẹp.
 2. File xoá hụt: Kho đã cho xoá nhưng file đang mở; server tự xoá lại mỗi 10 phút. Còn mãi nghĩa là có chương trình giữ file.
 3. Tác vụ tạm dừng: không bao giờ tự dọn vì có thể chạy tiếp.
 4. Thư mục tạm quá 48 giờ: server tự dọn mỗi giờ; còn nhiều nghĩa là việc dọn không chạy.
 5. File tải lên chỉ còn là hard link của nhau: không tự dọn.
+6. Thùng rác (`data/thung-rac`) chưa đổ được: mỗi đợt dọn tự đổ, server đổ lại mỗi 10 phút. Còn mãi nghĩa là có chương trình giữ file.
 
 Dùng đúng luật của server (`backend/kho_video/services/rac_kho.py`) nên hai bên không lệch nhau."""
 
@@ -29,6 +30,7 @@ GOC = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(GOC))
 
 from backend.kho_video.services import rac_kho  # noqa: E402  (module chỉ dùng thư viện chuẩn)
+from backend.shared.tac_vu import thung_rac  # noqa: E402
 
 GB = 1024 ** 3
 MA = re.compile(r"^[0-9a-f]{12}$")
@@ -92,14 +94,15 @@ def kiem(du_lieu: Path, kho: Path, bien_tap: Path, db_file: Path, bay_gio: float
     muc = doc_chi_muc(db_file)
     if not muc:                      # chỉ mục trống thì MỌI file đều thành "file sót": báo lỗi còn hơn gợi ý xoá cả Kho
         raise ValueError("chỉ mục Kho trống, không kết luận được file nào là rác")
+    so_rac, byte_rac = thung_rac.dung_luong(du_lieu / "thung-rac")
     return {"luc": bay_gio, "con_trong": shutil.disk_usage(du_lieu).free, "so_muc": len(muc), "file_sot": rac_kho.quet(kho, muc, bay_gio),
             "xoa_hut": [{"tep": r, **(g if isinstance(g, dict) else {})} for r, g in rac_kho.doc_so(kho).items()],
             "tam_dung": tac_vu_tam_dung(bien_tap / "jobs"), "tam": thu_muc_tam(bien_tap / "tmp", bay_gio),
-            "tai_len": tai_len_ke_nhau(bien_tap / "uploads")}
+            "tai_len": tai_len_ke_nhau(bien_tap / "uploads"), "thung_rac": {"so": so_rac, "bytes": byte_rac}}
 
 
 def co_van_de(kq: dict, nguong_gb: float) -> bool:
-    rac = sum(x["bytes"] for nhom in ("file_sot", "tam", "tai_len") for x in kq[nhom])
+    rac = sum(x["bytes"] for nhom in ("file_sot", "tam", "tai_len") for x in kq[nhom]) + kq["thung_rac"]["bytes"]
     return rac >= nguong_gb * GB or any(kq["luc"] - (x.get("luc") or kq["luc"]) > HUT_QUA_LAU for x in kq["xoa_hut"])
 
 
@@ -124,6 +127,8 @@ def in_bao_cao(kq: dict, nguong_gb: float) -> None:
         print(f"   {_gb(x['bytes']):>9}  {x['ma']}  {x['ten'][:80]}")
     tieu_de(4, "Thư mục tạm quá 48 giờ", kq["tam"])
     tieu_de(5, "File tải lên chỉ còn là hard link của nhau", kq["tai_len"])
+    tr = kq["thung_rac"]
+    print("\n6. Thùng rác chưa đổ được: " + (f"{tr['so']} mục, {_gb(tr['bytes'])}" if tr["so"] else "không có"))
     print("\n" + (f"CÓ VẤN ĐỀ: rác từ {nguong_gb:g} GB trở lên, hoặc có file xoá hụt quá 24 giờ." if co_van_de(kq, nguong_gb) else "ỔN."))
 
 

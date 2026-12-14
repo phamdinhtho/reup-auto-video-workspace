@@ -7,6 +7,7 @@ import threading
 import time
 
 from backend.kho_video.services import kho, rac_kho
+from backend.shared.tac_vu import thung_rac
 
 NHIP = 600                          # giây giữa hai lần xoá lại file xoá hụt
 NHIP_QUET = 6 * 3600                # giây giữa hai lần dò file sót (duyệt cả thư mục Kho)
@@ -46,6 +47,7 @@ def xoa(cac_tep: list) -> dict:
             continue
         n += 1
         kho._prune_empty_dirs(p.parent)
+    thung_rac.do()
     quet_ngay()
     return {"xoa": n, "giai_phong": giai, "bo_qua": bo_qua}
 
@@ -59,6 +61,7 @@ def start() -> None:
         time.sleep(LAN_DAU)
         while True:
             try:
+                thung_rac.do()                           # phần đợt dọn trước chưa xoá được
                 kq = rac_kho.thu_lai(kho.LIBRARY_DIR, kho.list_items())
                 if kq["xoa"] or time.time() - (_lan_quet.get("luc") or 0) >= NHIP_QUET:
                     quet_ngay()

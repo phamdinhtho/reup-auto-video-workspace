@@ -47,7 +47,7 @@ class DonDepTest(unittest.TestCase):
         (self.goc / "uploads").mkdir()
         self.tac_vu: dict = {}
         self.tep: dict = {}
-        for p in (mock.patch.object(co_so_tac_vu, "THU_MUC_BIEN_TAP", self.goc), mock.patch.object(co_so_tac_vu, "_cac_tac_vu", self.tac_vu),
+        for p in (mock.patch.object(co_so_tac_vu.thung_rac, "THUNG", self.goc / "thung-rac"), mock.patch.object(co_so_tac_vu, "THU_MUC_BIEN_TAP", self.goc), mock.patch.object(co_so_tac_vu, "_cac_tac_vu", self.tac_vu),
                   mock.patch.object(co_so_tac_vu, "_cac_tep_tai_len", self.tep),
                   mock.patch.object(co_so_tac_vu, "_cac_ham_giu_tac_vu", [lambda: {"a00000000001", "a00000000006"}]),
                   mock.patch.object(co_so_tac_vu, "_cac_ham_tac_vu_da_xong", [lambda: {"c00000000001", "c00000000002"}]),

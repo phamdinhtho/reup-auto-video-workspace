@@ -1,6 +1,6 @@
 """File rác của Kho (14/12/2026): xoá hụt thì vào sổ và xoá lại được, file sót chỉ liệt kê chứ không tự xoá (`rac_kho`, `don_rac`, `tools/kiem_rac.py`).
 
-Mọi thứ trong thư mục tạm. "File đang mở" giả bằng cách cho `Path.unlink` báo PermissionError, nên chạy được cả ngoài Windows."""
+Mọi thứ trong thư mục tạm. "File đang mở" giả bằng cách cho `Path.unlink` và `os.replace` (chuyển vào thùng rác) báo PermissionError, nên chạy được cả ngoài Windows."""
 
 import contextlib
 import io
@@ -14,6 +14,7 @@ import unittest
 from unittest import mock
 
 from backend.kho_video.services import don_rac, kho, rac_kho
+from backend.shared.tac_vu import thung_rac
 from tools import kiem_rac
 
 MB = 1024 * 1024
@@ -24,7 +25,7 @@ CU = time.time() - 5 * 86400
 def dang_mo(*tep):
     """Các file này đang được chương trình khác mở: không xoá được."""
     khoa = {Path(t).resolve() for t in tep}
-    that, that_os = Path.unlink, os.unlink
+    that, that_os, that_chuyen = Path.unlink, os.unlink, os.replace
 
     def unlink(self, *a, **k):
         if self.resolve() in khoa:
@@ -35,7 +36,13 @@ def dang_mo(*tep):
         if k.get("dir_fd") is None and Path(p).resolve() in khoa:
             raise PermissionError(13, "file đang mở")
         return that_os(p, *a, **k)
-    with mock.patch.object(Path, "unlink", unlink), mock.patch.object(os, "unlink", os_unlink):
+
+    def chuyen(tu, den, **k):
+        tu_that = Path(tu).resolve()
+        if any(tu_that == f or tu_that in f.parents for f in khoa):      # Windows cũng không cho đổi tên thư mục đang có file mở
+            raise PermissionError(13, "file đang mở")
+        return that_chuyen(tu, den, **k)
+    with mock.patch.object(Path, "unlink", unlink), mock.patch.object(os, "unlink", os_unlink), mock.patch.object(os, "replace", chuyen):
         yield
 
 
@@ -46,6 +53,10 @@ class KhoTam(unittest.TestCase):
         self.tam = Path(tam.name)
         self.goc = self.tam / "library"
         self.goc.mkdir()
+        self.thung = self.tam / "thung-rac"
+        va = mock.patch.object(thung_rac, "THUNG", self.thung)
+        va.start()
+        self.addCleanup(va.stop)
 
     def tep(self, rel, co=2 * MB, cu=True):
         p = self.goc / rel
@@ -54,6 +65,54 @@ class KhoTam(unittest.TestCase):
         if cu:
             os.utime(p, (CU, CU))
         return p
+
+
+class ThungRacTest(KhoTam):
+    """`data/thung-rac`: mỗi đợt dọn chuyển vào thùng, hết đợt thì đổ."""
+
+    def trong(self):
+        return sorted(p.name.split("-", 1)[1] for p in self.thung.iterdir()) if self.thung.is_dir() else []
+
+    def test_bo_roi_do(self):
+        a, b = self.tep("A/phim.mp4"), self.tep("B/phim.mp4")
+        c = self.tep("C/tieng/vi.mp3").parent
+        self.assertTrue(thung_rac.bo(a) and thung_rac.bo(b) and thung_rac.bo(c))
+        self.assertEqual(self.trong(), ["phim.mp4", "phim.mp4", "tieng"], "hai file trùng tên không đè nhau")
+        self.assertFalse(a.exists() or b.exists() or c.exists())
+        self.assertEqual(thung_rac.dung_luong(), (3, 6 * MB))
+        self.assertEqual(thung_rac.do(), 0)
+        self.assertEqual((self.trong(), thung_rac.dung_luong()), ([], (0, 0)))
+
+    def test_ten_rat_dai_van_chuyen_duoc(self):
+        self.assertTrue(thung_rac.bo(self.tep("A/" + "x" * 90 + ".mp4")))
+
+    def test_khong_chuyen_duoc_thi_bao_false(self):
+        a = self.tep("A/phim.mp4")
+        with dang_mo(a):
+            self.assertFalse(thung_rac.bo(a))
+        self.assertTrue(a.exists())
+        self.assertFalse(thung_rac.bo(self.goc / "khong-co.mp4"))
+
+    def test_chua_xoa_duoc_thi_nam_lai_trong_thung(self):
+        thung_rac.bo(self.tep("A/phim.mp4"))
+        with dang_mo(*self.thung.iterdir()):
+            self.assertEqual(thung_rac.do(), 1)
+        self.assertEqual(self.trong(), ["phim.mp4"])
+        self.assertEqual(thung_rac.do(), 0)
+
+    def test_moi_dot_don_cua_kho_deu_di_qua_thung_roi_do(self):
+        with mock.patch.object(kho, "LIBRARY_DIR", self.goc), mock.patch.object(kho, "INDEX_FILE", self.goc / "index.json"), \
+                mock.patch.object(kho, "_index_cache", None), mock.patch.object(thung_rac, "bo", wraps=thung_rac.bo) as bo:
+            for ma, lam in (("a" * 12, kho.delete_item), ("b" * 12, kho.archive_item), ("c" * 12, lambda m: kho.exclude_items([m])),
+                            ("d" * 12, lambda m: kho.clean_completed([m]))):
+                with self.subTest(ma=ma):
+                    bo.reset_mock()
+                    p = self.tep(f"YouTube/A/{ma}.mp4")
+                    kho._save_index([{"id": ma, "key": "k" + ma, "rel": f"YouTube/A/{ma}.mp4", "title": "t", **({"completed": True, "flow": {"status": "done"}} if ma[0] == "d" else {})}])
+                    lam(ma)
+                    self.assertFalse(p.exists())
+                    self.assertIn(mock.call(p), bo.mock_calls)
+                    self.assertEqual(self.trong(), [], "hết đợt thì thùng trống")
 
 
 class SoXoaHutTest(KhoTam):
@@ -172,7 +231,7 @@ class KiemRacTest(KhoTam):
     def kiem(self, muc):
         return kiem_rac.kiem(self.tam, self.goc, self.tam / "edit", self.csdl(muc))
 
-    def test_du_nam_nhom_va_khong_xoa_gi(self):
+    def test_du_sau_nhom_va_khong_xoa_gi(self):
         self.tep("YouTube/A/a.mp4")
         self.tep("AutoReup/T/tp.mp4")
         edit = self.tam / "edit"
@@ -186,12 +245,15 @@ class KiemRacTest(KhoTam):
             os.utime(p, (CU, CU))
         (edit / "uploads/1.mp4").write_bytes(b"2" * 10)
         os.link(edit / "uploads/1.mp4", edit / "uploads/2.mp4")
+        self.thung.mkdir()
+        (self.thung / "ab-x.mp4").write_bytes(b"3" * 7)
         truoc = sorted(str(p) for p in self.tam.rglob("*"))
         kq = self.kiem([{"id": "m", "rel": "YouTube/A/a.mp4"}])
         self.assertEqual([x["tep"] for x in kq["file_sot"]], ["AutoReup/T/tp.mp4"])
         self.assertEqual([x["ma"] for x in kq["tam_dung"]], ["a00000000001"])
         self.assertEqual([x["ma"] for x in kq["tam"]], ["b00000000001"])
         self.assertEqual([x["bytes"] for x in kq["tai_len"]], [10])
+        self.assertEqual(kq["thung_rac"], {"so": 1, "bytes": 7})
         with contextlib.redirect_stdout(io.StringIO()) as ra:
             kiem_rac.in_bao_cao(kq, 1)
         self.assertIn("AutoReup/T/tp.mp4", ra.getvalue())

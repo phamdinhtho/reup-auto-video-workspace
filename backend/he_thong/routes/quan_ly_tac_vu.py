@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
-from backend.shared.tac_vu import co_so_tac_vu as dich_vu_tac_vu
+from backend.shared.tac_vu import co_so_tac_vu as dich_vu_tac_vu, thung_rac
 from backend.giong_noi.services.nhan_dang_giong import MODELS_DIR as THU_MUC_MO_HINH
 
 
@@ -126,11 +126,14 @@ async def xoa_muc_du_lieu(nhom: str, ma_muc: str):
         if not MA_TEP_TAI_LEN_HOP_LE.match(ma_muc):
             raise HTTPException(400, "Mã file không hợp lệ")
         for tep in THU_MUC_TEP_TAI_LEN.glob(ma_muc + ".*"):
-            tep.unlink(missing_ok=True)
+            if not thung_rac.bo(tep):
+                tep.unlink(missing_ok=True)
+        thung_rac.do()
         with dich_vu_tac_vu._khoa_bien_tap:
             dich_vu_tac_vu._cac_tep_tai_len.pop(ma_muc, None)
     elif nhom == "tmp":
-        shutil.rmtree(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "tmp", ignore_errors=True)
+        _bo_thu_muc(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "tmp")
+        thung_rac.do()
     elif nhom == "model":
         if not TEN_MO_HINH_HOP_LE.match(ma_muc):
             raise HTTPException(400, "Tên mô hình không hợp lệ")
@@ -141,6 +144,12 @@ async def xoa_muc_du_lieu(nhom: str, ma_muc: str):
     else:
         raise HTTPException(404, "Nhóm dữ liệu không hợp lệ")
     return {"ok": True}
+
+
+def _bo_thu_muc(d: Path) -> None:
+    """Bỏ một thư mục vào thùng rác; đang có file mở thì xoá tại chỗ được chừng nào hay chừng đó."""
+    if not thung_rac.bo(d):
+        shutil.rmtree(d, ignore_errors=True)
 
 
 @bo_dinh_tuyen.delete("/api/data/generated")
@@ -159,12 +168,13 @@ async def xoa_du_lieu_da_tao(xoa_tat_ca: bool = Query(False, alias="everything")
     if thu_muc_tac_vu.is_dir():
         for thu_muc in thu_muc_tac_vu.iterdir():
             if thu_muc.name not in cac_thu_muc_duoc_giu:
-                shutil.rmtree(thu_muc, ignore_errors=True)
+                _bo_thu_muc(thu_muc)
     if not so_bo_qua:
         with dich_vu_tac_vu._khoa_bien_tap:
             dich_vu_tac_vu._cac_tep_tai_len.clear()
-        shutil.rmtree(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "uploads", ignore_errors=True)
-    shutil.rmtree(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "tmp", ignore_errors=True)
+        _bo_thu_muc(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "uploads")
+    _bo_thu_muc(dich_vu_tac_vu.THU_MUC_BIEN_TAP / "tmp")
+    thung_rac.do()
     if xoa_tat_ca:
         for tep in _cac_mo_hinh() + _cac_logo():
             tep.unlink(missing_ok=True)
