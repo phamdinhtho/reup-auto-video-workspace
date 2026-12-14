@@ -488,3 +488,10 @@ Người dùng: "làm tiêu đề phim ở /kho luôn ... làm thêm nút ở /k
 
 Người dùng muốn cửa sổ trình duyệt (AI web, đăng bài) nằm ở taskbar thay vì bật lên. Thẻ `CuaSoTrinhDuyet` đầu trang Cài đặt, `batTatThuNho` → `PUT /api/browser {minimized}`; trang AI & hệ thống ghi "Thu nhỏ ở taskbar". Cách làm và số đo ở repo autoreup (`docs/memory/ai-web-va-dich.md`, mục cùng ngày).
 - Công tắc bị khoá kèm lý do khi: server cũ chưa có trường `minimized`, biến môi trường đã định (`minimized_locked`), hoặc trình duyệt dùng chung đang tắt.
+
+## Dải "Chuẩn bị trước" ở cuối khối Hàng đợi xử lý (14/12/2026)
+
+Người dùng muốn máy rảnh thì làm sẵn từng công đoạn cho phim kế tiếp. `features/ChuanBiTruoc.tsx` đọc `GET /api/tang/xu_ly/chuan-bi` (30 giây, đang làm thì 10 giây vì server phải đọc cả Kho), công tắc `batTatChuanBi`. Cách làm ở repo autoreup (`docs/memory/toi-uu-quy-trinh.md`, mục cùng ngày).
+- Server cũ chưa có API thì cả dải ẩn, khối Hàng đợi vẫn bình thường.
+- `so_phim` (1 đến 5) đổi được qua API nhưng chưa có ô ở giao diện: mặc định 2 là con số đã chốt, có người cần mới thêm.
+- **Đã kiểm:** `npm run build`, `kiem-giao-dien` trang Việc lịch (sáng, tối, 390px: 0 lỗi) với trạng thái giả qua proxy chỉ GET. Chưa thấy với dữ liệu thật của server mới.

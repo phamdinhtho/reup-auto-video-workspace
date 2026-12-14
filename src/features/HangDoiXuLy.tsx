@@ -12,6 +12,7 @@ import type { LuotCho, LuotDangChay, VideoDangChay, VideoSeLay } from "@/api/typ
 import { Badge, Button, Card, CardHeader, ErrorBox, Meter, SkeletonRows, Xoay } from "@/components/ui/core";
 import { NHAN_BUOC, toneBuoc } from "@/components/ui/tone";
 import { AnhBiaNho } from "@/features/AnhBiaNho";
+import { ChuanBiTruoc } from "@/features/ChuanBiTruoc";
 
 /** Số video hiện sẵn của mỗi lượt chờ; nhiều hơn thì nút "Xem cả N video". */
 const HIEN_SAN = 3;
@@ -248,6 +249,7 @@ export function HangDoiXuLy() {
             </section>
           </div>
         )}
+        <ChuanBiTruoc />
       </Card>
     </div>
   );

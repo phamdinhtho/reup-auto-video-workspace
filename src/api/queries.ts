@@ -3,7 +3,7 @@
 // và ô người dùng đang gõ (state cục bộ) không bị mất như kiểu "xoá rồi dựng lại cả khung" của giao diện cũ.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { enc, get } from "@/lib/api";
-import type { BanTin, BinhLuanFb, ChoXuLy, ChuYPhanHoi, ClaudeCli, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, GiongDoc, HangChoDang, HangDoiXuLy, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, NgonNguLongTieng, NguonLoiGoc, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, TenPhimKho, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiDich, TrangThaiSnapwc, TrinhDuyet } from "./types";
+import type { BanTin, BinhLuanFb, ChoXuLy, ChuanBiTruoc, ChuYPhanHoi, ClaudeCli, Csdl, DangNhapCookie, DangPhanHoi, DieuPhoi, GiongDoc, HangChoDang, HangDoiXuLy, HoatDong, KenhDaLuu, KetQuaChiTiet, KetQuaDong, KiemBaiDang, LanChay, LuotXem, NgonNguLongTieng, NguonLoiGoc, QuanTri, QuyTrinhNhe, SuKienLoi, TabKho, TacVuLuuKho, Tang, TangTongQuan, TenPhimKho, ThongBaoWindows, TrangKho, TrangThaiCookie, TrangThaiDich, TrangThaiSnapwc, TrinhDuyet } from "./types";
 
 export const khoa = {
   quanTri: (n: number) => ["quan-tri", n] as const,
@@ -31,6 +31,7 @@ export const khoa = {
   hangChoDang: (viec: string) => ["hang-cho-dang", viec] as const,
   hangDoiXuLy: ["tang", "hang-doi-xu-ly"] as const, // nằm dưới "tang": thao tác nào làm mới "tang" thì làm mới luôn hàng đợi
   choXuLy: ["tang", "cho-xu-ly"] as const,
+  chuanBiTruoc: ["tang", "chuan-bi"] as const,
   cookie: ["cookie"] as const,
   dangNhapCookie: ["cookie-dang-nhap"] as const,
   snapwc: ["snapwc"] as const,
@@ -223,6 +224,15 @@ export const useHangDoiXuLy = () =>
     queryKey: khoa.hangDoiXuLy,
     queryFn: ({ signal }) => get<HangDoiXuLy>("/api/tang/xu_ly/hang-doi", signal),
     refetchInterval: (q) => (q.state.data?.dang_chay.length || q.state.data?.cho.length ? 6_000 : 15_000),
+    retry: false,
+  });
+
+/** Lớp chuẩn bị trước (dải ở cuối khối Hàng đợi xử lý). Server đọc cả Kho để biết phim nào kế tiếp nên hỏi thưa; server cũ thì 404, không thử lại. */
+export const useChuanBiTruoc = () =>
+  useQuery({
+    queryKey: khoa.chuanBiTruoc,
+    queryFn: ({ signal }) => get<ChuanBiTruoc>("/api/tang/xu_ly/chuan-bi", signal),
+    refetchInterval: (q) => (q.state.data?.dang ? 10_000 : 30_000),
     retry: false,
   });
 

@@ -880,6 +880,26 @@ export interface HangDoiXuLy {
   cho: LuotCho[];
 }
 
+// ---------------------------------------------------------------- /api/tang/xu_ly/chuan-bi (14/12/2026)
+/** Một phim đứng đầu hàng; `muc`: `mang` = đã dịch, `doc` = đã dịch và đọc giọng, null = chưa làm. */
+export interface PhimChuanBi {
+  id: string;
+  title: string;
+  quy_trinh: string;
+  muc: "mang" | "doc" | null;
+  loi: string | null;
+  so_loi: number;
+}
+export interface ChuanBiTruoc {
+  bat: boolean;
+  so_phim: number;
+  so_phim_toi_da: number;
+  dang: { id: string; title: string; muc: "mang" | "doc"; stage: string | null; percent: number | null; bat_dau: number; dang_dung: boolean } | null;
+  /** vì sao lúc này không làm gì ("" khi đang làm hoặc server vừa mở) */
+  ly_do: string;
+  phim: PhimChuanBi[];
+}
+
 // ---------------------------------------------------------------- /api/tang/xu_ly/cho-xu-ly (12/12/2026)
 /** Một quy trình nhìn từ tab Video gốc của Kho. */
 export interface QuyTrinhCho {
