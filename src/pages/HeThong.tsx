@@ -237,7 +237,7 @@ function TongQuanHeThong() {
                       {td.data.running ? "Đang chạy" : "Chưa mở"}
                     </Badge>
                     <Badge tone="idle">{td.data.enabled ? "Dùng chung: bật" : "Dùng chung: tắt"}</Badge>
-                    <Badge tone="idle">{td.data.visible ? "Hiện cửa sổ" : "Chạy ẩn"}</Badge>
+                    <Badge tone="idle">{td.data.minimized ? "Thu nhỏ ở taskbar" : td.data.visible ? "Hiện cửa sổ" : "Chạy ẩn"}</Badge>
                     {td.data.login_window && <Badge tone="warn">Đang mở cửa sổ đăng nhập</Badge>}
                   </div>
                   <div className="flex flex-wrap gap-1.5">

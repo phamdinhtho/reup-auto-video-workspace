@@ -619,6 +619,10 @@ export interface KenhDaLuu {
 export interface TrinhDuyet {
   enabled: boolean;
   visible: boolean;
+  /** Cửa sổ mở thu nhỏ ở taskbar (14/12/2026); server cũ chưa có trường này. */
+  minimized?: boolean;
+  /** Chế độ thu nhỏ do biến môi trường quyết định: công tắc không đổi được. */
+  minimized_locked?: boolean;
   profile: string;
   running: boolean;
   windows: { owner: string; host: string }[];

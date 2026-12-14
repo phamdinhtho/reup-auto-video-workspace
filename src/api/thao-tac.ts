@@ -380,6 +380,12 @@ export function useThaoTac() {
     [chay],
   );
 
+  /** Cửa sổ trình duyệt chung (AI web, đăng bài) mở thu nhỏ ở taskbar hay hiện lên màn hình; áp luôn cho cửa sổ đang mở. */
+  const batTatThuNho = useCallback(
+    (bat: boolean) => chay(() => put("/api/browser", { minimized: bat }), bat ? "Đã thu nhỏ cửa sổ trình duyệt xuống taskbar" : "Đã tắt thu nhỏ cửa sổ trình duyệt", ["trinh-duyet"]),
+    [chay],
+  );
+
   /** Khôi phục cấu hình từ file sao lưu: THAY kênh đã lưu, quy trình, lịch lấy video cũ, cấu hình Studio (server giữ bản cũ `.bak` và chụp CSDL trước). */
   const khoiPhucCauHinh = useCallback(
     async (bundle: Record<string, unknown>) => {
@@ -456,5 +462,5 @@ export function useThaoTac() {
     [chay],
   );
 
-  return { batTatAiDich, tatHetDuPhongDich, caiDatClaude, caiDatLoiGoc, batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, datTenPhim, dungDatTenPhim, suaTenPhim, xacNhanTenYoutube, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, khoiPhucCauHinh, lamMoi, chay };
+  return { batTatAiDich, tatHetDuPhongDich, caiDatClaude, caiDatLoiGoc, batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, datTenPhim, dungDatTenPhim, suaTenPhim, xacNhanTenYoutube, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, batTatThuNho, khoiPhucCauHinh, lamMoi, chay };
 }

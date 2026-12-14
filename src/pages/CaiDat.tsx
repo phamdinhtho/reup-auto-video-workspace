@@ -3,9 +3,9 @@
 // dựng ở đây: cookie đăng nhập để TẢI video (yt-dlp), tải Bilibili qua snapwc.com, sao lưu / khôi phục cấu hình. Cuối trang là lối tắt tới các cài đặt khác.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { ArchiveRestore, Bell, Bot, Cookie, Download, ExternalLink, FileUp, HardDriveDownload, KeyRound, Languages, LogIn, Mic, PenLine, RefreshCw, Send, Settings2, Trash2, Volume2, Workflow, X } from "lucide-react";
+import { ArchiveRestore, Bell, Bot, Cookie, Download, ExternalLink, FileUp, HardDriveDownload, KeyRound, Languages, LogIn, Mic, Minimize2, PenLine, RefreshCw, Send, Settings2, Trash2, Volume2, Workflow, X } from "lucide-react";
 import { get } from "@/lib/api";
-import { useCookie, useDangNhapCookie, useGiongDoc, useNgonNguLongTieng, useSnapwc } from "@/api/queries";
+import { useCookie, useDangNhapCookie, useGiongDoc, useNgonNguLongTieng, useSnapwc, useTrinhDuyet } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { CookieNenTang } from "@/api/types";
 import { useToast } from "@/components/ui/feedback";
@@ -37,6 +37,7 @@ export function CaiDat() {
         goiY="Cài đặt chung của AutoReup trên máy này. Cài đặt AI, thông báo, nơi đăng và tuỳ chọn của từng quy trình nằm ở trang riêng: xem lối tắt cuối trang."
       />
       <div className="space-y-5">
+        <CuaSoTrinhDuyet />
         <CookieTaiVideo />
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           <TaiQuaSnapwc />
@@ -46,6 +47,40 @@ export function CaiDat() {
         <LoiTat />
       </div>
     </>
+  );
+}
+
+// ---------------------------------------------------------------- Cửa sổ trình duyệt (14/12/2026)
+function CuaSoTrinhDuyet() {
+  const s = useTrinhDuyet();
+  const { batTatThuNho } = useThaoTac();
+  const d = s.data;
+  const canhBao = !d
+    ? null
+    : d.minimized === undefined
+      ? "Server AutoReup chưa nạp bản có công tắc này: đợi máy rảnh để server tự nạp, hoặc khởi động lại."
+      : d.minimized_locked
+        ? "Đang do biến môi trường quyết định (TRINH_DUYET_THU_NHO hoặc WEBCHAT_SHOW) nên không đổi được ở đây."
+        : !d.enabled
+          ? "Chỉ có tác dụng khi bật trình duyệt dùng chung (đang tắt)."
+          : null;
+  return (
+    <Card>
+      <CardHeader
+        icon={<Minimize2 className="size-4" />}
+        title="Thu nhỏ cửa sổ trình duyệt"
+        sub={d ? (d.minimized ? "Đang bật: cửa sổ nằm ở taskbar, bấm vào khi muốn xem" : d.visible ? "Đang tắt: cửa sổ hiện lên màn hình" : "Đang tắt: cửa sổ chạy ẩn ngoài màn hình") : undefined}
+        goiY="Áp dụng cho cửa sổ AI web và cửa sổ đăng bài của trình duyệt dùng chung; vẫn dùng chung một hồ sơ nên không phải đăng nhập lại. Đổi công tắc thì các cửa sổ đang mở đổi theo, việc đang chạy không bị cắt. Cửa sổ đăng nhập vẫn hiện lên vì cần bạn thao tác."
+        actions={d ? <Switch checked={!!d.minimized} disabled={!!canhBao} label="Thu nhỏ cửa sổ trình duyệt xuống taskbar" onChange={(v) => batTatThuNho(v)} /> : null}
+      />
+      {s.isPending ? (
+        <SkeletonRows n={1} />
+      ) : s.isError ? (
+        <ErrorBox error={s.error} onRetry={() => s.refetch()} className="m-4" />
+      ) : (
+        canhBao && <p className="px-4 py-3 text-[12px] text-warn">{canhBao}</p>
+      )}
+    </Card>
   );
 }
 

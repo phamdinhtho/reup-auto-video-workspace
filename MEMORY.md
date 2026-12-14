@@ -483,3 +483,8 @@ Người dùng: "làm tiêu đề phim ở /kho luôn ... làm thêm nút ở /k
 - **Không đặt `GoiY` ở tiêu đề `Dialog`:** `showModal` đưa focus vào nút đầu tiên của hộp nên chú giải tự bật ra. Để trong thân hộp.
 - `Dialog` thân cao `calc(88dvh - 2px)`: trước đó hai viền làm hộp cao hết cỡ có hai thanh cuộn.
 - **Đã kiểm:** `npm run build`, `kiem-giao-dien` `/kho` kèm các hộp (sáng, tối, 390px: 0 lỗi), xem ảnh chụp.
+
+## Công tắc "Thu nhỏ cửa sổ trình duyệt" ở Cài đặt (14/12/2026)
+
+Người dùng muốn cửa sổ trình duyệt (AI web, đăng bài) nằm ở taskbar thay vì bật lên. Thẻ `CuaSoTrinhDuyet` đầu trang Cài đặt, `batTatThuNho` → `PUT /api/browser {minimized}`; trang AI & hệ thống ghi "Thu nhỏ ở taskbar". Cách làm và số đo ở repo autoreup (`docs/memory/ai-web-va-dich.md`, mục cùng ngày).
+- Công tắc bị khoá kèm lý do khi: server cũ chưa có trường `minimized`, biến môi trường đã định (`minimized_locked`), hoặc trình duyệt dùng chung đang tắt.
