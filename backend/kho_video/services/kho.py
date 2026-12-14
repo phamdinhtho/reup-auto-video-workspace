@@ -29,6 +29,7 @@ from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.shared.tac_vu import co_so_tac_vu
+from backend.kho_video.services import rac_kho
 from backend.tai_ve.services.phan_tich_video import MO_TA_TOI_DA
 from backend.database.luu_tru import chu_ky_file, doc_json, ghi_json, tao_ma_moi
 
@@ -2213,14 +2214,8 @@ def delete_item(item_id: str) -> bool:
         if not item:
             return False
         for p in (_file_path(item), _audio_path(item), _thumb_path(item), _thumb_vi_path(item), _srt_path(item), _cues_path(item), _cues_path(item, "cues_tho_rel"), _tr_path(item), _scan_path(item)):
-            if p is not None:
-                try:
-                    p.unlink()
-                except OSError:
-                    pass
-        vdir = _voice_dir(item)
-        if vdir is not None:
-            shutil.rmtree(vdir, ignore_errors=True)
+            rac_kho.xoa_tep(LIBRARY_DIR, p)               # file đang mở thì ghi sổ xoá lại, không nuốt lỗi (`rac_kho`)
+        rac_kho.xoa_cay(LIBRARY_DIR, _voice_dir(item))
         _prune_empty_dirs(_file_path(item).parent)
         _save_index([i for i in items if i.get("id") != item_id])
     return True
@@ -2246,19 +2241,7 @@ def archive_item(item_id: str, reason: str = "") -> int | None:
         item = next((i for i in items if i.get("id") == item_id), None)
         if not item or item.get("archived"):
             return None
-        freed = 0
-        for p in (_file_path(item), _audio_path(item)):
-            if p is not None and p.is_file():
-                try:
-                    size = p.stat().st_size
-                    p.unlink()
-                    freed += size
-                except OSError:
-                    pass
-        vdir = _voice_dir(item)
-        if vdir is not None:
-            freed += _tree_size(vdir)
-            shutil.rmtree(vdir, ignore_errors=True)
+        freed = _unlink_all([_file_path(item), _audio_path(item)], _voice_dir(item))
         item.pop("voice_rel", None)
         item["size"] = 0                                  # không còn tính vào dung lượng Kho
         item["archived"] = {"at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()), "freed": freed, "reason": reason[:80]}
@@ -2280,20 +2263,9 @@ def _item_files(item: dict, keep_thumb: bool) -> tuple:
 
 
 def _unlink_all(paths: list, voice_dir) -> int:
-    """Xoá các file (bỏ qua None/không có) và thư mục bản tiếng; trả số byte đã giải phóng."""
-    freed = 0
-    for p in paths:
-        if p is not None and p.is_file():
-            try:
-                size = p.stat().st_size
-                p.unlink()
-                freed += size
-            except OSError:
-                pass
-    if voice_dir is not None:
-        freed += _tree_size(voice_dir)
-        shutil.rmtree(voice_dir, ignore_errors=True)
-    return freed
+    """Xoá các file (bỏ qua None/không có) và thư mục bản tiếng; trả số byte THẬT đã giải phóng. File đang mở thì vào sổ xoá lại của `rac_kho`
+    (trước 14/12/2026 lỗi bị nuốt trong khi hồ sơ vẫn bị gỡ: file nằm lại mãi, ~30 GB trên máy người dùng)."""
+    return sum(rac_kho.xoa_tep(LIBRARY_DIR, p) for p in paths if p is not None and p.is_file()) + rac_kho.xoa_cay(LIBRARY_DIR, voice_dir)
 
 
 def completed_unit(items: list, source_id: str):

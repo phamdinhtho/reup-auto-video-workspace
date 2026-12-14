@@ -10,9 +10,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
 from backend.shared.constants.cau_hinh import THU_MUC_GOC
-from backend.kho_video.models.kho import LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCues, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTieuDe, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow, LibraryXoaFile
+from backend.kho_video.models.kho import LibraryBatch, LibraryChiaDai, LibraryCheck, LibraryCues, LibraryCleanup, LibraryCleanupCompleted, LibraryExclude, LibraryCrawl, LibraryEstimate, LibraryJoin, LibraryNewCover, LibraryOcr, LibraryProcess, LibraryParams, LibrarySave, LibrarySplit, LibrarySrcLang, LibraryTieuDe, LibraryTrackRegions, LibraryTranscript, LibraryTrim, LibraryWorkflow, LibraryXoaFile, LibraryXoaFileSot
 from backend.tu_dong_hoa.models.quy_trinh import WorkflowOptions
-from backend.kho_video.services import chuoi_phan, don_kho, link_kho
+from backend.kho_video.services import chuoi_phan, don_kho, don_rac, link_kho
 from backend.he_thong.services import uoc_tinh
 from backend.kho_video.services import kho as lib
 from backend.kho_video.services import trang_kho
@@ -174,9 +174,28 @@ async def khoi_phuc_cac_muc_loai_bo(req: LibraryExclude):
 
 @router.post("/api/library/cleanup-completed")
 async def don_cac_muc_hoan_thanh(req: LibraryCleanupCompleted):
-    """Dọn các video Hoàn thành đã chọn (KHÔNG hoàn tác được). Máy chủ kiểm lại từng mã còn đủ điều kiện."""
+    """Dọn các video Hoàn thành đã chọn (KHÔNG hoàn tác được). Máy chủ kiểm lại từng mã còn đủ điều kiện, và chỉ dọn video mà lần kiểm bài gần nhất đã thấy
+    đủ bài trên nền tảng (`kiem_bai_dang.tach_da_len_du`); video còn lại giữ nguyên, kể trong `chua_dang_du` [{id, title, ly_do}]."""
     lib.require_library()
-    return await run_in_threadpool(lib.clean_completed, req.item_ids)
+
+    def don() -> dict:
+        duoc, chua = kiem_bai_dang.tach_da_len_du(req.item_ids)
+        return {**lib.clean_completed(duoc), "chua_dang_du": chua}
+    return await run_in_threadpool(don)
+
+
+@router.get("/api/library/file-sot")
+async def liet_ke_file_sot():
+    """File hình / tiếng trong thư mục Kho mà không video nào dùng (`rac_kho.quet`). Chỉ đọc."""
+    lib.require_library()
+    return await run_in_threadpool(don_rac.quet_ngay)
+
+
+@router.post("/api/library/file-sot/xoa")
+async def xoa_file_sot(req: LibraryXoaFileSot):
+    """Xoá các file sót đã chọn (KHÔNG hoàn tác được). Chỉ nhận đường dẫn mà lần dò lại ngay lúc xoá vẫn coi là file sót."""
+    lib.require_library()
+    return await run_in_threadpool(don_rac.xoa, req.tep)
 
 
 @router.post("/api/library/estimate")

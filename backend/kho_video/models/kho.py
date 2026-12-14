@@ -71,6 +71,10 @@ class LibraryXoaFile(BaseModel):
     item_ids: list[str] = Field(min_length=1, max_length=500)       # mã video GỐC cần xoá file, giữ link (tab Link đã lưu)
 
 
+class LibraryXoaFileSot(BaseModel):
+    tep: list[str] = Field(min_length=1, max_length=500)            # đường dẫn tương đối do GET /api/library/file-sot trả; server dò lại trước khi xoá
+
+
 class LibraryCleanupCompleted(BaseModel):
     item_ids: list[str] = Field(min_length=1, max_length=500)       # mã video GỐC đã Hoàn thành
 

@@ -620,6 +620,31 @@ def cum_da_len_du(cac_muc: list | None = None, ket_qua: dict | None = None) -> s
     return ra
 
 
+def tach_da_len_du(cac_ma: list, cac_muc: list | None = None, ket_qua: dict | None = None) -> tuple:
+    """(mã được dọn, [{"id", "title", "ly_do"}] chưa được dọn) của các video bấm «Dọn» ở Kho (14/12/2026, người dùng: "không dọn video chưa thấy bài đăng
+    thật"). Trước đó nút này chỉ cảnh báo rồi vẫn dọn, khác việc lịch `don_hoan_thanh`: 2 phim dài không thấy trên kênh đã bị dọn. Dùng kết quả kiểm đã lưu,
+    KHÔNG mở trình duyệt (mất vài phút). Mã không phải cụm Hoàn thành thì để `kho.clean_completed` tự bỏ qua."""
+    ket_qua = ket_qua_da_luu() if ket_qua is None else ket_qua
+    cac_muc = lib.list_items() if cac_muc is None else cac_muc
+    du_bai = cum_da_len_du(cac_muc, ket_qua)
+    duoc, chua = [], []
+    for ma in dict.fromkeys(cac_ma):
+        don_vi = lib.completed_unit(cac_muc, ma)
+        if don_vi is None or ma in du_bai or (don_vi[0].get("archived") and not don_vi[1]):   # dòng cuối: đã dọn rồi
+            duoc.append(ma)
+            continue
+        nguon, cac_tp = don_vi
+        ly_do = []
+        for tp in cac_tp:
+            kq = ket_qua.get(tp["id"])
+            if not kq:
+                ly_do.append("chưa kiểm bài đăng")
+            elif not kq.get("du"):
+                ly_do.append(mo_ta_thieu(kq))
+        chua.append({"id": ma, "title": nguon.get("title") or "", "ly_do": " · ".join(dict.fromkeys(ly_do))[:400] or "không có thành phẩm nào để kiểm bài đăng"})
+    return duoc, chua
+
+
 def trang_thai() -> dict:
     """Trạng thái lần kiểm bấm tay + kết quả đã lưu (cho giao diện)."""
     with _chay_lock:

@@ -59,6 +59,14 @@ class GomChuYTest(unittest.TestCase):
         self.assertEqual([(muc["level"], muc["do"]) for muc in ket_qua], [("error", "settings"), ("warn", "settings")])
         self.assertIn("2026-10-20", ket_qua[1]["detail"])
 
+    def test_file_sot_trong_kho(self):
+        def gom(x):
+            return chu_y.gom_chu_y([], {"platforms": []}, [], 50 * GIB, 1000.0, file_sot=x)
+        self.assertEqual(gom({}), [], "chưa dò lần nào")
+        self.assertEqual(gom({"bytes": GIB // 2, "tep": [{}]}), [])
+        muc = gom({"bytes": 3 * GIB, "tep": [{}, {}]})[0]
+        self.assertEqual((muc["level"], muc["link"] if "link" in muc else muc.get("href")), ("warn", "library.html?khu=don"))
+
     def test_nguong_dung_luong_o_dia(self):
         self.assertEqual(self.gom(dung_luong_con=20 * GIB), [])
         self.assertEqual(self.gom(dung_luong_con=None), [])

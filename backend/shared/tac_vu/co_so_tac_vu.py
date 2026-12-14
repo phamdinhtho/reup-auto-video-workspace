@@ -84,6 +84,7 @@ THOI_HAN_TAC_VU = 3600
 THOI_HAN_TAI_LEN = 6 * 3600
 
 THOI_HAN_TAC_VU_LONG_TIENG = 7 * 24 * 3600                 # tác vụ lồng tiếng giữ 7 ngày để xem lại trong Lịch sử (xoá tay ở Cài đặt)
+THOI_HAN_TAM = 48 * 3600                                    # thư mục tạm (`tmp/<mã>`) không có gì mới hơn chừng này: của lần chạy đã bị cắt ngang
 THOI_HAN_TAC_VU_DA_XONG = 2 * 24 * 3600                     # ...trừ tác vụ của video đã XONG hẳn (domain đăng ký, `dang_ky_nguon_tac_vu_da_xong`): 2 ngày (27/11/2026)
 
 SO_DONG_BIEN_TAP_TOI_DA = 10000
@@ -164,6 +165,14 @@ def _sua_gan_nhat(p: Path) -> float:
         return time.time()
 
 
+def _moi_nhat_trong(d: Path) -> float:
+    """Lúc sửa gần nhất của mọi thứ trong một thư mục tạm; không đọc được thì coi như đang dùng (không xoá)."""
+    try:
+        return max([d.stat().st_mtime, *(p.stat().st_mtime for p in d.rglob("*"))])
+    except OSError:
+        return time.time()
+
+
 def _don_dep_tac_vu() -> None:
     """Xoá tác vụ quá hạn (lồng tiếng 7 ngày trừ tác vụ Kho còn cần, `_tac_vu_dang_la_thanh_pham`; loại khác 1 giờ), file tải lên quá hạn (6 giờ), và
     (27/11/2026) cả thứ KHÔNG có trong bộ nhớ: thư mục tác vụ không nạp được (thiếu hoặc hỏng `job.json`) và file tải lên còn sót lại sau khi server khởi
@@ -221,6 +230,9 @@ def _don_dep_tac_vu() -> None:
                     xoa_tep.append(f)
             except OSError:
                 continue
+    tam = THU_MUC_BIEN_TAP / "tmp"                       # thư mục làm việc của đọc chữ / che phụ đề: tiến trình bị cắt ngang thì không ai xoá (14/12/2026: 30 thư mục từ tháng 10)
+    if tam.is_dir():
+        xoa_thu_muc += [d for d in tam.iterdir() if d.is_dir() and _DINH_DANG_MA.match(d.name) and bay_gio - _moi_nhat_trong(d) > THOI_HAN_TAM]
     so_byte = 0
     for d in xoa_thu_muc:
         so_byte += _tong_dung_luong(d)

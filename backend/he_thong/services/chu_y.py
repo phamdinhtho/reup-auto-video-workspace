@@ -8,7 +8,7 @@ import time
 
 from backend.he_thong.services import lich_tang
 from backend.tai_ve.services import cookie_nen_tang as cookie
-from backend.kho_video.services import kho
+from backend.kho_video.services import don_rac, kho
 from backend.tu_dong_hoa.services import gui_studio
 from backend.tu_dong_hoa.services import quy_trinh
 
@@ -448,10 +448,22 @@ def _han_muc_claude(x: dict | None, hien_tai: float) -> list:
                        "chỉ chạy tiếp nếu có AI dự phòng đang bật. Còn nhiều việc thì nâng ngưỡng tự nghỉ ở Quản lý AI › Dịch & điều phối.", "ai.html?tab=dich", "Mở Quản lý AI")]
 
 
+FILE_SOT_CANH_BAO = 1024 ** 3        # file sót trong Kho từ chừng này trở lên mới nhắc
+
+
+def _file_sot(x: dict | None) -> list:
+    """File trong thư mục Kho mà không video nào dùng (`don_rac.lan_quet`): không tự xoá vì có thể là thành phẩm chưa đăng, nên phải nhắc người dùng xem."""
+    if not x or (x.get("bytes") or 0) < FILE_SOT_CANH_BAO:
+        return []
+    return [_muc_chu_y("file-sot", CANH_BAO, f"{len(x.get('tep') or [])} file sót trong Kho, {_dung_luong_gb(x['bytes'])}",
+                       "Không video nào trong Kho dùng các file này. AutoReup không tự xoá vì có thể có thành phẩm chưa đăng: xem và chọn file cần xoá ở Kho → Dọn dẹp.",
+                       "library.html?khu=don", "Xem file sót")]
+
+
 def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong_con: int | None, hien_tai: float | None = None,
               viec_loi: list | None = None, cac_tp: list | None = None, chua_dang_du: list | None = None, phien_ai: list | None = None,
               han_muc_claude: dict | None = None, doi_video: list | None = None, han_che_yt: dict | None = None,
-              noi_dang: list | None = None, binh_luan_fb: dict | None = None, anh_bia_studio: dict | None = None) -> list:
+              noi_dang: list | None = None, binh_luan_fb: dict | None = None, anh_bia_studio: dict | None = None, file_sot: dict | None = None) -> list:
     """Danh sách việc cần chú ý, lỗi lên trước, tối đa MUC_TOI_DA. `viec_loi`: việc lịch lỗi (`lich_tang.viec_loi_gan_day`); `cac_tp`: thành phẩm chưa đăng đã
     kiểm cổng Studio (`_thu_thap_thanh_pham`); `chua_dang_du`: thành phẩm Hoàn thành chưa thấy đủ bài trên nền tảng (`_thu_thap_chua_dang_du`);
     `phien_ai`: AI web không qua lần kiểm đăng nhập (`kiem_phien_ai.dang_mat_phien`);
@@ -461,7 +473,7 @@ def gom_chu_y(cac_muc: list, trang_thai_cookie: dict, cac_luot: list, dung_luong
     ket_qua = (_xu_ly_muc(cac_muc) + _phien_ai(phien_ai, hien_tai) + _viec_lich_loi(viec_loi) + _cookie(trang_thai_cookie)
                + _luot_quy_trinh(cac_luot, hien_tai) + _han_muc_claude(han_muc_claude, hien_tai)
                + _doi_video(doi_video) + _han_che_youtube(han_che_yt, hien_tai) + _anh_bia_noi_dang(noi_dang, hien_tai) + _binh_luan_fb(binh_luan_fb, hien_tai) + _anh_bia_studio(anh_bia_studio) + _thanh_pham(cac_tp) + _chua_dang_du(chua_dang_du or [])
-               + _o_dia(dung_luong_con))
+               + _o_dia(dung_luong_con) + _file_sot(file_sot))
     ket_qua.sort(key=lambda muc: {LOI: 0, CANH_BAO: 1}.get(muc["level"], 2))   # sort ổn định: giữ thứ tự gom trong cùng mức; mục thông tin xuống cuối
     return ket_qua[:MUC_TOI_DA]
 
@@ -583,5 +595,6 @@ def chup_trang_thai() -> dict:
                               han_che_yt=_an_toan(_thu_thap_han_che_yt, None),
                               noi_dang=_an_toan(_thu_thap_noi_dang, []),
                               binh_luan_fb=_an_toan(_thu_thap_binh_luan_fb, None),
-                              anh_bia_studio=_an_toan(_thu_thap_anh_bia_studio, None))
+                              anh_bia_studio=_an_toan(_thu_thap_anh_bia_studio, None),
+                              file_sot=_an_toan(don_rac.lan_quet, None))
     return {"entries": cac_muc_chu_y, "errors": sum(1 for muc in cac_muc_chu_y if muc["level"] == LOI), "now": time.time()}

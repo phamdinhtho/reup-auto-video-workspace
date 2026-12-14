@@ -121,6 +121,18 @@ class DonDepTest(unittest.TestCase):
         self.assertTrue(moi.exists())
         self.assertTrue(khac.exists())
 
+    def test_thu_muc_tam_cua_lan_chay_bi_cat(self):
+        tam = self.goc / "tmp"
+        for ten, cu in (("d00000000001", True), ("d00000000002", True), ("d00000000003", False), ("khong-phai-ma", True)):
+            (tam / ten).mkdir(parents=True)
+            (tam / ten / "k.png").write_bytes(b"x")
+            if cu:
+                for p in (tam / ten / "k.png", tam / ten):
+                    os.utime(p, (CU, CU))
+        (tam / "d00000000002" / "k.png").write_bytes(b"moi")                  # thư mục cũ nhưng bên trong còn đang ghi
+        co_so_tac_vu._don_dep_tac_vu()
+        self.assertEqual(sorted(d.name for d in tam.iterdir()), ["d00000000002", "d00000000003", "khong-phai-ma"])
+
     def test_do_dung_luong(self):
         self.thu_muc("a00000000002", bo_nho=True, so_byte=1000)
         self.tai_len("b00000000002", so_byte=500)

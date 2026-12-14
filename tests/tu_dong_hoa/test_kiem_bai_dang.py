@@ -302,6 +302,21 @@ class CumDaLenDuTest(unittest.TestCase):
         self.assertEqual(kbd.cum_da_len_du(self.muc(), {}), set())
 
 
+class TachDaLenDuTest(unittest.TestCase):
+    """Nút «Dọn» ở Kho (14/12/2026): video chưa thấy đủ bài thì giữ lại kèm lý do, không dọn."""
+
+    def test_chi_don_video_da_thay_du_bai(self):
+        muc = []
+        for g in ("g1", "g2", "g3"):
+            muc += [{"id": g, "title": "Phim " + g, "flow": {"status": "done"}}, {"id": "t" + g, "product": {"source_id": g}, "completed": True}]
+        kq = {"tg1": {"du": True}, "tg2": {"du": False}}
+        with mock.patch.object(kbd, "mo_ta_thieu", return_value="YouTube: không thấy bài"):
+            duoc, chua = kbd.tach_da_len_du(["g1", "g2", "g3", "g1", "la"], muc, kq)
+        self.assertEqual(duoc, ["g1", "la"], "mã lạ để kho.clean_completed tự bỏ qua")
+        self.assertEqual([(c["id"], c["title"], c["ly_do"]) for c in chua],
+                         [("g2", "Phim g2", "YouTube: không thấy bài"), ("g3", "Phim g3", "chưa kiểm bài đăng")])
+
+
 class KiemRiengTungVideoTest(unittest.TestCase):
     """Nút "Kiểm tra bài đăng" ở từng thẻ của Kho (12/12/2026): chỉ kiểm video được bấm, kể cả video còn bản Shorts chưa đăng."""
 
