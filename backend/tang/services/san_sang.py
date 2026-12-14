@@ -136,6 +136,11 @@ def _ap_truc_tiep(buoc: list, live: dict, bay_gio: float) -> list:
         if raw:
             ds = chuan.gon_buoc(raw, truc_tiep=True, bay_gio=bay_gio)
             b["steps"], b["state"], b["error"] = ds, _trang_thai_tu_buoc_con(ds), None
+            if b["key"] == "transcript" and (live["steps"].get("translate") or live["steps"].get("voice")):
+                # Dò vị trí phụ đề gốc chạy song song với dịch (14/12/2026): lời gốc đã xong, video đang đứng ở bước Dịch chứ không phải Trích xuất lời thoại.
+                # Dòng bước con vẫn hiện đang chạy kèm phần trăm.
+                khac = [x for x in raw if x.get("key") != "phu-de-goc"]
+                b["state"] = _trang_thai_tu_buoc_con(chuan.gon_buoc(khac, truc_tiep=True, bay_gio=bay_gio)) if khac else chuan.DONE
             moc = [r for r in raw if isinstance(r.get("started"), (int, float))]
             if moc:                                              # từ lúc bước con đầu tiên bắt đầu tới lúc bước con cuối cùng xong (hoặc tới bây giờ)
                 t0 = min(r["started"] for r in moc)

@@ -1595,7 +1595,9 @@ def _build_request(item: dict, opts: WorkflowOptions, run: dict | None = None, c
     hard_sub_lang = opts.hard_sub_lang or item.get("hard_sub_lang")
     cover = opts.cover if (hard_subs and opts.render) else None
     cover_auto = False
-    if cover is not None and cover.auto:                         # dò vị trí phụ đề từng lúc (đã lưu từ lần đọc chữ, hoặc quét video ngay)
+    if cover is not None and cover.auto and che_phu_de.da_do(item):   # dò vị trí phụ đề từng lúc: kết quả đã lưu (lần đọc chữ, lần chạy trước) thì lấy ngay.
+        # Chưa có thì KHÔNG quét ở đây (14/12/2026): để `windows` None, tác vụ lồng tiếng tự quét SONG SONG với dịch (`long_tieng._DoViTriPhuDe`); trước đó quét
+        # xong (3,5 đến 8 phút với phim ~3 giờ) mới bắt đầu dịch, trong khi chỉ bước dựng video ở cuối mới cần kết quả.
         job = {"cancel": bool(run and run["cancel"])}
         if run is not None:
             run["pre_job"] = job
@@ -2190,7 +2192,8 @@ def _buoc_theo_cong_doan(steps) -> dict:
         elif k == "meta":                                     # viết lại tên, mô tả và hashtag (ghi ở `_build_request`)
             dich = "meta"
         elif k.startswith("src:") or k == "phu-de-goc" or k in ("transcript", "render", "qc"):   # `src:<nguồn>` = một nguồn lấy lời gốc (xem `gather_cues`)
-            # `phu-de-goc` (dò vị trí phụ đề in trên hình để che, `_build_request`) chạy NGAY SAU lấy lời gốc, trước khi có tác vụ: để ở công đoạn Lời gốc chứ
+            # `phu-de-goc` (dò vị trí phụ đề in trên hình để che: `_build_request` khi đã có bản lưu, không thì `long_tieng._DoViTriPhuDe` song song với dịch) bắt đầu
+            # NGAY SAU lấy lời gốc: để ở công đoạn Lời gốc chứ
             # không ở Dựng video, vì công đoạn Dựng video chỉ có bước con này thì trang Kết quả coi nó đã XONG trong lúc còn đang dịch
             dich = "transcript" if (k.startswith("src:") or k == "phu-de-goc") else k
         else:

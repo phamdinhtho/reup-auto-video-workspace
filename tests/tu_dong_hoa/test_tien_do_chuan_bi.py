@@ -19,7 +19,7 @@ ITEM = {"id": "a1", "platform": "Bilibili", "title": "标题", "description": "�
 class DoViTriPhuDeTest(unittest.TestCase):
     """`_build_request`: dò vị trí phụ đề gốc là MỘT bước con có phần trăm, chữ tiến độ chung đổi theo từng việc, bước Viết lại tên ghi đang chạy khi chạy thật."""
 
-    def _build(self, cua_so):
+    def _build(self, cua_so, da_do=True):
         chu: list = []
         pre = {"steps": [], "bao": chu.append}
         opts = WorkflowOptions(langs=["vi"], hard_subs=True, render=True, cut_outro=False, cover=CoverSubs(auto=True))
@@ -32,6 +32,7 @@ class DoViTriPhuDeTest(unittest.TestCase):
                 mock.patch.object(quy_trinh.lib, "get_meta_vi", return_value=None), \
                 mock.patch.object(quy_trinh.lib, "save_meta_vi"), \
                 mock.patch.object(quy_trinh, "_ten_theo_chuoi", side_effect=ten), \
+                mock.patch.object(quy_trinh.che_phu_de, "da_do", return_value=da_do), \
                 mock.patch.object(quy_trinh.che_phu_de, "cua_so_cho_muc", side_effect=cua_so):
             req, _ = quy_trinh._build_request(dict(ITEM), opts, None, CUES, "zh", "moc:meta", buoc_truoc=pre)
         return req, pre, chu, thay_meta
@@ -62,11 +63,23 @@ class DoViTriPhuDeTest(unittest.TestCase):
         self.assertIn("ffmpeg hỏng", b["detail"])
         self.assertFalse(req.cover_subs.windows)
 
+    def test_chua_tung_do_thi_de_tac_vu_do_song_song_voi_dich(self):
+        """14/12/2026: quét cả video mất 3,5 đến 8 phút mà chỉ bước dựng ở cuối cần kết quả, nên không được chặn bước dịch."""
+        do = mock.Mock(side_effect=AssertionError("không được quét trước khi có tác vụ"))
+        req, pre, chu, _ = self._build(do, da_do=False)
+        do.assert_not_called()
+        self.assertIsNone(req.cover_subs.windows)
+        self.assertTrue(long_tieng._can_do_vi_tri(req, "a1"), "tác vụ phải tự dò")
+        self.assertFalse(long_tieng._can_do_vi_tri(req, None), "nguồn không phải mục Kho: không có chỗ lưu, che bằng dải cố định")
+        self.assertNotIn("phu-de-goc", [b["key"] for b in pre["steps"]])
+        self.assertFalse([c for c in chu if "dò vị trí" in c])
+
     def test_khong_co_noi_ghi_thi_van_chay_nhu_cu(self):
         opts = WorkflowOptions(langs=["vi"], hard_subs=True, render=True, cut_outro=False, cover=CoverSubs(auto=True))
         with mock.patch.object(quy_trinh.lib, "source_path", return_value=("/x/a.mp4", "mp4")), \
                 mock.patch.object(quy_trinh.lib, "get_meta_vi", return_value=("Tiêu đề", "Mô tả")), \
                 mock.patch.object(quy_trinh.lib, "get_meta_tags", return_value=[]), \
+                mock.patch.object(quy_trinh.che_phu_de, "da_do", return_value=True), \
                 mock.patch.object(quy_trinh.che_phu_de, "cua_so_cho_muc", return_value=[[0.0, 2.0, 0.8, 0.9]]):
             req, _ = quy_trinh._build_request(dict(ITEM), opts, None, CUES, "zh", "moc:meta")
         self.assertEqual(len(req.cover_subs.windows), 1)

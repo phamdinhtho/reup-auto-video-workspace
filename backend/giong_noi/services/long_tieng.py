@@ -421,6 +421,70 @@ class _NhanCamXuc:
         return self._kq
 
 
+class _JobPhu(dict):
+    """Tác vụ con của một việc chạy song song trong tác vụ lồng tiếng: giữ `proc` RIÊNG (không ghi đè tiến trình của tác vụ chính) nhưng huỷ theo tác vụ chính,
+    kể cả khi tác vụ chính lỗi hoặc tạm dừng."""
+
+    def __init__(self, cha: dict):
+        super().__init__()
+        self.cha = cha
+
+    def get(self, khoa, mac_dinh=None):
+        if khoa == "cancel":
+            return bool(self.cha.get("cancel")) or self.cha.get("status") in ("error", "done", "paused")
+        return super().get(khoa, mac_dinh)
+
+
+class _DoViTriPhuDe:
+    """Dò vị trí phụ đề gốc từng lúc (`che_phu_de.cua_so_cho_muc`, để che khi dựng) ở luồng riêng SONG SONG với dịch và đọc giọng (14/12/2026; trước đó
+    `quy_trinh._build_request` quét xong mới bắt đầu dịch). Chỉ bước dựng video cần kết quả nên `dien` chờ ở đó. Dò lỗi thì che bằng dải cố định như trước; chỉ việc
+    huỷ / tạm dừng mới dừng tác vụ. Kết quả quét được lưu cạnh video (`kho.save_scan`) nên chạy tiếp hay chạy lại không phải quét lại."""
+    TEN = "Dò vị trí phụ đề gốc từng lúc (để che khi dựng video)"
+
+    def __init__(self, job: dict, item_id: str):
+        self.job, self.item_id = job, item_id
+        self._xong = threading.Event()
+        self.cua_so: list | None = None
+        _ghi_buoc(job, "phu-de-goc", self.TEN, status="running", percent=0, detail="Đang quét video tìm chỗ có phụ đề in trên hình (song song với dịch)")
+        threading.Thread(target=self._chay, name="clipnest-do-phu-de", daemon=True).start()
+
+    def _chay(self) -> None:
+        phu, loi = _JobPhu(self.job), None
+        try:
+            self.cua_so = che_phu_de.cua_so_cho_muc(
+                kho.get_item(self.item_id), phu, tien_do=lambda f: _ghi_buoc(self.job, "phu-de-goc", percent=max(0, min(100, round(f * 100)))))
+        except Exception as e:
+            loi = str(getattr(e, "detail", None) or e)
+        finally:
+            if not phu.get("cancel"):               # huỷ / lỗi / tạm dừng: tác vụ tự đóng các bước đang chạy, đừng ghi đè
+                _ghi_buoc(self.job, "phu-de-goc", status="done", percent=100, detail=(
+                    f"{len(self.cua_so)} đoạn che theo vị trí phụ đề từng lúc" if self.cua_so else
+                    "Không dò được vị trí phụ đề: che bằng dải cố định ở đáy khung" + (f" ({loi[:100]})" if loi else "")))
+            self._xong.set()
+
+    def cho(self, kiem) -> None:
+        while not self._xong.wait(0.3):
+            kiem()
+
+    def dien(self, req: DubJob) -> None:
+        """Chờ dò xong rồi điền các đoạn che vào yêu cầu và vào bản yêu cầu đã lưu của tác vụ (`reusable_job` so với nó ở lần chạy lại)."""
+        if not self._xong.is_set():
+            self.job["stage"] = "Đang chờ dò xong vị trí phụ đề gốc..."
+        self.cho(lambda: _kiem_tra_huy(self.job))
+        _kiem_tra_huy(self.job)
+        req.cover_subs = req.cover_subs.model_copy(update={"windows": self.cua_so})
+        luu = (self.job.get("resume") or {}).get("req")
+        if isinstance(luu, dict):
+            luu["cover_subs"] = req.cover_subs.model_dump()
+        if isinstance(self.job.get("meta"), dict):
+            self.job["meta"]["coverAuto"] = bool(self.cua_so)
+
+
+def _can_do_vi_tri(req: DubJob, lib_item: str | None) -> bool:
+    """Tác vụ phải tự dò vị trí phụ đề gốc: có dựng video, có che phụ đề kiểu tự dò mà chưa có đoạn che nào, và nguồn là mục Kho (nơi lưu kết quả dò)."""
+    return bool(lib_item and req.render and req.cover_subs and req.cover_subs.auto and req.cover_subs.windows is None)
+
+
 class _DocSom:
     """Đọc giọng SỚM những dòng dịch đã ỔN ĐỊNH (chắc chắn là bản cuối, xem `dich_dai.translate_series(on_stable=)`) trong lúc phần còn lại còn đang dịch hay rà
     lại: lúc đó CPU rảnh vì chủ yếu chờ trang chat, trong khi đọc giọng là việc nặng nhất của cả quy trình. Kết quả vào bộ nhớ đệm từng dòng (`_khoa_dong`: giọng +
@@ -1524,6 +1588,7 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                 quet_truoc = _bat_dau_quet_truoc(job, req.auto_edit, v, total)
             except Exception:
                 quet_truoc = None
+        do_phu_de = _DoViTriPhuDe(job, lib_item) if v is not None and (langs or src_export) and _can_do_vi_tri(req, lib_item) else None
 
         def chu_chung() -> None:
             """Chữ tiến độ chung = chữ của từng ngôn ngữ, rồi chữ của bước gắn nhãn cảm xúc nếu còn chạy (gọi khi đang giữ `lock`)."""
@@ -1925,6 +1990,9 @@ def _run_dub_job(jid: str, req: DubJob, v, a, resumed: bool = False, music=None)
                     z.write(p, nm)
             files["zip"] = (zpath, f"{base}.mp3_da_ngon_ngu.zip")
         # 6. Tuỳ chọn: ghép hình + (tiếng gốc) + các luồng lồng tiếng vào một mp4, rồi kiểm tra thành phẩm (xem `_buoc_dung_video`)
+        if do_phu_de is not None:
+            do_phu_de.dien(req)
+            _luu_tac_vu(job)
         want_video, qc = _buoc_dung_video(job, req, job_dir, base, v, a, done_tracks, src_export, src_lang, total, lib_item, quet_truoc, files, warnings)
         job["files"] = files
         job["files_public"] = [{"key": k, "name": nm} for k, (_, nm) in files.items()]
@@ -2604,6 +2672,10 @@ def chay_tiep_neu_bi_cat(jid: str | None, req: DubJob, by: str | None = None, ca
         truoc.setdefault("emotion", False)
         moi = req.model_dump(exclude={"video", "audio", "cues", "meta"})
         moi["emotion"] = True                      # create_dub_job luôn bật giọng biểu cảm: so như tác vụ sẽ được tạo
+        # Đoạn che do tác vụ tự dò (`_DoViTriPhuDe`): tác vụ bị cắt trước khi dò xong thì chưa có đoạn che, lần này lại lấy được bản đã lưu. Không phải đổi tuỳ chọn
+        che = [d.get("cover_subs") for d in (truoc, moi)]
+        if all(isinstance(c, dict) and c.get("auto") for c in che) and any(c.get("windows") is None for c in che):
+            truoc["cover_subs"], moi["cover_subs"] = ({**c, "windows": None} for c in che)
         if _chuan_hoa(truoc) != _chuan_hoa(moi) or not req.cues or _chuan_hoa(_cues_chuan(luu.get("cues") or [])) != _chuan_hoa(_cues_chuan(req.cues)):
             return None
     except (TypeError, ValueError, IndexError):

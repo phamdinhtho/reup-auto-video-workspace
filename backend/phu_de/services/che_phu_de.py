@@ -260,21 +260,36 @@ def _ngang_dai_con(cua_so: list | None, t: int, d: int, rong: int, cao: int) -> 
     return x0, x1 - x0
 
 
+def _thong_so_do(item: dict) -> tuple:
+    """(đường dẫn video, thông tin ffprobe, thời lượng, nhịp quét, khoá kết quả dò đã lưu) của một mục Kho."""
+    from backend.kho_video.services import kho as lib
+    from backend.shared.tac_vu.co_so_tac_vu import _do_file
+    video, _ = lib.source_path(item["id"])
+    info = _do_file(video)
+    thoi_luong = float(info.get("duration") or item.get("duration") or 0)
+    buoc = vi_tri_chu.buoc_quet(thoi_luong)
+    return video, info, thoi_luong, buoc, vi_tri_chu.khoa_quet(item.get("size"), buoc)
+
+
+def da_do(item: dict) -> bool:
+    """Video này đã có kết quả dò lưu sẵn chưa: có thì `cua_so_cho_muc` trả ngay (~0,2 giây), chưa thì nó phải quét cả video (3,5 đến 8 phút với phim ~3 giờ)."""
+    from backend.kho_video.services import kho as lib
+    try:
+        return lib.get_scan(item["id"], _thong_so_do(item)[4]) is not None
+    except Exception:
+        return False
+
+
 def cua_so_cho_muc(item: dict, job: dict | None = None, tien_do=None) -> list | None:
     """Các đoạn che cho một mục Kho: dùng kết quả dò đã lưu (lần đọc chữ trên hình) hoặc quét video ngay bây giờ rồi lưu lại.
     None khi không dò được (video không có chữ viền tối): người gọi che bằng dải cố định. `tien_do(0..1)`: báo tiến độ lúc phải quét
     (video 71 phút mất ~5 phút; trước 17/11/2026 không báo gì nên giao diện đứng yên ở chữ của bước trước)."""
     from backend.kho_video.services import kho as lib
-    from backend.shared.tac_vu.co_so_tac_vu import _do_file
     from backend.shared.constants.cau_hinh import THU_MUC_BIEN_TAP
     from backend.database.luu_tru import tao_ma_moi
     import shutil
 
-    video, _ = lib.source_path(item["id"])
-    info = _do_file(video)
-    thoi_luong = float(info.get("duration") or item.get("duration") or 0)
-    buoc = vi_tri_chu.buoc_quet(thoi_luong)
-    key = vi_tri_chu.khoa_quet(item.get("size"), buoc)
+    video, info, thoi_luong, buoc, key = _thong_so_do(item)
     data = lib.get_scan(item["id"], key)
     if data is None:
         work = THU_MUC_BIEN_TAP / "tmp" / tao_ma_moi()
