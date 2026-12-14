@@ -154,7 +154,7 @@ Các endpoint dưới đây đều có thật trong app (đối chiếu với da
 | `PUT /api/ten-phim/youtube/{id series}` | `{ten}`: người dùng ĐÃ tự đổi tên danh sách phát trên YouTube thành `ten`, AutoReup ghi theo; `ten` null = giữ tên cũ. Không gọi YouTube |
 | `GET /api/csdl`, `POST /api/csdl/sao-luu` | Trạng thái cơ sở dữ liệu SQLite chính; sao lưu ngay một bản vào `data/backup/` |
 | `GET /api/firebase`, `POST /api/firebase/sync`, `POST /api/firebase/backup`, `POST /api/firebase/restore` | Di sản (mặc định tắt, xem [kien-truc-3-tang.md](kien-truc-3-tang.md)): trạng thái; đẩy lại mọi file trong danh sách trắng (chế độ bản sao); tạo bản sao lưu hôm nay; khôi phục từ một bản sao lưu (tự chụp bản hiện tại trước, trả `before`) |
-| `GET /api/browser` | Trình duyệt dùng chung: bật chưa, có hiện không, đang chạy không và các cửa sổ (`owner` = `autoreup` hoặc `other`, chỉ có tên miền) |
+| `GET /api/browser`, `PUT /api/browser` | Trình duyệt dùng chung: bật chưa, có hiện không, có thu nhỏ ở taskbar không (`minimized`; `minimized_locked` = do biến môi trường định), đang chạy không và các cửa sổ (`owner` = `autoreup` hoặc `other`, chỉ có tên miền). PUT `{minimized}` bật / tắt thu nhỏ, áp luôn cho cửa sổ đang mở, trả trạng thái như GET (409 khi biến môi trường đã định hoặc file cấu hình hỏng) |
 | `GET /api/health/checks`, `POST /api/health/run/{mã}` | Trang Kiểm tra tính năng: danh sách kiểm tra; chạy MỘT kiểm tra (lỗi vẫn trả 200 với `status = fail`) |
 | `POST /api/stt/jobs`, `POST /api/stt/model` | Nhận dạng giọng nói: tạo tác vụ từ file tiếng/hình đã chọn; tải mô hình nhận dạng (tiến độ qua `/api/edit/jobs/{id}`) |
 | `GET/PUT /api/thumbnail/gemini` | Trạng thái và cấu hình Gemini web (tạo ảnh bìa) |

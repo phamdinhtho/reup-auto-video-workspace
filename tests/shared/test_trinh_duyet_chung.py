@@ -1,5 +1,6 @@
 """Trình duyệt dùng chung: kiểm logic bằng DevTools GIẢ (không mở Edge). Hành vi với Edge thật đã kiểm riêng khi làm tính năng."""
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -367,6 +368,153 @@ class CuaSoMotPhanTuTest(unittest.TestCase):
         gan = [c.args[1]["bounds"] for c in cdp.call.call_args_list if c.args[0] == "Browser.setWindowBounds"]
         self.assertEqual((gan[0]["left"], gan[0]["top"], gan[0]["width"], gan[0]["height"]), (60, 40, 960, 540))
         self.assertEqual((gan[1]["left"], gan[1]["top"], gan[1]["width"], gan[1]["height"]), (-32000, -32000, 1280, 900))
+
+
+class ThuNhoTest(unittest.TestCase):
+    """Chế độ thu nhỏ xuống taskbar (14/12/2026): kiểm đúng lệnh được gửi. Hành vi của Edge thật (khung hình, chụp ảnh, focus) đã đo riêng."""
+
+    def setUp(self):
+        self.ho_so = Path(tempfile.mkdtemp(prefix="tdc-"))
+        (self.ho_so / "DevToolsActivePort").write_text("12345\n/devtools/browser/abc\n", encoding="utf-8")
+        KhachGia.targets_chung = {}
+        KhachGia.ds = []
+        self.trang_thai_cua_so = "minimized"
+        kiem = self
+
+        class Khach(KhachGia):
+            def call(self, method, params=None, session=None, timeout=30):
+                kq = super().call(method, params, session, timeout)
+                if method == "Browser.getWindowForTarget":
+                    return {"windowId": int(params["targetId"][1:]), "bounds": {"left": 60, "windowState": kiem.trang_thai_cua_so}}
+                if method == "SystemInfo.getProcessInfo":
+                    return {"processInfo": [{"type": "renderer", "id": 1}, {"type": "browser", "id": 77}]}
+                if method == "Target.attachToTarget":
+                    return {"sessionId": "S-" + params["targetId"]}
+                return kq
+
+        self.dua = mock.Mock(return_value=1)
+        for m in (mock.patch.dict(os.environ, {"TRINH_DUYET_CHUNG": "1", "TRINH_DUYET_HIEN": "", "TRINH_DUYET_THU_NHO": "", "WEBCHAT_SHOW": "0",
+                                               "TRINH_DUYET_CHUNG_DIR": str(self.ho_so)}),
+                  mock.patch.object(tc, "THU_MUC_DU_LIEU", self.ho_so), mock.patch.object(tc.dieu_khien_trinh_duyet, "_KhachDevTools", Khach),
+                  mock.patch.object(tc.cua_so_windows, "dua_ve_man_hinh", self.dua)):
+            m.start()
+            self.addCleanup(m.stop)
+        self.tep = self.ho_so / "trinh_duyet.json"
+        self.luu(thu_nho=True)
+        self.chung = tc.TrinhDuyetChung()
+
+    def luu(self, **them):
+        self.tep.write_text(json.dumps({"chung": True, "hien": True, **them}), encoding="utf-8")
+
+    def lenh(self, ten):
+        return [p for m, p in KhachGia.ds if m == ten]
+
+    def test_cau_hinh_bang_file_va_moi_truong(self):
+        self.assertTrue(tc.thu_nho())
+        self.luu()
+        self.assertFalse(tc.thu_nho())                      # chưa bật công tắc thì như cũ
+        with mock.patch.dict(os.environ, {"TRINH_DUYET_THU_NHO": "1"}):
+            self.assertTrue(tc.thu_nho())
+        self.luu(thu_nho=True)
+        with mock.patch.dict(os.environ, {"WEBCHAT_SHOW": "1"}):
+            self.assertFalse(tc.thu_nho())                  # gỡ lỗi: phải nhìn thấy cửa sổ
+
+    def test_moi_cua_so_ke_ca_dang_bai_mo_thu_nho_o_nen_giu_nguyen_co(self):
+        for an in (True, False):
+            _, c = self.chung.mo_cua_so("about:blank", "1280,900", an)
+            c.call("Target.createTarget", {"url": "about:blank"})
+            c.call("Target.createTarget", {"url": "about:blank", "newWindow": True})      # `_CuaSo.tab_moi`, tab ảnh của Gemini
+        tao = self.lenh("Target.createTarget")
+        self.assertEqual(len(tao), 4)
+        for p in tao:
+            self.assertEqual((p["windowState"], p["background"], p["newWindow"]), ("minimized", True, True))
+        self.assertEqual((tao[0]["width"], tao[0]["height"]), (1280, 900))                # khung hẹp làm YouTube Studio đổi layout
+        self.assertEqual(self.dua.call_args.args, (77,))
+
+    def test_trinh_duyet_khong_nhan_tham_so_thu_nho_thi_thu_nho_bang_lenh_rieng(self):
+        self.trang_thai_cua_so = "normal"
+        _, c = self.chung.mo_cua_so("about:blank")
+        c.call("Target.createTarget", {"url": "about:blank"})
+        self.assertEqual(self.lenh("Browser.setWindowBounds"), [{"windowId": 1, "bounds": {"windowState": "minimized"}}])
+
+    def test_loi_khi_cat_cua_so_khong_lam_hong_tinh_nang(self):
+        self.dua.side_effect = OSError("win32")
+        _, c = self.chung.mo_cua_so("about:blank")
+        with self.assertLogs("autoreup.trinh_duyet", "WARNING"):
+            self.assertEqual(c.call("Target.createTarget", {"url": "about:blank"}), {"targetId": "T1"})
+
+    def test_gan_vao_tab_thi_giu_trang_thuc_o_moi_che_do(self):
+        for thu_nho in (True, False):                       # cả khi tắt: người dùng có thể tự bấm thu nhỏ, hoặc bật công tắc lúc việc đang chạy
+            KhachGia.ds = []
+            self.luu(thu_nho=thu_nho)
+            _, c = self.chung.mo_cua_so("about:blank")
+            ma = c.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+            self.assertEqual(c.call("Target.attachToTarget", {"targetId": ma, "flatten": True}), {"sessionId": "S-" + ma})
+            self.assertEqual(self.lenh("Emulation.setFocusEmulationEnabled"), [{"enabled": True}])
+            self.assertGreater(self.lenh("Page.startScreencast")[0]["everyNthFrame"], 10000)
+
+    def test_mo_trinh_duyet_khong_giu_focus_va_co_cua_so_chinh_o_taskbar(self):
+        def mo():
+            KhachGia.ds = []
+            with mock.patch.object(tc.dieu_khien_trinh_duyet, "tim_trinh_duyet", return_value="exe"), \
+                    mock.patch.object(tc.dieu_khien_trinh_duyet, "_doc_cong_dieu_khien"), mock.patch.object(tc.subprocess, "Popen") as popen, \
+                    mock.patch.object(self.chung, "_xoa_tep_cong"):
+                self.chung._mo()
+            return popen.call_args.args[0]
+        co = mo()
+        self.assertIn("--no-startup-window", co)
+        self.assertFalse([x for x in co if x.startswith("--window-position") or x == "about:blank"])
+        self.assertEqual([(p["url"], p["windowState"]) for p in self.lenh("Target.createTarget")], [("chrome://newtab/", "minimized")])
+        self.assertFalse(self.lenh("Target.closeTarget"))
+        self.luu()
+        self.assertNotIn("--no-startup-window", mo())
+        self.assertFalse(self.lenh("Target.createTarget"))
+
+    def test_bat_tat_cong_tac_giu_cau_hinh_khac_va_ap_cho_cua_so_dang_mo(self):
+        self.luu(khac=5)
+        KhachGia.targets_chung = {"T1": {"targetId": "T1", "type": "page"}, "T2": {"targetId": "T2", "type": "service_worker"}}
+        self.trang_thai_cua_so = "normal"
+        self.chung.dat_thu_nho(True)
+        self.assertEqual(json.loads(self.tep.read_text(encoding="utf-8")), {"chung": True, "hien": True, "khac": 5, "thu_nho": True})
+        self.assertEqual(self.lenh("Browser.setWindowBounds"), [{"windowId": 1, "bounds": {"windowState": "minimized"}}])
+        self.trang_thai_cua_so, KhachGia.ds = "minimized", []
+        self.chung.dat_thu_nho(False)
+        self.assertIs(json.loads(self.tep.read_text(encoding="utf-8"))["thu_nho"], False)
+        self.assertEqual(self.lenh("Browser.setWindowBounds"), [{"windowId": 1, "bounds": {"windowState": "normal"}}])
+
+    def test_tat_khi_trinh_duyet_von_chay_an_thi_khong_bat_cua_so_len(self):
+        self.tep.write_text(json.dumps({"chung": True, "thu_nho": True}), encoding="utf-8")
+        KhachGia.targets_chung = {"T1": {"targetId": "T1", "type": "page"}}
+        self.chung.dat_thu_nho(False)
+        self.assertFalse(self.lenh("Browser.setWindowBounds"))
+
+    def test_khong_luu_khi_moi_truong_da_dinh_hoac_file_hong(self):
+        with mock.patch.dict(os.environ, {"TRINH_DUYET_THU_NHO": "0"}):
+            self.assertTrue(self.chung.trang_thai()["minimized_locked"])
+            with self.assertRaises(tc.LoiTrinhDuyet):
+                self.chung.dat_thu_nho(True)
+        self.tep.write_text("{hong", encoding="utf-8")
+        with self.assertRaises(tc.LoiTrinhDuyet):
+            self.chung.dat_thu_nho(True)
+        self.assertEqual(self.tep.read_text(encoding="utf-8"), "{hong")
+
+    def test_route_bat_tat_tra_trang_thai_moi_va_loi_thanh_409(self):
+        from fastapi import HTTPException
+        from backend.he_thong.models.yeu_cau import YeuCauTrinhDuyet
+        from backend.he_thong.routes import trinh_duyet as route
+        with mock.patch.object(route.dich_vu_trinh_duyet, "dat_thu_nho", self.chung.dat_thu_nho):
+            self.assertFalse(asyncio.run(route.cai_dat_trinh_duyet(YeuCauTrinhDuyet(minimized=False)))["minimized"])
+            self.assertTrue(asyncio.run(route.cai_dat_trinh_duyet(YeuCauTrinhDuyet(minimized=True)))["minimized"])
+            with mock.patch.dict(os.environ, {"TRINH_DUYET_THU_NHO": "1"}), self.assertRaises(HTTPException) as loi:
+                asyncio.run(route.cai_dat_trinh_duyet(YeuCauTrinhDuyet(minimized=False)))
+        self.assertEqual(loi.exception.status_code, 409)
+
+    def test_grok_khong_dua_cua_so_len_man_hinh(self):
+        from backend.ai.services import grok_web
+        cdp = mock.Mock()
+        grok_web._hien_cua_so(cdp, "sid", True)
+        grok_web._hien_cua_so(cdp, "sid", False)
+        cdp.call.assert_not_called()
 
 
 if __name__ == "__main__":

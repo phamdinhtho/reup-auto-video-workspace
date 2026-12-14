@@ -26,3 +26,8 @@ class YeuCauBanTin(BaseModel):
     """Cài đặt bản tin buổi sáng: bật / tắt, giờ tạo (HH:MM)."""
     bat: bool | None = None
     gio: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class YeuCauTrinhDuyet(BaseModel):
+    """Công tắc của trình duyệt dùng chung: mở cửa sổ thu nhỏ ở taskbar."""
+    minimized: bool

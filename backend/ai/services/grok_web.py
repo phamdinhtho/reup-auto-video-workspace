@@ -1418,7 +1418,10 @@ def _vi_tri(cdp, sid, kind: str, idx: int = 0, pat: str = "") -> dict | None:
 
 
 def _hien_cua_so(cdp, sid, hien: bool) -> None:
-    """Đưa cửa sổ Grok vào màn hình (để người dùng xem) hoặc cất ra ngoài màn hình như cũ. Lỗi thì bỏ qua (chỉ là để nhìn)."""
+    """Đưa cửa sổ Grok vào màn hình (để người dùng xem) hoặc cất ra ngoài màn hình như cũ. Lỗi thì bỏ qua (chỉ là để nhìn).
+    Chế độ thu nhỏ (Cài đặt): cửa sổ ở yên taskbar, người dùng tự bấm mở khi muốn xem."""
+    if trinh_duyet_chung.bat() and trinh_duyet_chung.thu_nho():
+        return
     try:
         w = cdp.call("Browser.getWindowForTarget", {}, session=sid)
         rong, cao = trinh_duyet_chung.cua_so_mot_phan_tu() if hien else (1280, 900)       # hiện cho người dùng xem: 1/4 màn hình; cất đi thì trả về cỡ làm việc 1280x900

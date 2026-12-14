@@ -7,3 +7,13 @@ Thuộc backend AutoReup: cấu trúc domain và quy ước chung (route mỏng,
 ## Thành phần
 
 `backend/shared/` là domain không có route; mỗi LOẠI thứ dùng chung là một thư mục riêng, chỉ lập thư mục mới khi có thứ thực sự được ít nhất ba domain (kể cả `main.py`) dùng. Chọn theo số domain import (đo 14/11/2026): `cau_hinh` 9 domain, `co_so_tac_vu` 6, `trinh_duyet_chung` 3, `dieu_khien_trinh_duyet` 4 (lớp lưu trữ, vốn được 8 domain dùng, có thư mục riêng `backend/database/`, xem [../database/AGENTS.md](../database/AGENTS.md)). Import: `from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU`. Mô hình pydantic không còn ở `shared`: mỗi domain giữ `models/` của mình (xem mục `models/` ở [../AGENTS.md](../AGENTS.md)).
+
+## Trình duyệt chung: chế độ thu nhỏ (14/12/2026)
+
+`trinh_duyet_chung.thu_nho()` (khoá `thu_nho` của `data/trinh_duyet.json`, `TRINH_DUYET_THU_NHO` thắng file, công tắc ở Cài đặt qua `PUT /api/browser`): mọi cửa sổ của trình duyệt chung mở thu nhỏ ở taskbar, trừ cửa sổ đăng nhập (`mo_dang_nhap_thuong`). Ba mảnh, đừng bỏ mảnh nào:
+
+- **Mở:** `THAM_SO_THU_NHO` (ở nền + ngoài màn hình + thu nhỏ sẵn) cho mọi `Target.createTarget`; trình duyệt khởi động bằng `--no-startup-window` rồi `_mo_cua_so_chinh` tạo cửa sổ chính.
+- **Bấm taskbar mở ra trong màn hình:** `cua_so_windows.dua_ve_man_hinh` (Win32), vì DevTools không đặt được toạ độ của cửa sổ đang thu nhỏ.
+- **Trang không "ngủ":** `_CdpPhamVi._giu_trang_thuc` chạy ở MỌI chế độ ngay sau `Target.attachToTarget`. Tính năng tự gọi `Page.stopScreencast` sẽ làm cửa sổ thu nhỏ chậm còn 1 khung hình mỗi giây và `Page.captureScreenshot` treo.
+
+Số đo và lý do: `docs/memory/ai-web-va-dich.md`, mục cùng ngày.
