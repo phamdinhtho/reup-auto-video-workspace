@@ -333,6 +333,8 @@ Người dùng: "fix bug kiểm tra bài trên nền tảng đang có vấn đ�
 
 ## Tab "Chờ dọn" của Kho (06/12/2026)
 
+**Từ 14/12/2026 không còn trên thanh tab**, đã gộp vào Dọn dẹp (mục "Dọn dẹp: một danh sách, một nút" cuối file). URL `?tab=cho_don` vẫn mở được để xem từng video và bài đã đăng.
+
 Người dùng: "thêm 1 tab nữa, nếu kiểm xong đã đăng đủ nền tảng và đưa vào đó. bên tab đó sẽ vào hàng đợi dọn dẹp". Server chia cụm Hoàn thành thành hai tab (`tab=completed` | `tab=cho_don`, xem `autoreup/docs/memory/tai-video-va-kho.md`). Kho.tsx: cả hai tab xem theo CỤM (`laTabCum`), số trên tab đếm theo cụm (`soCumTab`, tab khác đọc nhẹ `limit=300`), khung trên lưới hiện cả khi tab trống (để vẫn bấm được "Kiểm tra bài trên nền tảng"). Hoàn thành: nút kiểm + "Xem N video chờ dọn". Chờ dọn: "Dọn dẹp tất cả", việc `don_hoan_thanh` đang bật (từ `useTang`, chưa bật thì cảnh báo kèm link Việc lịch) và ngày tự dọn từng cụm (`completed_at` muộn nhất của cụm + `so_ngay`, cùng cách tính với `don_kho.moc_hoan_thanh`).
 - **Why:** trước đó cụm đủ bài và cụm còn thiếu lẫn trong Hoàn thành, không thấy video nào sắp bị dọn.
 - **How to apply:** lần kiểm bài mới xong (`lanKiem` đổi) thì làm mới `kho`, `kho-ht-cum`, `kho-don-hoan-thanh` vì server chia lại hai tab. Thêm tab theo cụm khác thì thêm vào `laTabCum` và `soCumTab`.
@@ -500,10 +502,20 @@ Người dùng muốn máy rảnh thì làm sẵn từng công đoạn cho phim 
 
 Người dùng: video "đã làm xong nhưng chưa đăng thì không được xóa". Hai video dài không thấy trên kênh đã bị dọn bằng nút "Vẫn dọn" hoặc đường tương tự.
 - Tab Hoàn thành: nút Dọn (từng thẻ, chọn nhiều, tất cả) chỉ nhận cụm đã kiểm thấy đủ bài; server cũng chặn, phần giữ nguyên trả ở `chua_dang_du` và hiện trong toast.
-- Kho → Dọn dẹp có thẻ "File sót trong Kho" (`FileSot` ở `pages/kho/DonDep.tsx`, `GET /api/library/file-sot`). **Đừng thêm "Chọn tất cả"** ở thẻ này: file có thể là thành phẩm chưa đăng, phải xem tên từng file.
+- Kho → Dọn dẹp có thẻ "File lạ, cần bạn xem" (trước tên "File sót trong Kho"; `FileSot` ở `pages/kho/DonDep.tsx`, `GET /api/library/file-sot`). **Đừng thêm "Chọn tất cả"** ở thẻ này: file có thể là thành phẩm chưa đăng, phải xem tên từng file.
 - Mục "file sót" của Cần chú ý trỏ `library.html?khu=don`, `lien-ket.ts` chuyển sang `/kho?tab=don`.
 - **Đã kiểm:** `npm run build`, `kiem-giao-dien` với server cách ly có file giả (1440px sáng / tối: 0 lỗi; 390px đọc được, trang tràn ngang vì đường dẫn thư mục tạm dài ở đầu trang Kho).
 
 ## Loại bỏ thì phần còn lại sang tab Dọn dẹp (14/12/2026)
 
-Người dùng: "loại bỏ là đưa qua tab dọn dẹp luôn". Thẻ "Video đã loại bỏ" ở Kho → Dọn dẹp (`VideoLoaiBo`, `GET/POST /api/library/cleanup-excluded`): tác vụ lồng tiếng còn lại của video đã loại bỏ, chọn rồi dọn, trống thì ẩn cả thẻ. Toast sau khi loại bỏ nói còn bao nhiêu (`cauDaLoaiBo`, server trả `con_lai`). Tab Loại bỏ giữ nguyên (nơi khôi phục).
+Người dùng: "loại bỏ là đưa qua tab dọn dẹp luôn". Nhóm "Video đã loại bỏ" ở Kho → Dọn dẹp (`GET/POST /api/library/cleanup-excluded`, trong `DonMotLan`): tác vụ lồng tiếng còn lại của video đã loại bỏ, trống thì ẩn nhóm. Toast sau khi loại bỏ nói còn bao nhiêu (`cauDaLoaiBo`, server trả `con_lai`). Tab Loại bỏ giữ nguyên (nơi khôi phục).
+
+## Dọn dẹp: một danh sách, một nút (14/12/2026)
+
+Người dùng hỏi "/kho?tab=cho_don /kho?tab=don là cái nào", rồi "tôi cần tính năng dễ sử dụng". Hai tab tên gần giống nhau và năm thẻ, mỗi thẻ một nút xoá riêng, nên không biết bấm đâu. Nay Kho → Dọn dẹp (`pages/kho/DonDep.tsx`) là:
+- `DonMotLan`: "Dọn được X" + MỘT nút "Dọn X", ba nhóm chọn sẵn hết (`useCanDon`, cũng là số trên tab): video đã đăng đủ (`tab=cho_don` giao `cleanup-completed`), video đã loại bỏ (`cleanup-excluded`), file gốc của video đã đăng (`cleanup?unposted=false`). Dòng phụ ghi lịch tự dọn.
+- "File lạ, cần bạn xem": không chọn sẵn, không "Chọn tất cả", trống thì ẩn.
+- "Nâng cao" đóng sẵn: file gốc của video CHƯA đăng, file AutoReup tự tạo.
+- **Why:** video làm xong mà chưa đăng không được mất vì một cú bấm nhanh.
+- **How to apply:** chỉ đưa vào `DonMotLan` thứ SERVER đã xác nhận là đăng đủ hoặc người dùng đã loại bỏ. Thứ gì có thể chứa video chưa đăng thì để ở "Nâng cao" hay "File lạ". Đừng tách lại thành nhiều thẻ, nhiều nút.
+- **Đã kiểm:** bấm dọn thật trên server cách ly có file giả (video chưa đăng và file lạ còn nguyên); `kiem-giao-dien` trên dữ liệu thật 1440px sáng / tối và 390px không lỗi.

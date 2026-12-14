@@ -5,7 +5,7 @@
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
-import { Archive, ChevronDown, ChevronRight, CircleCheck, CircleDashed, Clock, Link2, ListChecks, ListVideo, Plus, RefreshCw, Scissors, Search, Send, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleDashed, Clock, Link2, ListChecks, ListVideo, Plus, RefreshCw, Scissors, Search, Send, ShieldAlert, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import { del, enc, get, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { khoa, useChoXuLy, useDang, useKho, useKiemBaiDang, useQuyTrinhNhe, useTang } from "@/api/queries";
@@ -21,7 +21,7 @@ import { NutTenPhim } from "@/features/kho/TenPhim";
 import { ThemLink } from "@/features/kho/ThemLink";
 import { DanhSachPhat, useSeries } from "./kho/DanhSachPhat";
 import { LinkDaLuu } from "./kho/LinkDaLuu";
-import { DonDep } from "./kho/DonDep";
+import { DonDep, useCanDon } from "./kho/DonDep";
 import { cauDaLoaiBo } from "@/features/kho/kho-lib";
 import { AnhThe, NhanAnh } from "./kho/AnhThe";
 import { gomVideoGoc, MucLucNhom, NhomVideoGoc, videoHien } from "./kho/VideoGoc";
@@ -32,7 +32,8 @@ const TAB: { value: TabKho; label: string }[] = [
   { value: "product", label: "Thành phẩm" },
   { value: "completed", label: "Hoàn thành" },
   // 06/12/2026, người dùng: "thêm 1 tab nữa, nếu kiểm xong đã đăng đủ nền tảng và đưa vào đó. bên tab đó sẽ vào hàng đợi dọn dẹp"
-  { value: "cho_don", label: "Chờ dọn" },
+  // 14/12/2026 gộp vào Dọn dẹp cho dễ dùng (hai tên gần giống nhau, người dùng hỏi "là cái nào"): không còn nút tab, chỉ mở từ Dọn dẹp để xem từng video
+  { value: "cho_don", label: "Đã đăng đủ" },
   { value: "excluded", label: "Loại bỏ" },
 ];
 const laTab = (k: string): k is TabKho => TAB.some((t) => t.value === k);
@@ -115,7 +116,7 @@ interface BanCum {
   tone: Tone;
   chu: string;
   title?: string;
-  /** bản CHƯA Hoàn thành (chờ đăng): còn bản này thì video chưa vào «Chờ dọn» */
+  /** bản CHƯA Hoàn thành (chờ đăng): còn bản này thì video chưa vào «Dọn dẹp» */
   cho?: LoaiCho;
   /** không mời đăng sớm: đã vào hàng đăng, đã đăng đủ, mất file, hoặc phải chờ video dài lên trước */
   khongSom?: boolean;
@@ -274,7 +275,7 @@ function TheVideo({
             !cum.nhan &&
             !m.archived &&
             (banCho.length > 0 && cum.kiem?.tt !== "thieu" ? (
-              <Badge tone={banCho.find((b) => b.tone === "err" || b.tone === "warn")?.tone ?? "run"} title="Mọi bản của video phải đăng xong thì video mới vào «Chờ dọn»: dọn là xoá luôn file của bản chưa đăng.">
+              <Badge tone={banCho.find((b) => b.tone === "err" || b.tone === "warn")?.tone ?? "run"} title="Mọi bản của video phải đăng xong thì video mới vào «Dọn dẹp»: dọn là xoá luôn file của bản chưa đăng.">
                 <Clock className="size-3" /> Chờ đăng {[...new Set(banCho.map((b) => tenBan(b.m)))].join(" + ")}
               </Badge>
             ) : !cum.kiem ? null : cum.kiem.tt === "du" ? (
@@ -309,7 +310,7 @@ function TheVideo({
           </div>
         )}
         {cum?.kiem?.tt === "du" && cum.chuaDonDuoc && !banCho.length && !m.archived && (
-          <div className="text-[11.5px] text-subtle">Chưa vào «Chờ dọn»: video gốc chưa ở trạng thái Đã xử lý.</div>
+          <div className="text-[11.5px] text-subtle">Chưa vào «Dọn dẹp»: video gốc chưa ở trạng thái Đã xử lý.</div>
         )}
         {dangSom && (
           <Button size="xs" variant="secondary" className="w-full" icon={<Send className="size-3 shrink-0" />} onClick={() => onMoId(dangSom.m.id)} title="Mở bản này để đăng ngay, không đợi tới lượt. Mở ra chưa đăng gì, còn bước xác nhận.">
@@ -861,6 +862,7 @@ export function Kho() {
     datSp({ tab: k === "source" ? null : k, trang_thai: null });
     setLimit(48);
   };
+  const canDon = useCanDon();
   const soSeries = (series.data ?? []).reduce((n, k) => n + k.series.length, 0);
 
   return (
@@ -868,7 +870,7 @@ export function Kho() {
       <PageHeader
         title="Kho video"
         sub={d ? `${so(d.total)} mục · ${dungLuong(d.bytes)} · thư mục ${d.dir}` : undefined}
-        goiY="Video gốc tải về, thành phẩm sau xử lý, video đã đăng xong (Hoàn thành), video đã kiểm thấy đủ bài trên mọi nền tảng và đang chờ dọn (Chờ dọn), video đã loại bỏ."
+        goiY="Video gốc tải về, thành phẩm sau xử lý, video đã đăng xong (Hoàn thành), video đã loại bỏ. Lấy lại chỗ trống ở Dọn dẹp."
         actions={
           <>
             {gocTab && <NutTenPhim onMo={datMo} />}
@@ -879,15 +881,15 @@ export function Kho() {
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Seg value={laTab(khu) ? khu : ("" as TabKho)} onChange={doiKhu} size="md" items={TAB.map((t) => ({ ...t, count: soCumTab[t.value] ?? dem[t.value] }))} />
+        <Seg value={laTab(khu) && khu !== "cho_don" ? khu : ("" as TabKho)} onChange={doiKhu} size="md" items={TAB.filter((t) => t.value !== "cho_don").map((t) => ({ ...t, count: soCumTab[t.value] ?? dem[t.value] }))} />
         <Seg
-          value={laTab(khu) ? ("" as Khu) : khu}
+          value={khu === "cho_don" ? "don" : laTab(khu) ? ("" as Khu) : khu}
           onChange={doiKhu}
           size="md"
           items={[
             { value: "series" as Khu, label: <span className="inline-flex items-center gap-1.5"><ListVideo className="size-3.5" />Danh sách phát</span>, count: series.data ? soSeries : undefined },
             { value: "links" as Khu, label: <span className="inline-flex items-center gap-1.5"><Link2 className="size-3.5" />Link đã lưu</span> },
-            { value: "don" as Khu, label: <span className="inline-flex items-center gap-1.5"><Archive className="size-3.5" />Dọn dẹp</span> },
+            { value: "don" as Khu, label: <span className="inline-flex items-center gap-1.5"><Archive className="size-3.5" />Dọn dẹp</span>, count: canDon.so || undefined },
           ]}
         />
         {khu === "source" && (
@@ -979,6 +981,11 @@ export function Kho() {
               </div>
             </Card>
           )}
+          {tab === "cho_don" && (
+            <Button size="xs" variant="ghost" className="mb-2" icon={<ChevronLeft className="size-3.5" />} onClick={() => doiKhu("don")}>
+              Về Dọn dẹp
+            </Button>
+          )}
           {cumTab && d?.enabled && (
             <Card className="mb-3 flex flex-wrap items-center gap-3 px-4 py-3 text-[12.5px]">
               <div className="min-w-0 flex-1 basis-full space-y-0.5 sm:basis-0">
@@ -989,7 +996,7 @@ export function Kho() {
                     {viecCon.choDang > 0 && <Badge tone="run">{so(viecCon.choDang)} video chờ đăng nốt Shorts / bản Facebook</Badge>}
                     {viecCon.chuaKiem > 0 && <Badge tone="idle">{so(viecCon.chuaKiem)} video chưa kiểm bài</Badge>}
                     {!!d.has_more && coViecCon && <span className="text-subtle">(tính trên các video đang hiện)</span>}
-                    {!!soCumTab.cho_don && <span>{so(soCumTab.cho_don)} video đã lên đủ nền tảng đang ở «Chờ dọn».</span>}
+                    {!!soCumTab.cho_don && <span>{so(soCumTab.cho_don)} video đã đăng đủ, đang ở «Dọn dẹp».</span>}
                   </div>
                 ) : (
                   <>
@@ -1026,14 +1033,14 @@ export function Kho() {
                 icon={kbd.data?.dang_chay ? <Xoay nho /> : <ShieldCheck className="size-3.5" />}
                 disabled={!!kbd.data?.dang_chay || khongCoGiKiem}
                 onClick={() => tt.kiemBaiDang()}
-                title={khongCoGiKiem ? "Video nào ở đây cũng còn bản chờ đăng nên nút này chưa có gì để kiểm. Muốn xem bài đã đăng của từng video thì bấm nút kiểm ở thẻ của nó." : "Mở YouTube / TikTok Studio / Meta Business Suite để xem bài của các video Hoàn thành đã lên chưa (chỉ xem, không đăng hay dọn gì). Video thấy đủ bài thì chuyển sang «Chờ dọn». Video còn bản chưa đăng (ví dụ Shorts) không nằm trong lượt này: bấm nút kiểm ở thẻ của nó."}
+                title={khongCoGiKiem ? "Video nào ở đây cũng còn bản chờ đăng nên nút này chưa có gì để kiểm. Muốn xem bài đã đăng của từng video thì bấm nút kiểm ở thẻ của nó." : "Mở YouTube / TikTok Studio / Meta Business Suite để xem bài của các video Hoàn thành đã lên chưa (chỉ xem, không đăng hay dọn gì). Video thấy đủ bài thì chuyển sang «Dọn dẹp». Video còn bản chưa đăng (ví dụ Shorts) không nằm trong lượt này: bấm nút kiểm ở thẻ của nó."}
               >
                 {kbd.data?.dang_chay ? "Đang kiểm trên nền tảng..." : tab === "cho_don" ? "Kiểm tra lại" : "Kiểm tra bài trên nền tảng"}
               </Button>
               {tab === "completed" ? (
                 !!soCumTab.cho_don && (
-                  <Button size="xs" icon={<ChevronRight className="size-3.5" />} onClick={() => doiKhu("cho_don")}>
-                    Xem {so(soCumTab.cho_don)} video chờ dọn
+                  <Button size="xs" icon={<ChevronRight className="size-3.5" />} onClick={() => doiKhu("don")}>
+                    Dọn {so(soCumTab.cho_don)} video đã đăng đủ
                   </Button>
                 )
               ) : (

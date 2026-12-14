@@ -1,19 +1,19 @@
-// Kho → Dọn dẹp: bốn việc lấy lại dung lượng ổ đĩa. Việc 1 và 2 port pages/library/cleanup.js và features/data-files.js.
-// 1. Dọn file gốc của video đã xử lý xong và có thành phẩm (GET/POST /api/library/cleanup): xoá file video/tiếng gốc, GIỮ hồ sơ
-//    để quét kênh sau không tải lại; thành phẩm không bị đụng.
-// 2. File AutoReup tự tạo (GET /api/data/usage, DELETE /api/data/items/{nhóm}/{mã}, DELETE /api/data/generated[?everything=true]):
-//    tác vụ lồng tiếng / chỉnh sửa, file tải lên, file tạm, mô hình nhận dạng giọng nói, logo. KHÔNG đụng tới Kho video.
+// Kho → Dọn dẹp, làm lại 14/12/2026 (người dùng: "tôi cần tính năng dễ sử dụng"): MỘT danh sách, MỘT nút. Từ trên xuống:
+// 1. `DonMotLan`: thứ dọn được mà không mất gì chưa đăng, chọn sẵn hết: video đã đăng đủ (trước là tab «Chờ dọn»), tác vụ còn lại của video đã loại bỏ,
+//    file gốc của video đã đăng. Nguồn và số trên tab đều từ `useCanDon`.
+// 2. `FileSot`: file không video nào dùng (GET /api/library/file-sot). Có thể là thành phẩm CHƯA ĐĂNG nên KHÔNG chọn sẵn, KHÔNG có "Chọn tất cả"; trống thì ẩn.
+// 3. "Nâng cao" (đóng sẵn): file gốc của video CHƯA đăng, và file AutoReup tự tạo (/api/data/*). Nút xoá hàng loạt ở đây xoá cả bản dựng chưa đăng nên đừng đưa ra ngoài.
 //    Xoá mô hình nhận dạng giọng nói phải gõ đúng tên (tải lại rất nặng và cần mạng).
-// 3. File sót trong Kho (GET /api/library/file-sot, POST /api/library/file-sot/xoa, 14/12/2026): file không video nào dùng. Có thể là
-//    thành phẩm CHƯA ĐĂNG nên KHÔNG có nút "Chọn tất cả": người dùng xem tên rồi chọn từng file.
-// 4. Video đã loại bỏ (GET/POST /api/library/cleanup-excluded, 14/12/2026): tác vụ lồng tiếng còn lại của chúng. Người dùng đã nói không cần
-//    nên có "Chọn tất cả"; hồ sơ link giữ nguyên. Không có gì để dọn thì ẩn cả thẻ.
 import { useState } from "react";
+import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, FileQuestion, HardDrive, PackageOpen, Trash2 } from "lucide-react";
+import { ChevronRight, CircleCheck, FileQuestion, HardDrive, PackageOpen, Trash2 } from "lucide-react";
+import { useTang } from "@/api/queries";
+import type { TrangKho } from "@/api/types";
 import { del, enc, get, post } from "@/lib/api";
-import { dungLuong, ngayGio, so } from "@/lib/format";
-import { Badge, Button, Card, CardHeader, Empty, ErrorBox, SkeletonRows, Switch } from "@/components/ui/core";
+import { cn } from "@/lib/cn";
+import { dungLuong, gio, ngayGio, so } from "@/lib/format";
+import { Badge, Button, Card, CardHeader, ErrorBox, SkeletonRows } from "@/components/ui/core";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 
 interface GoiYDon {
@@ -80,28 +80,27 @@ const TT_VIEC: Record<string, string> = { queued: "đang chờ", running: "đang
 const HAU_QUA_MO_HINH = (size: number) =>
   `Video không có phụ đề sẽ KHÔNG lồng tiếng được (kể cả quy trình theo lịch). Không nhận diện được ngôn ngữ, không tạo được phụ đề từ giọng nói. Muốn dùng lại phải tải về ~${dungLuong(size)} và cần mạng. Không khôi phục được.`;
 
+/** File gốc của video có thành phẩm nhưng CHƯA đăng: chỉ ở «Nâng cao» vì xoá rồi thì muốn làm lại phải tải lại. Đã đăng thì nằm ở `DonMotLan`. */
 function DonFileGoc() {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
-  const [chuaDang, setChuaDang] = useState(false);
   const [chon, setChon] = useState<Set<string>>(new Set());
   const [ban, setBan] = useState(false);
   const q = useQuery({
-    queryKey: ["kho-don", chuaDang],
-    queryFn: ({ signal }) => get<{ items: GoiYDon[] }>(`/api/library/cleanup?unposted=${chuaDang}`, signal).then((d) => d.items ?? []),
+    queryKey: ["kho-don", "chua-dang"],
+    queryFn: ({ signal }) => get<{ items: GoiYDon[] }>("/api/library/cleanup?unposted=true", signal).then((d) => (d.items ?? []).filter((c) => !c.posted)),
   });
   const ds = q.data ?? [];
   const daChon = ds.filter((c) => chon.has(c.id));
   const tong = ds.reduce((n, c) => n + c.size, 0);
   const don = async () => {
     if (!daChon.length) return;
-    const chua = daChon.filter((c) => !c.posted).length;
     const ok = await confirm({
       title: "Dọn file gốc?",
       body:
         `Dọn file gốc của ${daChon.length} video, lấy lại khoảng ${dungLuong(daChon.reduce((n, c) => n + c.size, 0))}? ` +
-        (chua ? `Trong đó ${chua} video có thành phẩm CHƯA đăng. ` : "") +
+        "Các video này CHƯA đăng. " +
         "Thành phẩm không bị đụng tới. Hồ sơ video vẫn giữ nên quét kênh sau không tải lại; muốn xử lý lại video nào thì phải xoá mục đó rồi lưu lại từ link. Không khôi phục được file gốc.",
       confirm: "Dọn file gốc",
       danger: true,
@@ -109,7 +108,7 @@ function DonFileGoc() {
     if (!ok) return;
     setBan(true);
     try {
-      const d = await post<{ archived: number; freed: number; skipped: unknown[] }>("/api/library/cleanup", { item_ids: daChon.map((c) => c.id), unposted: chuaDang });
+      const d = await post<{ archived: number; freed: number; skipped: unknown[] }>("/api/library/cleanup", { item_ids: daChon.map((c) => c.id), unposted: true });
       toast(`Đã dọn ${d.archived} video, lấy lại ${dungLuong(d.freed)}${d.skipped?.length ? ` (${d.skipped.length} video không còn đủ điều kiện nên giữ nguyên)` : ""}`, "ok");
       setChon(new Set());
     } catch (e) {
@@ -122,29 +121,16 @@ function DonFileGoc() {
     <Card>
       <CardHeader
         icon={<PackageOpen className="size-4" />}
-        title="Dọn file gốc của video đã xử lý xong"
-        sub={q.data ? (ds.length ? `${ds.length} video gốc có thể dọn, lấy lại tối đa ${dungLuong(tong)}.` : "Không có video gốc nào cần dọn.") : "Video gốc đã có thành phẩm: xoá file gốc, giữ hồ sơ để quét kênh không tải lại."}
-        actions={
-          <label className="flex items-center gap-2 text-[12px] text-muted">
-            <Switch
-              size="sm"
-              label="Gồm cả thành phẩm chưa đăng"
-              checked={chuaDang}
-              onChange={(v) => {
-                setChuaDang(v);
-                setChon(new Set());
-              }}
-            />
-            Gồm cả thành phẩm chưa đăng
-          </label>
-        }
+        title="File gốc của video chưa đăng"
+        sub={ds.length ? `${so(ds.length)} video · ${dungLuong(tong)}` : undefined}
+        goiY="Video đã có thành phẩm nhưng chưa đăng. Dọn thì chỉ xoá file tải về, thành phẩm vẫn còn."
       />
       {q.isPending ? (
         <SkeletonRows n={4} className="p-4" />
       ) : q.isError ? (
         <ErrorBox className="m-4" error={q.error} onRetry={() => q.refetch()} />
       ) : !ds.length ? (
-        <Empty title={chuaDang ? "Không có video nào đủ điều kiện dọn" : "Chưa có video đã đăng xong để dọn"}>{!chuaDang && "Bật \"Gồm cả thành phẩm chưa đăng\" để xem video có thành phẩm nhưng chưa đăng."}</Empty>
+        <p className="px-4 py-3 text-[12.5px] text-subtle">Không có.</p>
       ) : (
         <>
           <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-[12.5px]">
@@ -178,7 +164,6 @@ function DonFileGoc() {
                       {c.channel ? ` · ${c.channel}` : ""} · {c.reason}
                     </span>
                   </span>
-                  {!c.posted && <Badge tone="warn">chưa đăng</Badge>}
                   <b className="so w-20 text-right">{dungLuong(c.size)}</b>
                 </label>
               </li>
@@ -231,7 +216,7 @@ function FileDaTao() {
           })
         : await confirm({
             title: "Xoá dữ liệu?",
-            body: tatCa ? "Xoá TOÀN BỘ dữ liệu (file đã tạo, logo)? Không khôi phục được." : `Xoá toàn bộ file đã tạo (${dungLuong(u.jobs + u.uploads + u.tmp)}: mp3, phụ đề, video lồng tiếng, file tải lên, file tạm)? Tác vụ đang chạy được bỏ qua. Không khôi phục được.`,
+            body: tatCa ? "Xoá TOÀN BỘ dữ liệu (file đã tạo, logo)? Không khôi phục được." : `Xoá toàn bộ file đã tạo (${dungLuong(u.jobs + u.uploads + u.tmp)}: mp3, phụ đề, video lồng tiếng, file tải lên, file tạm), kể cả bản dựng của video CHƯA đăng? Tác vụ đang chạy được bỏ qua. Không khôi phục được.`,
             confirm: "Xoá",
             danger: true,
           });
@@ -338,6 +323,7 @@ function FileSot() {
   const q = useQuery({ queryKey: ["kho-file-sot"], queryFn: ({ signal }) => get<FileSotKq>("/api/library/file-sot", signal), staleTime: 60_000 });
   const ds = q.data?.tep ?? [];
   const daChon = ds.filter((t) => chon.has(t.tep));
+  if (!q.isError && !ds.length) return null;
   const xoa = async () => {
     const ok = await confirm({
       title: `Xoá ${daChon.length} file sót?`,
@@ -376,7 +362,7 @@ function FileSot() {
     <Card>
       <CardHeader
         icon={<FileQuestion className="size-4" />}
-        title="File sót trong Kho"
+        title="File lạ, cần bạn xem"
         goiY="File hình / tiếng nằm trong thư mục Kho mà không video nào dùng, thường do lúc dọn file đang được chương trình khác mở. AutoReup không tự xoá vì có thể là thành phẩm chưa đăng."
         sub={q.data && `${so(ds.length)} file · ${dungLuong(q.data.bytes)}${q.data.cho_xoa ? ` · ${so(q.data.cho_xoa)} file đang chờ tự xoá lại` : ""}`}
         actions={
@@ -387,12 +373,8 @@ function FileSot() {
           )
         }
       />
-      {q.isPending ? (
-        <SkeletonRows n={4} className="p-4" />
-      ) : q.isError ? (
+      {q.isError ? (
         <ErrorBox className="m-4" error={q.error} onRetry={() => q.refetch()} />
-      ) : !ds.length ? (
-        <Empty title="Không có file sót">Mọi file trong Kho đều có video dùng.</Empty>
       ) : (
         <ul className="max-h-[420px] divide-y divide-line overflow-y-auto">
           {ds.map((t) => (
@@ -428,102 +410,236 @@ function FileSot() {
   );
 }
 
-function VideoLoaiBo() {
+interface MucDon {
+  id: string;
+  ten: string;
+  phu: string;
+  size: number;
+}
+type MaNhom = "du" | "loai" | "goc";
+interface NhomDon {
+  ma: MaNhom;
+  ten: string;
+  moTa: string;
+  ds: MucDon[];
+}
+
+/** Thứ dọn được mà không mất gì chưa đăng, theo ba nhóm. Cũng là nguồn của số trên tab Dọn dẹp. */
+export function useCanDon() {
+  const moi = { refetchInterval: 60_000 };
+  // «đã đăng đủ» do SERVER quyết (tab=cho_don: lần kiểm gần nhất thấy mọi thành phẩm có bài); cleanup-completed cho dung lượng của cả cụm
+  const duQ = useQuery({ queryKey: ["kho-ht-cum", "cho_don"], queryFn: ({ signal }) => get<TrangKho>("/api/library?tab=cho_don&limit=300", signal), ...moi });
+  const cumQ = useQuery({
+    queryKey: ["kho-don-hoan-thanh"],
+    queryFn: ({ signal }) => get<{ count: number; products: number; bytes: number; items: { id: string; title: string; size: number; products: number }[] }>("/api/library/cleanup-completed", signal),
+    ...moi,
+  });
+  const loaiQ = useQuery({ queryKey: ["kho-don-loai-bo"], queryFn: ({ signal }) => get<{ items: DonLoaiBo[]; bytes: number }>("/api/library/cleanup-excluded", signal), ...moi });
+  const gocQ = useQuery({ queryKey: ["kho-don", "da-dang"], queryFn: ({ signal }) => get<{ items: GoiYDon[] }>("/api/library/cleanup?unposted=false", signal), ...moi });
+  const maDu = new Set((duQ.data?.items ?? []).map((m) => (m.product && m.source_id ? m.source_id : m.id)));
+  const nhom: NhomDon[] = [
+    {
+      ma: "du",
+      ten: "Video đã đăng đủ",
+      moTa: "Đã thấy bài trên mọi nền tảng. Xoá file video, giữ link.",
+      ds: (cumQ.data?.items ?? []).filter((c) => maDu.has(c.id)).map((c) => ({ id: c.id, ten: c.title, phu: `${so(c.products)} thành phẩm`, size: c.size })),
+    },
+    {
+      ma: "loai",
+      ten: "Video đã loại bỏ",
+      moTa: "Xoá phần lồng tiếng còn lại, giữ link.",
+      ds: (loaiQ.data?.items ?? []).map((v) => ({ id: v.id, ten: v.title, phu: [v.platform, v.channel].filter(Boolean).join(" · "), size: v.size })),
+    },
+    {
+      ma: "goc",
+      ten: "File gốc của video đã đăng",
+      moTa: "Chỉ xoá file tải về, thành phẩm vẫn còn.",
+      ds: (gocQ.data?.items ?? []).filter((c) => !maDu.has(c.id)).map((c) => ({ id: c.id, ten: c.title, phu: [c.platform, c.channel].filter(Boolean).join(" · "), size: c.size })),
+    },
+  ];
+  const ds = [duQ, cumQ, loaiQ, gocQ];
+  return { nhom, so: nhom.reduce((n, x) => n + x.ds.length, 0), dangDoc: ds.some((q) => q.isPending), loi: ds.find((q) => q.isError), docLai: () => ds.forEach((q) => q.refetch()) };
+}
+
+const tongDon = (ds: MucDon[]) => ds.reduce((n, m) => n + (m.size || 0), 0);
+
+/** Câu trạng thái của việc lịch tự dọn: người dùng cần biết có phải tự bấm không. */
+function TuDon() {
+  const tang = useTang();
+  const viec = (tang.data?.find((x) => x.tang === "luu_tru")?.viec ?? []).filter((v) => v.loai === "don_hoan_thanh" && v.bat);
+  if (!tang.data) return null;
+  if (!viec.length)
+    return (
+      <>
+        Tự động dọn đang tắt.{" "}
+        <Link to="/lich?tang=luu_tru" className="underline hover:text-fg">
+          Bật ở Việc lịch
+        </Link>
+      </>
+    );
+  const ngay = Math.min(...viec.map((v) => Number(v.tham_so.so_ngay ?? 1)));
+  const toi = viec.reduce<number | null>((n, v) => (v.lan_toi != null && (n == null || v.lan_toi < n) ? v.lan_toi : n), null);
+  return <>Video đã đăng đủ được tự dọn sau {so(ngay)} ngày{toi ? `, lần tới ${gio(toi)}` : ""}.</>;
+}
+
+function DonMotLan() {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
-  const [chon, setChon] = useState<Set<string>>(new Set());
+  const { nhom, dangDoc, loi, docLai } = useCanDon();
+  const [bo, setBo] = useState<Set<string>>(new Set());       // mục người dùng BỎ chọn ("nhóm/mã"): mặc định chọn hết
+  const [mo, setMo] = useState<MaNhom | null>(null);
   const [ban, setBan] = useState(false);
-  const q = useQuery({ queryKey: ["kho-don-loai-bo"], queryFn: ({ signal }) => get<{ items: DonLoaiBo[]; bytes: number }>("/api/library/cleanup-excluded", signal) });
-  const ds = q.data?.items ?? [];
-  const daChon = ds.filter((v) => chon.has(v.id));
-  const tong = (x: DonLoaiBo[]) => dungLuong(x.reduce((n, v) => n + v.size, 0));
+  const chonCua = (n: NhomDon) => n.ds.filter((m) => !bo.has(`${n.ma}/${m.id}`));
+  const co = nhom.filter((n) => n.ds.length);
+  const chon = co.map((n) => ({ ...n, ds: chonCua(n) })).filter((n) => n.ds.length);
+  const soChon = chon.reduce((n, x) => n + x.ds.length, 0);
+  const byte = chon.reduce((n, x) => n + tongDon(x.ds), 0);
+  const dat = (khoa: string[], on: boolean) => {
+    const x = new Set(bo);
+    for (const k of khoa) if (on) x.delete(k); else x.add(k);
+    setBo(x);
+  };
   const don = async () => {
     const ok = await confirm({
-      title: `Dọn ${daChon.length} video đã loại bỏ?`,
-      body: `Xoá tác vụ lồng tiếng còn lại (bản đã dựng, giọng đọc, phụ đề), lấy lại khoảng ${tong(daChon)}. Link vẫn giữ nên quét kênh không tải lại. Không khôi phục được.`,
+      title: `Dọn ${dungLuong(byte)}?`,
+      body: (
+        <>
+          <ul className="list-disc space-y-0.5 pl-4">
+            {chon.map((n) => (
+              <li key={n.ma}>
+                {n.ten}: {so(n.ds.length)} video. {n.moTa}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2">Không khôi phục được.</p>
+        </>
+      ),
       confirm: "Dọn",
       danger: true,
     });
     if (!ok) return;
     setBan(true);
-    try {
-      const r = await post<{ cleaned: number; jobs: number; freed: number }>("/api/library/cleanup-excluded", { item_ids: daChon.map((v) => v.id) });
-      toast(`Đã xoá ${r.jobs} tác vụ của ${r.cleaned} video, lấy lại ${dungLuong(r.freed)}`, "ok");
-      setChon(new Set());
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "err");
+    let freed = 0;
+    const giu: string[] = [];
+    for (const n of chon) {
+      try {
+        for (let i = 0; i < n.ds.length; i += 400) {
+          const item_ids = n.ds.slice(i, i + 400).map((m) => m.id);
+          if (n.ma === "du") {
+            const r = await post<{ freed: number; chua_dang_du?: { title: string; ly_do: string }[] }>("/api/library/cleanup-completed", { item_ids });
+            freed += r.freed || 0;
+            giu.push(...(r.chua_dang_du ?? []).map((x) => `${x.title}: ${x.ly_do}`));
+          } else if (n.ma === "loai") freed += (await post<{ freed: number }>("/api/library/cleanup-excluded", { item_ids })).freed || 0;
+          else freed += (await post<{ freed: number }>("/api/library/cleanup", { item_ids, unposted: false })).freed || 0;
+        }
+      } catch (e) {
+        giu.push(`${n.ten}: ${e instanceof Error ? e.message : String(e)}`);      // nhóm này lỗi thì vẫn dọn nhóm sau
+      }
     }
+    toast(`Đã dọn, lấy lại ${dungLuong(freed)}`, "ok");
+    if (giu.length) toast(`Chưa dọn được ${giu.length} mục. ${giu[0]}`, "err");
     setBan(false);
-    for (const k of ["kho-don-loai-bo", "du-lieu-tao", "quan-tri"]) qc.invalidateQueries({ queryKey: [k] });
+    setBo(new Set());
+    for (const k of ["kho", "kho-ht-cum", "kho-don-hoan-thanh", "kho-don-loai-bo", "kho-don", "du-lieu-tao", "tang", "ket-qua", "quan-tri", "gioi-han-kho"]) qc.invalidateQueries({ queryKey: [k] });
   };
-  if (!q.isError && !ds.length) return null;
   return (
     <Card>
-      <CardHeader
-        icon={<Ban className="size-4" />}
-        title="Video đã loại bỏ"
-        goiY="Loại bỏ xoá file trong Kho ngay, còn tác vụ lồng tiếng của video thì sang đây để dọn."
-        sub={q.data && `${so(ds.length)} video còn tác vụ · ${dungLuong(q.data.bytes)}`}
-      />
-      {q.isError ? (
-        <ErrorBox className="m-4" error={q.error} onRetry={() => q.refetch()} />
-      ) : (
-        <>
-          <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-[12.5px]">
-            <Button size="xs" variant="ghost" onClick={() => setChon(daChon.length === ds.length ? new Set() : new Set(ds.map((v) => v.id)))}>
-              {daChon.length === ds.length ? "Bỏ chọn tất cả" : "Chọn tất cả"}
-            </Button>
-            {daChon.length > 0 && (
-              <span className="text-muted">
-                Đã chọn {daChon.length}: {tong(daChon)}
-              </span>
-            )}
-            <Button size="xs" variant="danger" className="ml-auto" loading={ban} disabled={!daChon.length} onClick={don}>
-              Dọn
-            </Button>
-          </div>
-          <ul className="max-h-[420px] divide-y divide-line overflow-y-auto">
-            {ds.map((v) => (
-              <li key={v.id}>
-                <label className="flex cursor-pointer items-center gap-3 px-4 py-2 text-[12.5px] hover:bg-surface-2/60">
+      <div className="flex flex-wrap items-center gap-3 px-4 py-4">
+        {!dangDoc && !loi && !co.length && <CircleCheck className="size-6 text-ok" />}
+        <div className="min-w-0 flex-1 basis-48">
+          <h3 className="text-[16px] font-semibold">{dangDoc ? "Đang xem có gì dọn được..." : co.length ? `Dọn được ${dungLuong(co.reduce((n, x) => n + tongDon(x.ds), 0))}` : loi ? "Chưa đọc được hết" : "Không có gì cần dọn"}</h3>
+          <p className="text-[12px] text-subtle">
+            <TuDon />
+          </p>
+        </div>
+        {co.length > 0 && (
+          <Button variant="danger" size="md" icon={<Trash2 className="size-4" />} loading={ban} disabled={!soChon} onClick={don}>
+            {soChon ? `Dọn ${dungLuong(byte)}` : "Chưa chọn gì"}
+          </Button>
+        )}
+      </div>
+      {loi && <ErrorBox className="mx-4 mb-4" error={loi.error} onRetry={docLai} />}
+      {co.length > 0 && (
+        <ul className="divide-y divide-line border-t border-line">
+          {co.map((n) => {
+            const daChon = chonCua(n);
+            const khoa = n.ds.map((m) => `${n.ma}/${m.id}`);
+            const dangMo = mo === n.ma;
+            return (
+              <li key={n.ma}>
+                <div className="flex items-center gap-3 px-4 py-3">
                   <input
                     type="checkbox"
-                    className="accent-[var(--btn)]"
-                    checked={chon.has(v.id)}
-                    onChange={(e) => {
-                      const x = new Set(chon);
-                      if (e.target.checked) x.add(v.id);
-                      else x.delete(v.id);
-                      setChon(x);
+                    className="size-4 accent-[var(--btn)]"
+                    aria-label={`Chọn ${n.ten}`}
+                    checked={daChon.length === n.ds.length}
+                    ref={(e) => {
+                      if (e) e.indeterminate = daChon.length > 0 && daChon.length < n.ds.length;
                     }}
+                    onChange={(e) => dat(khoa, e.target.checked)}
                   />
-                  <span className="min-w-0 flex-1" title={v.title}>
-                    <span className="block truncate font-medium">{v.title || "(Không có tiêu đề)"}</span>
-                    <span className="block truncate text-[11.5px] text-subtle">
-                      {[v.platform, v.channel, v.at ? `loại bỏ ${ngayGio(v.at)}` : "", `${v.jobs.length} tác vụ ${[...new Set(v.jobs.map((j) => TT_VIEC[j.status] || j.status))].join(", ")}`]
-                        .filter(Boolean)
-                        .join(" · ")}
+                  <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-expanded={dangMo} onClick={() => setMo(dangMo ? null : n.ma)}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13.5px] font-medium">
+                        {n.ten} <span className="font-normal text-subtle">({daChon.length < n.ds.length ? `${so(daChon.length)}/` : ""}{so(n.ds.length)})</span>
+                      </span>
+                      <span className="block text-[12px] text-subtle">{n.moTa}</span>
                     </span>
-                  </span>
-                  <b className="so w-20 text-right">{dungLuong(v.size)}</b>
-                </label>
+                    <b className="so shrink-0 text-right">{dungLuong(tongDon(n.ds))}</b>
+                    <ChevronRight className={cn("size-4 shrink-0 text-subtle transition-transform", dangMo && "rotate-90")} />
+                  </button>
+                </div>
+                {dangMo && (
+                  <ul className="max-h-[420px] divide-y divide-line overflow-y-auto border-t border-line bg-surface-2/40">
+                    {n.ds.map((m) => (
+                      <li key={m.id}>
+                        <label className="flex cursor-pointer items-center gap-3 py-2 pr-4 pl-11 text-[12.5px] hover:bg-surface-2">
+                          <input type="checkbox" className="accent-[var(--btn)]" checked={!bo.has(`${n.ma}/${m.id}`)} onChange={(e) => dat([`${n.ma}/${m.id}`], e.target.checked)} />
+                          <span className="min-w-0 flex-1" title={m.ten}>
+                            <span className="block truncate">{m.ten || "(Không có tiêu đề)"}</span>
+                            {m.phu && <span className="block truncate text-[11.5px] text-subtle">{m.phu}</span>}
+                          </span>
+                          <b className="so shrink-0 text-right">{dungLuong(m.size)}</b>
+                        </label>
+                      </li>
+                    ))}
+                    {n.ma === "du" && (
+                      <li className="py-2 pr-4 pl-11 text-[12px]">
+                        <Link to="/kho?tab=cho_don" className="text-muted underline hover:text-fg">
+                          Xem video và bài đã đăng
+                        </Link>
+                      </li>
+                    )}
+                  </ul>
+                )}
               </li>
-            ))}
-          </ul>
-        </>
+            );
+          })}
+        </ul>
       )}
     </Card>
   );
 }
 
 export function DonDep() {
+  const [nangCao, setNangCao] = useState(false);
   return (
-    <div className="grid grid-cols-1 gap-5 2xl:grid-cols-2">
-      <VideoLoaiBo />
+    <div className="max-w-4xl space-y-4">
+      <DonMotLan />
       <FileSot />
-      <DonFileGoc />
-      <FileDaTao />
+      <div>
+        <button type="button" className="flex items-center gap-1.5 py-1 text-[12.5px] text-muted hover:text-fg" aria-expanded={nangCao} onClick={() => setNangCao(!nangCao)}>
+          <ChevronRight className={cn("size-4 transition-transform", nangCao && "rotate-90")} />
+          Nâng cao: file của video chưa đăng, tác vụ, mô hình giọng nói
+        </button>
+        {nangCao && (
+          <div className="mt-2 space-y-4">
+            <DonFileGoc />
+            <FileDaTao />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
