@@ -149,6 +149,8 @@ Người dùng: "fix bug kiểm tra bài trên nền tảng đang có vấn đ�
 
 ## Tab "Chờ dọn" của Kho: cụm đã kiểm thấy đủ bài (06/12/2026)
 
+(Giao diện từ 14/12/2026 gộp tab này vào "Dọn dẹp", nhóm "Video đã đăng đủ"; API `tab=cho_don` giữ nguyên, giao diện vẫn dùng.)
+
 Người dùng: "thêm 1 tab nữa, nếu kiểm xong đã đăng đủ nền tảng và đưa vào đó. bên tab đó sẽ vào hàng đợi dọn dẹp". `GET /api/library?tab=cho_don`: cụm Hoàn thành (video gốc + thành phẩm) mà lần kiểm bài gần nhất thấy MỌI thành phẩm đủ bài (`kiem_bai_dang.cum_da_len_du`, đọc `data/kiem_bai_dang.json` đã lưu, không mở trình duyệt) và chưa dọn. Tab `completed` giờ chỉ còn cụm chưa kiểm / còn thiếu bài; cụm đã dọn luôn ở Hoàn thành (công tắc "Hiện video đã dọn"). `counts.cho_don` mới; `counts.completed` không còn gồm cụm chờ dọn.
 - **Cách làm:** Kho không import tầng tự động hoá: route `kho_video/routes/kho.py` tính tập mã video gốc `cum_du` rồi truyền vào `trang_kho.trang(..., cum_du=)` (cùng kiểu `chi_ma` của bộ lọc quy trình). Đường SQL dùng hàm đăng ký `cho_don(cụm)` (cụm = `nguon_id` của thành phẩm, không thì `khoa`), đường Python cột `cd`; test so hai đường với `cum_du` ở `TrangKhoTrenSqliteTest`.
 - **Không đổi việc dọn:** việc lịch `don_hoan_thanh` vẫn dọn theo `so_ngay` và tự kiểm lại bài trước khi dọn; tab chỉ là chỗ xem hàng đợi. Giao diện (autoreup-web) hiện việc dọn đang bật, ngày tự dọn từng cụm, nút "Dọn dẹp tất cả".
