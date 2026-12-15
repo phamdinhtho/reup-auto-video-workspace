@@ -519,3 +519,8 @@ Người dùng hỏi "/kho?tab=cho_don /kho?tab=don là cái nào", rồi "tôi 
 - **Why:** video làm xong mà chưa đăng không được mất vì một cú bấm nhanh.
 - **How to apply:** chỉ đưa vào `DonMotLan` thứ SERVER đã xác nhận là đăng đủ hoặc người dùng đã loại bỏ. Thứ gì có thể chứa video chưa đăng thì để ở "Nâng cao" hay "File lạ". Đừng tách lại thành nhiều thẻ, nhiều nút.
 - **Đã kiểm:** bấm dọn thật trên server cách ly có file giả (video chưa đăng và file lạ còn nguyên); `kiem-giao-dien` trên dữ liệu thật 1440px sáng / tối và 390px không lỗi.
+
+## Công tắc "Claude chuẩn hoá lời gốc sau khi máy đọc" (15/12/2026)
+
+Người dùng hỏi vì sao một video lồng tiếng lặp nhiều đoạn (watermark lẫn vào lời đọc từ hình), rồi chọn "làm cả hai lớp". Backend (repo autoreup, `chuan_hoa_loi_goc`, xem `autoreup/docs/memory/ai-web-va-dich.md` mục cùng ngày) luôn bỏ chữ watermark bằng mã, và nếu bật thì Claude Code CLI chuẩn hoá thêm. Ở đây: khung con trong mục ① của Quản lý AI › Lấy lời gốc, chỉ hiện khi máy đọc phụ đề đang bật VÀ server có trường `chuan_hoa_claude` (server cũ thì ẩn); huy hiệu "Claude chưa sẵn sàng" + link tab Dịch & điều phối khi `claude_san_sang` = false. Ghi qua `caiDatLoiGoc({ chuan_hoa_claude })`.
+- **Đã kiểm:** `npm run build`, `kiem-giao-dien` `/ai?tab=loi_goc` 1440px và 390px, sáng / tối, 0 lỗi. Công tắc CHƯA bấm qua giao diện (chỉ đọc).

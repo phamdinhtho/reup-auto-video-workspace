@@ -457,7 +457,7 @@ export function useThaoTac() {
 
   /** Bật / tắt nguồn lấy lời gốc (`PUT /api/loi-goc/nguon`, chỉ đổi khoá có gửi). */
   const caiDatLoiGoc = useCallback(
-    (thayDoi: Partial<Record<"moc_phu_de" | "moc_ocr" | "meta_nghe" | "grok_nghe" | "qwen_nghe" | "ocr_ai" | "deepseek_cuoi", boolean>>, ok: string) =>
+    (thayDoi: Partial<Record<"moc_phu_de" | "moc_ocr" | "meta_nghe" | "grok_nghe" | "qwen_nghe" | "ocr_ai" | "deepseek_cuoi" | "chuan_hoa_claude", boolean>>, ok: string) =>
       chay(() => put("/api/loi-goc/nguon", thayDoi), ok, ["loi-goc-nguon", "quan-tri"]),
     [chay],
   );

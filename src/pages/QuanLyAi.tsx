@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, AudioLines, Bot, ChevronDown, KeyRound, LifeBuoy, LogIn, Mic, Plus, RefreshCw, ScanText, Trash2, X } from "lucide-react";
+import { ArrowRight, AudioLines, Bot, ChevronDown, KeyRound, LifeBuoy, LogIn, Mic, Plus, RefreshCw, ScanText, Sparkles, Trash2, X } from "lucide-react";
 import { del, enc, get, post, put } from "@/lib/api";
 import { ngayGio, tuongDoi } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -680,6 +680,33 @@ function LayLoiGoc() {
             </p>
             {d.moc_phu_de && !d.moc_ocr && <p className="mt-0.5 text-[12px] text-warn">Đang để Meta AI điền chữ theo mốc (thường lệch mốc) thay vì máy đọc: bật công tắc để máy tự đọc.</p>}
             {!d.moc_phu_de && <p className="mt-0.5 text-[12px] text-muted">Đang tắt: video có phụ đề trên hình cũng đi nghe âm thanh ở ②.</p>}
+            {d.moc_phu_de && d.chuan_hoa_claude !== undefined && (
+              <div className="mt-2.5 flex items-start gap-3 rounded-md border border-line bg-surface-2 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Sparkles className="size-3.5 text-muted" />
+                    <span className="text-[12.5px] font-semibold">Claude chuẩn hoá lời gốc sau khi máy đọc</span>
+                    <Badge tone={!d.chuan_hoa_claude ? "idle" : d.claude_san_sang === false ? "warn" : "ok"}>
+                      {!d.chuan_hoa_claude ? "Tắt" : d.claude_san_sang === false ? "Claude chưa sẵn sàng" : "Đang dùng"}
+                    </Badge>
+                  </div>
+                  <p className="mt-0.5 text-[12px] text-muted">
+                    Máy luôn bỏ chữ watermark lẫn vào phụ đề. Bật thêm thì Claude sửa chữ máy đọc sai và gộp câu bị đọc thành hai dòng, để lồng tiếng không đọc lặp. Chữ máy đọc nguyên bản vẫn được giữ.
+                  </p>
+                  {d.chuan_hoa_claude && d.claude_san_sang === false && (
+                    <p className="mt-0.5 text-[12px] text-warn">
+                      Claude Code CLI đang tắt hoặc đang nghỉ nên bước này bị bỏ qua: bật ở tab <Link to="/ai" className="underline">Dịch &amp; điều phối</Link>.
+                    </p>
+                  )}
+                </div>
+                <Switch
+                  size="sm"
+                  checked={!!d.chuan_hoa_claude}
+                  label="Claude chuẩn hoá lời gốc sau khi máy đọc"
+                  onChange={(on) => tt.caiDatLoiGoc({ chuan_hoa_claude: on }, on ? "Đã bật: Claude chuẩn hoá lời gốc đọc từ hình" : "Đã tắt Claude chuẩn hoá lời gốc")}
+                />
+              </div>
+            )}
           </div>
           <Switch
             checked={mayDoc}

@@ -1043,6 +1043,10 @@ export interface NguonLoiGoc {
   qwen_nghe: boolean;
   ocr_ai: boolean;
   deepseek_cuoi: boolean;
+  /** Claude (Claude Code CLI) chuẩn hoá lời gốc đọc từ hình sau khi máy đọc (từ 15/12/2026; server cũ không có). */
+  chuan_hoa_claude?: boolean;
+  /** Claude Code CLI đang bật và không nghỉ: tắt thì bước chuẩn hoá bị bỏ qua. */
+  claude_san_sang?: boolean;
   meta_dang_nhap?: boolean;
   grok_dang_nhap?: boolean;
   qwen_dang_nhap?: boolean;
