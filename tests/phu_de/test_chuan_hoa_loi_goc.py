@@ -54,6 +54,26 @@ class BoChuNenTest(unittest.TestCase):
                           ("一颗练气用的破境丹4频漫剧2473 bli", "一颗练气用的破境丹")):
             self.assertEqual(cau_lap.bo_chu_nen_dong(goc, chu_nen), sach, goc)
 
+    def test_so_cua_chu_nen_bat_duoc_chu_nen_doc_nham(self):
+        """Số của chữ nền ("3473", học từ dữ liệu) là bằng chứng thứ hai: bỏ được mẩu chữ nền đọc nhầm tới mức không còn đủ chữ nền (ca thật fa7329206a1b),
+        mà không ăn chữ thật đứng trước."""
+        self.assertEqual(cau_lap.hoc_so_nen([c[2] for c in video_co_nen()]), "3473")
+        self.assertIsNone(cau_lap.hoc_so_nen(CAU + ["价格是3000", "给我500"]))
+        for day, dung in (("3473", True), ("2343", True), ("12473", True), ("283474", True), ("34736", True), ("047", False), ("3000", False),
+                          ("500", False), ("1000", False)):
+            self.assertEqual(cau_lap.giong_so_nen(day, "3473"), dung, day)
+        nen, so = "超清漫剧", "3473"
+        for goc, sach in (("第一层十年寿元3473 DD", "第一层十年寿元"), ("你去...有八成3473ii", "你去...有八成"), ("彼此有个照应34736", "彼此有个照应"),
+                          ("师兄别告我娘行吗4超有2343", "师兄别告我娘行吗"), ("东丹制符东器布阵清温283474", "东丹制符东器布阵"),
+                          ("有没有更快的剧3473 Silibili", "有没有更快的"), ("就是拍卖场转卖魔俠的人K超消漫影", "就是拍卖场转卖魔俠的人"),
+                          ("师徒不是主母4K超消漫展/3473 Lilibi", "师徒不是主母"), ("我还以为再见不到师弟爱剧3473 山山", "我还以为再见不到师弟爱"),
+                          # chữ thật đứng trước không bị ăn: chữ lạ ngay trước chữ nền ("死"), chữ nền là chữ thật ("清毒", "两清"), số trong lời thoại
+                          ("你若想死漫剧3473 DiliDili", "你若想死"), ("这不够买清毒4k超清漫剧3473iiii", "这不够买清毒"), ("钱货两清3473", "钱货两清"),
+                          ("找个清静处4K超清漫剧3473i", "找个清静处"), ("师兄饶...命清漫剧3473DD川", "师兄饶...命"), ("灵矿还清漫剧3473iliDili", "灵矿还"),
+                          ("玄冰玉起价500灵石4K超清漫剧3473bilibili", "玄冰玉起价500灵石"), ("余款不足2004K超清漫剧3473 iibi", "余款不足200")):
+            self.assertEqual(cau_lap.bo_chu_nen_dong(goc, nen, so), sach, goc)
+        self.assertEqual(cau_lap.bo_chu_nen_dong("第一层十年寿元3473 DD", nen), "第一层十年寿元3473 DD")   # không có số nền thì như trước
+
     def test_video_khong_co_chu_nen_khong_doi(self):
         cues = [[float(k), 1.0, c] for k, c in enumerate(CAU)] + [[30.0, 1.0, "OK"], [31.0, 1.0, "3473"]]
         moi, tk = cau_lap.bo_chu_nen(cues)

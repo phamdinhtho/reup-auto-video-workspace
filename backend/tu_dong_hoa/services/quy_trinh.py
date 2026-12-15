@@ -1221,7 +1221,8 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
         moi, nen = cau_lap.bo_chu_nen(moi)
         if ghi is not None and nen["chu_nen"]:
             long_tieng._ghi_buoc(ghi, "src:nen", "Bỏ chữ watermark lẫn vào phụ đề", status="done",
-                                 detail=f"Chữ nền «{nen['chu_nen']}»: sửa {nen['sua']} dòng, bỏ {nen['bo']} dòng chỉ có chữ nền")
+                                 detail=f"Chữ nền «{nen['chu_nen']}»" + (f" (số {nen['so_nen']})" if nen.get("so_nen") else "")
+                                        + f": sửa {nen['sua']} dòng, bỏ {nen['bo']} dòng chỉ có chữ nền")
     gon, bo = cau_lap.gop_cau_lap(moi)
     if chu_tren_hinh:                                          # lớp 2: Claude chuẩn hoá; chạy trên lời ĐÃ qua lớp 1 và gộp, đúng thứ sẽ lưu, để điểm dừng các lô còn khớp lần sau
         gon2, bo2, xong = _chuan_hoa_bang_claude(item, gon, lang, cues, run, job, ghi)

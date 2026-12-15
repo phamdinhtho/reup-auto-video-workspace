@@ -32,6 +32,10 @@ NEN_TI_LE = 0.15          # cụm có mặt ở ít nhất ngần này phần s�
 NEN_DONG_TOI_THIEU = 20
 NEN_DAU = 2               # chữ Latin / số tối đa đứng trước lõi chữ nền ("4K")
 NEN_DUOI_HAN = 2          # chữ Hán liền nhau tối đa của logo đọc sai ở đuôi chữ nền ("川山")
+# SỐ của chữ nền ("3473" của "4K超清漫剧3473 bilibili"): học như chữ nền, rồi làm bằng chứng thứ hai cho mẩu chữ nền bị đọc nhầm tới mức lõi chữ Hán không còn đủ
+# chữ nền ("刚有条消息浸剧3473 D", "师兄别告我娘行吗4超有2343", "第一层十年寿元3473 DD"). Dãy số đọc nhầm vẫn nhận nếu chung >= `len - 1` chữ số theo thứ tự.
+NEN_SO_MIN = 3            # dãy số ngắn hơn không học (số trong lời thoại: "15", "200")
+_DAY_SO = re.compile(r"[0-9]{3,}")
 _HAN = re.compile(r"[㐀-鿿豈-﫿]")
 _LATIN_SO = re.compile(r"[A-Za-z0-9]")
 _RAC_KHAC = set(" \t.·•…,，:：;；!！?？-_~|｜/\\'\"`()（）[]【】<>《》")
@@ -56,24 +60,67 @@ def hoc_chu_nen(cac_chu: list) -> str | None:
     return cum if so >= max(NEN_DONG_TOI_THIEU, NEN_TI_LE * co_chu) else None
 
 
+def hoc_so_nen(cac_chu: list) -> str | None:
+    """Dãy số (từ `NEN_SO_MIN` chữ số) có mặt ở nhiều dòng nhất, nếu dày như chữ nền (cùng ngưỡng với `hoc_chu_nen`); None nếu không có."""
+    dem: dict = {}
+    co_chu = 0
+    for chu in cac_chu:
+        s = str(chu or "")
+        if not s.strip():
+            continue
+        co_chu += 1
+        for k in set(_DAY_SO.findall(s)):
+            dem[k] = dem.get(k, 0) + 1
+    if not dem:
+        return None
+    so, lan = max(dem.items(), key=lambda kv: (kv[1], kv[0]))
+    return so if lan >= max(NEN_DONG_TOI_THIEU, NEN_TI_LE * co_chu) else None
+
+
+def _chung_dai_nhat(a: str, b: str) -> int:
+    """Độ dài dãy con chung dài nhất (giữ thứ tự, không cần liền nhau)."""
+    t = [0] * (len(b) + 1)
+    for x in a:
+        truoc = 0
+        for k, y in enumerate(b, 1):
+            cu = t[k]
+            t[k] = truoc + 1 if x == y else max(t[k], t[k - 1])
+            truoc = cu
+    return t[-1]
+
+
+def giong_so_nen(day: str, so_nen: str | None) -> bool:
+    """Dãy số `day` có phải số của chữ nền (kể cả đọc nhầm một chữ số, thêm / thiếu tối đa hai chữ số: "2343", "12473", "283474") không. Số trong lời thoại
+    ("500", "3000", "1000") không chung đủ chữ số theo thứ tự nên không bị nhận."""
+    if not so_nen or not day:
+        return False
+    if not (len(so_nen) - 1 <= len(day) <= len(so_nen) + 2):
+        return False
+    return _chung_dai_nhat(day, so_nen) >= max(NEN_SO_MIN, len(so_nen) - 1)
+
+
 def _la_bien_rac(c: str, chu_nen: set) -> bool:
     """Ký tự ở RANH GIỚI giữa câu thật và mẩu chữ nền phải là chữ của chữ nền, chữ Latin / số hay dấu: nhờ vậy chữ thật đứng sát watermark không bị ăn mất
     ("…金手指4K超清漫剧" giữ "指")."""
     return c in chu_nen or bool(_LATIN_SO.match(c)) or c in _RAC_KHAC
 
 
-def _la_rac_nen(doan: str, chu_nen: set) -> bool:
+def _la_rac_nen(doan: str, chu_nen: set, so_nen: str | None = None) -> bool:
     """Một đoạn ở ĐẦU hoặc CUỐI câu là mẩu chữ nền, theo đúng hình dạng của nó "4K超清漫剧3473 bilibili":
     - ĐẦU: tối đa `NEN_DAU` chữ Latin / số ("4K") rồi tới chữ Hán; nhiều hơn là có chữ thật lẫn vào ("…都值154K" giữ "15", "我要5颗4K" giữ "5颗");
     - LÕI: dãy chữ Hán liền nhau, mỗi chữ là chữ của chữ nền hoặc chữ máy đọc sai NẰM SÁT chữ nền (漫 → 浸: "超清浸剧"); cần từ 2 chữ nền, chữ đọc sai tối đa
       `max(1, số chữ nền // 2)`. Chữ thật đứng trước chữ nền không lọt vào lõi vì sau nó là "4K" chứ không phải chữ nền ("找个清静处4K超清…" giữ "清静处");
     - ĐUÔI: chữ Latin / số / dấu (phần "3473 bilibili"), lặp lại chữ nền, và cụm tối đa `NEN_DUOI_HAN` chữ Hán nằm sát chữ Latin / số hay chữ nền (logo đọc
       sai: "川D山", "3473川山"). Cụm chữ Hán đứng riêng là câu thật ("超清漫剧3473 bilibili 快走" giữ "快走").
-    Không có chữ Hán nào thì là rác khi có từ 3 chữ cái Latin (phần "3473 bilibili" bị đọc rời; chỉ có số thì giữ: "价格是3000")."""
+    Không có chữ Hán nào thì là rác khi có từ 3 chữ cái Latin (phần "3473 bilibili" bị đọc rời; chỉ có số thì giữ: "价格是3000").
+    Có SỐ của chữ nền (`so_nen`, `giong_so_nen`: kể cả đọc nhầm) là bằng chứng thứ hai, nên nới: đoạn không chữ Hán chứa số đó là rác ("3473 DD"); lõi chỉ cần 1
+    chữ nền, chữ đọc sai được nhiều bằng số chữ nền, và được mở đầu bằng MỘT chữ đọc sai đứng ngay trước chữ nền ("消息浸剧3473" bỏ "浸剧", giữ "消息"). Có "4K"
+    đứng đầu thì chữ đọc sai cũng được nhiều bằng số chữ nền ("4K超消漫展")."""
     if any(not (_HAN.match(c) or _LATIN_SO.match(c) or c in _RAC_KHAC) for c in doan):
         return False
+    co_so = bool(so_nen) and any(giong_so_nen(x, so_nen) for x in _DAY_SO.findall(doan))
     if not _HAN.search(doan):
-        return len(re.findall(r"[A-Za-z]", doan)) >= 3
+        return co_so or len(re.findall(r"[A-Za-z]", doan)) >= 3
     n = len(doan)
 
     def la_latin(c: str) -> bool:
@@ -97,8 +144,23 @@ def _la_rac_nen(doan: str, chu_nen: set) -> bool:
         else:
             break
         j += 1
-    if trong < 2 or la > max(1, trong // 2):
+    if trong < (1 if co_so else 2) or la > (trong if (co_so or so_dau) else max(1, trong // 2)):
         return False
+    if trong < 2:
+        # Chỉ một chữ nền: chữ thật hay gặp ("清", "超") nên phải chắc hơn. Sau lõi không còn chữ nền nào (không thì chữ nền thật nằm sau, "清毒4K超清漫剧3473"
+        # giữ "清毒"), và lõi có dấu đọc sai: "4K" đứng trước ("4超有2343"), một chữ đọc sai sát chữ nền ("清温283474"), hoặc lõi là chữ CUỐI của chữ nền đứng
+        # ngay trước số ("…快的剧3473"); "钱货两清3473" giữ "清".
+        if any(c in chu_nen for c in doan[j:]):
+            return False
+        if not (so_dau or la or (isinstance(chu_nen, str) and doan[j - 1] == chu_nen[-1])):
+            return False
+
+    def ben_trai(k: int) -> str:
+        """Ký tự bên trái cụm chữ Hán; cách bằng khoảng trắng mà bên kia là chữ SỐ thì lấy chữ số ("3473 山山"). Chữ cái thì không: "bilibili 快走" là câu thật."""
+        t = k
+        while t >= 0 and doan[t] in " \t":
+            t -= 1
+        return doan[t] if t >= 0 and t != k and doan[t].isdigit() else (doan[k] if k >= 0 else "")
     while j < n:
         if not _HAN.match(doan[j]) or doan[j] in chu_nen:
             j += 1
@@ -106,21 +168,23 @@ def _la_rac_nen(doan: str, chu_nen: set) -> bool:
         e = j
         while e < n and _HAN.match(doan[e]) and doan[e] not in chu_nen:
             e += 1
-        ke = (doan[j - 1], doan[e] if e < n else "")
+        ke = (ben_trai(j - 1), doan[e] if e < n else "")
         if e - j > NEN_DUOI_HAN or not any(la_latin(x) or x in chu_nen for x in ke if x):
             return False
         j = e
     return True
 
 
-def bo_chu_nen_dong(chu: str, chu_nen: set) -> str:
-    """Bỏ mẩu chữ nền DÀI NHẤT dính ở cuối rồi ở đầu một dòng (chữ nền nằm giữa câu thì giữ: không chắc đâu là ranh giới)."""
+def bo_chu_nen_dong(chu: str, chu_nen: set, so_nen: str | None = None) -> str:
+    """Bỏ mẩu chữ nền DÀI NHẤT dính ở cuối rồi ở đầu một dòng (chữ nền nằm giữa câu thì giữ: không chắc đâu là ranh giới). `chu_nen`: chuỗi chữ nền theo
+    đúng thứ tự ("超清漫剧", tập chữ cũng được); `so_nen`: số của chữ nền (`hoc_so_nen`), bằng chứng thêm cho mẩu bị đọc nhầm nhiều (`_la_rac_nen`).
+    Mẩu ở cuối không bao giờ bắt đầu bằng chữ Hán lạ: "…想死漫剧3473" giữ "死", "…消息浸剧3473" giữ cả "浸" (không phân biệt được với chữ thật)."""
     s = str(chu or "")
     for _ in range(2):
-        cuoi = next((p for p in range(len(s)) if _la_bien_rac(s[p], chu_nen) and _la_rac_nen(s[p:], chu_nen)), None)
+        cuoi = next((p for p in range(len(s)) if _la_bien_rac(s[p], chu_nen) and _la_rac_nen(s[p:], chu_nen, so_nen)), None)
         if cuoi is not None:
             s = s[:cuoi]
-        dau = next((p for p in range(len(s), 0, -1) if _la_bien_rac(s[p - 1], chu_nen) and _la_rac_nen(s[:p], chu_nen)), None)
+        dau = next((p for p in range(len(s), 0, -1) if _la_bien_rac(s[p - 1], chu_nen) and _la_rac_nen(s[:p], chu_nen, so_nen)), None)
         if dau is not None:
             s = s[dau:]
         s = s.strip(" \t,，:：;；|｜-_~")
@@ -134,11 +198,11 @@ def bo_chu_nen(cues: list) -> tuple:
     ds = [list(c) for c in (cues or []) if isinstance(c, (list, tuple)) and len(c) >= 3]
     cum = hoc_chu_nen([c[2] for c in ds])
     if not cum:
-        return ds, {"chu_nen": None, "sua": 0, "bo": 0}
-    tap = set(cum)
+        return ds, {"chu_nen": None, "so_nen": None, "sua": 0, "bo": 0}
+    so = hoc_so_nen([c[2] for c in ds])
     ra, sua, bo = [], 0, 0
     for c in ds:
-        moi = bo_chu_nen_dong(c[2], tap)
+        moi = bo_chu_nen_dong(c[2], cum, so)
         if moi != c[2] and not _HAN.search(moi) and len(_LATIN_SO.findall(moi)) < 4:
             bo += 1                                            # dòng chỉ là chữ nền (máy đọc watermark khi không có phụ đề): bỏ hẳn
             continue
@@ -146,7 +210,7 @@ def bo_chu_nen(cues: list) -> tuple:
             sua += 1
             c = [c[0], c[1], moi]
         ra.append(c)
-    return ra, {"chu_nen": cum, "sua": sua, "bo": bo}
+    return ra, {"chu_nen": cum, "so_nen": so, "sua": sua, "bo": bo}
 
 
 def chuan(chu) -> str:
