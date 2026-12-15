@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
 from backend.phu_de.models.yeu_cau import CapNhatNguonLoiGoc
-from backend.ai.services import chat_web, grok_web, meta_web, qwen_web
+from backend.ai.services import chat_web, claude_code, grok_web, meta_web, qwen_web
 from backend.tai_ve.services.nen_tang import nhan_dien_nen_tang
 from backend.phu_de.services import nguon_loi_goc
 from backend.phu_de.services.phu_de_youtube import lay_phu_de_youtube
@@ -15,7 +15,8 @@ bo_dinh_tuyen = APIRouter()
 
 def _trang_thai_nguon() -> dict:
     return {**nguon_loi_goc.doc(), "grok_dang_nhap": grok_web.da_dang_nhap(), "meta_dang_nhap": bool(meta_web.status()["logged_in_at"]),
-            "qwen_dang_nhap": qwen_web.da_dang_nhap(), "deepseek_bat": chat_web.enabled()}
+            "qwen_dang_nhap": qwen_web.da_dang_nhap(), "deepseek_bat": chat_web.enabled(),
+            "claude_san_sang": claude_code.san_sang()}
 
 
 @bo_dinh_tuyen.get("/api/loi-goc/nguon")

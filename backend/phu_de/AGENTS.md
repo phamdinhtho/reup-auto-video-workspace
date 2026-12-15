@@ -6,7 +6,7 @@ Thuộc backend AutoReup: cấu trúc domain và quy ước chung (route mỏng,
 
 ## Thành phần
 
-- **services:** `dot_phu_de`, `nhan_dien_vung`, `vi_tri_chu`, `mau_chu` (học cặp màu chữ/viền của phụ đề từng video, dùng chung cho `moc_phu_de` và `vi_tri_chu`), `che_phu_de`, `doc_chu`, `hieu_dinh`, `phu_de_meta`, `moc_phu_de` (lời theo mốc phụ đề in trên hình), `phu_de_youtube`, `cau_lap` (câu lặp liền nhau: `gop_cau_lap` gộp lời gốc trong `quy_trinh.gather_cues`, `nghi_lech_dong` cho `dich._dich_danh_so` hỏi lại dòng dịch lệch; module thuần)
+- **services:** `dot_phu_de`, `nhan_dien_vung`, `vi_tri_chu`, `mau_chu` (học cặp màu chữ/viền của phụ đề từng video, dùng chung cho `moc_phu_de` và `vi_tri_chu`), `che_phu_de`, `doc_chu`, `hieu_dinh`, `phu_de_meta`, `moc_phu_de` (lời theo mốc phụ đề in trên hình), `phu_de_youtube`, `cau_lap` (câu lặp liền nhau: `gop_cau_lap` gộp lời gốc trong `quy_trinh.gather_cues`, `nghi_lech_dong` cho `dich._dich_danh_so` hỏi lại dòng dịch lệch; `bo_chu_nen` bỏ chữ watermark lẫn vào lời đọc từ hình; module thuần), `chuan_hoa_loi_goc` (Claude Code CLI chuẩn hoá lời gốc đọc từ hình, lớp 2 sau `bo_chu_nen`; công tắc `chuan_hoa_claude`; xem `docs/memory/ai-web-va-dich.md` mục 15/12/2026)
 - **routes:** `lay_phu_de`
 
 Thứ tự gọi các nguồn lời gốc (`quy_trinh.gather_cues`: Meta AI → Grok → Qwen ...) ghi ở [../tu_dong_hoa/AGENTS.md](../tu_dong_hoa/AGENTS.md), mục "Thứ tự nghe lời gốc".

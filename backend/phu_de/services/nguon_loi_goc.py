@@ -20,7 +20,11 @@ Nguồn lỗi hoặc không phản hồi thì tự chuyển xuống nguồn sau.
   điền. Hai lần chạy thật Meta điền 0/1476 và 0/1704 câu (lệch mốc gần hết các lô), còn OCR theo lô chỉ mất ~0,04 giây/câu nên người dùng đồng ý đổi. Tắt thì Meta AI điền; Meta AI tắt hoặc
   chưa đăng nhập thì vẫn dùng OCR. Video KHÔNG có phụ đề cứng không qua bước này, Meta AI vẫn nghe như cũ.
 
-Biến môi trường ghi đè (ưu tiên hơn file): `LOI_GOC_MOC_PHU_DE=0|1`, `LOI_GOC_MOC_OCR=0|1`, `LOI_GOC_META_NGHE=0|1`, `LOI_GOC_GROK_NGHE=0|1`, `LOI_GOC_QWEN_NGHE=0|1`, `LOI_GOC_OCR_AI=0|1`, `LOI_GOC_DEEPSEEK_CUOI=0|1`. Tra lúc gọi (không giữ trong biến cấp module) để test chặn được."""
+- `chuan_hoa_claude` (MẶC ĐỊNH BẬT, người dùng 15/12/2026 chọn "làm cả hai lớp"): lời đọc từ chữ trên hình (`moc:*`, `ocr*`) được Claude Code CLI chuẩn hoá
+  (sửa lỗi máy đọc, bỏ mẩu watermark, đánh dấu câu bị đọc hai lần) trước khi dịch, xem `chuan_hoa_loi_goc`. Cần Claude đã bật ở Quản lý AI; Claude tắt / đang nghỉ
+  thì bỏ qua (lời gốc vẫn qua lớp bỏ chữ nền bằng code `cau_lap.bo_chu_nen`, lớp đó không có công tắc).
+
+Biến môi trường ghi đè (ưu tiên hơn file): `LOI_GOC_MOC_PHU_DE=0|1`, `LOI_GOC_MOC_OCR=0|1`, `LOI_GOC_CHUAN_HOA_CLAUDE=0|1`, `LOI_GOC_META_NGHE=0|1`, `LOI_GOC_GROK_NGHE=0|1`, `LOI_GOC_QWEN_NGHE=0|1`, `LOI_GOC_OCR_AI=0|1`, `LOI_GOC_DEEPSEEK_CUOI=0|1`. Tra lúc gọi (không giữ trong biến cấp module) để test chặn được."""
 
 import os
 
@@ -30,8 +34,8 @@ from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
 from backend.database.luu_tru import doc_json, ghi_json
 
 CONFIG_FILE = THU_MUC_DU_LIEU / "loi_goc.json"
-MAC_DINH = {"moc_phu_de": True, "moc_ocr": True,"meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
-_ENV = {"moc_phu_de": "LOI_GOC_MOC_PHU_DE", "moc_ocr": "LOI_GOC_MOC_OCR", "meta_nghe": "LOI_GOC_META_NGHE", "grok_nghe": "LOI_GOC_GROK_NGHE", "qwen_nghe": "LOI_GOC_QWEN_NGHE", "ocr_ai": "LOI_GOC_OCR_AI", "deepseek_cuoi": "LOI_GOC_DEEPSEEK_CUOI"}
+MAC_DINH = {"moc_phu_de": True, "moc_ocr": True, "chuan_hoa_claude": True, "meta_nghe": True, "grok_nghe": True, "qwen_nghe": True, "ocr_ai": False, "deepseek_cuoi": True}
+_ENV = {"moc_phu_de": "LOI_GOC_MOC_PHU_DE", "moc_ocr": "LOI_GOC_MOC_OCR", "chuan_hoa_claude": "LOI_GOC_CHUAN_HOA_CLAUDE", "meta_nghe": "LOI_GOC_META_NGHE", "grok_nghe": "LOI_GOC_GROK_NGHE", "qwen_nghe": "LOI_GOC_QWEN_NGHE", "ocr_ai": "LOI_GOC_OCR_AI", "deepseek_cuoi": "LOI_GOC_DEEPSEEK_CUOI"}
 
 
 def _doc_file() -> dict:
@@ -70,6 +74,11 @@ def moc_ocr_bat() -> bool:
     return _lay("moc_ocr")
 
 
+def chuan_hoa_claude_bat() -> bool:
+    """Lời đọc từ chữ trên hình có được Claude chuẩn hoá trước khi dịch không (mặc định có; vẫn cần Claude Code CLI đã bật và sẵn sàng)."""
+    return _lay("chuan_hoa_claude")
+
+
 def meta_nghe_bat() -> bool:
     """Có gửi bản nhẹ (hình đen + giọng) cho Meta AI nghe, nguồn nghe ĐỨNG ĐẦU, không (mặc định có)."""
     return _lay("meta_nghe")
@@ -97,7 +106,7 @@ def ocr_ai_bat() -> bool:
 
 
 def doc() -> dict:
-    """{moc_phu_de, moc_ocr, meta_nghe, grok_nghe, qwen_nghe, ocr_ai, deepseek_cuoi} đang hiệu lực (đã tính biến môi trường)."""
+    """{moc_phu_de, moc_ocr, chuan_hoa_claude, meta_nghe, grok_nghe, qwen_nghe, ocr_ai, deepseek_cuoi} đang hiệu lực (đã tính biến môi trường)."""
     return {k: _lay(k) for k in MAC_DINH}
 
 

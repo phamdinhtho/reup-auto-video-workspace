@@ -120,6 +120,14 @@ Người dùng chốt: ngoại trừ biểu cảm kiểu "ha ha ha", câu bình 
 - `cau_lap.py`: `gop_cau_lap` trong `gather_cues` (dòng giống dòng trước cách ≤ `GOP_KHE` 2 giây thì gộp, ≤ `BO_KHE` 10 giây thì bỏ, cảm thán không gộp); `dich._dich_danh_so` nghi lệch khi hai dòng liền nhau cùng bản dịch mà nguồn khác (`nghi_lech_dong`), hỏi lại riêng.
 - Video đã có thành phẩm KHÔNG tự sửa: "Làm lại từ bước Dịch". Chưa sửa gốc ở `moc_phu_de.cat_moc`. Kiểm lệch chỉ bắt chỗ lệch có lặp.
 
+### Chữ watermark lẫn vào lời đọc từ hình; Claude chuẩn hoá lời gốc (15/12/2026)
+
+Người dùng hỏi vì sao «Thân Xác Tự Lành ... (Phần 1 - 1/3)» lồng tiếng lặp nhiều đoạn, rồi "có nên dùng Claude can thiệp ... chuẩn hóa phụ đề gốc", chọn "làm cả hai lớp". Nguyên nhân: watermark "4K超清漫剧3473 bilibili" nằm trong dải phụ đề, máy đọc dính nó vào 1640/2629 dòng, mỗi lần một kiểu, nên cùng một câu thành nhiều dòng KHÁC chữ, `gop_cau_lap` không nhận ra (bản dịch: 110 dòng tiếng Việt giống hệt dòng liền trước).
+- **Lớp 1, bằng mã, luôn chạy** (`cau_lap.bo_chu_nen`): học chữ nền = cụm 4 chữ Hán có ở ≥ 15% dòng (và ≥ 20 dòng), bỏ mẩu của nó ở đầu / cuối từng dòng theo đúng hình dạng "[≤ 2 chữ Latin/số][lõi chữ nền, chữ đọc sai phải sát chữ nền][đuôi Latin/số và logo đọc sai]". Trên video thật: sửa 1618, bỏ 66 dòng chỉ có watermark, gộp thêm 130, còn 0 cặp lặp liền nhau; 10 dòng sót watermark đọc quá nát (để lớp 2). **Bẫy đã gặp:** luật "cho phép vài chữ Hán lạ trong đoạn" ăn chữ thật ngay trước "4K" (`我要5颗` → `我要`, `九颗清心丹` mất `清心丹`): sửa luật thì kiểm lại bằng cách liệt kê mọi chữ Hán không thuộc chữ nền bị cắt trên lời gốc thật.
+- **Lớp 2, Claude Code CLI** (`phu_de/services/chuan_hoa_loi_goc.py`, công tắc `chuan_hoa_claude` của `nguon_loi_goc`, mặc định BẬT, Quản lý AI › Lấy lời gốc mục ①): chỉ sửa lỗi nhận dạng (`hieu_dinh.accept`), xoá dòng nhiễu (≤ `REMOVE_SHARE`), đánh dấu "dòng k là câu trước" để code (không phải Claude) quyết có gộp. Lô 150 dòng, mỗi lô lưu điểm dừng `chuan_hoa`; chỉ dùng kết quả khi MỌI lô xong, không thì dùng lớp 1 và lần sau làm tiếp. Claude tắt / nghỉ thì bỏ qua (bước `src:chuan` = skip).
+- **Nối ở `quy_trinh.gather_cues`**, chỉ cho lời đọc từ hình (nguồn thật, kể cả `saved`, bắt đầu bằng `moc` / `ocr`): lớp 1 → gộp → lớp 2 → gộp; lưu đè bản đã lưu, chữ máy đọc nguyên bản giữ ở `.cues-tho.json` (khi chưa có), dấu `chuan_hoa` {v, bam} trong `.cues.json` (`kho.danh_dau_chuan_hoa`) để lần chạy sau không hỏi lại Claude. Đổi lời nhờ / luật nhận thì tăng `PHIEN_BAN` (lời gốc đã chuẩn hoá được làm lại, kéo theo dịch lại).
+- **Hệ quả:** lời gốc đổi thì video đang tạm dừng dịch lại từ đầu (như mọi lần lời gốc đổi). Video đã có thành phẩm KHÔNG tự sửa: "Làm lại từ bước Dịch". Video dài thêm ~1 đến 3 phút Claude mỗi 150 dòng ở bước Lời gốc.
+
 ## Dịch
 
 ### Chuỗi AI dịch

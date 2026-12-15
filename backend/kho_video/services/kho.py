@@ -600,6 +600,50 @@ def _luu_cues(item_id: str, lang: str | None, cues: list, by: str | None, hau_to
         return False
 
 
+def bam_cues(cues: list) -> str:
+    """Băm nội dung các dòng lời gốc, làm tròn như lúc lưu (`_luu_cues`): đọc lại file đã lưu ra cùng băm."""
+    try:
+        k = [[round(float(c[0]), 2), round(float(c[1]), 2), str(c[2])] for c in (cues or [])[:CUES_MAX]]
+    except (TypeError, ValueError, IndexError):
+        return ""
+    return hashlib.sha1(json.dumps(k, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def danh_dau_chuan_hoa(item_id: str, cues: list, info: dict) -> bool:
+    """Ghi vào `.cues.json` rằng lời gốc ĐANG LƯU đã được chuẩn hoá (khoá `chuan_hoa`: `info` + băm của đúng các dòng đó), để lần lấy lời gốc sau không gọi AI
+    chuẩn hoá lại (`quy_trinh.gather_cues`). Phải gọi SAU `save_cues` của chính các dòng đó; lưu lời gốc khác (sửa tay, làm lại) thì dấu tự mất vì `_luu_cues`
+    ghi file mới. Lỗi ghi chỉ trả False (lần sau chuẩn hoá lại, các lô đã làm vẫn còn ở điểm dừng)."""
+    if not LIBRARY_ENABLED or not cues:
+        return False
+    try:
+        with _index_lock:
+            item = next((i for i in _load_index() if i.get("id") == item_id), None)
+            path = _cues_path(item, "cues_rel") if item else None
+            if path is None:
+                return False
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["chuan_hoa"] = {**{k: v for k, v in (info or {}).items() if isinstance(v, (str, int, float, bool))}, "bam": bam_cues(cues)}
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+        return True
+    except (OSError, ValueError, TypeError, IndexError, AttributeError):
+        return False
+
+
+def get_chuan_hoa(item_id: str) -> dict | None:
+    """Dấu chuẩn hoá của lời gốc đang lưu (`danh_dau_chuan_hoa`), None nếu chưa có."""
+    item = get_item(item_id)
+    path = _cues_path(item, "cues_rel") if item else None
+    if path is None:
+        return None
+    try:
+        d = json.loads(path.read_text(encoding="utf-8")).get("chuan_hoa")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
 NHAN_MAC_DINH = "binh_thuong"    # nhãn cảm xúc của dòng không tìm lại được nhãn đã lưu (cùng mã với `cam_xuc.MAC_DINH`; Kho không import giong_noi)
 NHAN_KHOP_TOI_THIEU = 0.9        # tỉ lệ dòng hiện tại tìm lại được nhãn đã lưu tối thiểu để dùng nhãn (cắt đoạn kết, sửa vài dòng vẫn dùng được; chữ đổi nhiều thì không)
 

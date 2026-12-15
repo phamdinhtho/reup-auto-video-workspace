@@ -41,7 +41,7 @@ from backend.giong_noi.services.nhan_dang_giong import WHISPER_BIN, _detect_lang
 from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.phu_de.services.phu_de_youtube import lay_phu_de_youtube
 from backend.dung_video.services import anh_bia_moi, bien_tap, cat_shorts, chia_video_dai, doan_ket, tach_nhan_vat
-from backend.phu_de.services import cau_lap, che_phu_de, doc_chu, do_phu_loi, hieu_dinh, moc_phu_de, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
+from backend.phu_de.services import cau_lap, che_phu_de, chuan_hoa_loi_goc, doc_chu, do_phu_loi, hieu_dinh, moc_phu_de, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
 from backend.ai.services import chatgpt_web, claude_code, dich_som, grok_web, meta_web, chat_web, qwen_web
 from backend.ai.services.dich import (
     META_TITLE_MAX, clip_text, compose_meta_chatgpt, compose_meta_claude, compose_meta_deepseek, guess_language, suggest_hashtags, translate_texts,
@@ -1214,19 +1214,85 @@ def gather_cues(item: dict, lang_hint: str | None, run: dict | None = None, job:
     cues, lang, by = _gather_cues_goc(item, lang_hint, run, job, force_asr, hard, ghi, dich_som_cfg)
     if not cues:
         return cues, lang, by
-    gon, bo = cau_lap.gop_cau_lap(cues)
-    if not bo:
+    nguon = str((lib.cues_by(item["id"]) if by == "saved" else by) or "")
+    chu_tren_hinh = nguon.startswith(("moc", "ocr"))
+    moi, nen = cues, None
+    if chu_tren_hinh:                                          # lớp 1: bỏ chữ nền (watermark) máy đọc lẫn vào phụ đề (15/12/2026)
+        moi, nen = cau_lap.bo_chu_nen(moi)
+        if ghi is not None and nen["chu_nen"]:
+            long_tieng._ghi_buoc(ghi, "src:nen", "Bỏ chữ watermark lẫn vào phụ đề", status="done",
+                                 detail=f"Chữ nền «{nen['chu_nen']}»: sửa {nen['sua']} dòng, bỏ {nen['bo']} dòng chỉ có chữ nền")
+    gon, bo = cau_lap.gop_cau_lap(moi)
+    if chu_tren_hinh:                                          # lớp 2: Claude chuẩn hoá; chạy trên lời ĐÃ qua lớp 1 và gộp, đúng thứ sẽ lưu, để điểm dừng các lô còn khớp lần sau
+        gon2, bo2, xong = _chuan_hoa_bang_claude(item, gon, lang, cues, run, job, ghi)
+        if xong:
+            gon, bo = gon2, bo + bo2
+    else:
+        xong = None
+    if _cung_cac_dong(gon, cues):
         return cues, lang, by
     try:
         da_luu = lib.get_cues(item["id"])
         if da_luu and _cung_cac_dong(da_luu[1], cues):
+            if chu_tren_hinh and not lib.get_cues_tho(item["id"]):
+                lib.save_cues_tho(item["id"], da_luu[0], cues, by=nguon)     # giữ chữ máy đọc NGUYÊN BẢN trước khi ghi đè bằng bản đã làm sạch
             lib.save_cues(item["id"], da_luu[0], gon)          # giữ nguồn (`by`) và nhãn cảm xúc đã ghi
+            if xong:
+                lib.danh_dau_chuan_hoa(item["id"], gon, xong)
     except Exception:
-        pass                                                   # lưu hỏng chỉ làm lần sau gộp lại, không làm hỏng việc đang chạy
-    if ghi is not None:
+        pass                                                   # lưu hỏng chỉ làm lần sau làm lại, không làm hỏng việc đang chạy
+    if ghi is not None and bo:
         long_tieng._ghi_buoc(ghi, "src:gop", "Gộp câu lặp liền nhau", status="done",
                              detail=f"Gộp {bo} dòng lặp lại liền nhau (một câu bị cắt thành nhiều dòng): {len(cues)} → {len(gon)} dòng")
     return gon, lang, by
+
+
+def _chuan_hoa_bang_claude(item: dict, cues: list, lang: str | None, goc: list, run: dict | None, job: dict | None, ghi: dict | None) -> tuple:
+    """Lớp 2 của lời đọc từ hình: Claude chuẩn hoá (`chuan_hoa_loi_goc`) rồi gộp câu lặp. Trả (các dòng, số dòng gộp thêm, dấu chuẩn hoá | None). Dấu None = không
+    dùng kết quả: công tắc tắt, Claude chưa sẵn sàng, lời gốc ĐANG LƯU (`goc`) đã chuẩn hoá rồi, hoặc chưa xong mọi lô (Claude lỗi / hết hạn mức: dùng lời của
+    lớp 1, các lô đã làm còn ở điểm dừng `chuan_hoa` cho lần sau). Không bao giờ làm hỏng việc lấy lời gốc, trừ khi người dùng huỷ."""
+    if not nguon_loi_goc.chuan_hoa_claude_bat():
+        return cues, 0, None
+    dau = lib.get_chuan_hoa(item["id"])
+    if dau and dau.get("bam") == lib.bam_cues(goc) and dau.get("v") == chuan_hoa_loi_goc.PHIEN_BAN:
+        return cues, 0, None                                   # bản đang lưu chính là kết quả chuẩn hoá lần trước
+    ten = "Chuẩn hoá lời gốc bằng Claude"
+    if not chuan_hoa_loi_goc.san_sang():
+        if ghi is not None:
+            long_tieng._ghi_buoc(ghi, "src:chuan", ten, status="skip", detail="Claude (Claude Code CLI) chưa bật hoặc đang nghỉ: dùng lời máy đọc đã bỏ chữ nền")
+        return cues, 0, None
+    if ghi is not None:
+        long_tieng._ghi_buoc(ghi, "src:chuan", ten, status="running")
+        _bao_chu(ghi, "Lấy lời gốc: chuẩn hoá bằng Claude...")
+
+    def check() -> None:
+        if (run and run.get("cancel")) or (job and job.get("cancel")):
+            raise RuntimeError("Đã huỷ")
+
+    def progress(text: str, fraction: float) -> None:
+        if ghi is not None:
+            long_tieng._ghi_buoc(ghi, "src:chuan", detail=text, percent=max(0, min(100, round(100 * fraction))))
+        if job is not None:
+            job["stage"] = text[:1].upper() + text[1:] + "..."
+
+    ma = item.get("id")
+    khoa = f"{chuan_hoa_loi_goc.PHIEN_BAN}|{lang or ''}|{lib.bam_cues(cues)}"
+    nho = {"doc": lambda: lib.get_checkpoint(ma, "chuan_hoa", khoa), "ghi": lambda d: lib.save_checkpoint(ma, "chuan_hoa", khoa, d)} if ma else None
+    t0 = time.monotonic()
+    ra, st = chuan_hoa_loi_goc.chuan_hoa(cues, lang, check, progress, nho)
+    gon, bo = cau_lap.gop_cau_lap(ra)
+    tom_tat = f"sửa {st['sua']} dòng, bỏ {st['bo']} dòng nhiễu, gộp {bo} dòng lặp: {len(cues)} → {len(gon)} dòng"
+    if not st["xong"]:
+        if ghi is not None:
+            long_tieng._ghi_buoc(ghi, "src:chuan", status="error",
+                                 detail=f"Chưa xong ({st['ly_do'][:120] or 'Claude lỗi'}): lần này dùng lời máy đọc đã bỏ chữ nền, lần chạy sau làm tiếp các lô còn lại")
+        return cues, 0, None
+    if ma:
+        lib.clear_checkpoint(ma, "chuan_hoa")
+    if ghi is not None:
+        long_tieng._ghi_buoc(ghi, "src:chuan", status="done", detail=tom_tat[:1].upper() + tom_tat[1:])
+    return gon, bo, {"v": chuan_hoa_loi_goc.PHIEN_BAN, "ai": "claude", "sua": st["sua"], "bo": st["bo"] + bo, "giay": round(time.monotonic() - t0, 1),
+                     "luc": time.strftime("%Y-%m-%dT%H:%M:%S")}
 
 
 def _gather_cues_goc(item: dict, lang_hint: str | None, run: dict | None = None, job: dict | None = None,

@@ -17,6 +17,10 @@ os.environ.setdefault("META_CHINH_GIO_OCR", "0")
 # Không tự lấy lời theo mốc phụ đề in trên hình (`moc_phu_de`, giải mã cả video + RapidOCR) mỗi lần test gọi `gather_cues`; test của nó tự bật lại.
 os.environ.setdefault("LOI_GOC_MOC_PHU_DE", "0")
 
+# Không để `gather_cues` gọi Claude Code CLI thật chuẩn hoá lời đọc từ hình (`chuan_hoa_loi_goc`, lớp 2) khi máy có Claude sẵn sàng, và không ghi thêm bước
+# `src:chuan` vào các test đếm bước của lời gốc; test của nó (tests/phu_de/test_chuan_hoa_loi_goc.py) tự bật công tắc bằng mock.
+os.environ.setdefault("LOI_GOC_CHUAN_HOA_CLAUDE", "0")
+
 # Không tạo ảnh bìa mới SỚM ở luồng nền mỗi lần test chạy một video (`quy_trinh._bat_dau_anh_bia_som` sẽ gọi AI tạo ảnh thật, và luồng nền ghi công đoạn
 # lẫn vào thứ tự mà test kiểm); test của ảnh bìa sớm (tests/tu_dong_hoa/test_anh_bia_som.py) tự bật lại.
 os.environ.setdefault("ANH_BIA_SOM", "0")
