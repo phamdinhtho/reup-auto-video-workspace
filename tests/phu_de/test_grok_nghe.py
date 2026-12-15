@@ -110,8 +110,9 @@ class KeHoachTest(unittest.TestCase):
 
     def test_mac_dinh_chi_cat_khi_file_vuot_150_mb(self):
         """Người dùng 13/11/2026: grok.com cho đính tối đa 150 MB, nên không cần cắt 10 phút; mp3 32 kbps = 4000 byte/giây."""
-        self.assertEqual(phu_de_grok.ke_hoach(3 * 3600), [(0.0, 10800.0)], "video dài nhất cho phép (3 giờ) gửi trọn một lần")
-        self.assertLess(3 * 3600 * phu_de_grok.BYTE_MOI_GIAY, 150 * 1_000_000)
+        dai_nhat = phu_de_grok.TOI_DA_GIAY
+        self.assertEqual(phu_de_grok.ke_hoach(dai_nhat), [(0.0, float(dai_nhat))], "video dài nhất cho phép (6 giờ) gửi trọn một lần")
+        self.assertLess(dai_nhat * phu_de_grok.BYTE_MOI_GIAY, 150 * 1_000_000)
         kh = phu_de_grok.ke_hoach(12 * 3600)                                  # hơn 9 giờ rưỡi thì file mp3 vượt 150 MB nên mới phải chia
         self.assertEqual(len(kh), 2)
         self.assertTrue(all(d * phu_de_grok.BYTE_MOI_GIAY <= 150 * 1_000_000 for _b, d in kh))
@@ -285,7 +286,7 @@ class RunTest(Base):
         self.assertEqual([c[2] for c in out["cues"]], ["cuối đoạn một", "khác"])
 
     def test_video_qua_dai_bao_chia_nho(self):
-        lib._save_index([{**lib.get_item("a1"), "duration": 4 * 3600.0}])
+        lib._save_index([{**lib.get_item("a1"), "duration": phu_de_grok.TOI_DA_GIAY + 3600.0}])
         with self.assertRaises(RuntimeError) as cm:
             self.chay(lambda k: "DONE")
         self.assertIn("chia", str(cm.exception))

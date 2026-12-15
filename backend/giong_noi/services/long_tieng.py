@@ -39,7 +39,7 @@ from backend.ai.services import dich_dai, dich_som
 from backend.ai.services.dich_dai import translate_series
 
 
-DUB_MAX_CUES = 6000          # ~3 giờ thoại dày; vượt thì báo lỗi rõ ràng (không cắt im lặng phần sau)
+DUB_MAX_CUES = 12000         # ~6 giờ thoại dày (15/12/2026 nâng từ 6000 vì có video 5 giờ); vượt thì báo lỗi rõ ràng (không cắt im lặng phần sau)
 
 SAMPLE_RATE = 24000
 

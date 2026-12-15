@@ -72,7 +72,7 @@ Người dùng: "AI nào update đổi element là khả năng lỗi rất cao, 
 
 - Thứ tự trong `quy_trinh.gather_cues`: đã lưu → phụ đề YouTube → chữ in trên hình đọc bằng AI (`src:ocr`, chỉ khi bật `ocr_ai`) → lời theo mốc phụ đề cứng (`src:moc`) → Meta AI nghe (bản nhẹ, công tắc `meta_nghe`) → Grok → Qwen → whisper (TẮT từ 17/10/2026, `WHISPER_ENABLED=1` mới bật) → DeepSeek ngoại lệ cuối (`deepseek_cuoi`, thực chất chỉ đọc chữ in trên hình). Công tắc ở `data/loi_goc.json` / tab Lấy lời từ video của AI & hệ thống (`/he-thong?tab=loi_goc`; câu báo bỏ qua trong `quy_trinh` vẫn ghi "trang AI dịch"); Grok và Qwen có công tắc RIÊNG (`grok_nghe`, `qwen_nghe`; test tắt Grok phải patch cả hai); OCR bằng AI (`ocr_ai`) mặc định TẮT.
 - Mọi nguồn (cả bản đã lưu) qua `gop_cau_lap` (xem "Câu lặp"). Lưu lời gốc bằng route (`PUT /api/library/{id}/cues` → `danh_dau_loi_goc_nhap`), KHÔNG ghi file hay `kho.save_cues` từ tiến trình riêng: chỉ mục Kho nằm trong RAM của server, và chỉ ghi file thì trang Kết quả vẫn hiện lỗi cũ / "Làm lại từ bước này" xoá lời vừa lưu. Trang Kết quả rơi về quy trình được GÁN khi không có `flow.by`.
-- `kho.CUES_MAX` = 6000 (trước 3000 làm cắt im lặng lời gốc dài). Cờ `hard_subs` của Kho không đáng tin để quyết định OCR.
+- `kho.CUES_MAX` = 12000 (trước 3000 làm cắt im lặng lời gốc dài; 6000 tới 15/12/2026, nâng vì có video 5 giờ). Cờ `hard_subs` của Kho không đáng tin để quyết định OCR.
 - Đổi giới hạn nào thì rà chữ giao diện ở `autoreup-web/src/pages/AiDich.tsx` (danh sách `NGUON`, `NguonLoiGoc`; giao diện cũ từng ghi sai "không quá 1 giờ", "chia đoạn 10 phút").
 
 ### Meta AI nghe video

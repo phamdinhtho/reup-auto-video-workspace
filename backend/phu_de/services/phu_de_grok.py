@@ -32,7 +32,7 @@ DUNG_LUONG_TOI_DA_MB = 150                                   # grok.com cho đí
 BYTE_MOI_GIAY = 4000                                         # mp3 mono 16 kHz 32 kbps (`_tach_am_thanh`) = 4000 byte mỗi giây
 HE_SO_AN_TOAN = 0.9                                          # chừa 10% dưới giới hạn dung lượng (đầu mp3, sai số bitrate)
 DOAN_GIAY = _so_nguyen_env("GROK_NGHE_DOAN", int(DUNG_LUONG_TOI_DA_MB * 1_000_000 * HE_SO_AN_TOAN / BYTE_MOI_GIAY), 60, 86400)   # độ dài tối đa mỗi đoạn gửi một lần (giây); mặc định 33750 giây (~9 giờ 22), tức mọi video <= TOI_DA_GIAY gửi TRỌN MỘT LẦN, chỉ cắt khi file vượt dung lượng; chia đều nên đoạn cuối không bị ngắn cụt
-TOI_DA_GIAY = 3 * 3600                                       # cùng mức với DUB_MAX_CUES (≈ 3 giờ): dài hơn thì khuyên chia video
+TOI_DA_GIAY = 6 * 3600                                       # cùng mức với DUB_MAX_CUES (≈ 6 giờ, nâng từ 3 giờ 15/12/2026): dài hơn thì khuyên chia video
 TACH_DOI_TOI_THIEU = 180.0                                   # câu trả lời bị cụt (thiếu dòng DONE) thì chia đôi đoạn nghe lại, nhưng chỉ khi đoạn dài hơn chừng này giây
 TACH_DOI_TOI_DA = 4                                          # chia đôi tối đa chừng này lần liên tiếp (đoạn 3 giờ chia xuống còn ~11 phút)
 PHIEN_BAN_LOI_NHAC = "5"                                   # đổi lời nhờ thì tăng số này để đoạn đã nghe theo lời nhờ cũ không bị dùng lại
