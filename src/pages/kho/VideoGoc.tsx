@@ -52,13 +52,13 @@ const CHUA_RO = "chua-ro";
 const thamSoP = (key: string) => Number(new URLSearchParams(key.split("#")[0].split("?")[1] ?? "").get("p")) || null;
 
 /** Các phần của một video (phần trên Bilibili `?p=`, mảnh máy chia `#p`) có cùng khoá này. */
-function khoaVideo(m: MucKho) {
+export function khoaVideo(m: MucKho) {
   const k = m.key.split("#")[0];
   return (k.startsWith("bilibili.com/video/") ? k.split("?")[0] : k) || m.id;
 }
 
 /** Bỏ đuôi phần mà server ghép vào tên ("... p03 6-7季 (2/2)"; bản dịch "... (Phần 1 - 2/3)"): số phần đã có ở từng dòng. */
-const boDuoi = (t: string) =>
+export const boDuoi = (t: string) =>
   t
     .replace(/\s*\((Phần [^()]*|\d+\/\d+)\)$/, "")
     .replace(/ p\d{2,}( .*)?$/, "")

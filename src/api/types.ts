@@ -464,6 +464,8 @@ export interface MucKho {
   /** video gốc đã có thành phẩm ở đâu đó trong Kho (server tính) */
   has_product?: boolean;
   excluded: boolean;
+  /** lúc loại bỏ (giờ máy, "2026-12-15T23:06:09") */
+  excluded_at?: string | null;
   /** lý do máy tự loại bỏ (phần Bilibili TRÙNG nội dung với phần đã có trong Kho); null = người dùng tự loại bỏ */
   excluded_ly_do?: string | null;
   /** mã mục Kho có cùng nội dung (hồ sơ giữ chỗ của phần trùng) */
@@ -566,6 +568,8 @@ export interface TrangKho {
   channels: string[];
   groups: { platform: string; channel: string; n: number; bytes: number }[];
   dir: string;
+  /** dung lượng còn trống của ổ chứa Kho (byte); null khi server không đo được */
+  o_trong?: number | null;
 }
 
 // ---------------------------------------------------------------- /api/dang, /api/profiles
