@@ -1,13 +1,14 @@
 // Kho → Link đã lưu: mọi video gốc đã lưu (kể cả đã xoá file), lọc Còn file / Đã xoá file / Loại bỏ, tìm, chọn nhiều,
-// "Xoá file, giữ link" (GET /api/library/links, POST /api/library/links/xoa-file; máy chủ tự kiểm từng mã), port pages/library/links.js.
+// "Xoá file, giữ link" (GET /api/library/links; ghi qua useThaoTac().xoaFileGiuLink, máy chủ tự kiểm từng mã), port pages/library/links.js.
 import { useDeferredValue, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Copy, Link2, Search } from "lucide-react";
-import { get, post } from "@/lib/api";
+import { get } from "@/lib/api";
+import { useThaoTac } from "@/api/thao-tac";
 import { saoChep } from "@/lib/clipboard";
 import { dungLuong, so } from "@/lib/format";
 import { Badge, Button, Card, Empty, ErrorBox, IconButton, Seg, SkeletonRows } from "@/components/ui/core";
-import { useConfirm, useToast } from "@/components/ui/feedback";
+import { useToast } from "@/components/ui/feedback";
 import type { Tone } from "@/components/ui/tone";
 
 interface DongLink {
@@ -45,9 +46,8 @@ const BUOC = 100;
 
 export function LinkDaLuu() {
   const q = useQuery({ queryKey: ["kho-link"], queryFn: ({ signal }) => get<{ links: DongLink[] }>("/api/library/links", signal).then((d) => d.links ?? []), refetchInterval: 60_000 });
-  const qc = useQueryClient();
+  const tt = useThaoTac();
   const toast = useToast();
-  const confirm = useConfirm();
   const [loc, setLoc] = useState<Loc>("tat_ca");
   const [tim, setTim] = useState("");
   const k = useDeferredValue(tim.trim().toLowerCase());
@@ -74,28 +74,7 @@ export function LinkDaLuu() {
   const daChon = ds.filter((d) => chon.has(d.id));
 
   const xoaFile = async (ids: string[]) => {
-    const x = ds.filter((d) => ids.includes(d.id));
-    if (!x.length) return;
-    const chua = x.filter((d) => d.xu_ly !== "done").length;
-    const ok = await confirm({
-      title: "Xoá file, giữ link?",
-      body:
-        `Xoá file của ${x.length} video (lấy lại khoảng ${dungLuong(x.reduce((n, d) => n + (d.dung_luong || 0), 0))})? Link, lời gốc, bản dịch, các bước đã làm và thành phẩm được GIỮ: lần quét kênh hay lưu link sau sẽ bỏ qua các video này, không tải lại. File video đã xoá không khôi phục tại chỗ được.` +
-        (chua ? ` Có ${chua} video chưa xử lý xong: không còn file thì quy trình sẽ không xử lý chúng nữa.` : ""),
-      confirm: `Xoá file ${x.length} video`,
-      cancel: "Thôi",
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      const r = await post<{ xoa: number; giai_phong: number; bo_qua?: { ly_do: string }[] }>("/api/library/links/xoa-file", { item_ids: x.map((d) => d.id) });
-      setChon(new Set());
-      toast(`Đã xoá file ${r.xoa} video, lấy lại ${dungLuong(r.giai_phong)}${r.bo_qua?.length ? `; bỏ qua ${r.bo_qua.length}: ${r.bo_qua[0].ly_do}` : ""}`, "ok");
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "err");
-    }
-    qc.invalidateQueries({ queryKey: ["kho-link"] });
-    qc.invalidateQueries({ queryKey: ["kho"] });
+    if (await tt.xoaFileGiuLink(ds.filter((d) => ids.includes(d.id)))) setChon(new Set());
   };
 
   if (q.isPending) return <SkeletonRows n={6} />;

@@ -6,17 +6,15 @@
 // - "Dùng nguyên ảnh bìa gốc" (`anh_bia_goc`, 11/12/2026) đặt ảnh bìa của video nguồn thay ảnh bìa AI của thành phẩm; mỗi lần mở hộp về tắt;
 // - YouTube chọn Công khai / Riêng tư (`yt_hien_thi`, 12/12/2026), chọn sẵn chế độ đã dùng cho video này; Facebook / TikTok luôn công khai.
 import { useEffect, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
-import { enc, post } from "@/lib/api";
 import { useDang } from "@/api/queries";
+import { useThaoTac } from "@/api/thao-tac";
 import type { HienThiYt, MucKho, NoiDang } from "@/api/types";
 import { hienThiYt } from "@/api/viec";
 import { ChonHienThiYt, GhiChuRiengTu } from "@/features/HienThiYt";
 import { noiDinh, quaTrinhDuyet, TEN_NEN_TANG, viecDangChay } from "@/api/dang-trang-thai";
 import { Button, ErrorBox, SkeletonRows } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
-import { useToast } from "@/components/ui/feedback";
 
 export interface YeuCauDang {
   m: MucKho;
@@ -32,8 +30,7 @@ const tenNoi = (x: NoiDang) => `${x.ten} · ${x.nen_tang === "youtube" ? "YouTub
 
 export function HopDangKho({ yc, onClose }: { yc: YeuCauDang | null; onClose: () => void }) {
   const dang = useDang();
-  const qc = useQueryClient();
-  const toast = useToast();
+  const tt = useThaoTac();
   const [chon, setChon] = useState<Record<string, string>>({});
   const [go, setGo] = useState("");
   const [ban, setBan] = useState(false);
@@ -85,27 +82,9 @@ export function HopDangKho({ yc, onClose }: { yc: YeuCauDang | null; onClose: ()
   const gui = async () => {
     if (!ids.length) return;
     setBan(true);
-    try {
-      const out = await post<{ viec?: unknown[] }>(`/api/library/${enc(m.id)}/dang`, { dich: ids, force: dangLai && !chayThu, chay_thu: chayThu, anh_bia_goc: anhBiaGoc, ...(chon.youtube ? { yt_hien_thi: ytHienThi } : {}) });
-      const n = out?.viec?.length ?? 0;
-      toast(
-        n
-          ? chayThu
-            ? "Đã xếp hàng chạy thử, trình duyệt sẽ tự mở (kết quả ở trang Đăng)"
-            : dangLai
-              ? "Đã xếp hàng đăng lại, trình duyệt sẽ tự mở"
-              : "Đã xếp hàng đăng, trình duyệt sẽ tự mở"
-          : "Video này đã đăng lên nơi đó rồi",
-        n ? "ok" : "info",
-      );
-      onClose();
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "err");
-    }
+    const ok = await tt.dangTuKho(m.id, { dich: ids, force: dangLai && !chayThu, chay_thu: chayThu, anh_bia_goc: anhBiaGoc, ...(chon.youtube ? { yt_hien_thi: ytHienThi } : {}) });
     setBan(false);
-    qc.invalidateQueries({ queryKey: ["kho"] });
-    qc.invalidateQueries({ queryKey: ["kho-muc"] });
-    qc.invalidateQueries({ queryKey: ["dang"] });
+    if (ok) onClose();
   };
 
   const tieuDe = chayThu ? "Chạy thử đăng bằng trình duyệt" : dangLai ? "Đăng lại (video đã đăng rồi)" : tinh?.lai ? "Đăng lại bằng trình duyệt" : "Đăng bằng trình duyệt";

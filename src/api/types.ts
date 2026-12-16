@@ -1075,3 +1075,14 @@ export interface KetQuaAnhBiaMoi {
   kiem?: KiemAnhBia | null;
   kiem_mo_ta?: string;
 }
+
+/** POST /api/library/batch: kết quả từng link khi lưu nhiều link vào Kho */
+export interface KetQuaThemLink {
+  url: string;
+  title?: string;
+  status: "started" | "exists" | "error" | string;
+  error?: string;
+  excluded?: boolean;
+  /** phần Bilibili máy đã bỏ vì trùng nội dung với phần đã có (dán link có ?p=N để lấy) */
+  trung_noi_dung?: boolean;
+}

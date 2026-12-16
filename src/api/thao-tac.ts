@@ -10,7 +10,7 @@ import { useConfirm, useToast } from "@/components/ui/feedback";
 import { hienThiYt, LOAI_CONG_KHAI, NHAN_TANG } from "./viec";
 import { cauDaLoaiBo } from "@/features/kho/kho-lib";
 import { dungLuong, thoiLuong } from "@/lib/format";
-import type { DangNhapCookie, KetQuaAnhBiaMoi, KetQuaKhoiPhuc, KiemBaiDang, Tang, TrangThaiCookie, ViecLich } from "./types";
+import type { DangNhapCookie, HienThiYt, KetQuaAnhBiaMoi, KetQuaKhoiPhuc, KetQuaThemLink, KiemBaiDang, Tang, TrangThaiCookie, ViecLich } from "./types";
 
 export interface ViecMoi {
   loai: string;
@@ -696,6 +696,68 @@ export function useThaoTac() {
     [chay, confirm],
   );
 
+  /**
+   * Xếp hàng đăng (hoặc chạy thử) một video Kho bằng trình duyệt (features/kho/HopDangKho.tsx). Hộp đã hỏi gõ `ĐĂNG`
+   * trước khi gọi khi đăng thật; `force` chỉ khi người dùng chọn «Đăng lại» nơi đã có bài. Trả true khi server nhận.
+   */
+  const dangTuKho = useCallback(
+    async (id: string, yc: { dich: string[]; force: boolean; chay_thu: boolean; anh_bia_goc: boolean; yt_hien_thi?: HienThiYt }): Promise<boolean> => {
+      try {
+        const out = await post<{ viec?: unknown[] }>(`/api/library/${enc(id)}/dang`, yc);
+        const n = out?.viec?.length ?? 0;
+        toast(
+          n
+            ? yc.chay_thu
+              ? "Đã xếp hàng chạy thử, trình duyệt sẽ tự mở (kết quả ở trang Đăng)"
+              : yc.force
+                ? "Đã xếp hàng đăng lại, trình duyệt sẽ tự mở"
+                : "Đã xếp hàng đăng, trình duyệt sẽ tự mở"
+            : "Video này đã đăng lên nơi đó rồi",
+          n ? "ok" : "info",
+        );
+        return true;
+      } catch (e) {
+        toast(e instanceof Error ? e.message : String(e), "err");
+        return false;
+      } finally {
+        lamMoi(...KHOA_MUC);
+      }
+    },
+    [toast, lamMoi],
+  );
+
+  /** Lưu nhiều link vào Kho (features/kho/ThemLink.tsx), KHÔNG toast: hộp hiện kết quả từng link tại chỗ, lỗi ném ra. */
+  const themLinkVaoKho = useCallback(
+    (urls: string[], workflowId?: string) =>
+      ghiRoiLamMoi(() => post<{ results?: KetQuaThemLink[] }>("/api/library/batch", { urls, ...(workflowId ? { workflow_id: workflowId } : {}) }), ["kho", "kho-link", "luu-gan-day", "hoat-dong"]),
+    [ghiRoiLamMoi],
+  );
+
+  /** Kho → Link đã lưu: xoá file video, GIỮ link và mọi dữ liệu đã làm (máy chủ tự kiểm từng mã). Trả true khi đã xoá. */
+  const xoaFileGiuLink = useCallback(
+    async (ds: { id: string; xu_ly: string; dung_luong: number }[]) => {
+      if (!ds.length) return false;
+      const chua = ds.filter((d) => d.xu_ly !== "done").length;
+      const ok = await confirm({
+        title: "Xoá file, giữ link?",
+        body:
+          `Xoá file của ${ds.length} video (lấy lại khoảng ${dungLuong(ds.reduce((n, d) => n + (d.dung_luong || 0), 0))})? Link, lời gốc, bản dịch, các bước đã làm và thành phẩm được GIỮ: lần quét kênh hay lưu link sau sẽ bỏ qua các video này, không tải lại. File video đã xoá không khôi phục tại chỗ được.` +
+          (chua ? ` Có ${chua} video chưa xử lý xong: không còn file thì quy trình sẽ không xử lý chúng nữa.` : ""),
+        confirm: `Xoá file ${ds.length} video`,
+        cancel: "Thôi",
+        danger: true,
+      });
+      if (!ok) return false;
+      const r = await chay(
+        () => post<{ xoa: number; giai_phong: number; bo_qua?: { ly_do: string }[] }>("/api/library/links/xoa-file", { item_ids: ds.map((d) => d.id) }),
+        (r) => `Đã xoá file ${r.xoa} video, lấy lại ${dungLuong(r.giai_phong)}${r.bo_qua?.length ? `; bỏ qua ${r.bo_qua.length}: ${r.bo_qua[0].ly_do}` : ""}`,
+        ["kho-link", ...KHOA_KHO],
+      );
+      return r !== undefined;
+    },
+    [chay, confirm],
+  );
+
   /** Thứ tự xử lý video chờ của một quy trình (đứng đầu chạy trước); `ids` rỗng = về thứ tự mặc định. Server chỉ giữ mã đang chờ của quy trình. */
   const xepThuTuVideo = useCallback(
     (wfId: string, ids: string[]) =>
@@ -923,5 +985,5 @@ export function useThaoTac() {
     [chay],
   );
 
-  return { taoAnhBiaMoi, layAnhBiaGemini, xoaAnhBiaViet, chuyenVaoQuyTrinh, goKhoiQuyTrinh, doiTenSeries, xoaSeries, quetSeries, donMotLan, donFileGocChuaDang, xoaFileSot, xoaDuLieuTao, xoaHetDuLieuTao, loaiBoVideo, luuThongSoVideo, xoaMucKho, chiaVideoDai, datHoanThanh, ghiDaLen, khoiPhucLoaiBo, noiVideo, chiaVideo, xoaThanhPham, donHoanThanh, batTatChuanBi, batTatAiDich, tatHetDuPhongDich, caiDatClaude, caiDatLoiGoc, batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, datTenPhim, dungDatTenPhim, suaTenPhim, xacNhanTenYoutube, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, batTatThuNho, khoiPhucCauHinh, lamMoi, chay };
+  return { dangTuKho, themLinkVaoKho, xoaFileGiuLink, taoAnhBiaMoi, layAnhBiaGemini, xoaAnhBiaViet, chuyenVaoQuyTrinh, goKhoiQuyTrinh, doiTenSeries, xoaSeries, quetSeries, donMotLan, donFileGocChuaDang, xoaFileSot, xoaDuLieuTao, xoaHetDuLieuTao, loaiBoVideo, luuThongSoVideo, xoaMucKho, chiaVideoDai, datHoanThanh, ghiDaLen, khoiPhucLoaiBo, noiVideo, chiaVideo, xoaThanhPham, donHoanThanh, batTatChuanBi, batTatAiDich, tatHetDuPhongDich, caiDatClaude, caiDatLoiGoc, batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, datTenPhim, dungDatTenPhim, suaTenPhim, xacNhanTenYoutube, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, batTatThuNho, khoiPhucCauHinh, lamMoi, chay };
 }

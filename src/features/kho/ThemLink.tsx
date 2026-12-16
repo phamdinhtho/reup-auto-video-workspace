@@ -4,9 +4,9 @@
 // Ô "Quy trình xử lý" (29/11/2026, người dùng: "chỗ này thêm chọn Quy trình"): video lưu MỚI được gán vào quy trình đã chọn (`workflow_id`, như "Chuyển
 // vào quy trình" ở thẻ video); để trống = quy trình nào có nguồn khớp kênh sẽ tự lấy. Nhớ lựa chọn lần trước ở localStorage.
 import { useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { post } from "@/lib/api";
 import { useQuyTrinhNhe } from "@/api/queries";
+import { useThaoTac } from "@/api/thao-tac";
+import type { KetQuaThemLink as KetQua } from "@/api/types";
 import { Button, Field } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 import { Badge } from "@/components/ui/core";
@@ -34,18 +34,8 @@ function tachLink(text: string): string[] {
   return out;
 }
 
-interface KetQua {
-  url: string;
-  title?: string;
-  status: "started" | "exists" | "error" | string;
-  error?: string;
-  excluded?: boolean;
-  /** phần Bilibili máy đã bỏ vì trùng nội dung với phần đã có (dán link có ?p=N để lấy) */
-  trung_noi_dung?: boolean;
-}
-
 export function ThemLink({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const qc = useQueryClient();
+  const tt = useThaoTac();
   const [o, setO] = useState("");
   const [ban, setBan] = useState(false);
   const [ghiChu, setGhiChu] = useState("");
@@ -70,7 +60,7 @@ export function ThemLink({ open, onClose }: { open: boolean; onClose: () => void
     setBan(true);
     setGhiChu("Đang gửi...");
     try {
-      const d = await post<{ results?: KetQua[] }>("/api/library/batch", { urls: ds, ...(qt ? { workflow_id: qt } : {}) });
+      const d = await tt.themLinkVaoKho(ds, qt || undefined);
       const r = d.results ?? [];
       setKq(r);
       const n = (s: string) => r.filter((x) => x.status === s).length;
@@ -84,7 +74,6 @@ export function ThemLink({ open, onClose }: { open: boolean; onClose: () => void
       );
       const loi = new Set(r.filter((x) => x.status === "error").map((x) => x.url));
       setO([...ds.filter((dong) => loi.has(dong.split(/\s+/)[0])), ...tatCa.slice(TOI_DA)].join("\n"));
-      qc.invalidateQueries({ queryKey: ["kho"] });
     } catch (e) {
       setGhiChu(e instanceof Error ? e.message : String(e));
     }
