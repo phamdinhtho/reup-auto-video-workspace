@@ -30,3 +30,10 @@ Người dùng: "nâng cấp giao diện autoreup chuyên nghiệp ... quy trìn
 
 - **Why đặt cạnh mà không đặt trong `autoreup/`:** server `--reload` của AutoReup theo dõi cả thư mục `autoreup/` và từng cắt ngang quy trình đang chạy; `node_modules` trong đó sẽ làm nặng bộ theo dõi và dễ gây khởi động lại.
 - **How to apply:** `autoreup\run-windows.bat` bật cả API lẫn giao diện, `autoreup\stop-windows.bat` tắt cả hai (12/12/2026, người dùng: "tôi muốn chạy 1 file run cả 2 source luôn"). Chạy riêng giao diện: API đang chạy rồi `npm run dev` trong `autoreup-web` (cổng 5173; `.env` chỉ khi API ở địa chỉ khác). Sửa hiển thị thì sửa `autoreup-web/`; logic, dữ liệu, API mới thì sửa `autoreup/` (rồi cập nhật `autoreup-web/src/api/types.ts`). Kiểm giao diện trên dữ liệu thật bằng `AUTOREUP_READONLY=1` (proxy chặn mọi thao tác ghi). Chi tiết ở `autoreup-web/MEMORY.md`.
+
+## Việc đăng của dây chuyền KHÔNG cần project Studio (16/12/2026)
+
+Thư mục `social-content-studio/` không còn trên máy (không thấy ở `D:\` lẫn `C:\Users\Admin`, cổng 8787 tắt), dù bảng ở `AGENTS.md` vẫn liệt kê. Việc «Đăng thành phẩm» của tầng Studio trong AutoReup đăng bằng trình duyệt thật, nơi đăng lưu ngay trong AutoReup (`GET /api/dang` → `dich`, mã dùng cho `tham_so.dich_ids`); `/api/studio` báo không kết nối được thì cũng không sao.
+
+- **Why:** lần tạo dây chuyền «哈哈看劇2» suýt dừng lại chờ người dùng bật Studio, trong khi "哈哈看劇2" thật ra là tên một nơi đăng YouTube đã lưu.
+- **How to apply:** người dùng nói tên kênh khi tạo dây chuyền thì tra cả Kênh đã lưu (`/api/profiles`, kênh NGUỒN) lẫn nơi đăng (`/api/dang`, kênh ĐÍCH) trước khi hỏi lại.
