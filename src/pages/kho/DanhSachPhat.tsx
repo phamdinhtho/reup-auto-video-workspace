@@ -1,11 +1,11 @@
 // Kho → Danh sách phát: series nhiều phần (Phần 1, Phần 2...) gom theo kênh nguồn, port pages/library/series.js.
-// GET /api/series, đổi tên PATCH /api/series/{id}, xoá DELETE (chỉ xoá danh sách phần, không xoá video), quét Kho POST /api/series/quet.
+// GET /api/series; đổi tên, xoá (chỉ xoá danh sách phần, không xoá video), quét Kho qua useThaoTac (doiTenSeries, xoaSeries, quetSeries).
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ListVideo, ScanSearch } from "lucide-react";
-import { api, del, enc, get, post } from "@/lib/api";
+import { get } from "@/lib/api";
+import { useThaoTac } from "@/api/thao-tac";
 import { Button, Card, Empty, ErrorBox, SkeletonRows, Tag } from "@/components/ui/core";
-import { useConfirm, useToast } from "@/components/ui/feedback";
 
 interface Phan {
   so_phan: number;
@@ -47,60 +47,27 @@ export function useSeries() {
 
 export function DanhSachPhat({ onMo }: { onMo: (id: string) => void }) {
   const sr = useSeries();
-  const qc = useQueryClient();
-  const toast = useToast();
-  const confirm = useConfirm();
+  const tt = useThaoTac();
   const [sua, setSua] = useState<{ id: string; ten: string } | null>(null);
   const [quet, setQuet] = useState("");
   const [dangQuet, setDangQuet] = useState(false);
-  const lamMoi = () => qc.invalidateQueries({ queryKey: ["series"] });
-
   const doiTen = async () => {
-    if (!sua) return;
-    const ten = sua.ten.trim();
-    if (!ten) return toast("Tên series không được để trống.", "err");
-    try {
-      await api(`/api/series/${enc(sua.id)}`, { method: "PATCH", json: { ten } });
-      toast("Đã đổi tên series. Các phần viết sau sẽ dùng tên mới.", "ok");
-      setSua(null);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "err");
-    }
-    lamMoi();
+    if (sua && (await tt.doiTenSeries(sua.id, sua.ten))) setSua(null);
   };
-  const xoa = async (s: Series) => {
-    const ok = await confirm({
-      title: "Xoá series?",
-      body: `Xoá series "${s.ten}" (${s.phan.length} phần)? SẼ XOÁ: danh sách phần và tên series trong AutoReup. GIỮ NGUYÊN: các video trong Kho và tên mới đã ghi cho từng video. Phần kế tiếp của truyện này sẽ mở một series mới.`,
-      confirm: "Xoá series",
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      await del(`/api/series/${enc(s.id)}`);
-      toast("Đã xoá series", "ok");
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "err");
-    }
-    lamMoi();
-  };
+  const xoa = (s: Series) => tt.xoaSeries({ id: s.id, ten: s.ten, soPhan: s.phan.length });
   const quetKho = async () => {
     setDangQuet(true);
     setQuet("Đang quét Kho...");
-    try {
-      const d = await post<{ quet: number; co_so_phan: number; da_ghi: number; series_moi: number; phan_moi: number; chua_viet_ten?: number; loi?: number }>("/api/series/quet");
-      setQuet(
-        `Đã quét ${d.quet} mục: ${d.co_so_phan} video có số phần, ghi ${d.da_ghi} video (${d.series_moi} series mới, ${d.phan_moi} phần mới)` +
-          (d.chua_viet_ten ? `; ${d.chua_viet_ten} video có số phần nhưng chưa viết lại tên (quy trình chạy tới sẽ tự ghi)` : "") +
-          (d.loi ? `; ${d.loi} video lỗi` : "") +
-          ".",
-      );
-    } catch (e) {
-      setQuet("");
-      toast(e instanceof Error ? e.message : String(e), "err");
-    }
+    const d = await tt.quetSeries();
+    setQuet(
+      d
+        ? `Đã quét ${d.quet} mục: ${d.co_so_phan} video có số phần, ghi ${d.da_ghi} video (${d.series_moi} series mới, ${d.phan_moi} phần mới)` +
+            (d.chua_viet_ten ? `; ${d.chua_viet_ten} video có số phần nhưng chưa viết lại tên (quy trình chạy tới sẽ tự ghi)` : "") +
+            (d.loi ? `; ${d.loi} video lỗi` : "") +
+            "."
+        : "",
+    );
     setDangQuet(false);
-    lamMoi();
   };
 
   return (

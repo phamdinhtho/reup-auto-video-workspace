@@ -5,30 +5,15 @@
 // - Gemini còn lượt chưa lấy được ảnh (thumb_pending): nút "Kiểm tra kết quả" (POST thumb/check) mở lại cuộc trò chuyện để lấy ảnh;
 // bản Việt lưu cạnh ảnh gốc (không ghi đè), xoá được (DELETE thumb/vi).
 import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Download, ImageOff, Trash2 } from "lucide-react";
-import { del, enc, get, post } from "@/lib/api";
+import { enc, get } from "@/lib/api";
 import { slugify } from "@/lib/format";
-import type { MucKho } from "@/api/types";
+import type { KiemAnhBia, MucKho } from "@/api/types";
+import { useThaoTac } from "@/api/thao-tac";
 import { Button } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
 
-interface KiemAnhBia {
-  trang_thai: "dat" | "chua_dat" | "bo_qua";
-  loi: string[];
-  ly_do: string;
-}
-interface KetQuaMoi {
-  nguon?: string;
-  nen?: string;
-  ai?: boolean;
-  giay?: number;
-  so_nhan_vat?: number;
-  khac?: number;
-  note?: string;
-  kiem?: KiemAnhBia | null;
-  kiem_mo_ta?: string;
-}
 const TONE_KIEM = { dat: "text-ok", chua_dat: "text-warn", bo_qua: "text-muted" } as const;
 
 // `note` của server đã chứa câu kiểm khi chưa đạt / chưa kiểm được: bỏ ra để không lặp với dòng kết quả kiểm riêng.
@@ -41,7 +26,7 @@ function boCauKiem(note: string, cau?: string) {
 }
 
 export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => void }) {
-  const qc = useQueryClient();
+  const tt = useThaoTac();
   const [dang, setDang] = useState<"" | "moi" | "nhan_vat">("");
   const [kiemTra, setKiemTra] = useState(false);
   const [cho, setCho] = useState(false);
@@ -66,14 +51,9 @@ export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => vo
   }, [ct.data]);
 
   if (!m) return null;
-  const lamMoi = () => {
-    qc.invalidateQueries({ queryKey: ["kho"] });
-    qc.invalidateQueries({ queryKey: ["kho-muc", id] });
-  };
   const coAnh = () => {
     setCoViet(true);
     setPhienBan(Date.now());
-    lamMoi();
   };
 
   const taoMoi = async (kieu?: "nhan_vat") => {
@@ -81,7 +61,7 @@ export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => vo
     setKiem(null);
     setGhiChu(kieu ? "Đang tìm và cắt nhân vật từ video (khoảng 20 giây), rồi nhờ AI hài hoà ảnh (khoảng 20 đến 60 giây)..." : "Đang nhờ AI làm mới ảnh bìa gốc (khoảng 20 đến 60 giây)...");
     try {
-      const d = await post<KetQuaMoi>(`/api/library/${enc(id)}/thumb/new`, kieu ? { kieu } : {});
+      const d = await tt.taoAnhBiaMoi(id, kieu);
       const ten = d.nguon === "meta" ? "Meta AI" : "Gemini";
       const cach =
         d.nen === "ghep"
@@ -103,7 +83,7 @@ export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => vo
     setKiemTra(true);
     setGhiChu("Đang mở lại cuộc trò chuyện Gemini để lấy ảnh (khoảng 10 đến 40 giây)...");
     try {
-      const d = await post<{ found?: boolean; note?: string }>(`/api/library/${enc(id)}/thumb/check`);
+      const d = await tt.layAnhBiaGemini(id);
       if (d.found) {
         setCho(false);
         setGhiChu("Đã lấy được ảnh Gemini tạo. Xem lại rồi tải về.");
@@ -120,11 +100,10 @@ export function AnhBiaViet({ m, onClose }: { m: MucKho | null; onClose: () => vo
 
   const xoaViet = async () => {
     try {
-      await del(`/api/library/${enc(id)}/thumb/vi`);
+      await tt.xoaAnhBiaViet(id);
       setCoViet(false);
       setKiem(null);
       setGhiChu("Đã xoá bản tiếng Việt (ảnh gốc vẫn còn).");
-      lamMoi();
     } catch {
       setGhiChu("Không xoá được, thử lại sau.");
     }

@@ -1056,3 +1056,22 @@ export interface NguonLoiGoc {
   qwen_dang_nhap?: boolean;
   deepseek_bat?: boolean;
 }
+
+/** Kết quả Claude kiểm ảnh bìa vừa tạo (`POST /api/library/{id}/thumb/new` `kiem`). */
+export interface KiemAnhBia {
+  trang_thai: "dat" | "chua_dat" | "bo_qua";
+  loi: string[];
+  ly_do: string;
+}
+/** `POST /api/library/{id}/thumb/new`: AI làm mới ảnh bìa. */
+export interface KetQuaAnhBiaMoi {
+  nguon?: string;
+  nen?: string;
+  ai?: boolean;
+  giay?: number;
+  so_nhan_vat?: number;
+  khac?: number;
+  note?: string;
+  kiem?: KiemAnhBia | null;
+  kiem_mo_ta?: string;
+}

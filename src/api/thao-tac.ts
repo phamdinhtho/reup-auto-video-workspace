@@ -5,12 +5,12 @@
 import { useCallback } from "react";
 import { createElement as h } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { del, enc, get, post, put } from "@/lib/api";
+import { api, ApiError, del, enc, get, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { hienThiYt, LOAI_CONG_KHAI, NHAN_TANG } from "./viec";
 import { cauDaLoaiBo } from "@/features/kho/kho-lib";
 import { dungLuong, thoiLuong } from "@/lib/format";
-import type { DangNhapCookie, KetQuaKhoiPhuc, KiemBaiDang, Tang, TrangThaiCookie, ViecLich } from "./types";
+import type { DangNhapCookie, KetQuaAnhBiaMoi, KetQuaKhoiPhuc, KiemBaiDang, Tang, TrangThaiCookie, ViecLich } from "./types";
 
 export interface ViecMoi {
   loai: string;
@@ -37,6 +37,9 @@ const canhBaoDang = (thamSo: Record<string, unknown> | undefined) =>
 /** Công tắc của từng AI trong chuỗi dịch (`GET /api/translate/status` `chain[].id`); Meta AI / Grok / Qwen chỉ tắt phần DỊCH, vẫn nghe lời gốc được. */
 const urlCongTacDich = (id: string) =>
   ({ claude: "/api/translate/claude", chatgpt: "/api/translate/chatgpt", webchat: "/api/translate/web", api: "/api/translate/api" })[id] ?? `/api/translate/web-khac/${enc(id)}`;
+/** Hậu quả xoá mô hình nhận dạng giọng nói (Kho → Dọn dẹp → Nâng cao). */
+const hauQuaMoHinh = (size: number) =>
+  `Video không có phụ đề sẽ KHÔNG lồng tiếng được (kể cả quy trình theo lịch). Không nhận diện được ngôn ngữ, không tạo được phụ đề từ giọng nói. Muốn dùng lại phải tải về ~${dungLuong(size)} và cần mạng. Không khôi phục được.`;
 const KHOA_DICH = ["dich-trang-thai", "claude-cli", "quan-tri", "ai-web"];
 /** truy vấn bị ảnh hưởng khi một video trong Kho đổi chỗ (loại bỏ, khôi phục, nối, chia, xoá, dọn): danh sách các tab, số trên tab, Dọn dẹp, hàng chờ, giới hạn tồn */
 const KHOA_KHO = ["kho", "kho-ht-cum", "kho-don-hoan-thanh", "kho-don-loai-bo", "kho-don", "tang", "ket-qua", "dieu-phoi", "quan-tri", "gioi-han-kho"];
@@ -404,6 +407,264 @@ export function useThaoTac() {
     [chay],
   );
 
+  /** Ghi rồi làm mới `keys`, KHÔNG toast: lỗi ném ra để nơi gọi tự hiện ngay trong hộp (ảnh bìa, quét series hiện kết quả tại chỗ). */
+  const ghiRoiLamMoi = useCallback(
+    async <T,>(fn: () => Promise<T>, keys: string[]): Promise<T> => {
+      try {
+        return await fn();
+      } finally {
+        lamMoi(...keys);
+      }
+    },
+    [lamMoi],
+  );
+
+  // ---------------------------------------------------------------- ảnh bìa tiếng Việt (features/kho/AnhBiaViet.tsx)
+  /** AI làm mới ảnh bìa (`kieu` "nhan_vat" = ghép nhân vật cắt từ video). Mất 20 đến 80 giây; kết quả và lỗi hiện trong hộp. */
+  const taoAnhBiaMoi = useCallback(
+    (id: string, kieu?: "nhan_vat") => ghiRoiLamMoi(() => post<KetQuaAnhBiaMoi>(`/api/library/${enc(id)}/thumb/new`, kieu ? { kieu } : {}), ["kho", "kho-muc"]),
+    [ghiRoiLamMoi],
+  );
+  /** Gemini còn lượt chưa trả ảnh: mở lại cuộc trò chuyện để lấy. */
+  const layAnhBiaGemini = useCallback(
+    (id: string) => ghiRoiLamMoi(() => post<{ found?: boolean; note?: string }>(`/api/library/${enc(id)}/thumb/check`), ["kho", "kho-muc"]),
+    [ghiRoiLamMoi],
+  );
+  /** Xoá bản tiếng Việt của ảnh bìa (ảnh gốc giữ nguyên). */
+  const xoaAnhBiaViet = useCallback((id: string) => ghiRoiLamMoi(() => del(`/api/library/${enc(id)}/thumb/vi`), ["kho", "kho-muc"]), [ghiRoiLamMoi]);
+
+  // ---------------------------------------------------------------- gán video vào quy trình (features/kho/ChonQuyTrinh.tsx)
+  /** Chuyển video gốc vào quy trình `wfId`. Video đã có quy trình thì server trả 409 `conflict`: hỏi lại rồi gửi `force`. Trả true khi xong. */
+  const chuyenVaoQuyTrinh = useCallback(
+    async (id: string, wfId: string): Promise<boolean> => {
+      const gui = (force: boolean) => post<{ changed?: boolean; message?: string; workflow?: { name?: string } }>(`/api/library/${enc(id)}/workflow`, { workflow_id: wfId, force });
+      const bao = (d: { changed?: boolean; message?: string; workflow?: { name?: string } }) => {
+        const ten = d.workflow?.name ? `«${d.workflow.name}»` : "quy trình";
+        return d.changed ? `Đã chuyển video vào ${ten}; quy trình sẽ lấy nó ở lần chạy tới` : d.message || `Video đã thuộc ${ten}`;
+      };
+      try {
+        const d = await gui(false);
+        toast(bao(d), "ok");
+      } catch (e) {
+        const body = e instanceof ApiError ? (e.body as { conflict?: boolean; detail?: string; workflow?: { name?: string } } | undefined) : undefined;
+        if (!(e instanceof ApiError && e.status === 409 && body?.conflict)) {
+          toast(e instanceof Error ? e.message : String(e), "err");
+          return false;
+        }
+        const ten = body.workflow?.name ? `«${body.workflow.name}»` : "quy trình này";
+        if (!(await confirm({ title: "Video đã có quy trình", body: `${body.detail ?? e.message} Vẫn chuyển video vào ${ten}?`, confirm: "Vẫn chuyển", danger: true }))) return false;
+        if ((await chay(() => gui(true), bao, ["kho", "kho-quy-trinh"])) === undefined) return false;
+      }
+      lamMoi("kho", "kho-quy-trinh");
+      return true;
+    },
+    [chay, confirm, lamMoi, toast],
+  );
+  /** Gỡ video khỏi quy trình đã gán tay: trở lại chọn theo nguồn của các quy trình. */
+  const goKhoiQuyTrinh = useCallback(
+    async (id: string) =>
+      (await chay(() => del(`/api/library/${enc(id)}/workflow`), "Đã gỡ video khỏi quy trình; video được chọn theo nguồn của các quy trình như trước", ["kho", "kho-quy-trinh"])) !== undefined,
+    [chay],
+  );
+
+  // ---------------------------------------------------------------- danh sách phát / series (pages/kho/DanhSachPhat.tsx)
+  const doiTenSeries = useCallback(
+    async (id: string, ten: string) => {
+      if (!ten.trim()) {
+        toast("Tên series không được để trống.", "err");
+        return false;
+      }
+      return (await chay(() => api(`/api/series/${enc(id)}`, { method: "PATCH", json: { ten: ten.trim() } }), "Đã đổi tên series. Các phần viết sau sẽ dùng tên mới.", ["series"])) !== undefined;
+    },
+    [chay, toast],
+  );
+  /** Xoá series: chỉ xoá danh sách phần và tên series, video trong Kho giữ nguyên. */
+  const xoaSeries = useCallback(
+    async (s: { id: string; ten: string; soPhan: number }) => {
+      const ok = await confirm({
+        title: "Xoá series?",
+        body: `Xoá series "${s.ten}" (${s.soPhan} phần)? SẼ XOÁ: danh sách phần và tên series trong AutoReup. GIỮ NGUYÊN: các video trong Kho và tên mới đã ghi cho từng video. Phần kế tiếp của truyện này sẽ mở một series mới.`,
+        confirm: "Xoá series",
+        danger: true,
+      });
+      if (!ok) return false;
+      return (await chay(() => del(`/api/series/${enc(s.id)}`), "Đã xoá series", ["series"])) !== undefined;
+    },
+    [chay, confirm],
+  );
+  /** Quét Kho ghi video có số phần vào series. Trả số liệu cho trang hiện tại chỗ; lỗi thì toast và trả undefined. */
+  const quetSeries = useCallback(async () => {
+    try {
+      return await ghiRoiLamMoi(
+        () => post<{ quet: number; co_so_phan: number; da_ghi: number; series_moi: number; phan_moi: number; chua_viet_ten?: number; loi?: number }>("/api/series/quet"),
+        ["series"],
+      );
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "err");
+      return undefined;
+    }
+  }, [ghiRoiLamMoi, toast]);
+
+  // ---------------------------------------------------------------- Kho → Dọn dẹp (pages/kho/DonDep.tsx)
+  /**
+   * Nút «Dọn» chính: mỗi nhóm một endpoint (video đăng đủ → cleanup-completed, server vẫn kiểm lại bài đăng; video đã loại bỏ → cleanup-excluded; file gốc của
+   * video đã đăng → cleanup unposted=false), theo lô 400 mã. Nhóm lỗi thì vẫn dọn nhóm sau. Trả true khi đã gửi (để trang chọn lại từ đầu).
+   */
+  const donMotLan = useCallback(
+    async (nhom: { ma: "du" | "loai" | "goc"; ten: string; moTa: string; ds: { id: string; size?: number }[] }[]) => {
+      if (!nhom.length) return false;
+      const byte = nhom.reduce((n, x) => n + x.ds.reduce((m, c) => m + (c.size || 0), 0), 0);
+      const ok = await confirm({
+        title: `Dọn ${dungLuong(byte)}?`,
+        body: h(
+          "div",
+          null,
+          h("ul", { className: "list-disc space-y-0.5 pl-4" }, ...nhom.map((n) => h("li", { key: n.ma }, `${n.ten}: ${n.ds.length} video. ${n.moTa}`))),
+          h("p", { className: "mt-2" }, "Không khôi phục được."),
+        ),
+        confirm: "Dọn",
+        danger: true,
+      });
+      if (!ok) return false;
+      let freed = 0;
+      const giu: string[] = [];
+      for (const n of nhom) {
+        try {
+          for (let i = 0; i < n.ds.length; i += 400) {
+            const item_ids = n.ds.slice(i, i + 400).map((m) => m.id);
+            if (n.ma === "du") {
+              const r = await post<{ freed: number; chua_dang_du?: { title: string; ly_do: string }[] }>("/api/library/cleanup-completed", { item_ids });
+              freed += r.freed || 0;
+              giu.push(...(r.chua_dang_du ?? []).map((x) => `${x.title}: ${x.ly_do}`));
+            } else if (n.ma === "loai") freed += (await post<{ freed: number }>("/api/library/cleanup-excluded", { item_ids })).freed || 0;
+            else freed += (await post<{ freed: number }>("/api/library/cleanup", { item_ids, unposted: false })).freed || 0;
+          }
+        } catch (e) {
+          giu.push(`${n.ten}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      toast(`Đã dọn, lấy lại ${dungLuong(freed)}`, "ok");
+      if (giu.length) toast(`Chưa dọn được ${giu.length} mục. ${giu[0]}`, "err");
+      lamMoi(...KHOA_KHO, "du-lieu-tao");
+      return true;
+    },
+    [confirm, lamMoi, toast],
+  );
+  /** «Nâng cao»: dọn file gốc của video CHƯA đăng (thành phẩm giữ nguyên). */
+  const donFileGocChuaDang = useCallback(
+    async (ds: { id: string; size: number }[]) => {
+      if (!ds.length) return false;
+      const ok = await confirm({
+        title: "Dọn file gốc?",
+        body:
+          `Dọn file gốc của ${ds.length} video, lấy lại khoảng ${dungLuong(ds.reduce((n, c) => n + c.size, 0))}? ` +
+          "Các video này CHƯA đăng. " +
+          "Thành phẩm không bị đụng tới. Hồ sơ video vẫn giữ nên quét kênh sau không tải lại; muốn xử lý lại video nào thì phải xoá mục đó rồi lưu lại từ link. Không khôi phục được file gốc.",
+        confirm: "Dọn file gốc",
+        danger: true,
+      });
+      if (!ok) return false;
+      return (
+        (await chay(
+          () => post<{ archived: number; freed: number; skipped: unknown[] }>("/api/library/cleanup", { item_ids: ds.map((c) => c.id), unposted: true }),
+          (d) => `Đã dọn ${d.archived} video, lấy lại ${dungLuong(d.freed)}${d.skipped?.length ? ` (${d.skipped.length} video không còn đủ điều kiện nên giữ nguyên)` : ""}`,
+          ["kho-don", "kho", "quan-tri"],
+        )) !== undefined
+      );
+    },
+    [chay, confirm],
+  );
+  /** Xoá file lạ người dùng đã CHỌN (server dò lại từng file lúc xoá). Liệt kê đủ tên file trong hộp xác nhận: có thể là thành phẩm chưa đăng. */
+  const xoaFileSot = useCallback(
+    async (ds: { tep: string; giai_phong: number }[]) => {
+      if (!ds.length) return false;
+      const ok = await confirm({
+        title: `Xoá ${ds.length} file sót?`,
+        body: h(
+          "div",
+          null,
+          h(
+            "p",
+            null,
+            `Lấy lại khoảng ${dungLuong(ds.reduce((n, t) => n + t.giai_phong, 0))}. Không khôi phục được. Các file này có thể là thành phẩm CHƯA ĐĂNG: chỉ xoá file bạn chắc đã đăng hoặc không cần nữa.`,
+          ),
+          h("ul", { className: "mt-2 max-h-48 list-disc space-y-0.5 overflow-y-auto pl-4 text-[12px] text-muted" }, ...ds.map((t) => h("li", { key: t.tep, className: "break-words" }, t.tep))),
+        ),
+        confirm: "Xoá file",
+        danger: true,
+      });
+      if (!ok) return false;
+      try {
+        const r = await post<{ xoa: number; giai_phong: number; bo_qua: { tep: string; ly_do: string }[] }>("/api/library/file-sot/xoa", { tep: ds.map((t) => t.tep) });
+        toast(`Đã xoá ${r.xoa} file, lấy lại ${dungLuong(r.giai_phong)}`, "ok");
+        if (r.bo_qua.length) toast(`${r.bo_qua.length} file chưa xoá. ${r.bo_qua[0].ly_do}`, "err");
+        return true;
+      } catch (e) {
+        toast(e instanceof Error ? e.message : String(e), "err");
+        return false;
+      } finally {
+        lamMoi("kho-file-sot", "quan-tri");
+      }
+    },
+    [confirm, lamMoi, toast],
+  );
+  /** Xoá một mục dữ liệu AutoReup tự tạo (`/api/data/items`); mô hình nhận dạng giọng nói phải gõ đúng tên. */
+  const xoaDuLieuTao = useCallback(
+    async (e: { group: string; id: string; label: string; status?: string; size: number }) => {
+      const ok =
+        e.group === "model"
+          ? await confirm({ title: `Xoá mô hình nhận dạng giọng nói (${dungLuong(e.size)})?`, body: hauQuaMoHinh(e.size), confirm: "Xoá mô hình", danger: true, typeToConfirm: e.label || e.id })
+          : await confirm({ title: "Xoá dữ liệu?", body: `Xoá "${e.label || e.id}" (${dungLuong(e.size)})? Không khôi phục được.`, confirm: e.status === "queued" || e.status === "running" ? "Dừng & xoá" : "Xoá", danger: true });
+      if (!ok) return false;
+      try {
+        await del(`/api/data/items/${enc(e.group)}/${enc(e.id)}`);
+        toast("Đã xoá", "ok");
+        return true;
+      } catch (err) {
+        toast(err instanceof Error ? err.message : "Không xoá được, thử lại sau", "err");
+        return false;
+      } finally {
+        lamMoi("du-lieu-tao");
+      }
+    },
+    [confirm, lamMoi, toast],
+  );
+  /** Xoá hàng loạt file AutoReup tự tạo (`tatCa`: cả mô hình nhận dạng giọng nói và logo). Xoá cả bản dựng của video CHƯA đăng nên chỉ ở «Nâng cao». */
+  const xoaHetDuLieuTao = useCallback(
+    async (tatCa: boolean, u: { jobs: number; uploads: number; tmp: number; models: number; entries: { group: string; id: string; label: string }[] }) => {
+      const moHinh = u.entries.filter((x) => x.group === "model");
+      const ok =
+        tatCa && u.models
+          ? await confirm({
+              title: "Xoá TOÀN BỘ dữ liệu, gồm cả mô hình nhận dạng giọng nói?",
+              body: `Xoá file đã tạo, mô hình nhận dạng giọng nói (${dungLuong(u.models)}) và logo. ${hauQuaMoHinh(u.models)}`,
+              confirm: "Xoá tất cả",
+              danger: true,
+              typeToConfirm: moHinh.length === 1 ? moHinh[0].label || moHinh[0].id : "XOÁ TẤT CẢ",
+            })
+          : await confirm({
+              title: "Xoá dữ liệu?",
+              body: tatCa
+                ? "Xoá TOÀN BỘ dữ liệu (file đã tạo, logo)? Không khôi phục được."
+                : `Xoá toàn bộ file đã tạo (${dungLuong(u.jobs + u.uploads + u.tmp)}: mp3, phụ đề, video lồng tiếng, file tải lên, file tạm), kể cả bản dựng của video CHƯA đăng? Tác vụ đang chạy được bỏ qua. Không khôi phục được.`,
+              confirm: "Xoá",
+              danger: true,
+            });
+      if (!ok) return false;
+      try {
+        const d = await del<{ skipped?: number }>(`/api/data/generated${tatCa ? "?everything=true" : ""}`);
+        toast(d?.skipped ? `Đã xoá. Bỏ qua ${d.skipped} tác vụ đang chạy (hãy huỷ rồi xoá lại)` : "Đã xoá", "ok");
+        return true;
+      } catch (err) {
+        toast(err instanceof Error ? err.message : "Không xoá được, thử lại sau", "err");
+        return false;
+      } finally {
+        lamMoi("du-lieu-tao");
+      }
+    },
+    [confirm, lamMoi, toast],
+  );
+
   /** Đặt tên phim ở Kho (chạy nền). Không truyền `khoa`: mọi phim chưa có tên; có thì nhờ AI đặt lại các phim đó. */
   const datTenPhim = useCallback(
     (khoa?: string[]) => chay(() => post("/api/ten-phim/dat", khoa ? { khoa } : undefined), khoa ? "Đang nhờ AI đặt tên khác" : "Đang đặt tên phim, xong phim nào hiện phim đó", ["ten-phim"]),
@@ -662,5 +923,5 @@ export function useThaoTac() {
     [chay],
   );
 
-  return { loaiBoVideo, luuThongSoVideo, xoaMucKho, chiaVideoDai, datHoanThanh, ghiDaLen, khoiPhucLoaiBo, noiVideo, chiaVideo, xoaThanhPham, donHoanThanh, batTatChuanBi, batTatAiDich, tatHetDuPhongDich, caiDatClaude, caiDatLoiGoc, batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, datTenPhim, dungDatTenPhim, suaTenPhim, xacNhanTenYoutube, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, batTatThuNho, khoiPhucCauHinh, lamMoi, chay };
+  return { taoAnhBiaMoi, layAnhBiaGemini, xoaAnhBiaViet, chuyenVaoQuyTrinh, goKhoiQuyTrinh, doiTenSeries, xoaSeries, quetSeries, donMotLan, donFileGocChuaDang, xoaFileSot, xoaDuLieuTao, xoaHetDuLieuTao, loaiBoVideo, luuThongSoVideo, xoaMucKho, chiaVideoDai, datHoanThanh, ghiDaLen, khoiPhucLoaiBo, noiVideo, chiaVideo, xoaThanhPham, donHoanThanh, batTatChuanBi, batTatAiDich, tatHetDuPhongDich, caiDatClaude, caiDatLoiGoc, batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, datTenPhim, dungDatTenPhim, suaTenPhim, xacNhanTenYoutube, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, batTatThuNho, khoiPhucCauHinh, lamMoi, chay };
 }

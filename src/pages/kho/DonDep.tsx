@@ -4,17 +4,18 @@
 // 2. `FileSot`: file không video nào dùng (GET /api/library/file-sot). Có thể là thành phẩm CHƯA ĐĂNG nên KHÔNG chọn sẵn, KHÔNG có "Chọn tất cả"; trống thì ẩn.
 // 3. "Nâng cao" (đóng sẵn): file gốc của video CHƯA đăng, và file AutoReup tự tạo (/api/data/*). Nút xoá hàng loạt ở đây xoá cả bản dựng chưa đăng nên đừng đưa ra ngoài.
 //    Xoá mô hình nhận dạng giọng nói phải gõ đúng tên (tải lại rất nặng và cần mạng).
+// Mọi thao tác ghi (và hộp xác nhận của chúng) ở useThaoTac: donMotLan, xoaFileSot, donFileGocChuaDang, xoaDuLieuTao, xoaHetDuLieuTao.
 import { useState } from "react";
 import { Link } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, CircleCheck, FileQuestion, HardDrive, PackageOpen, Trash2 } from "lucide-react";
 import { useTang } from "@/api/queries";
+import { useThaoTac } from "@/api/thao-tac";
 import type { TrangKho } from "@/api/types";
-import { del, enc, get, post } from "@/lib/api";
+import { get } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { dungLuong, gio, ngayGio, so } from "@/lib/format";
 import { Badge, Button, Card, CardHeader, ErrorBox, SkeletonRows } from "@/components/ui/core";
-import { useConfirm, useToast } from "@/components/ui/feedback";
 
 interface GoiYDon {
   id: string;
@@ -77,14 +78,9 @@ const NHOM: [string, string][] = [
   ["logo", "Logo"],
 ];
 const TT_VIEC: Record<string, string> = { queued: "đang chờ", running: "đang chạy", done: "xong", error: "lỗi", paused: "tạm dừng" };
-const HAU_QUA_MO_HINH = (size: number) =>
-  `Video không có phụ đề sẽ KHÔNG lồng tiếng được (kể cả quy trình theo lịch). Không nhận diện được ngôn ngữ, không tạo được phụ đề từ giọng nói. Muốn dùng lại phải tải về ~${dungLuong(size)} và cần mạng. Không khôi phục được.`;
-
 /** File gốc của video có thành phẩm nhưng CHƯA đăng: chỉ ở «Nâng cao» vì xoá rồi thì muốn làm lại phải tải lại. Đã đăng thì nằm ở `DonMotLan`. */
 function DonFileGoc() {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const confirm = useConfirm();
+  const tt = useThaoTac();
   const [chon, setChon] = useState<Set<string>>(new Set());
   const [ban, setBan] = useState(false);
   const q = useQuery({
@@ -95,27 +91,9 @@ function DonFileGoc() {
   const daChon = ds.filter((c) => chon.has(c.id));
   const tong = ds.reduce((n, c) => n + c.size, 0);
   const don = async () => {
-    if (!daChon.length) return;
-    const ok = await confirm({
-      title: "Dọn file gốc?",
-      body:
-        `Dọn file gốc của ${daChon.length} video, lấy lại khoảng ${dungLuong(daChon.reduce((n, c) => n + c.size, 0))}? ` +
-        "Các video này CHƯA đăng. " +
-        "Thành phẩm không bị đụng tới. Hồ sơ video vẫn giữ nên quét kênh sau không tải lại; muốn xử lý lại video nào thì phải xoá mục đó rồi lưu lại từ link. Không khôi phục được file gốc.",
-      confirm: "Dọn file gốc",
-      danger: true,
-    });
-    if (!ok) return;
     setBan(true);
-    try {
-      const d = await post<{ archived: number; freed: number; skipped: unknown[] }>("/api/library/cleanup", { item_ids: daChon.map((c) => c.id), unposted: true });
-      toast(`Đã dọn ${d.archived} video, lấy lại ${dungLuong(d.freed)}${d.skipped?.length ? ` (${d.skipped.length} video không còn đủ điều kiện nên giữ nguyên)` : ""}`, "ok");
-      setChon(new Set());
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "err");
-    }
+    if (await tt.donFileGocChuaDang(daChon)) setChon(new Set());
     setBan(false);
-    for (const k of ["kho-don", "kho", "quan-tri"]) qc.invalidateQueries({ queryKey: [k] });
   };
   return (
     <Card>
@@ -176,60 +154,22 @@ function DonFileGoc() {
 }
 
 function FileDaTao() {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const confirm = useConfirm();
+  const tt = useThaoTac();
   const [moRong, setMoRong] = useState<Record<string, boolean>>({});
   const [ban, setBan] = useState("");
   // duyệt cả thư mục dữ liệu mất vài giây: chỉ hỏi khi mở khu Dọn dẹp, không tự làm mới
   const q = useQuery({ queryKey: ["du-lieu-tao"], queryFn: ({ signal }) => get<DungLuongDuLieu>("/api/data/usage", signal), staleTime: 60_000 });
   const u = q.data;
-  const lamMoi = () => qc.invalidateQueries({ queryKey: ["du-lieu-tao"] });
-
   const xoaMuc = async (e: MucDuLieu) => {
-    const ok =
-      e.group === "model"
-        ? await confirm({ title: `Xoá mô hình nhận dạng giọng nói (${dungLuong(e.size)})?`, body: HAU_QUA_MO_HINH(e.size), confirm: "Xoá mô hình", danger: true, typeToConfirm: e.label || e.id })
-        : await confirm({ title: "Xoá dữ liệu?", body: `Xoá "${e.label || e.id}" (${dungLuong(e.size)})? Không khôi phục được.`, confirm: e.status === "queued" || e.status === "running" ? "Dừng & xoá" : "Xoá", danger: true });
-    if (!ok) return;
     setBan(`${e.group}/${e.id}`);
-    try {
-      await del(`/api/data/items/${enc(e.group)}/${enc(e.id)}`);
-      toast("Đã xoá", "ok");
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Không xoá được, thử lại sau", "err");
-    }
+    await tt.xoaDuLieuTao(e);
     setBan("");
-    lamMoi();
   };
   const xoaHet = async (tatCa: boolean) => {
     if (!u) return;
-    const moHinh = u.entries.filter((x) => x.group === "model");
-    const ok =
-      tatCa && u.models
-        ? await confirm({
-            title: "Xoá TOÀN BỘ dữ liệu, gồm cả mô hình nhận dạng giọng nói?",
-            body: `Xoá file đã tạo, mô hình nhận dạng giọng nói (${dungLuong(u.models)}) và logo. ${HAU_QUA_MO_HINH(u.models)}`,
-            confirm: "Xoá tất cả",
-            danger: true,
-            typeToConfirm: moHinh.length === 1 ? moHinh[0].label || moHinh[0].id : "XOÁ TẤT CẢ",
-          })
-        : await confirm({
-            title: "Xoá dữ liệu?",
-            body: tatCa ? "Xoá TOÀN BỘ dữ liệu (file đã tạo, logo)? Không khôi phục được." : `Xoá toàn bộ file đã tạo (${dungLuong(u.jobs + u.uploads + u.tmp)}: mp3, phụ đề, video lồng tiếng, file tải lên, file tạm), kể cả bản dựng của video CHƯA đăng? Tác vụ đang chạy được bỏ qua. Không khôi phục được.`,
-            confirm: "Xoá",
-            danger: true,
-          });
-    if (!ok) return;
     setBan(tatCa ? "het" : "tao");
-    try {
-      const d = await del<{ skipped?: number }>(`/api/data/generated${tatCa ? "?everything=true" : ""}`);
-      toast(d?.skipped ? `Đã xoá. Bỏ qua ${d.skipped} tác vụ đang chạy (hãy huỷ rồi xoá lại)` : "Đã xoá", "ok");
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Không xoá được, thử lại sau", "err");
-    }
+    await tt.xoaHetDuLieuTao(tatCa, u);
     setBan("");
-    lamMoi();
   };
 
   return (
@@ -314,9 +254,7 @@ function FileDaTao() {
 }
 
 function FileSot() {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const confirm = useConfirm();
+  const tt = useThaoTac();
   const [chon, setChon] = useState<Set<string>>(new Set());
   const [ban, setBan] = useState(false);
   // duyệt cả thư mục Kho: chỉ hỏi khi mở khu Dọn dẹp, không tự làm mới
@@ -325,38 +263,9 @@ function FileSot() {
   const daChon = ds.filter((t) => chon.has(t.tep));
   if (!q.isError && !ds.length) return null;
   const xoa = async () => {
-    const ok = await confirm({
-      title: `Xoá ${daChon.length} file sót?`,
-      body: (
-        <>
-          <p>
-            Lấy lại khoảng {dungLuong(daChon.reduce((n, t) => n + t.giai_phong, 0))}. Không khôi phục được. Các file này có thể là thành phẩm CHƯA ĐĂNG: chỉ xoá file bạn chắc đã
-            đăng hoặc không cần nữa.
-          </p>
-          <ul className="mt-2 max-h-48 list-disc space-y-0.5 overflow-y-auto pl-4 text-[12px] text-muted">
-            {daChon.map((t) => (
-              <li key={t.tep} className="break-words">
-                {t.tep}
-              </li>
-            ))}
-          </ul>
-        </>
-      ),
-      confirm: "Xoá file",
-      danger: true,
-    });
-    if (!ok) return;
     setBan(true);
-    try {
-      const r = await post<{ xoa: number; giai_phong: number; bo_qua: { tep: string; ly_do: string }[] }>("/api/library/file-sot/xoa", { tep: daChon.map((t) => t.tep) });
-      toast(`Đã xoá ${r.xoa} file, lấy lại ${dungLuong(r.giai_phong)}`, "ok");
-      if (r.bo_qua.length) toast(`${r.bo_qua.length} file chưa xoá. ${r.bo_qua[0].ly_do}`, "err");
-      setChon(new Set());
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "err");
-    }
+    if (await tt.xoaFileSot(daChon)) setChon(new Set());
     setBan(false);
-    for (const k of ["kho-file-sot", "quan-tri"]) qc.invalidateQueries({ queryKey: [k] });
   };
   return (
     <Card>
@@ -483,9 +392,7 @@ function TuDon() {
 }
 
 function DonMotLan() {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const confirm = useConfirm();
+  const tt = useThaoTac();
   const { nhom, dangDoc, loi, docLai } = useCanDon();
   const [bo, setBo] = useState<Set<string>>(new Set());       // mục người dùng BỎ chọn ("nhóm/mã"): mặc định chọn hết
   const [mo, setMo] = useState<MaNhom | null>(null);
@@ -501,47 +408,9 @@ function DonMotLan() {
     setBo(x);
   };
   const don = async () => {
-    const ok = await confirm({
-      title: `Dọn ${dungLuong(byte)}?`,
-      body: (
-        <>
-          <ul className="list-disc space-y-0.5 pl-4">
-            {chon.map((n) => (
-              <li key={n.ma}>
-                {n.ten}: {so(n.ds.length)} video. {n.moTa}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2">Không khôi phục được.</p>
-        </>
-      ),
-      confirm: "Dọn",
-      danger: true,
-    });
-    if (!ok) return;
     setBan(true);
-    let freed = 0;
-    const giu: string[] = [];
-    for (const n of chon) {
-      try {
-        for (let i = 0; i < n.ds.length; i += 400) {
-          const item_ids = n.ds.slice(i, i + 400).map((m) => m.id);
-          if (n.ma === "du") {
-            const r = await post<{ freed: number; chua_dang_du?: { title: string; ly_do: string }[] }>("/api/library/cleanup-completed", { item_ids });
-            freed += r.freed || 0;
-            giu.push(...(r.chua_dang_du ?? []).map((x) => `${x.title}: ${x.ly_do}`));
-          } else if (n.ma === "loai") freed += (await post<{ freed: number }>("/api/library/cleanup-excluded", { item_ids })).freed || 0;
-          else freed += (await post<{ freed: number }>("/api/library/cleanup", { item_ids, unposted: false })).freed || 0;
-        }
-      } catch (e) {
-        giu.push(`${n.ten}: ${e instanceof Error ? e.message : String(e)}`);      // nhóm này lỗi thì vẫn dọn nhóm sau
-      }
-    }
-    toast(`Đã dọn, lấy lại ${dungLuong(freed)}`, "ok");
-    if (giu.length) toast(`Chưa dọn được ${giu.length} mục. ${giu[0]}`, "err");
+    if (await tt.donMotLan(chon)) setBo(new Set());
     setBan(false);
-    setBo(new Set());
-    for (const k of ["kho", "kho-ht-cum", "kho-don-hoan-thanh", "kho-don-loai-bo", "kho-don", "du-lieu-tao", "tang", "ket-qua", "quan-tri", "gioi-han-kho"]) qc.invalidateQueries({ queryKey: [k] });
   };
   return (
     <Card>

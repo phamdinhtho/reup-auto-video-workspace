@@ -2,12 +2,12 @@
 // Dùng cho video tải lẻ mà nguồn của quy trình không lấy được. Video đã có quy trình thì server trả 409 kèm `conflict`:
 // hỏi lại rồi mới gửi `force`. Video đã gán tay thì có nút gỡ để trở lại chọn theo nguồn.
 import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, del, enc, get, post } from "@/lib/api";
+import { useQuery } from "@tanstack/react-query";
+import { enc, get } from "@/lib/api";
+import { useThaoTac } from "@/api/thao-tac";
 import type { MucKho } from "@/api/types";
 import { Button, ErrorBox, Field, SkeletonRows } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
-import { useConfirm, useToast } from "@/components/ui/feedback";
 
 interface HienTai {
   id?: string;
@@ -28,9 +28,7 @@ function moTaHienTai(c: HienTai) {
 }
 
 export function ChonQuyTrinh({ m, onClose }: { m: MucKho | null; onClose: () => void }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const confirm = useConfirm();
+  const thaoTac = useThaoTac();
   const id = m?.id ?? "";
   const tt = useQuery({ queryKey: ["kho-quy-trinh", id], enabled: !!id, queryFn: ({ signal }) => get<ThongTin>(`/api/library/${enc(id)}/workflow`, signal), staleTime: 0 });
   const [chon, setChon] = useState("");
@@ -43,40 +41,17 @@ export function ChonQuyTrinh({ m, onClose }: { m: MucKho | null; onClose: () => 
   }, [tt.data]);
   if (!m) return null;
 
-  const xong = () => {
-    qc.invalidateQueries({ queryKey: ["kho"] });
-    qc.invalidateQueries({ queryKey: ["kho-quy-trinh", id] });
-    onClose();
-  };
-  const gui = async (force = false): Promise<void> => {
+  const gui = async () => {
     setBan(true);
-    try {
-      const d = await post<{ changed?: boolean; message?: string; workflow?: { name?: string } }>(`/api/library/${enc(id)}/workflow`, { workflow_id: chon, force });
-      const ten = d.workflow?.name ? `«${d.workflow.name}»` : "quy trình";
-      toast(d.changed ? `Đã chuyển video vào ${ten}; quy trình sẽ lấy nó ở lần chạy tới` : d.message || `Video đã thuộc ${ten}`, "ok");
-      xong();
-    } catch (e) {
-      const body = e instanceof ApiError ? (e.body as { conflict?: boolean; detail?: string; workflow?: { name?: string } } | undefined) : undefined;
-      if (e instanceof ApiError && e.status === 409 && body?.conflict && !force) {
-        setBan(false);
-        const ten = body.workflow?.name ? `«${body.workflow.name}»` : "quy trình này";
-        if (await confirm({ title: "Video đã có quy trình", body: `${body.detail ?? e.message} Vẫn chuyển video vào ${ten}?`, confirm: "Vẫn chuyển", danger: true })) return gui(true);
-        return;
-      }
-      toast(e instanceof Error ? e.message : String(e), "err");
-    }
+    const ok = await thaoTac.chuyenVaoQuyTrinh(id, chon);
     setBan(false);
+    if (ok) onClose();
   };
   const go = async () => {
     setBan(true);
-    try {
-      await del(`/api/library/${enc(id)}/workflow`);
-      toast("Đã gỡ video khỏi quy trình; video được chọn theo nguồn của các quy trình như trước", "ok");
-      xong();
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "err");
-    }
+    const ok = await thaoTac.goKhoiQuyTrinh(id);
     setBan(false);
+    if (ok) onClose();
   };
 
   const cur = tt.data?.current;
@@ -97,7 +72,7 @@ export function ChonQuyTrinh({ m, onClose }: { m: MucKho | null; onClose: () => 
               Gỡ khỏi quy trình
             </Button>
           )}
-          <Button variant="primary" loading={ban} disabled={!chon} onClick={() => gui(false)}>
+          <Button variant="primary" loading={ban} disabled={!chon} onClick={gui}>
             Chuyển vào quy trình
           </Button>
         </>
