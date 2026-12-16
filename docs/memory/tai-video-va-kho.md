@@ -182,3 +182,11 @@ Người dùng: "Phim chờ xử lý và File dựng của các video đã làm 
 - **Đã dọn hết 14/12/2026 theo yêu cầu của người dùng:** 13 file sót (21 GB), mọi dữ liệu kênh Nâu Review Phim, và 4 video từng giữ riêng ở `data/giu-chua-dang/` (gồm hai video ở trên) kèm tác vụ của chúng. Thư mục đó không còn, đừng tìm lại.
 - **Loại bỏ thì phần còn lại sang tab Dọn dẹp (14/12/2026, người dùng: "loại bỏ là đưa qua tab dọn dẹp luôn"):** hai tác vụ của phim đã loại bỏ (3,3 GB) nằm lại vì loại bỏ gỡ `flow` mà không ai nhớ tác vụ. Nay hiện ở thẻ "Video đã loại bỏ" của Dọn dẹp, có nút dọn; không tự xoá.
 - **Thùng rác `data/thung-rac` (14/12/2026, người dùng: "tạo 1 folder thùng rác trong data để đưa các file dọn dẹp vào đó sau mỗi đợt là xóa"):** mỗi đợt dọn chuyển file vào đó rồi xoá sạch ngay khi hết đợt (`thung_rac.bo` / `do`). Nhờ vậy thứ chưa xoá được nằm ở một chỗ thay vì rải trong Kho. Không giữ lại để khôi phục; đừng cất gì vào thư mục này.
+
+## Bilibili tách hình / tiếng: video gốc và thành phẩm dùng chung MỘT file (16/12/2026)
+
+Người dùng hỏi quy trình không chỉnh sửa có làm Kho tốn x2 không. Đúng: `add_product` nối cứng (`os.link`) nhưng nguồn Bilibili luôn là cặp (hình) + (tiếng) nên `_process_original` ghép ra file MỚI. Đo qua API: «开局获得强者… p01» gốc 5,39 GB hình + 0,26 GB tiếng; thành phẩm 11,05 GB vì lúc đó quy trình «哈哈看劇2» còn bật cắt khung 92% (mã hoá lại 2 giờ, h264 3,1 Mbps so với 1,47 Mbps gốc), sau đó tắt nên thành phẩm thành `stale`. Người dùng cũng hỏi đăng YouTube bản không tiếng rồi ghép tiếng sau: YouTube Studio chỉ cho nhạc Thư viện âm thanh, track tiếng riêng chỉ là "âm thanh đa ngôn ngữ" (track phụ, chưa mở cho mọi kênh), nên không làm.
+
+- **Đã làm (người dùng: "ok làm cách dùng chung một file đi"):** `kho.dung_ban_ghep`, xem `backend/kho_video/AGENTS.md`.
+- **Why:** video 7 giờ tốn thêm ~6 GB mỗi phần tới khi Dọn Hoàn thành; ổ máy người dùng hay đầy.
+- **How to apply:** đường mới ghép hình + tiếng của video gốc thì dùng lại `dung_ban_ghep`, đừng ghi bản ghép vào thư mục tác vụ (khác ổ thì không đổi tên được). Chưa làm: chuyển các video gốc tách đôi ĐÃ có thành phẩm trước 16/12/2026; chế độ dịch / lồng tiếng không đi đường này.

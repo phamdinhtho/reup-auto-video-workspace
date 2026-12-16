@@ -2002,6 +2002,7 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
     Huỷ (nút Huỷ của quy trình): dừng được tới lúc LƯU THÀNH PHẨM (chỉnh sửa tự động nhận cờ huỷ qua `run["pre_job"]`, ffmpeg bị dừng ngay ở `cancel_run`);
     video về "chưa xử lý", không tính là một lần lỗi. Thành phẩm đã lưu thì làm nốt các bản phụ (Shorts, bản Facebook) như thường."""
     work = None
+    ghep_tam = None                                              # file ghép nằm trong Kho mà không thành video gốc được: xoá khi xong (thành phẩm đã nối cứng vào nó)
     dang_chay = None                                             # công đoạn đã ghi "running" mà chưa ghi kết quả: huỷ thì bỏ dấu "running" đó
     try:
         _kiem_tra_huy(run)
@@ -2032,17 +2033,23 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             work.mkdir(parents=True, exist_ok=True)
             _yeu_cau_bien_tap()
         giay_ghep = None
+        ghep_chung = False
         if fresh.get("audio_rel"):
             apath, _ = lib.source_path(fresh["id"], "audio")
-            merged = work / "merged.mp4"
+            # Ghi NGAY CẠNH file hình trong Kho (cùng ổ đĩa): ghép xong thì video gốc dùng luôn file này và thành phẩm nối cứng vào nó, Kho chỉ giữ một bản
+            # (`lib.dung_ban_ghep`, 16/12/2026). Không dùng được thì file này chỉ là bản tạm như `merged.mp4` trước đây, xoá ở `finally`.
+            merged = ghep_tam = Path(path).with_name(Path(path).name + ".ghep.part")
             t_ghep = time.time()
             r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", path, "-i", apath, "-map", "0:v:0",
                                 "-map", "1:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-movflags", "+faststart",
-                                str(merged)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+                                "-f", "mp4", str(merged)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             if r.returncode != 0 or not merged.is_file():
                 raise RuntimeError("Không ghép được hình và tiếng của video gốc: " + (r.stderr or "")[-160:])
             giay_ghep = time.time() - t_ghep
             final = merged
+            moi = lib.dung_ban_ghep(fresh["id"], merged, fresh.get("rel"), fresh.get("audio_rel"))
+            if moi is not None:
+                final, ghep_chung, ghep_tam = moi, True, None
         if auto_edit:
             st["stage"] = "Đang chỉnh sửa tự động..."
             _mark(fresh["id"], opts, "running", ("edit",))       # trang Kết quả video thấy bước đang chạy và biết nó mất bao lâu
@@ -2081,7 +2088,8 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
             title = _nhan_phan(title, fresh)                    # phần của video dài: thêm nhãn "Phần k/n"
             out = lib.add_product(final, title, name, fresh["id"], fresh.get("duration"), None, description=desc, hashtags=tags)
             st["product_id"] = out["id"]
-            buoc_luu = ([_buoc("Ghép hình và tiếng của video gốc", "done", "Chép luồng, không mã hoá lại", giay_ghep)] if giay_ghep is not None else []) \
+            buoc_luu = ([_buoc("Ghép hình và tiếng của video gốc", "done", "Chép luồng, không mã hoá lại" + ("; video gốc dùng chung file này, Kho chỉ giữ một bản"
+                                                                                                   if ghep_chung else ""), giay_ghep)] if giay_ghep is not None else []) \
                 + [_buoc("Lưu thành phẩm vào Kho", "done", f"Đã lưu «{title}»"[:200], time.time() - t_luu)]
             _mark(fresh["id"], opts, "success", ("product",), steps_by={"product": buoc_luu})
             dang_chay = None
@@ -2106,6 +2114,8 @@ def _process_original(fresh: dict, opts: WorkflowOptions, name: str, st: dict, r
     finally:
         if work is not None:
             shutil.rmtree(work, ignore_errors=True)
+        if ghep_tam is not None:
+            lib.bo_tep_tam(ghep_tam)
 
 
 def _mark(item_id: str, opts: WorkflowOptions, status: str, keys, error: str | None = None, job_id: str | None = None,

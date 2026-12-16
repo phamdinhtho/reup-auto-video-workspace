@@ -2306,6 +2306,76 @@ def archive_item(item_id: str, reason: str = "") -> int | None:
     return freed
 
 
+# Thời lượng file ghép được lệch so với file hình tối đa bao nhiêu (giây, hoặc tỉ lệ khi video dài) mới được dùng thay cặp hình / tiếng
+GHEP_LECH_GIAY = 2.0
+GHEP_LECH_TI_LE = 0.005
+
+
+def dung_ban_ghep(item_id: str, ghep: Path, rel_cu: str | None, audio_rel_cu: str | None) -> Path | None:
+    """Video gốc lưu TÁCH hình / tiếng (Bilibili...) vừa được ghép thành MỘT file `ghep` (chép luồng, không mã hoá lại, nằm CÙNG thư mục với file hình):
+    mục chuyển sang dùng chính file đó (`rel` mới, bỏ `audio_rel` / `audio_ext`) và cặp (hình) / (tiếng) cũ bị xoá. Thành phẩm giữ video gốc sau đó nối
+    cứng vào file này nên Kho chỉ giữ MỘT bản (16/12/2026, người dùng hỏi vì sao quy trình không chỉnh sửa mà Kho tốn gấp đôi dung lượng: trước đó file
+    ghép là bản thứ hai bên cạnh cặp hình / tiếng, video 7 giờ tốn thêm ~6 GB tới khi được dọn).
+    `rel_cu` / `audio_rel_cu`: đường dẫn lúc bắt đầu ghép; mục đã đổi file từ đó (tải lại, đã dọn...) thì không đụng. Trả đường dẫn mới, hoặc None khi
+    không dùng được (file ghép sai thời lượng, không có ffprobe, không đổi tên được): khi đó `ghep` để nguyên, nơi gọi dùng nó như trước."""
+    if not LIBRARY_ENABLED or not rel_cu or not audio_rel_cu:
+        return None
+    ghep, cu = Path(ghep), LIBRARY_DIR / rel_cu
+    try:
+        if not (_inside(ghep) and _inside(cu) and ghep.is_file() and ghep.parent.resolve() == cu.parent.resolve()):
+            return None
+    except OSError:
+        return None
+    d_ghep, d_cu = probe_duration(ghep), probe_duration(cu)       # ngoài khoá: ffprobe đọc file lớn
+    if not d_ghep or not d_cu or abs(d_ghep - d_cu) > max(GHEP_LECH_GIAY, d_cu * GHEP_LECH_TI_LE):
+        return None
+    with _index_lock:
+        items = _load_index()
+        item = next((i for i in items if i.get("id") == item_id), None)
+        if (not item or item.get("archived") or item.get("excluded") or item.get("product")
+                or item.get("rel") != rel_cu or item.get("audio_rel") != audio_rel_cu):
+            return None
+        hinh, tieng = _file_path(item), _audio_path(item)
+        thu_muc = Path(rel_cu).parent.as_posix()
+        ten = re.sub(r"\s+", " ", re.sub(r"\s*\(hình\)", "", Path(rel_cu).stem)).strip(" .-_") or "video"
+        rel = f"{thu_muc}/{ten}.mp4"
+        if (LIBRARY_DIR / rel).exists():
+            rel = f"{thu_muc}/{ten} [{item_id[:6]}].mp4"
+        moi = LIBRARY_DIR / rel
+        if moi.exists() or not _inside(moi):
+            return None
+        try:
+            os.replace(ghep, moi)
+        except OSError:
+            return None
+        cu_item = {k: item.get(k) for k in ("rel", "ext", "audio_rel", "audio_ext", "size")}
+        item.update({"rel": rel, "ext": "mp4", "audio_rel": None, "audio_ext": None})
+        try:
+            item["size"] = moi.stat().st_size
+        except OSError:
+            pass
+        try:
+            _save_index(items)
+        except Exception:
+            item.update(cu_item)                                  # chỉ mục chưa ghi được: trả file ghép về chỗ cũ, cặp hình / tiếng còn nguyên
+            try:
+                os.replace(moi, ghep)
+            except OSError:
+                pass
+            return None
+        _unlink_all([hinh, tieng], None)
+    thung_rac.do()
+    return moi
+
+
+def bo_tep_tam(p: Path | None) -> None:
+    """Xoá một file tạm nằm trong Kho (file ghép không dùng làm video gốc được, sau khi thành phẩm đã nối cứng vào nó). File đang mở thì vào sổ xoá lại."""
+    if p is None or not _inside(Path(p)) or not Path(p).is_file():
+        return
+    rac_kho.xoa_tep(LIBRARY_DIR, Path(p))
+    thung_rac.do()
+
+
 # Dữ liệu suy ra từ video gốc mà "dọn Hoàn thành" bỏ khỏi chỉ mục (file của chúng bị xoá cùng lúc)
 _DERIVED_KEYS = ("cues_rel", "cues_tho_rel", "tr_rel", "scan_rel", "srt_rel", "thumb_vi_rel", "voice_rel", "stages", "edit", "gender_detect", "speaker_detect")
 
