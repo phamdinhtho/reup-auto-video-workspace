@@ -577,12 +577,7 @@ def thanh_pham_hoan_thanh(cac_muc: list | None = None) -> dict:
     """{mã video gốc: [thành phẩm]} của mọi cụm Hoàn thành còn dọn được (cùng điều kiện với "Dọn Hoàn thành")."""
     from backend.kho_video.services import don_kho
     cac_muc = lib.list_items() if cac_muc is None else cac_muc
-    ra = {}
-    for u in don_kho.ung_vien_hoan_thanh(cac_muc)["items"]:
-        don_vi = lib.completed_unit(cac_muc, u["id"])
-        if don_vi is not None:
-            ra[u["id"]] = list(don_vi[1])
-    return ra
+    return {ma: list(cac_tp) for ma, (_, cac_tp) in don_kho.cum_hoan_thanh(cac_muc).items()}
 
 
 def thanh_pham_cua_video(cac_ma: list, cac_muc: list | None = None) -> dict:
@@ -608,16 +603,9 @@ def cum_da_len_du(cac_muc: list | None = None, ket_qua: dict | None = None) -> s
     if not ket_qua:
         return set()
     cac_muc = lib.list_items() if cac_muc is None else cac_muc
-    ra = set()
-    for m in cac_muc:
-        if m.get("product") or m.get("platform") in (lib.PRODUCT_PLATFORM, "ClipNest"):
-            continue
-        don_vi = lib.completed_unit(cac_muc, m["id"])
-        if don_vi is None or not don_vi[1]:
-            continue
-        if all((ket_qua.get(tp["id"]) or {}).get("du") for tp in don_vi[1]):
-            ra.add(m["id"])
-    return ra
+    from backend.kho_video.services import don_kho
+    return {ma for ma, (_, cac_tp) in don_kho.cum_hoan_thanh(cac_muc).items()
+            if cac_tp and all((ket_qua.get(tp["id"]) or {}).get("du") for tp in cac_tp)}
 
 
 def tach_da_len_du(cac_ma: list, cac_muc: list | None = None, ket_qua: dict | None = None) -> tuple:
@@ -627,9 +615,10 @@ def tach_da_len_du(cac_ma: list, cac_muc: list | None = None, ket_qua: dict | No
     ket_qua = ket_qua_da_luu() if ket_qua is None else ket_qua
     cac_muc = lib.list_items() if cac_muc is None else cac_muc
     du_bai = cum_da_len_du(cac_muc, ket_qua)
+    cac_cum = lib.completed_units(cac_muc)                # một lượt qua Kho, không gọi `completed_unit` cho từng mã
     duoc, chua = [], []
     for ma in dict.fromkeys(cac_ma):
-        don_vi = lib.completed_unit(cac_muc, ma)
+        don_vi = cac_cum.get(ma)
         if don_vi is None or ma in du_bai or (don_vi[0].get("archived") and not don_vi[1]):   # dòng cuối: đã dọn rồi
             duoc.append(ma)
             continue

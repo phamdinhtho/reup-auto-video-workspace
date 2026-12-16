@@ -228,5 +228,47 @@ class TuDonSauNNgayTest(CleanCompletedTest):
                 tang_luu_tru._kiem_tra_don({"so_ngay": sai})
 
 
+class CumMotLuotTest(unittest.TestCase):
+    """`kho.completed_units` (một lượt qua Kho, 16/12/2026) phải cho ĐÚNG kết quả của `completed_unit` gọi từng mã, ở mọi trường hợp biên."""
+
+    def _kho(self):
+        tp = lambda i, src, xong=True: {"id": i, "platform": lib.PRODUCT_PLATFORM, "product": {"source_id": src}, "completed": xong}
+        return [
+            {"id": "a", "platform": "YouTube", "flow": {"status": "done"}},                       # có 2 thành phẩm đã Hoàn thành
+            tp("a1", "a"), tp("a2", "a"),
+            {"id": "b", "platform": "YouTube", "flow": {"status": "done"}},                       # một thành phẩm chưa Hoàn thành
+            tp("b1", "b"), tp("b2", "b", xong=False),
+            {"id": "c", "platform": "YouTube", "flow": {"status": "done"}, "completed": True},    # không thành phẩm, tự Hoàn thành
+            {"id": "d", "platform": "YouTube", "flow": {"status": "done"}},                       # không thành phẩm, chưa Hoàn thành
+            {"id": "e", "platform": "YouTube", "flow": {"status": "running"}, "completed": True}, # chưa xử lý xong
+            {"id": "f", "platform": "YouTube", "flow": {"status": "done"}, "archived": {"at": "x"}, "completed": True},
+            {"id": "c", "platform": "YouTube", "flow": {"status": "running"}},                    # trùng mã: chỉ mục đầu được xét
+            tp("x1", "khong-co"),                                                                  # thành phẩm mồ côi
+        ]
+
+    def test_giong_het_completed_unit_tung_ma(self):
+        items = self._kho()
+        mot_luot = lib.completed_units(items)
+        for ma in {i["id"] for i in items}:
+            cu = lib.completed_unit(items, ma)
+            moi = mot_luot.get(ma)
+            self.assertEqual(None if cu is None else (cu[0]["id"], [p["id"] for p in cu[1]]),
+                             None if moi is None else (moi[0]["id"], [p["id"] for p in moi[1]]), ma)
+        self.assertEqual(set(mot_luot), {"a", "c", "f"})
+
+    def test_cum_hoan_thanh_bo_cum_da_don(self):
+        self.assertEqual(list(don_kho.cum_hoan_thanh(self._kho())), ["a", "c"])
+
+    def test_tree_size_dem_ca_thu_muc_con(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            goc = Path(tmp) / "v.voice"
+            (goc / "con" / "chau").mkdir(parents=True)
+            (goc / "a.mp3").write_bytes(b"x" * 10)
+            (goc / "con" / "b.mp3").write_bytes(b"x" * 20)
+            (goc / "con" / "chau" / "c.mp3").write_bytes(b"x" * 30)
+            self.assertEqual(lib._tree_size(goc), 60)
+            self.assertEqual(lib._tree_size(Path(tmp) / "khong-co"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

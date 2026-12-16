@@ -2267,13 +2267,23 @@ def delete_item(item_id: str) -> bool:
 
 
 def _tree_size(path: Path) -> int:
-    total = 0
-    try:
-        for f in path.rglob("*"):
-            if f.is_file():
-                total += f.stat().st_size
-    except OSError:
-        pass
+    """Tổng dung lượng file trong cây thư mục. Dùng `os.scandir` chứ không `rglob` + `stat` từng file (16/12/2026): trên Windows `DirEntry` có sẵn
+    dung lượng từ lần liệt kê thư mục nên không tốn thêm lời gọi hệ thống; thư mục bản tiếng có hàng trăm file làm "dọn Hoàn thành" chậm cả giây.
+    Không đi theo liên kết tượng trưng (như `rglob`); thư mục không đọc được thì bỏ qua phần đó."""
+    total, ngan_xep = 0, [path]
+    while ngan_xep:
+        try:
+            with os.scandir(ngan_xep.pop()) as cac_muc:
+                for e in cac_muc:
+                    try:
+                        if e.is_dir(follow_symlinks=False):
+                            ngan_xep.append(e.path)
+                        elif e.is_file(follow_symlinks=False):
+                            total += e.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        pass
+        except OSError:
+            pass
     return total
 
 
@@ -2314,20 +2324,46 @@ def _unlink_all(paths: list, voice_dir) -> int:
     return sum(rac_kho.xoa_tep(LIBRARY_DIR, p) for p in paths if p is not None and p.is_file()) + rac_kho.xoa_cay(LIBRARY_DIR, voice_dir)
 
 
-def completed_unit(items: list, source_id: str):
-    """(video gốc, các thành phẩm của nó) nếu đủ điều kiện "dọn Hoàn thành", không thì None. Điều kiện: là video gốc đã xử lý xong
-    (flow done), MỌI thành phẩm đều đã Hoàn thành, và có dấu Hoàn thành ở chính video gốc hoặc ít nhất một thành phẩm."""
-    source = next((i for i in items if i.get("id") == source_id), None)
-    if not source or source.get("product") or source.get("platform") == PRODUCT_PLATFORM:
-        return None
+def _la_cum_hoan_thanh(source: dict, products: list) -> bool:
+    """Điều kiện "dọn Hoàn thành" của một cụm: video gốc đã xử lý xong (flow done), MỌI thành phẩm đều đã Hoàn thành, và có dấu Hoàn thành ở chính
+    video gốc hoặc ít nhất một thành phẩm. Dùng chung cho `completed_unit` và `completed_units`."""
+    if source.get("product") or source.get("platform") == PRODUCT_PLATFORM:
+        return False
     if (source.get("flow") or {}).get("status") != "done":
+        return False
+    if any(not p.get("completed") for p in products):
+        return False
+    return bool(products) or bool(source.get("completed"))
+
+
+def completed_unit(items: list, source_id: str):
+    """(video gốc, các thành phẩm của nó) nếu đủ điều kiện "dọn Hoàn thành" (`_la_cum_hoan_thanh`), không thì None. Duyệt cả Kho mỗi lần gọi: xét
+    nhiều video thì dùng `completed_units` (một lượt cho cả Kho)."""
+    source = next((i for i in items if i.get("id") == source_id), None)
+    if not source:
         return None
     products = [p for p in items if (p.get("product") or {}).get("source_id") == source_id]
-    if any(not p.get("completed") for p in products):
-        return None
-    if not products and not source.get("completed"):
-        return None
-    return source, products
+    return (source, products) if _la_cum_hoan_thanh(source, products) else None
+
+
+def completed_units(items: list) -> dict:
+    """{mã video gốc: (video gốc, các thành phẩm)} của MỌI cụm đủ điều kiện "dọn Hoàn thành", trong MỘT lượt qua Kho: kết quả từng mã giống hệt
+    `completed_unit` (16/12/2026: trước đó mọi chỗ liệt kê cụm gọi `completed_unit` cho từng video gốc, tức duyệt cả Kho n lần)."""
+    tp_theo_goc: dict = {}
+    for p in items:
+        sid = (p.get("product") or {}).get("source_id")
+        if sid:
+            tp_theo_goc.setdefault(sid, []).append(p)
+    ra, da_gap = {}, set()
+    for source in items:
+        ma = source.get("id")
+        if ma in da_gap:                                   # trùng mã: `completed_unit` chỉ xét mục ĐẦU TIÊN
+            continue
+        da_gap.add(ma)
+        products = tp_theo_goc.get(ma, [])
+        if _la_cum_hoan_thanh(source, products):
+            ra[ma] = (source, products)
+    return ra
 
 
 def clean_completed(source_ids: list) -> dict:

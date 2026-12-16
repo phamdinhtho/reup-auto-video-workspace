@@ -56,24 +56,33 @@ def ung_vien_de_don(cac_muc: list, gom_ca_chua_dang: bool = False) -> dict:
     return {"items": cac_ung_vien, "count": len(cac_ung_vien), "bytes": sum(ung_vien["size"] for ung_vien in cac_ung_vien)}
 
 
+def cum_hoan_thanh(cac_muc: list) -> dict:
+    """{mã video gốc: (video gốc, các thành phẩm)} của các cụm Hoàn thành còn dọn được, theo thứ tự trong Kho: cụm đủ điều kiện `kho.completed_units`,
+    bỏ cụm đã dọn rồi (video gốc `archived`, không còn thành phẩm). Không đo dung lượng (đọc đĩa): ai cần số byte thì gọi `ung_vien_hoan_thanh`."""
+    ra = {}
+    for ma, (nguon, cac_thanh_pham) in kho.completed_units(cac_muc).items():
+        if not _la_video_goc(nguon) or (nguon.get("archived") and not cac_thanh_pham):
+            continue
+        ra[ma] = (nguon, cac_thanh_pham)
+    return ra
+
+
+def _dung_luong_cum(nguon: dict, cac_thanh_pham: list) -> int:
+    """Dung lượng sẽ giải phóng khi dọn cụm: file video / tiếng và thư mục bản tiếng của video gốc và mọi thành phẩm."""
+    tong = 0
+    for m in (nguon, *cac_thanh_pham):
+        thu_muc_giong = kho._voice_dir(m)
+        tong += _dung_luong_file(m) + (kho._tree_size(thu_muc_giong) if thu_muc_giong is not None else 0)
+    return tong
+
+
 def ung_vien_hoan_thanh(cac_muc: list) -> dict:
     """Video đã Hoàn thành có thể dọn (xoá thành phẩm và mọi dữ liệu, giữ hồ sơ link): xem `kho.clean_completed`."""
     cac_ung_vien = []
-    for muc in cac_muc:
-        if not _la_video_goc(muc):
-            continue
-        don_vi = kho.completed_unit(cac_muc, muc["id"])
-        if don_vi is None:
-            continue
-        nguon, cac_thanh_pham = don_vi
-        if nguon.get("archived") and not cac_thanh_pham:
-            continue                                      # đã dọn rồi
-        dung_luong = 0
-        for m in (nguon, *cac_thanh_pham):
-            dung_luong += _dung_luong_file(m) + (kho._tree_size(kho._voice_dir(m)) if kho._voice_dir(m) is not None else 0)
-        cac_ung_vien.append({"id": muc["id"], "title": (muc.get("flow") or {}).get("title_vi") or muc.get("title") or "",
-                             "platform": muc.get("platform") or "", "channel": muc.get("channel") or "",
-                             "size": dung_luong, "products": len(cac_thanh_pham)})
+    for ma, (nguon, cac_thanh_pham) in cum_hoan_thanh(cac_muc).items():
+        cac_ung_vien.append({"id": ma, "title": (nguon.get("flow") or {}).get("title_vi") or nguon.get("title") or "",
+                             "platform": nguon.get("platform") or "", "channel": nguon.get("channel") or "",
+                             "size": _dung_luong_cum(nguon, cac_thanh_pham), "products": len(cac_thanh_pham)})
     cac_ung_vien.sort(key=lambda ung_vien: (-ung_vien["size"], ung_vien["title"]))
     return {"items": cac_ung_vien, "count": len(cac_ung_vien), "bytes": sum(u["size"] for u in cac_ung_vien),
             "products": sum(u["products"] for u in cac_ung_vien)}
@@ -91,9 +100,11 @@ def moc_hoan_thanh(cac_muc: list, ma_goc: str) -> float | None:
     """Lúc CẢ CỤM (video gốc và mọi thành phẩm) thành Hoàn thành: `completed_at` muộn nhất trong cụm. None khi cụm chưa đủ điều kiện dọn
     (`kho.completed_unit`) hoặc không có mốc nào (không chứng minh được đã Hoàn thành bao lâu)."""
     don_vi = kho.completed_unit(cac_muc, ma_goc)
-    if don_vi is None:
-        return None
-    nguon, cac_thanh_pham = don_vi
+    return None if don_vi is None else _moc_cua_cum(*don_vi)
+
+
+def _moc_cua_cum(nguon: dict, cac_thanh_pham: list) -> float | None:
+    """`completed_at` muộn nhất trong cụm (epoch), không có mốc nào thì None."""
     cac_moc = [m for m in (_giay(x.get("completed_at")) for x in (nguon, *cac_thanh_pham)) if m is not None]
     return max(cac_moc) if cac_moc else None
 
@@ -104,8 +115,9 @@ def ung_vien_hoan_thanh_qua(cac_muc: list, so_ngay: float, bay_gio: float | None
     bay_gio = time.time() if bay_gio is None else bay_gio
     han = bay_gio - float(so_ngay) * 86400
     du, chua_du, khong_ro = [], 0, 0
+    cac_cum = cum_hoan_thanh(cac_muc)
     for u in ung_vien_hoan_thanh(cac_muc)["items"]:
-        moc = moc_hoan_thanh(cac_muc, u["id"])
+        moc = _moc_cua_cum(*cac_cum[u["id"]])
         if moc is None:
             khong_ro += 1
         elif moc <= han:
