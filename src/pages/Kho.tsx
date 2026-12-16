@@ -24,7 +24,6 @@ import { LinkDaLuu } from "./kho/LinkDaLuu";
 import { DonDep, useCanDon } from "./kho/DonDep";
 import { gomVideoGoc, MucLucNhom, NhomVideoGoc, videoHien } from "./kho/VideoGoc";
 import { LoaiBo } from "./kho/LoaiBo";
-import { HangStudio } from "./kho/HangStudio";
 import { banDaDang, khoaCum, demCum, kiemCum, hangBan, TEN_NT, THU_TU_CHO, TheVideo, type BanCum, type Cum, type LoaiCho } from "./kho/TheCum";
 
 type Khu = TabKho | "series" | "links" | "don";
@@ -481,7 +480,6 @@ export function Kho() {
             ]}
           />
         )}
-        {khu === "product" && <div className="ml-auto"><HangStudio /></div>}
       </div>
 
       {khu === "series" ? (

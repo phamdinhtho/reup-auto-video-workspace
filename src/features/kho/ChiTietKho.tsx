@@ -1,10 +1,10 @@
 // Hộp xem MỘT video của Kho, port trình phát của giao diện cũ (pages/library/player.js, dang-bai.js, studio.js, render.js):
 // phát ngay trong trình duyệt, so sánh thành phẩm với video gốc (hai video cùng phát / tua), Trước / Sau theo danh sách đang hiện (phím [ và ]),
 // thông số video gốc (ngôn ngữ nói, phụ đề in trên hình), các bước đã xử lý, đăng lên từng nền tảng (đăng lại, đã lên rồi, dừng việc) và mọi thao tác
-// của menu "⋯" cũ (đăng / chạy thử / gửi Studio, Hoàn thành, ảnh bìa Việt, chuyển vào quy trình, chia phần, loại bỏ, xoá).
+// của menu "⋯" cũ (đăng / chạy thử, Hoàn thành, ảnh bìa Việt, chuyển vào quy trình, chia phần, loại bỏ, xoá).
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   Archive,
   CheckCircle2,
@@ -18,22 +18,21 @@ import {
   ListPlus,
   PackageOpen,
   Scissors,
-  Send,
   SquarePlay,
   Trash2,
   Upload,
   Volume2,
   Workflow,
 } from "lucide-react";
-import { del, enc, get, post, put } from "@/lib/api";
+import { enc, get } from "@/lib/api";
 import { dungLuong, ngayGio, thoiLuong } from "@/lib/format";
 import { useDang } from "@/api/queries";
+import { useThaoTac } from "@/api/thao-tac";
 import type { MucKho } from "@/api/types";
 import { canXuLy, quaTrinhDuyet, TONE_DANG, trangThaiDang, type DangNoi } from "@/api/dang-trang-thai";
 import { hienThiYt } from "@/api/viec";
 import { Badge, Button, Tag } from "@/components/ui/core";
 import { Dialog } from "@/components/ui/Dialog";
-import { useConfirm, useToast } from "@/components/ui/feedback";
 import { NHAN_BUOC, toneBuoc } from "@/components/ui/tone";
 import { AnhBiaViet } from "./AnhBiaViet";
 import { ChonQuyTrinh } from "./ChonQuyTrinh";
@@ -51,11 +50,9 @@ import {
   moTaMuc,
   TEN_NGON_NGU,
   VI_TRI_PHU_DE,
-  cauDaLoaiBo,
 } from "./kho-lib";
 
 const LECH_TOI_DA = 0.5; // giây lệch giữa hai video so sánh trước khi kéo về cùng chỗ
-const DA_GUI = "Bài đã gửi hoặc đăng lên nền tảng (nếu có) không bị xoá theo, chỉ mất bản trong Kho.";
 const linkBaiYoutube = (l: string) =>
   /^https:\/\/(?:youtu\.be\/|(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/|embed\/)|studio\.youtube\.com\/video\/)[A-Za-z0-9_-]{11}(?![A-Za-z0-9_-])/.test(l || "");
 
@@ -97,9 +94,7 @@ function Muc({ tieuDe, children, phai }: { tieuDe: ReactNode; children: ReactNod
 }
 
 export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null; onChon: (id: string | null) => void }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const confirm = useConfirm();
+  const tt = useThaoTac();
   const ct = useQuery({ queryKey: ["kho-muc", id ?? ""], enabled: !!id, queryFn: ({ signal }) => get<MucKho>(`/api/library/${enc(id!)}`, signal), refetchInterval: 15_000 });
   const m = (ct.data?.id === id ? ct.data : null) ?? ds.find((x) => x.id === id) ?? null;
   const sp = !!m && laThanhPham(m);
@@ -164,19 +159,14 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
   const web = quaTrinhDuyet(m);
   const thieu = web ? states.filter(canXuLy).map((s) => s.ten) : [];
 
-  const lamMoi = () => {
-    for (const k of ["kho", "kho-muc", "kho-buoc", "tang", "ket-qua", "dang"]) qc.invalidateQueries({ queryKey: [k] });
-  };
-  const chay = async (ten: string, fn: () => Promise<unknown>, ok: string | ((r: unknown) => string)) => {
+  /** Chạy một thao tác của `useThaoTac` và khoá đúng nút đó trong lúc chờ. */
+  const lam = async <T,>(ten: string, fn: () => Promise<T>): Promise<T> => {
     setBan(ten);
     try {
-      const r = await fn();
-      toast(typeof ok === "function" ? ok(r) : ok, "ok");
-    } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "err");
+      return await fn();
+    } finally {
+      setBan("");
     }
-    setBan("");
-    lamMoi();
   };
 
   // ---- đồng bộ hai video khi so sánh
@@ -196,52 +186,17 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
       });
   };
 
-  const luuThongSo = (patch: Record<string, unknown>) =>
-    chay("thong-so", () => put(`/api/library/${enc(m.id)}/params`, patch), "Đã lưu thông số của video");
+  const luuThongSo = (patch: Record<string, unknown>) => lam("thong-so", () => tt.luuThongSoVideo(m.id, patch));
 
   const xoa = async () => {
-    const what = m.size ? `File (${dungLuong(m.size)}${m.split ? ", gồm cả file hình và file tiếng" : ""})` : "File";
-    const ok = await confirm({
-      title: sp ? "Xoá thành phẩm?" : "Xoá video khỏi Kho?",
-      body: sp
-        ? `${what} và ảnh bìa của thành phẩm sẽ bị xoá, không khôi phục được. Video gốc giữ nguyên.${m.publish ? ` ${DA_GUI}` : ""}`
-        : `${what} trong thư mục Kho sẽ bị xoá, không khôi phục được.`,
-      confirm: sp ? "Xoá thành phẩm" : "Xoá video",
-      danger: true,
-    });
-    if (!ok) return;
     const sau = phat[viTri + 1] ?? phat[viTri - 1];
-    await chay("xoa", () => del(`/api/library/${enc(m.id)}`), sp ? "Đã xoá thành phẩm" : "Đã xoá khỏi Kho");
-    onChon(sau?.id ?? null);
+    if (await lam("xoa", () => tt.xoaMucKho(m.id, { thanhPham: sp, size: m.size, haiFile: !!m.split, daGui: !!m.publish }))) onChon(sau?.id ?? null);
   };
   const loaiBo = async () => {
-    if (!(await confirm({ title: "Loại bỏ video này?", body: "Không xử lý video này: xoá file nặng và dữ liệu đã xử lý, GIỮ link để lịch và quét kênh không lưu lại. Khôi phục được ở tab Loại bỏ (tải lại từ link).", confirm: "Loại bỏ", danger: true }))) return;
-    await chay("loai-bo", () => post("/api/library/exclude", { item_ids: [m.id] }), cauDaLoaiBo);
-    onChon(null);
+    if (await lam("loai-bo", () => tt.loaiBoVideo([m.id]))) onChon(null);
   };
-  const chiaDai = async () => {
-    setBan("chia");
-    try {
-      const kh = await get<{ phan: number; thoi_luong: number; moi_phan_phut: number; file_cut?: string }>(`/api/library/${enc(m.id)}/split-long?over_min=10&part_min=80`);
-      setBan("");
-      if (kh.file_cut) return toast(kh.file_cut, "err");          // file trong Kho ngắn hơn hẳn video: file cụt, chia vô nghĩa
-      if (kh.phan < 2) return toast("Video chưa đủ dài để chia thành các phần ~80 phút", "info");
-      const ok = await confirm({
-        title: "Chia video dài?",
-        body: `Chia (${thoiLuong(kh.thoi_luong)}) thành ${kh.phan} phần, mỗi phần khoảng ${Math.round(kh.moi_phan_phut)} phút? Cắt bằng chép luồng (không mã hoá lại), mỗi phần là một video gốc riêng trong Kho để xử lý từng phần. Chia xong, file video gốc được gỡ để đỡ tốn dung lượng nhưng link vẫn giữ (quét kênh không tải lại).`,
-        confirm: `Chia ${kh.phan} phần`,
-      });
-      if (!ok) return;
-      toast("Đang chia video, video dài có thể mất vài phút...", "info");
-      await chay("chia", () => post(`/api/library/${enc(m.id)}/split-long`, { over_min: 10, part_min: 80, keep_original: false }), "Đã chia video");
-    } catch (e) {
-      setBan("");
-      toast(e instanceof Error ? e.message : String(e), "err");
-    }
-  };
-  const hoanThanh = (on: boolean) =>
-    chay("hoan-thanh", () => post(`/api/library/${enc(m.id)}/${on ? "complete" : "uncomplete"}`), on ? "Đã chuyển sang Hoàn thành" : "Đã chuyển lại khỏi Hoàn thành");
-  const guiStudio = () => chay("studio", () => post(`/api/library/${enc(m.id)}/studio`, {}), "Đã gửi sang Studio, chờ duyệt ở đó");
+  const chiaDai = () => lam("chia", () => tt.chiaVideoDai(m.id));
+  const hoanThanh = (on: boolean) => lam("hoan-thanh", () => tt.datHoanThanh(m.id, on));
   const daLen = (s: DangNoi, themLink = false) => {
     setLinkDaLen("");
     setHopDaLen({ s, themLink });
@@ -250,25 +205,9 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
     if (!hopDaLen) return;
     const { s, themLink } = hopDaLen;
     setHopDaLen(null);
-    await chay(
-      `da-len-${s.nt}`,
-      () => post(`/api/library/${enc(m.id)}/dang/da-dang`, { nen_tang: s.nt, link: linkDaLen.trim() }),
-      themLink ? `Đã lưu link bài ${s.ten}` : `Đã ghi nhận video đã lên ${s.ten}`,
-    );
+    await lam(`da-len-${s.nt}`, () => tt.ghiDaLen(m.id, s.nt, linkDaLen.trim(), s.ten, themLink));
   };
-  const dungViec = async (s: DangNoi) => {
-    const dangChay = s.viecTT !== "queued";
-    const ok = await confirm({
-      title: dangChay ? "Dừng việc đăng?" : "Huỷ việc chờ?",
-      body: dangChay
-        ? `Đóng trình duyệt đang đăng lên ${s.ten}? Việc đăng sẽ báo lỗi và hàng đợi chạy tiếp. Nếu AutoReup đã bấm Đăng rồi thì bài có thể đã lên ${s.ten}: kiểm tra trước khi đăng lại.`
-        : `Huỷ việc đăng lên ${s.ten} đang chờ tới lượt?`,
-      confirm: dangChay ? "Dừng việc này" : "Huỷ việc",
-      danger: dangChay,
-    });
-    if (!ok) return;
-    await chay(`dung-${s.nt}`, () => post(`/api/dang/viec/${enc(s.viecId)}/dung`), dangChay ? "Đã đóng trình duyệt, việc đăng sẽ báo lỗi trong giây lát" : "Đã huỷ việc chờ");
-  };
+  const dungViec = (s: DangNoi) => lam(`dung-${s.nt}`, () => tt.dungViecDang(s.viecId, s.ten, s.viecTT === "queued"));
 
   const ghiChuDang = states.some((s) => s.state === "stuck")
     ? 'Có việc đăng chạy quá lâu. Bấm "Dừng việc này" để đóng trình duyệt bị kẹt, rồi đăng lại (đăng lại khi việc cũ còn chạy dễ bị đăng trùng).'
@@ -539,11 +478,6 @@ export function ChiTietKho({ ds, id, onChon }: { ds: MucKho[]; id: string | null
                 {coTheDang(m) && (
                   <Button size="xs" icon={<SquarePlay className="size-3.5" />} onClick={() => setDang({ m, chayThu: true })} title="Mở trình duyệt, tải video lên và dừng trước nút đăng cuối. Không đăng và không ghi dấu.">
                     Chạy thử đăng
-                  </Button>
-                )}
-                {coTheDang(m) && !web && (!m.publish || m.publish.status === "error") && (
-                  <Button size="xs" icon={<Send className="size-3.5" />} loading={ban === "studio"} onClick={guiStudio} title="Gửi sang Social Content Studio để duyệt và đăng">
-                    {m.publish ? "Gửi lại Studio" : "Gửi sang Studio"}
                   </Button>
                 )}
                 {coTheHoanThanh(m) && (

@@ -5,11 +5,11 @@
 import { useCallback } from "react";
 import { createElement as h } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { del, enc, post, put } from "@/lib/api";
+import { del, enc, get, post, put } from "@/lib/api";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import { hienThiYt, LOAI_CONG_KHAI, NHAN_TANG } from "./viec";
 import { cauDaLoaiBo } from "@/features/kho/kho-lib";
-import { dungLuong } from "@/lib/format";
+import { dungLuong, thoiLuong } from "@/lib/format";
 import type { DangNhapCookie, KetQuaKhoiPhuc, KiemBaiDang, Tang, TrangThaiCookie, ViecLich } from "./types";
 
 export interface ViecMoi {
@@ -40,6 +40,8 @@ const urlCongTacDich = (id: string) =>
 const KHOA_DICH = ["dich-trang-thai", "claude-cli", "quan-tri", "ai-web"];
 /** truy vấn bị ảnh hưởng khi một video trong Kho đổi chỗ (loại bỏ, khôi phục, nối, chia, xoá, dọn): danh sách các tab, số trên tab, Dọn dẹp, hàng chờ, giới hạn tồn */
 const KHOA_KHO = ["kho", "kho-ht-cum", "kho-don-hoan-thanh", "kho-don-loai-bo", "kho-don", "tang", "ket-qua", "dieu-phoi", "quan-tri", "gioi-han-kho"];
+/** thêm truy vấn của hộp chi tiết một video (mục, các bước, việc đăng) */
+const KHOA_MUC = [...KHOA_KHO, "kho-muc", "kho-buoc", "dang"];
 
 export function useThaoTac() {
   const qc = useQueryClient();
@@ -337,6 +339,71 @@ export function useThaoTac() {
     [confirm, lamMoi, toast],
   );
 
+  // ---------------------------------------------------------------- hộp chi tiết một video của Kho (16/12/2026: gom từ features/kho/ChiTietKho.tsx)
+  /** Ngôn ngữ / thông số tự khai của một video (`PUT /api/library/{id}/params`). */
+  const luuThongSoVideo = useCallback(
+    (id: string, patch: Record<string, unknown>) => chay(() => put(`/api/library/${enc(id)}/params`, patch), "Đã lưu thông số của video", KHOA_MUC),
+    [chay],
+  );
+  /** Xoá MỘT mục Kho (video gốc hoặc thành phẩm), hỏi xác nhận nói rõ thứ bị xoá. Trả true khi đã xoá. */
+  const xoaMucKho = useCallback(
+    async (id: string, o: { thanhPham: boolean; size?: number; haiFile?: boolean; daGui?: boolean }) => {
+      const what = o.size ? `File (${dungLuong(o.size)}${o.haiFile ? ", gồm cả file hình và file tiếng" : ""})` : "File";
+      const ok = await confirm({
+        title: o.thanhPham ? "Xoá thành phẩm?" : "Xoá video khỏi Kho?",
+        body: o.thanhPham
+          ? `${what} và ảnh bìa của thành phẩm sẽ bị xoá, không khôi phục được. Video gốc giữ nguyên.${o.daGui ? " Bài đã gửi hoặc đăng lên nền tảng (nếu có) không bị xoá theo, chỉ mất bản trong Kho." : ""}`
+          : `${what} trong thư mục Kho sẽ bị xoá, không khôi phục được.`,
+        confirm: o.thanhPham ? "Xoá thành phẩm" : "Xoá video",
+        danger: true,
+      });
+      if (!ok) return false;
+      return (await chay(() => del(`/api/library/${enc(id)}`), o.thanhPham ? "Đã xoá thành phẩm" : "Đã xoá khỏi Kho", KHOA_MUC)) !== undefined;
+    },
+    [chay, confirm],
+  );
+  /** Chia video dài thành các phần ~80 phút (chép luồng): hỏi server kế hoạch chia trước, rồi xác nhận số phần. */
+  const chiaVideoDai = useCallback(
+    async (id: string) => {
+      let kh: { phan: number; thoi_luong: number; moi_phan_phut: number; file_cut?: string };
+      try {
+        kh = await get(`/api/library/${enc(id)}/split-long?over_min=10&part_min=80`);
+      } catch (e) {
+        toast(e instanceof Error ? e.message : String(e), "err");
+        return false;
+      }
+      if (kh.file_cut) {
+        toast(kh.file_cut, "err");                               // file trong Kho ngắn hơn hẳn video: file cụt, chia vô nghĩa
+        return false;
+      }
+      if (kh.phan < 2) {
+        toast("Video chưa đủ dài để chia thành các phần ~80 phút", "info");
+        return false;
+      }
+      const ok = await confirm({
+        title: "Chia video dài?",
+        body: `Chia (${thoiLuong(kh.thoi_luong)}) thành ${kh.phan} phần, mỗi phần khoảng ${Math.round(kh.moi_phan_phut)} phút? Cắt bằng chép luồng (không mã hoá lại), mỗi phần là một video gốc riêng trong Kho để xử lý từng phần. Chia xong, file video gốc được gỡ để đỡ tốn dung lượng nhưng link vẫn giữ (quét kênh không tải lại).`,
+        confirm: `Chia ${kh.phan} phần`,
+      });
+      if (!ok) return false;
+      toast("Đang chia video, video dài có thể mất vài phút...", "info");
+      return (await chay(() => post(`/api/library/${enc(id)}/split-long`, { over_min: 10, part_min: 80, keep_original: false }), "Đã chia video", KHOA_MUC)) !== undefined;
+    },
+    [chay, confirm, toast],
+  );
+  /** Chuyển một mục sang / khỏi Hoàn thành. */
+  const datHoanThanh = useCallback(
+    (id: string, on: boolean) =>
+      chay(() => post(`/api/library/${enc(id)}/${on ? "complete" : "uncomplete"}`), on ? "Đã chuyển sang Hoàn thành" : "Đã chuyển lại khỏi Hoàn thành", KHOA_MUC),
+    [chay],
+  );
+  /** Ghi nhận bài đã lên một nền tảng (bộ đăng báo lỗi mà bài thật ra đã lên) hoặc thêm link cho bài đã đăng chưa có link. Hộp nhập link do trang tự hỏi. */
+  const ghiDaLen = useCallback(
+    (id: string, nenTang: string, link: string, ten: string, themLink: boolean) =>
+      chay(() => post(`/api/library/${enc(id)}/dang/da-dang`, { nen_tang: nenTang, link }), themLink ? `Đã lưu link bài ${ten}` : `Đã ghi nhận video đã lên ${ten}`, KHOA_MUC),
+    [chay],
+  );
+
   /** Đặt tên phim ở Kho (chạy nền). Không truyền `khoa`: mọi phim chưa có tên; có thì nhờ AI đặt lại các phim đó. */
   const datTenPhim = useCallback(
     (khoa?: string[]) => chay(() => post("/api/ten-phim/dat", khoa ? { khoa } : undefined), khoa ? "Đang nhờ AI đặt tên khác" : "Đang đặt tên phim, xong phim nào hiện phim đó", ["ten-phim"]),
@@ -351,11 +418,19 @@ export function useThaoTac() {
     [chay],
   );
 
+  /** Dừng việc đăng đang chạy (đóng trình duyệt), hoặc huỷ việc còn chờ khi `dangCho`. */
   const dungViecDang = useCallback(
-    async (id: string, ten: string) => {
-      const ok = await confirm({ title: `Dừng việc đăng «${ten}»?`, body: "Nếu đã bấm nút Đăng cuối, bài có thể đã lên: kiểm tra lại trên nền tảng trước khi đăng lại.", confirm: "Dừng", danger: true });
+    async (id: string, ten: string, dangCho = false) => {
+      const ok = dangCho
+        ? await confirm({ title: "Huỷ việc chờ?", body: `Huỷ việc đăng lên ${ten} đang chờ tới lượt?`, confirm: "Huỷ việc" })
+        : await confirm({
+            title: `Dừng việc đăng «${ten}»?`,
+            body: `Đóng trình duyệt đang đăng lên ${ten}? Việc đăng sẽ báo lỗi và hàng đợi chạy tiếp. Nếu AutoReup đã bấm Đăng rồi thì bài có thể đã lên: kiểm tra trên nền tảng trước khi đăng lại.`,
+            confirm: "Dừng việc này",
+            danger: true,
+          });
       if (!ok) return;
-      return chay(() => post(`/api/dang/viec/${enc(id)}/dung`), "Đã gửi lệnh dừng", ["dang"]);
+      return chay(() => post(`/api/dang/viec/${enc(id)}/dung`), dangCho ? "Đã huỷ việc chờ" : "Đã đóng trình duyệt, việc đăng sẽ báo lỗi trong giây lát", ["dang", "kho", "kho-muc"]);
     },
     [chay, confirm],
   );
@@ -587,5 +662,5 @@ export function useThaoTac() {
     [chay],
   );
 
-  return { loaiBoVideo, khoiPhucLoaiBo, noiVideo, chiaVideo, xoaThanhPham, donHoanThanh, batTatChuanBi, batTatAiDich, tatHetDuPhongDich, caiDatClaude, caiDatLoiGoc, batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, datTenPhim, dungDatTenPhim, suaTenPhim, xacNhanTenYoutube, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, batTatThuNho, khoiPhucCauHinh, lamMoi, chay };
+  return { loaiBoVideo, luuThongSoVideo, xoaMucKho, chiaVideoDai, datHoanThanh, ghiDaLen, khoiPhucLoaiBo, noiVideo, chiaVideo, xoaThanhPham, donHoanThanh, batTatChuanBi, batTatAiDich, tatHetDuPhongDich, caiDatClaude, caiDatLoiGoc, batTatViec, chayViecNgay, boKhoiHangCho, xoaViec, taoViec, suaViec, suaTuyChonQuyTrinh, chayQuyTrinh, lamLaiBuoc, lamLaiNhom, duyetTay, saoLuuCsdl, dungViecDang, kiemBaiDang, datTenPhim, dungDatTenPhim, suaTenPhim, xacNhanTenYoutube, xepThuTuVideo, xepThuTuDang, huyLuuKho, batTatThongBao, guiThongBaoThu, caiDatBanTin, taoBanTinNgay, capNhatLuotXem, suaNoiDang, binhLuanFbChay, binhLuanFbDatLai, tuCachFbChuyenVe, tuCachFbDaSua, nhapCookie, xoaCookie, dangNhapCookie, huyDangNhapCookie, lamMoiCookie, batTatSnapwc, batTatThuNho, khoiPhucCauHinh, lamMoi, chay };
 }
