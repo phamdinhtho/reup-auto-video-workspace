@@ -34,7 +34,7 @@ from urllib.parse import parse_qs, quote, urlparse
 from fastapi import HTTPException
 
 from backend.shared.constants.cau_hinh import THU_MUC_DU_LIEU
-from backend.ai.services import chat_web, dich
+from backend.ai.services import chat_web, dich, loc_nhay_cam
 from backend.shared.trinh_duyet import trinh_duyet_chung
 from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.kho_video.services import kho as lib
@@ -2734,7 +2734,10 @@ def _noi_dung(muc: dict) -> tuple:
     mo_ta = re.sub(r"[<>]", "", (muc.get("description") or nguon.get("description") or "")).strip()
     if not re.search(r"[^\W_]", mo_ta):              # mô tả không có chữ cái / chữ số nào ("-", "...") là rác: thành phẩm của quy trình "AI Short Videos"
         mo_ta = ""                                  # có mô tả "-" nên bài lên "<tiêu đề> -" (TikTok còn mất tiêu đề, chỉ còn "-"; 04 và 05/12/2026)
-    return tieu_de, mo_ta
+    # Chốt chặn cuối (16/12/2026): tên / mô tả còn từ nhạy cảm với người xem dưới 18 tuổi (thành phẩm làm trước khi có lọc, dịch thường dự phòng)
+    # thì máy thay bằng từ nhẹ hơn hoặc bỏ; KHÔNG gọi AI ở bước đăng.
+    tieu_de = loc_nhay_cam.lam_sach(tieu_de) or tieu_de
+    return tieu_de, loc_nhay_cam.lam_sach(mo_ta, giu_dong=True)
 
 
 def _ghi_dau(ma_muc: str, nen_tang_yc: list, dich_id: str, nen_tang: str, link: str | None = None, loi: str | None = None,

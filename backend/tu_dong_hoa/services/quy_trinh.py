@@ -42,7 +42,7 @@ from backend.database.luu_tru import doc_json, ghi_json, tao_ma_moi
 from backend.phu_de.services.phu_de_youtube import lay_phu_de_youtube
 from backend.dung_video.services import anh_bia_moi, bien_tap, cat_shorts, chia_video_dai, doan_ket, tach_nhan_vat
 from backend.phu_de.services import cau_lap, che_phu_de, chuan_hoa_loi_goc, doc_chu, do_phu_loi, hieu_dinh, moc_phu_de, nguon_loi_goc, phu_de_grok, phu_de_meta, phu_de_qwen
-from backend.ai.services import chatgpt_web, claude_code, dich_som, grok_web, meta_web, chat_web, qwen_web
+from backend.ai.services import chatgpt_web, claude_code, dich_som, grok_web, loc_nhay_cam, meta_web, chat_web, qwen_web
 from backend.ai.services.dich import (
     META_TITLE_MAX, clip_text, compose_meta_chatgpt, compose_meta_claude, compose_meta_deepseek, guess_language, suggest_hashtags, translate_texts,
     video_context,
@@ -962,7 +962,9 @@ def _translate_meta(title: str, description: str, genre, note, cues: list | None
     t, d = _translate_meta_plain(goc, description, genre, note)
     if t == goc:
         t = title                                   # dịch lỗi (giữ nguyên văn): trả ĐÚNG tên gốc để người gọi nhận ra chưa viết lại được, không lưu bản chưa dịch
-    return chuoi_phan.cat_gon(_bo_nhan_ngoac(t) if t != title else t, META_TITLE_MAX) or clip_text(t, META_TITLE_MAX), d, []
+    if t != title:                                  # đã dịch được: dịch sát chữ không có lời dặn an toàn nên máy lọc từ nhạy cảm với người dưới 18 tuổi
+        t, d = loc_nhay_cam.lam_sach(_bo_nhan_ngoac(t)) or _bo_nhan_ngoac(t), loc_nhay_cam.lam_sach(d, giu_dong=True)
+    return chuoi_phan.cat_gon(t, META_TITLE_MAX) or clip_text(t, META_TITLE_MAX), d, []
 
 
 def _bo_nhan_ngoac(ten: str) -> str:

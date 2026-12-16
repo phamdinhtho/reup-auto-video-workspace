@@ -177,3 +177,10 @@ Người dùng: "các cửa sổ trình duyệt vẫn dùng chung 1 hồ sơ nh�
 - **Vẫn hiện lên, có chủ ý:** cửa sổ đăng nhập. Hồ sơ riêng (snapwc, đăng nhập lấy cookie yt-dlp) không thuộc trình duyệt chung nên không theo công tắc.
 - **CHƯA kiểm:** một lần đăng video thật và một lượt hỏi AI thật (đã đăng nhập) khi đang thu nhỏ; chỉ mới mở trang công khai. Khi thu nhỏ, trang thấy `outerWidth` = 160 và `screenX` = -32000; trang nào dựa vào đó thì có thể cư xử khác. Nghi thì tắt công tắc rồi thử lại.
 - **Thấy kèm, có sẵn từ trước, CHƯA sửa:** `_CuaSo.chup` cộng thêm độ cuộn vào toạ độ, nhưng Edge 159 tính toạ độ `clip` theo khung nhìn, nên trang đã cuộn thì logo chụp lệch chỗ (cả khi cửa sổ hiện bình thường).
+
+## Tên, mô tả, hashtag không có từ nhạy cảm dưới 18 tuổi (16/12/2026)
+
+Người dùng: "sửa lại tạo tiêu đề mô tả và hashtag chú ý không được có các từ nhạy cảm dưới 18 tuổi" (lúc đó có quy trình "Tán gái đường phố" dịch video kiểu 艳遇).
+
+- **Why:** bài đăng công khai lên YouTube / Facebook / TikTok; từ nhạy cảm làm bài bị giới hạn độ tuổi hoặc bị phạt kênh. AI không luôn nghe lời dặn nên cần lớp bằng mã.
+- **How to apply:** sửa danh sách ở `backend/ai/services/loc_nhay_cam.py` (`TU_CO_DAU`, `TU_TIENG_ANH`), cách nối vào luồng ở `backend/ai/AGENTS.md`. Thêm lời nhờ AI MỚI viết tên / mô tả / hashtag thì nối `loc_nhay_cam.QUY_TAC_DUOI_18` và lọc kết quả. Đừng thêm từ phổ biến của phim truyện ("giết", "báo thù") vào danh sách chặn bằng mã.

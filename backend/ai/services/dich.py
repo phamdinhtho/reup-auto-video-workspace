@@ -14,7 +14,7 @@ import yt_dlp
 from yt_dlp.networking import Request
 
 from backend.shared.constants.cau_hinh import CHUOI_DAI_DIEN_BILIBILI, THU_MUC_DU_LIEU
-from backend.ai.services import chat_web, chatgpt_web, claude_code, grok_web, meta_web, qwen_web
+from backend.ai.services import chat_web, chatgpt_web, claude_code, grok_web, loc_nhay_cam, meta_web, qwen_web
 from backend.database.luu_tru import ghi_rieng_tu
 from backend.phu_de.services import cau_lap
 from backend.shared.trinh_duyet import trinh_duyet_chung
@@ -1176,13 +1176,16 @@ HASHTAG_LEN = 30          # độ dài tối đa một hashtag (không tính d�
 
 def clean_hashtags(raw, limit: int = HASHTAG_MAX) -> list:
     """Hashtag sạch từ câu trả lời của AI (danh sách hoặc chuỗi): bỏ dấu #, khoảng trắng và ký tự lạ (giữ chữ có dấu, số, gạch dưới),
-    bỏ trùng không phân biệt hoa thường, bỏ thẻ chỉ gồm số, mỗi thẻ tối đa HASHTAG_LEN ký tự, tối đa `limit` thẻ. Trả danh sách KHÔNG có dấu #."""
+    bỏ trùng không phân biệt hoa thường, bỏ thẻ chỉ gồm số, bỏ thẻ nhạy cảm với người xem dưới 18 tuổi (`loc_nhay_cam.hashtag_nhay_cam`, xét cả thẻ gốc
+    trước khi bỏ ký tự lạ để "18+" không lọt thành "18"), mỗi thẻ tối đa HASHTAG_LEN ký tự, tối đa `limit` thẻ. Trả danh sách KHÔNG có dấu #."""
     if isinstance(raw, str):
         raw = re.split(r"[\s,;]+", raw)
     out, seen = [], set()
     for x in raw if isinstance(raw, (list, tuple)) else []:
         t = re.sub(r"[^\w]", "", str(x).lstrip("#"))[:HASHTAG_LEN]
         if not t or t.isdigit() or t.lower() in seen:
+            continue
+        if loc_nhay_cam.hashtag_nhay_cam(t) or loc_nhay_cam.tim(str(x).lstrip("#")):
             continue
         seen.add(t.lower())
         out.append(t)
@@ -1194,8 +1197,25 @@ def clean_hashtags(raw, limit: int = HASHTAG_MAX) -> list:
 _HASHTAG_GUIDE = (
     "hashtags: up to 4 short Vietnamese social-media hashtags for this video, WITHOUT the # sign and WITHOUT spaces (join the words "
     "of a tag together in lowercase without accents or with them, for example pokemon, charmander, comhop), mostly specific to the "
-    "topic, characters and genre of the video. No channel names, no brand spam."
+    "topic, characters and genre of the video. No channel names, no brand spam." + loc_nhay_cam.QUY_TAC_HASHTAG_DUOI_18
 )
+
+
+def _an_toan_duoi_18(ket: tuple, hoi, dung) -> tuple:
+    """(tên, mô tả, hashtag) không còn từ nhạy cảm với người xem dưới 18 tuổi (16/12/2026). Tên hoặc mô tả còn từ cấm (`loc_nhay_cam.tim`) thì hỏi AI
+    lại đúng MỘT lần, kèm danh sách từ đã dùng (`hoi(them) -> mảng`, `dung(mảng) -> (tên, mô tả, hashtag)`), giữ bản ít từ cấm hơn; hỏi lại lỗi thì giữ
+    bản đầu. Còn sót thì máy thay bằng từ nhẹ hơn hoặc bỏ (`loc_nhay_cam.lam_sach`). Hashtag đã được `clean_hashtags` lọc."""
+    tu = loc_nhay_cam.tim(ket[0] + "\n" + ket[1])
+    if tu:
+        try:
+            lai = dung(hoi(" IMPORTANT: your previous answer used words that are not suitable for viewers under 18 (" + ", ".join(tu) + "). Rewrite the "
+                           "title and the description without these words or any similar word, keeping the same story and an equally gripping hook."))
+            if len(loc_nhay_cam.tim(lai[0] + "\n" + lai[1])) < len(tu):
+                ket = lai
+        except Exception:
+            pass
+    ten = loc_nhay_cam.lam_sach(ket[0])
+    return clip_text(ten, META_TITLE_MAX) or ket[0], loc_nhay_cam.lam_sach(ket[1], giu_dong=True), ket[2]
 
 
 def clip_text(text: str, limit: int, keep_lines: bool = False) -> str:
@@ -1295,7 +1315,8 @@ def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: l
         "symbols such as 【】. "
         "Use everyday modern Vietnamese in the description, do not translate word for word, do not copy channel names, watermarks or hashtags. "
         + quy_tac_tien_te("vi") + quy_tac_phan("vi").rstrip()
-        + style + _loi_nhac_chuoi(chuoi, ten_phim) + (_loi_nhac_ten_phim() if ten_phim else "") + " Also suggest " + _HASHTAG_GUIDE
+        + style + _loi_nhac_chuoi(chuoi, ten_phim) + (_loi_nhac_ten_phim() if ten_phim else "") + loc_nhay_cam.QUY_TAC_DUOI_18
+        + " Also suggest " + _HASHTAG_GUIDE
         + (" Reply with a JSON array of exactly four items: [movie_name, title, description, hashtags] where movie_name, title and description are strings "
            if ten_phim else " Reply with a JSON array of exactly three items: [title, description, hashtags] where title and description are strings ")
         + "and hashtags is an array of strings."
@@ -1318,9 +1339,14 @@ def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: l
             raise chat_web.WebChatError(f"{label} trả về tên và mô tả sai định dạng.")
         return arr
 
+    def dung(a: list) -> tuple:
+        if ten_phim:
+            return _ghep_ten_phim(a, hoi)
+        return clip_text(a[0], META_TITLE_MAX), clip_text(a[1], META_DESC_MAX, keep_lines=True), clean_hashtags(a[2] if len(a) == 3 else [])
+
     arr = hoi()
     if ten_phim:
-        return _ghep_ten_phim(arr, hoi)
+        return _an_toan_duoi_18(dung(arr), hoi, dung)
     if not (chuoi or {}).get("ten_series") and giong_ten_goc(arr[0], title):         # phần nối tiếp có tên series cố định: không hỏi lại
         # Người dùng cần tên MỚI khác hẳn tên gốc: AI viết gần như y nguyên thì hỏi lại đúng một lần; hỏi lại lỗi hoặc vẫn giống thì giữ bản đầu (tên vẫn dùng được)
         try:
@@ -1330,7 +1356,7 @@ def _compose_meta_via(ask_fn, label: str, title: str, description: str, lines: l
                 arr = lai
         except Exception:
             pass
-    return clip_text(arr[0], META_TITLE_MAX), clip_text(arr[1], META_DESC_MAX, keep_lines=True), clean_hashtags(arr[2] if len(arr) == 3 else [])
+    return _an_toan_duoi_18(dung(arr), hoi, dung)
 
 
 LOI_THOAI_TEN_PHIM = 8000    # ký tự lời thoại gửi kèm khi đặt tên phim (bình thường 1.800): tên phải đúng cả câu chuyện, không chỉ đoạn mở đầu
@@ -1372,8 +1398,8 @@ def dat_ten_phim(title: str, description: str, genre=None, note=None, da_dung: l
         + " There is NO transcript, so rely only on the original title and description. The original title very often already carries the story's own name, inside 《》 or as a short phrase at "
         "the very beginning followed by '!' or ','; then use it as the base of the movie name. Ignore the uploader's advertising: season counts (【1-10季】), duration, 'the best of the year', "
         "'watch it all at once', thanks to viewers. If nothing is left that tells what the story is about (who, where, which power or threat), reply [\"\", \"\"]: never guess a story. "
-        "The names in 'used_names' belong to OTHER films: choose a clearly different one."
-        " Reply with a JSON array of exactly two items: [movie_name, title], both strings."
+        "The names in 'used_names' belong to OTHER films: choose a clearly different one." + loc_nhay_cam.QUY_TAC_DUOI_18
+        + " Reply with a JSON array of exactly two items: [movie_name, title], both strings."
     )
     payload = json.dumps({"original_title": title or "", "original_description": (description or "")[:1200], "used_names": list(da_dung or [])[:60]}, ensure_ascii=False)
 
@@ -1387,7 +1413,9 @@ def dat_ten_phim(title: str, description: str, genre=None, note=None, da_dung: l
                 raise chat_web.WebChatError(f"{label} trả về tên phim sai định dạng.")
             return [*arr, "", []]
         arr = hoi()
-        return _ghep_ten_phim(arr, hoi)[0] if _sach_ten_phim(arr[0]) else ""
+        if not _sach_ten_phim(arr[0]):
+            return ""
+        return _an_toan_duoi_18(_ghep_ten_phim(arr, hoi), hoi, lambda a: _ghep_ten_phim(a, hoi))[0]
 
     cac = ([(lambda p, done: claude_code.hoi(p, done), "Claude")] if claude_code.san_sang() else []) \
         + ([(lambda p, done: chatgpt_web.ask(p, done, url=chatgpt_web.CUOC_VAN_BAN)[0], "ChatGPT")] if chatgpt_web.van_ban_san_sang() else []) \
@@ -1464,7 +1492,7 @@ def viet_tieu_de_shorts(tieu_de: str, loi_thoai: list) -> str:
         f"of the clip are in the JSON below). Write ONE Vietnamese title of AT MOST {SHORTS_TEN_MAX} characters (count spaces) that makes viewers curious "
         "about what happens in THIS clip, using what is really said or shown in the dialogue; do not copy the long video's title, do not mention part "
         "numbers (a part label is added automatically), never invent plot, characters or facts. Natural modern Vietnamese with correct diacritics, "
-        "no emoji, no hashtags, no quotes. Reply with a JSON array containing exactly one string: [title]."
+        "no emoji, no hashtags, no quotes." + loc_nhay_cam.QUY_TAC_DUOI_18 + " Reply with a JSON array containing exactly one string: [title]."
     )
     payload = json.dumps({"long_video_title": tieu_de or "", "clip_dialogue": loi}, ensure_ascii=False)
 
@@ -1478,7 +1506,7 @@ def viet_tieu_de_shorts(tieu_de: str, loi_thoai: list) -> str:
         arr = chat_web.extract_json_array(ask_fn(instruction + WEB_FORMAT_NOTE + "\n\n" + payload, done))
         if not hop_le(arr):
             raise chat_web.WebChatError(f"{label} trả về tiêu đề Shorts sai định dạng.")
-        ten = re.sub(r"[#\"“”«»]", "", arr[0])
+        ten = loc_nhay_cam.lam_sach(re.sub(r"[#\"“”«»]", "", arr[0]))       # còn từ nhạy cảm với người dưới 18 tuổi thì máy thay / bỏ
         return clip_text(" ".join(ten.split()), SHORTS_TEN_MAX)
 
     def chatgpt(prompt: str, done_fn) -> str:
