@@ -56,6 +56,35 @@ def tuy_chon_js_runtime() -> dict:
     return {"js_runtimes": tim_thay} if tim_thay else {}
 
 
+# Thời gian chờ của plugin bgutil (mặc định 15 giây cho lệnh `--version`, 20 giây cho lệnh sinh token). Lệnh kiểm phiên bản bình thường
+# mất ~2 giây, nhưng lần chạy "nguội" (máy vừa rảnh lâu, Node đọc lại ~9.000 file `node_modules`, Defender quét từng file) đã vượt
+# 15 giây (19/12/2026): plugin không bắt TimeoutExpired nên cả lần phân tích hỏng "Không lấy được thông tin video: ... timed out".
+POT_CHO_KIEM_PHIEN_BAN = 90.0
+POT_CHO_SINH_TOKEN = 90.0
+_da_noi_thoi_gian_pot = False
+
+
+def _noi_thoi_gian_cho_pot() -> None:
+    """Nới thời gian chờ của các bộ sinh PO token bgutil (chế độ script). yt-dlp chỉ nạp plugin MỘT lần mỗi tiến trình (cùng việc
+    `YoutubeDL.__init__` tự làm nếu chưa nạp), nên nạp sớm rồi sửa thuộc tính lớp là đủ. Plugin hay yt-dlp đổi bên trong thì bỏ qua."""
+    global _da_noi_thoi_gian_pot
+    if _da_noi_thoi_gian_pot:
+        return
+    _da_noi_thoi_gian_pot = True
+    try:
+        from yt_dlp.globals import all_plugins_loaded
+        from yt_dlp.plugins import load_all_plugins
+        from yt_dlp.extractor.youtube.pot._registry import _pot_providers
+        if not all_plugins_loaded.value:
+            load_all_plugins()
+        for lop in _pot_providers.value.values():
+            if hasattr(lop, "_GET_SCRIPT_VSN_TIMEOUT"):
+                lop._GET_SCRIPT_VSN_TIMEOUT = max(getattr(lop, "_GET_SCRIPT_VSN_TIMEOUT", 0) or 0, POT_CHO_KIEM_PHIEN_BAN)
+                lop._GETPOT_TIMEOUT = max(getattr(lop, "_GETPOT_TIMEOUT", 0) or 0, POT_CHO_SINH_TOKEN)
+    except Exception:
+        pass
+
+
 def tuy_chon_pot() -> dict:
     """PO token cho YouTube: plugin yt-dlp `bgutil-ytdlp-pot-provider` (pip, chạy bằng script Node) tạo token để YouTube cho tải định dạng HD.
     Thiếu token thì client mặc định bị 403 ở mọi định dạng, chỉ vài client (android_vr...) tải được bản 360p (đã đo 28/10/2026). Plugin tự tìm
@@ -66,6 +95,7 @@ def tuy_chon_pot() -> dict:
     goc = os.environ.get("BGUTIL_SERVER_HOME", "").strip()
     thu_muc = Path(goc) if goc else Path(THU_MUC_GOC.anchor) / "Tools" / "bgutil-pot" / "server"
     if (thu_muc / "build" / "generate_once.js").is_file():
+        _noi_thoi_gian_cho_pot()
         return {"extractor_args": {"youtubepot-bgutilscript": {"server_home": [str(thu_muc)]}, "youtube": {"fetch_pot": ["always"]}}}
     return {}
 

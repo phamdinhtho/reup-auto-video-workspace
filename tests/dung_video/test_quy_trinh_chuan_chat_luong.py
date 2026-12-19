@@ -215,6 +215,21 @@ class PoTokenOptsTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {"BGUTIL_SERVER_HOME": ""}), mock.patch.object(nen_tang, "THU_MUC_GOC", fake_root):
                 self.assertIn("youtubepot-bgutilscript", nen_tang.tuy_chon_pot()["extractor_args"])
 
+    def test_bat_pot_thi_noi_thoi_gian_cho_cua_plugin(self):
+        """Lần chạy nguội của `generate_once.js --version` từng vượt 15 giây mặc định làm hỏng cả lần phân tích (19/12/2026)."""
+        from yt_dlp.extractor.youtube.pot._registry import _pot_providers
+        with tempfile.TemporaryDirectory() as tmp:
+            server = self._build(tmp)
+            with mock.patch.dict(os.environ, {"BGUTIL_SERVER_HOME": str(server)}), \
+                 mock.patch.object(nen_tang, "_da_noi_thoi_gian_pot", False):
+                nen_tang.tuy_chon_pot()
+        script = [c for c in _pot_providers.value.values() if hasattr(c, "_GET_SCRIPT_VSN_TIMEOUT")]
+        if not script:
+            self.skipTest("chưa cài plugin bgutil")
+        for lop in script:
+            self.assertGreaterEqual(lop._GET_SCRIPT_VSN_TIMEOUT, nen_tang.POT_CHO_KIEM_PHIEN_BAN)
+            self.assertGreaterEqual(lop._GETPOT_TIMEOUT, nen_tang.POT_CHO_SINH_TOKEN)
+
     def test_only_youtube_gets_it(self):
         with mock.patch.object(nen_tang, "tuy_chon_pot", return_value={"extractor_args": {"x": {}}}), \
              mock.patch.object(nen_tang, "tuy_chon_js_runtime", return_value={}), mock.patch.object(nen_tang, "tuy_chon_cookie", return_value={}):
