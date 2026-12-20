@@ -527,6 +527,11 @@ _DONG_LOI_FFMPEG = re.compile(r"invalid|error|failed|no such|not found|unable|ca
 _DONG_HE_QUA_FFMPEG = re.compile(r"conversion failed|nothing was written|task finished with error|terminating thread|error reinitializing filters"
                                  r"|error while filtering|error while processing the decoded data|^\s*frame=", re.I)
 _DIA_CHI_FFMPEG = re.compile(r" @ (?:0x)?[0-9a-fA-F]+\]")
+# ffmpeg không xin được bộ nhớ (ENOMEM, mã -12): trên Windows là hết bộ nhớ ẢO của cả máy (RAM + pagefile), không phải lỗi của lệnh. Đã gặp
+# 20/12/2026 khi dựng phim ~3 giờ 1080p: đo lại cùng đồ thị lọc thì ffmpeg đứng yên ~670 MB, còn máy lúc rảnh đã dùng ~20/28,6 GB bộ nhớ ảo.
+_HET_BO_NHO_FFMPEG = re.compile(r"cannot allocate memory|error code: -12\b|out of memory", re.I)
+LOI_HET_BO_NHO = ("Máy hết bộ nhớ (RAM + bộ nhớ ảo) khi chạy ffmpeg (Cannot allocate memory): đóng bớt ứng dụng / tab trình duyệt "
+                  "hoặc tăng pagefile của Windows rồi chạy lại.")
 
 
 def tom_tat_loi_ffmpeg(stderr: str | None, toi_da: int = 200) -> str:
@@ -534,13 +539,15 @@ def tom_tat_loi_ffmpeg(stderr: str | None, toi_da: int = 200) -> str:
     không có thì giữ đuôi stderr như trước. ffmpeg 7+ kết thúc bằng các dòng hệ quả ("Nothing was written into output file ... received no packets",
     "Conversion failed!") dài hơn 200 ký tự nên lấy đuôi làm mất dòng lỗi thật (đã gặp 15/11/2026: lỗi boxblur bị che hoàn toàn)."""
     van_ban = stderr or ""
+    if _HET_BO_NHO_FFMPEG.search(van_ban):
+        return LOI_HET_BO_NHO
     nguyen_nhan: list = []
     for dong in van_ban.splitlines():
         dong = _DIA_CHI_FFMPEG.sub("]", dong.strip())
         if dong and _DONG_LOI_FFMPEG.search(dong) and not _DONG_HE_QUA_FFMPEG.search(dong) and dong not in nguyen_nhan:
             nguyen_nhan.append(dong)
     if not nguyen_nhan:
-        return van_ban.strip()[-toi_da:]
+        return _DIA_CHI_FFMPEG.sub("]", van_ban.strip())[-toi_da:]
     ket_qua = " | ".join(nguyen_nhan[:3])
     return ket_qua if len(ket_qua) <= toi_da else ket_qua[:toi_da - 1] + "…"
 
