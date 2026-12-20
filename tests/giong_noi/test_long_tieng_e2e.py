@@ -24,8 +24,9 @@ def _hai_luot(**kw) -> AutoEdit:
 @unittest.skipUnless(HAVE_FFMPEG, "cần ffmpeg và ffprobe")
 class DubEndToEndTest(DubEnvCase):
     def _run(self, **kw) -> dict:
+        kw.setdefault("keep_original", False)
         req = DubJob(video=EditSource(kind="library", ref="a1"), cues=[[0.0, 2.0, "你好"], [2.5, 2.0, "再见"]], src_lang="zh",
-                     langs=["vi"], keep_original=False, render=True, name="thu", duration=6, **kw)
+                     langs=["vi"], render=True, name="thu", duration=6, **kw)
         return self.wait_job(long_tieng.create_dub_job(req))
 
     def test_full_run_then_rerun_reuses_translation_and_voice(self):
@@ -149,6 +150,29 @@ class DubEndToEndTest(DubEnvCase):
             self.assertEqual([n for n in seen[before:] if n in ("dub.mp4", "out.mp4")], [], "cả video dựng lẫn bản chỉnh sửa đều dùng lại")
             self.assertTrue(job["result"]["has_edited"])
             self.assertEqual(co_so_tac_vu._do_file(str(Path(job["files"]["video-edited"][0])))["width"], 720)
+
+    def test_hai_luong_tieng_khong_dung_shortest(self):
+        """Lồng tiếng + giữ tiếng gốc (2 luồng tiếng): ffmpeg 9 kẹt hàng đợi của -shortest ở giây ~10 và phình bộ nhớ tới hết RAM (phim 3 giờ,
+        20/12/2026), nên lệnh dựng cắt bằng -t <độ dài hình>; một luồng tiếng vẫn dùng -shortest."""
+        real = long_tieng._chay_tien_trinh
+        lenh: list = []
+
+        def spy(job, cmd, *a, **kw):
+            if Path(str(cmd[-1])).name == "dub.mp4":
+                lenh.append(list(cmd))
+            return real(job, cmd, *a, **kw)
+        with mock.patch.object(long_tieng, "_chay_tien_trinh", spy):
+            job = self._run(keep_original=True, burn_subs=False)
+            self.assertEqual(job["status"], "done", job.get("error"))
+            hai = lenh[-1]
+            self.assertEqual(hai.count("-map"), 3, hai)                  # hình + tiếng Việt + tiếng gốc
+            self.assertNotIn("-shortest", hai)
+            self.assertIn("-t", hai)
+            info = co_so_tac_vu._do_file(str(Path(job["files"]["video"][0])))
+            self.assertLess(info["duration"], 6.5)                       # không dài hơn hình (video mẫu 6 giây)
+            job = self._run(burn_subs=False)                             # chỉ tiếng Việt
+            self.assertEqual(job["status"], "done", job.get("error"))
+            self.assertIn("-shortest", lenh[-1])
 
     def test_changing_a_render_option_rebuilds_the_video(self):
         patch, seen = self._spy_encodes()

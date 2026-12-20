@@ -1440,9 +1440,18 @@ def _buoc_dung_video(job, req, job_dir, base, v, a, done_tracks, src_export, src
                 # nếu để nguyên thì trình phát bật nhiều tiếng cùng lúc)
                 for k in range(len(order)):
                     cmd += [f"-disposition:a:{k}", "default" if k == 0 else "0"]
-                if req.cut_end and not cat_trong_do_thi:
+                co_t = bool(req.cut_end and not cat_trong_do_thi)
+                if co_t:
                     cmd += ["-t", f"{float(req.cut_end):.3f}"]          # bỏ đoạn kết (các bản tiếng dài hơn điểm cắt ~1 giây nên -shortest không đủ)
-                cmd += ["-shortest", "-movflags", "+faststart", str(job_dir / ("out.mp4" if gop is not None else "dub.mp4"))]
+                if len(order) >= 2:
+                    # Từ hai luồng tiếng trở lên KHÔNG dùng -shortest (20/12/2026, đã đo trên phim 3 giờ): ffmpeg 9 kẹt hàng đợi đồng bộ của -shortest ở giây ~10
+                    # (đầu ra đứng yên, khung hình 1080p thô dồn lại ~190 MB/giây tới 28 GB rồi "Cannot allocate memory"). Chỉ một luồng tiếng, hoặc hai luồng
+                    # mà bỏ -shortest, đều chạy bình thường (< 2 GB). Cắt theo độ dài hình bằng -t để tiếng dài hơn hình (~1 giây) không kéo dài video.
+                    if not co_t and total:
+                        cmd += ["-t", f"{float(total):.3f}"]
+                else:
+                    cmd += ["-shortest"]
+                cmd += ["-movflags", "+faststart", str(job_dir / ("out.mp4" if gop is not None else "dub.mp4"))]
                 _giai_doan_buoc(job, "render", "Đang mã hoá video (ffmpeg, đã gộp chỉnh sửa tự động)..." if gop is not None
                                 else "Đang mã hoá video (ffmpeg)..." if not vok else "Đang ghép hình và tiếng vào video...")
                 proc = _chay_tien_trinh(job, cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=job_dir)
