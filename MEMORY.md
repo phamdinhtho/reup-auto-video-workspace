@@ -537,3 +537,10 @@ Người dùng: "toàn bộ page /kho quản lý chưa tốt ... cho phép sửa
 - **Bốn khối còn lại (cùng ngày):** `AnhBiaViet` (`taoAnhBiaMoi`, `layAnhBiaGemini`, `xoaAnhBiaViet`), `ChonQuyTrinh` (`chuyenVaoQuyTrinh`: 409 thì hỏi rồi gửi `force`; `goKhoiQuyTrinh`), `DanhSachPhat` (`doiTenSeries`, `xoaSeries`, `quetSeries`), `DonDep` (`donMotLan` gửi theo nhóm, lô 400; `donFileGocChuaDang`, `xoaFileSot`, `xoaDuLieuTao`, `xoaHetDuLieuTao`) qua `useThaoTac`. Ba thao tác ảnh bìa dùng `ghiRoiLamMoi`: KHÔNG toast, ném lỗi lại cho hộp hiện kết quả / lỗi ngay trong hộp (kết quả Claude kiểm ảnh), làm mới truy vấn trong `finally`. Kiểu `KiemAnhBia`, `KetQuaAnhBiaMoi` chuyển vào `types.ts`.
 - **Ba khối cuối (cùng ngày):** `HopDangKho` → `dangTuKho` (toast "info" khi server không xếp việc nào vì đã đăng rồi; hộp chỉ đóng khi server nhận; gõ `ĐĂNG` vẫn hỏi trong hộp), `ThemLink` → `themLinkVaoKho` (`ghiRoiLamMoi`, kết quả từng link hiện trong hộp; kiểu `KetQuaThemLink` ở `types.ts`), `LinkDaLuu` → `xoaFileGiuLink` (hộp xác nhận chuyển vào `thao-tac.ts`). Từ đây `features/kho`, `pages/kho` và `pages/Kho.tsx` không còn gọi `post/put/del`, chỉ còn GET.
 - **Đã kiểm:** `npm run build`; `kiem-giao-dien` 6 tab Kho kèm hộp thoại (1440px sáng / tối) và 4 tab ở 390px, 0 lỗi; xem ảnh tab Loại bỏ. Các nút ghi mới CHƯA bấm thật (chỉ đọc); phần gọi API giữ đúng endpoint và thân yêu cầu cũ.
+
+## Màn hình Chrome nhúng khi chạy Docker (26/12/2026)
+
+Người dùng: "nhúng màn hình Chrome vào giao diện AutoReup luôn". `features/ManHinhChrome.tsx` nhúng noVNC ở `/man-hinh/` (nginx của `autoreup/docker`), chỉ khi `GET /api/browser` trả `screen: true`; chạy thẳng trên Windows thì không hiện gì.
+
+- **Why:** trong Docker, Chrome nằm ở màn hình ảo của container nên cửa sổ đăng nhập không hiện trên máy.
+- **How to apply:** chỗ nào có nút đăng nhập mới thì gọi `useManHinhKhiDangNhap(ten đang chờ | null | undefined)`: tự mở hộp khi bắt đầu chờ, tự đóng khi xong. Không có mật khẩu: websockify kiểm Origin, nên đổi cổng giao diện phải đổi `WEB_PORT` của compose (kéo theo `MAN_HINH_NGUON`), đừng mở cổng 6080 ra ngoài.

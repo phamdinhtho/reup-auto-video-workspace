@@ -12,6 +12,7 @@ import { cn } from "@/lib/cn";
 import { so } from "@/lib/format";
 import { Dot, Xoay } from "@/components/ui/core";
 import type { Tone } from "@/components/ui/tone";
+import { ManHinhProvider, NutManHinh } from "@/features/ManHinhChrome";
 import { NAV, type MucNav } from "./dieu-huong";
 import { KhungTrang } from "./KhungTrang";
 import { TimTrang } from "./TimTrang";
@@ -305,6 +306,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
               <ShieldAlert className="size-3.5" /> Chỉ đọc
             </span>
           )}
+          <NutManHinh />
           <NavLink to="/" className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line px-2 text-[12px] text-muted hover:text-fg" title="Việc nền đang chạy">
             <Dot tone={dangChay ? "run" : "idle"} pulse={!!dangChay} />
             <span className="so font-semibold text-fg">{dangChay}</span>
@@ -376,6 +378,7 @@ export function AppShell() {
     window.scrollTo({ top: 0 });
   }, [loc.pathname, loc.hash]);
   return (
+    <ManHinhProvider>
     <div className="flex min-h-dvh">
       <Sidebar
         onTim={() => {
@@ -397,5 +400,6 @@ export function AppShell() {
         </main>
       </div>
     </div>
+    </ManHinhProvider>
   );
 }

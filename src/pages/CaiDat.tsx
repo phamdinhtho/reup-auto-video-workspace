@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/feedback";
 import { Badge, Button, Card, CardHeader, Dot, ErrorBox, GoiY, LinkButton, PageHeader, Seg, SkeletonRows, Switch, Xoay } from "@/components/ui/core";
 import type { Tone } from "@/components/ui/tone";
 import { docVanBanNgheThu, ghiVanBanNgheThu, nhomTheoKieu, NutNgheThu, tenGiong, useDungKhiRoi, VAN_BAN_TOI_DA, vungGiong, type GioiTinh } from "@/features/giong/NgheThu";
+import { useManHinhKhiDangNhap } from "@/features/ManHinhChrome";
 import { SNAPWC } from "@/features/video/kho-luu";
 import { docLuu, ghiLuu } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
@@ -98,6 +99,7 @@ function CookieTaiVideo() {
   const d = dn.data;
   const cho = d?.state === "waiting";
   const hoTro = d?.supported ?? [];
+  useManHinhKhiDangNhap(d && (cho ? d.platform || "nền tảng" : null));
 
   // cửa sổ đăng nhập vừa xong (hay thất bại): đọc lại số cookie và hạn
   const trangThaiTruoc = useRef(d?.state);

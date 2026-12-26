@@ -195,6 +195,10 @@ export const useLichSu = (tang: Tang, viecId?: string, gioiHan = 30) =>
 export const useTrinhDuyet = () =>
   useQuery({ queryKey: khoa.trinhDuyet, queryFn: ({ signal }) => get<TrinhDuyet>("/api/browser", signal), refetchInterval: 15_000 });
 
+/** Có màn hình Chrome để nhúng không (chỉ khi chạy Docker). Không đổi trong lúc server chạy nên không tự hỏi lại. */
+export const useCoManHinh = () =>
+  useQuery({ queryKey: khoa.trinhDuyet, queryFn: ({ signal }) => get<TrinhDuyet>("/api/browser", signal), staleTime: Infinity, select: (d) => !!d.screen }).data ?? false;
+
 export const useCsdl = () => useQuery({ queryKey: khoa.csdl, queryFn: ({ signal }) => get<Csdl>("/api/csdl", signal), refetchInterval: 60_000 });
 
 /** Thông báo của Windows khi "Cần chú ý" có mục mới: công tắc và lần báo gần nhất. */

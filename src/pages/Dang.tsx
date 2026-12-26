@@ -15,6 +15,7 @@ import type { Tone } from "@/components/ui/tone";
 import { AnhNoiDang } from "@/features/AnhNoiDang";
 import { DongViec } from "@/features/DongViec";
 import { HopThoaiViec } from "@/features/HopThoaiViec";
+import { useManHinhKhiDangNhap } from "@/features/ManHinhChrome";
 
 const NT: Record<string, string> = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const TT: Record<string, { nhan: string; tone: Tone }> = {
@@ -254,6 +255,7 @@ export function Dang() {
   const tt = useThaoTac();
   const [hop, setHop] = useState<{ viec?: ViecLich | null } | null>(null);
   const d = dang.data;
+  useManHinhKhiDangNhap(d && (Object.values(d.nen_tang ?? {}).find((n) => n.dang_nhap?.state === "waiting")?.ten ?? null));
   const studio = tang.data?.find((t) => t.tang === "studio");
   const viecDang = (studio?.viec ?? []).filter((v) => v.loai === "dang_thanh_pham");
   const viec = [...(d?.viec ?? [])].sort((a, b) => (b.cap_nhat ?? b.luc) - (a.cap_nhat ?? a.luc));

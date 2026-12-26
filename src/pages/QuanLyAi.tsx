@@ -15,6 +15,7 @@ import type { MatXichDich, NguonLoiGoc } from "@/api/types";
 import { Badge, Button, Card, CardHeader, Dot, ErrorBox, Field, PageHeader, Seg, SkeletonRows, Switch, Tag } from "@/components/ui/core";
 import { useConfirm, useToast } from "@/components/ui/feedback";
 import type { Tone } from "@/components/ui/tone";
+import { useManHinhKhiDangNhap } from "@/features/ManHinhChrome";
 import { LoiAiWeb } from "@/pages/NhatKy";
 
 // ---------------------------------------------------------------- 1. Dịch & điều phối
@@ -334,6 +335,7 @@ export function TheAiWeb({ c }: { c: CauHinhWeb }) {
   const [cookie, setCookie] = useState("");
   const d = q.data;
   const cho = d?.login?.state === "waiting";
+  useManHinhKhiDangNhap(d && (cho ? c.ten : null));
   const lam = async (ten: string, fn: () => Promise<unknown>, ok: (r: any) => string) => {
     setBan(ten);
     setNote(null);

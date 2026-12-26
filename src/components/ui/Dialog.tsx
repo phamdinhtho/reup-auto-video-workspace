@@ -11,14 +11,14 @@ interface Props {
   sub?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
-  size?: "sm" | "md" | "lg" | "xl";
+  size?: "sm" | "md" | "lg" | "xl" | "full";
   /** Ngăn kéo bám mép phải, cao hết màn hình. */
   side?: boolean;
   /** Không đóng khi bấm ra ngoài (biểu mẫu đang sửa dở). */
   sticky?: boolean;
 }
 
-const W = { sm: "w-[min(440px,94vw)]", md: "w-[min(600px,94vw)]", lg: "w-[min(820px,96vw)]", xl: "w-[min(1080px,96vw)]" };
+const W = { sm: "w-[min(440px,94vw)]", md: "w-[min(600px,94vw)]", lg: "w-[min(820px,96vw)]", xl: "w-[min(1080px,96vw)]", full: "w-[min(1600px,97vw)] max-w-none" };
 
 export function Dialog({ open, onClose, title, sub, children, footer, size = "md", side, sticky }: Props) {
   const ref = useRef<HTMLDialogElement>(null);

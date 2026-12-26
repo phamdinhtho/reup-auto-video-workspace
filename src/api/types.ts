@@ -631,6 +631,8 @@ export interface TrinhDuyet {
   running: boolean;
   windows: { owner: string; host: string }[];
   login_window: boolean;
+  /** Chạy trong Docker: xem được màn hình Chrome ở /man-hinh/ (26/12/2026); server cũ chưa có trường này. */
+  screen?: boolean;
 }
 export interface Csdl {
   enabled: boolean;
