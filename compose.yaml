@@ -1,0 +1,48 @@
+# Bản chạy thử AutoReup bằng Docker (xem docker/README.md). Cần autoreup-web đặt cạnh, hoặc đặt biến AUTOREUP_WEB_DIR.
+name: autoreup-docker
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: autoreup-docker-api
+    hostname: autoreup            # cố định: hồ sơ Chrome ghi tên máy vào khoá, đổi tên là Chrome từ chối mở
+    init: true
+    restart: unless-stopped
+    shm_size: 1gb                 # Chrome dùng /dev/shm, mặc định 64 MB làm trang bị sập
+    mem_limit: ${API_MEM:-6g}
+    environment:
+      TZ: ${TZ:-Asia/Ho_Chi_Minh} # giờ của các lịch
+      AUTOREUP_WEB_URL: http://127.0.0.1:${WEB_PORT:-5273}
+      TRINH_DUYET_HIEN: "1"       # cửa sổ nằm trong màn hình ảo để xem được qua noVNC
+    volumes:
+      - du-lieu:/data
+      - cookies:/app/cookies
+    ports:
+      - "127.0.0.1:${VNC_PORT:-6180}:6080"
+    # Hộp cát của Chrome cần tạo user namespace, seccomp mặc định của Docker chặn việc đó. Đổi lại: chạy bằng user thường, bỏ mọi capability.
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=unconfined
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+      additional_contexts:
+        web: ${AUTOREUP_WEB_DIR:-../autoreup-web}
+      args:
+        AUTOREUP_API: http://127.0.0.1:${WEB_PORT:-5273}
+    image: autoreup-docker-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${WEB_PORT:-5273}:80"
+
+volumes:
+  du-lieu:
+  cookies:

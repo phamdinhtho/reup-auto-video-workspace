@@ -1,0 +1,13 @@
+# Không bao giờ đưa dữ liệu riêng của máy vào image
+.git
+.venv
+data
+cookies
+*.cookies.txt
+cookies.txt
+.env
+.env.*
+public
+**/__pycache__
+tests
+docs
