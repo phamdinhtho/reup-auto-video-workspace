@@ -27,10 +27,10 @@ USER autoreup
 RUN python -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH PYTHONUTF8=1 PYTHONUNBUFFERED=1 DATA_DIR=/data DISPLAY=:1
 WORKDIR /app
-COPY requirements.txt requirements-local.txt ./
+COPY autoreup/requirements.txt autoreup/requirements-local.txt ./
 RUN pip install --no-cache-dir -r requirements-local.txt
-COPY backend backend
-COPY tools tools
+COPY autoreup/backend backend
+COPY autoreup/tools tools
 COPY docker/khoi-dong.sh /khoi-dong.sh
 
 EXPOSE 6080

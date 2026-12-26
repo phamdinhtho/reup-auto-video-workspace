@@ -9,12 +9,12 @@ Người dùng muốn memory nằm trong các file `MEMORY.md` của project (c�
 - **Why:** cache ngầm gắn với đường dẫn thư mục nên mất khi đổi tên/di chuyển workspace (đã gặp khi chuyển `video-tool-workspace` → `reup-auto-video-workspace/autoreup`), và người dùng không nhìn thấy được.
 - **How to apply:** đọc `MEMORY.md` của project trước khi làm; ghi memory mới vào đúng file đó. Không tạo file trong `~/.claude/projects/*/memory`.
 
-## Cấu trúc workspace
+## Một repo duy nhất (26/12/2026)
 
-Thư mục gốc có repo git riêng nhưng chỉ theo dõi các file ngữ cảnh chung (README, CLAUDE, AGENTS, MEMORY); `autoreup/`, `autoreup-web/` (từ 26/11/2026) và `social-content-studio/` là các repo riêng, bị `.gitignore` ở gốc. Không gộp code hay commit của project vào repo gốc; commit file ngữ cảnh chung từ thư mục gốc, code từ trong từng project. (Đối chiếu với `.git` và lịch sử commit thật 14/11/2026: câu cũ "gốc không phải repo git" là sai.)
+Người dùng: "xóa 2 remote nhỏ bên trong, giờ thiết kế 1 folder luôn", "chỉ cần 1 remote workspace ở ngoài". `autoreup/` (repo cũ `video-tool-workspace`) và `autoreup-web/` đã gộp vào repo gốc bằng `git subtree`, giữ đủ lịch sử commit. Thay quyết định cũ "không gộp code vào repo gốc".
 
-- **Why:** hai project khác nhau hoàn toàn (tool tải video và xưởng đăng bài lên Facebook / YouTube), người dùng gom vào một workspace chỉ để tiện làm việc.
-- **How to apply:** chạy git và lệnh chạy app từ bên trong thư mục từng project.
+- **Why:** máy thứ hai chỉ cần clone một lần rồi `docker compose up`, dữ liệu mỗi máy riêng.
+- **How to apply:** chạy git ở thư mục gốc. Không `git init` hay clone repo cũ vào trong hai thư mục đó. Lịch sử trước khi gộp của một file: `git log --follow` hoặc xem nhánh cha thứ hai của commit gộp.
 
 ## Điều khiển trình duyệt bằng Claude in Chrome
 
@@ -26,7 +26,7 @@ Trình duyệt của người dùng là Microsoft Edge, kết nối với Claude
 
 ## Giao diện AutoReup tách thành `autoreup-web/` (React), đặt CẠNH `autoreup/` (26/11/2026)
 
-Người dùng: "nâng cấp giao diện autoreup chuyên nghiệp ... quy trình tự động khép kín ... có thể tách giao diện ra làm autoreup-web", rồi "dùng công nghệ react". `autoreup-web/` là repo riêng (Vite + React + TypeScript), chỉ gọi API của AutoReup qua proxy `/api` → `127.0.0.1:8000`; ban đầu giao diện cũ `autoreup/public/` chạy song song, tới cuối ngày đã chuyển hết tính năng và GỠ hẳn `public/` (người dùng: "vậy xóa giao diện cũ"), nên giờ `autoreup-web` là giao diện duy nhất: AutoReup (API) phải đang chạy, khi đó chỉ cần `npm run dev` ở `autoreup-web` (`.env` / `AUTOREUP_API` chỉ khi API ở địa chỉ khác).
+Người dùng: "nâng cấp giao diện autoreup chuyên nghiệp ... quy trình tự động khép kín ... có thể tách giao diện ra làm autoreup-web", rồi "dùng công nghệ react". `autoreup-web/` (Vite + React + TypeScript; repo riêng tới 26/12/2026), chỉ gọi API của AutoReup qua proxy `/api` → `127.0.0.1:8000`; ban đầu giao diện cũ `autoreup/public/` chạy song song, tới cuối ngày đã chuyển hết tính năng và GỠ hẳn `public/` (người dùng: "vậy xóa giao diện cũ"), nên giờ `autoreup-web` là giao diện duy nhất: AutoReup (API) phải đang chạy, khi đó chỉ cần `npm run dev` ở `autoreup-web` (`.env` / `AUTOREUP_API` chỉ khi API ở địa chỉ khác).
 
 - **Why đặt cạnh mà không đặt trong `autoreup/`:** server `--reload` của AutoReup theo dõi cả thư mục `autoreup/` và từng cắt ngang quy trình đang chạy; `node_modules` trong đó sẽ làm nặng bộ theo dõi và dễ gây khởi động lại.
 - **How to apply:** `autoreup\run-windows.bat` bật cả API lẫn giao diện, `autoreup\stop-windows.bat` tắt cả hai (12/12/2026, người dùng: "tôi muốn chạy 1 file run cả 2 source luôn"). Chạy riêng giao diện: API đang chạy rồi `npm run dev` trong `autoreup-web` (cổng 5173; `.env` chỉ khi API ở địa chỉ khác). Sửa hiển thị thì sửa `autoreup-web/`; logic, dữ liệu, API mới thì sửa `autoreup/` (rồi cập nhật `autoreup-web/src/api/types.ts`). Kiểm giao diện trên dữ liệu thật bằng `AUTOREUP_READONLY=1` (proxy chặn mọi thao tác ghi). Chi tiết ở `autoreup-web/MEMORY.md`.

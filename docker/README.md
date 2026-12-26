@@ -1,18 +1,15 @@
-# Chạy AutoReup bằng Docker (bản thử)
+# Chạy AutoReup bằng Docker
 
 Mỗi máy chạy độc lập: kênh, lịch, video, cookie và phiên đăng nhập nằm trong volume Docker của máy đó, không nằm trong image hay GitHub.
 
 ## Cài trên máy mới
 
 1. Cài Docker Desktop (cần WSL2) và Git.
-2. Clone hai repo **cạnh nhau**, thư mục giao diện phải tên `autoreup-web`:
+2. Clone repo rồi chạy (lần đầu mất vài phút, image backend khoảng 3,5 GB):
 
    ```powershell
-   git clone https://github.com/phamdinhtho/video-tool-workspace.git autoreup
-   git clone https://github.com/phamdinhtho/autoreup-web.git
-   git -C autoreup-web switch docker-thu
-   cd autoreup
-   git switch docker-thu
+   git clone https://github.com/phamdinhtho/reup-auto-video-workspace.git
+   cd reup-auto-video-workspace
    docker compose up -d --build
    ```
 
@@ -32,7 +29,7 @@ Bấm **Đăng nhập** ở giao diện: màn hình Chrome của container tự 
 |---|---|
 | Tắt (giữ dữ liệu) | `docker compose down` |
 | Xem log | `docker compose logs -f api` |
-| Cập nhật code | `git pull` ở cả hai repo, rồi `docker compose up -d --build` |
+| Cập nhật code | `git pull`, rồi `docker compose up -d --build` |
 
 `docker compose down -v` **xoá sạch** dữ liệu, video và phiên đăng nhập.
 
@@ -43,7 +40,6 @@ Bấm **Đăng nhập** ở giao diện: màn hình Chrome của container tự 
 | `WEB_PORT` | 5273 | Cổng giao diện |
 | `API_MEM` | 6g | RAM tối đa của backend |
 | `TZ` | Asia/Ho_Chi_Minh | Múi giờ của các lịch |
-| `AUTOREUP_WEB_DIR` | `../autoreup-web` | Thư mục giao diện nếu không đặt cạnh |
 
 ## Giới hạn đã biết
 

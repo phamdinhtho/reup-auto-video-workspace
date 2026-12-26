@@ -1,5 +1,5 @@
 // Màn hình của Chrome khi AutoReup chạy trong Docker (26/12/2026, người dùng: "nhúng màn hình Chrome vào giao diện AutoReup luôn").
-// Chrome nằm trong container nên cửa sổ đăng nhập không hiện trên máy; hộp này nhúng noVNC (cùng địa chỉ, /man-hinh/, xem autoreup/docker/nginx.conf).
+// Chrome nằm trong container nên cửa sổ đăng nhập không hiện trên máy; hộp này nhúng noVNC (cùng địa chỉ, /man-hinh/, xem docker/nginx.conf ở gốc repo).
 // Chỉ có khi server báo `screen` ở GET /api/browser. Chạy thẳng trên Windows thì mọi thứ ở đây không hiện và không làm gì.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ClipboardPaste, MonitorSmartphone } from "lucide-react";

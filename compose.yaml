@@ -1,4 +1,4 @@
-# Bản chạy thử AutoReup bằng Docker (xem docker/README.md). Cần autoreup-web đặt cạnh, hoặc đặt biến AUTOREUP_WEB_DIR.
+# Chạy cả AutoReup bằng Docker: `docker compose up -d --build` ở thư mục này (xem docker/README.md)
 name: autoreup-docker
 
 services:
@@ -32,8 +32,6 @@ services:
     build:
       context: .
       dockerfile: docker/web.Dockerfile
-      additional_contexts:
-        web: ${AUTOREUP_WEB_DIR:-../autoreup-web}
       args:
         AUTOREUP_API: http://127.0.0.1:${WEB_PORT:-5273}
     image: autoreup-docker-web

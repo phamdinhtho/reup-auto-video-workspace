@@ -1,30 +1,24 @@
-# --- các project con: mỗi project là một repo git riêng ---
-# repo gốc chỉ giữ các file ngữ cảnh chung (README, CLAUDE, AGENTS, MEMORY).
-# không theo dõi để khỏi thành repo lồng nhau / gitlink.
-autoreup/
-autoreup-web/
-social-content-studio/
-
-# --- kho lưu trữ cục bộ: có .env chứa page token, và media nặng ---
-_luu-tru/
+# Mỗi thư mục con còn .gitignore riêng (autoreup/, autoreup-web/)
 
 # --- bí mật: TUYỆT ĐỐI không commit ---
 .env
 .env.*
-**/.env
-**/.env.*
-!**/env.example
+!.env.example
 cookies/
 cookies.txt
 *.cookies.txt
+_luu-tru/
 
-# --- dữ liệu chạy local ---
-data/
+# --- dữ liệu chạy local (kho video, cơ sở dữ liệu, phiên đăng nhập) ---
+/autoreup/data/
 
 # --- môi trường / thư viện ---
 .venv/
 __pycache__/
 node_modules/
+
+# --- project khác, có repo riêng ---
+/social-content-studio/
 
 # --- rác hệ điều hành và editor ---
 .DS_Store

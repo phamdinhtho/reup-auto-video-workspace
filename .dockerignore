@@ -1,0 +1,16 @@
+# Chỉ đưa đúng code cần chạy vào image: mặc định bỏ hết, nên data/, cookies/, .env, .venv, node_modules không bao giờ lọt vào
+**
+!autoreup/backend
+!autoreup/tools
+!autoreup/requirements.txt
+!autoreup/requirements-local.txt
+!autoreup-web/src
+!autoreup-web/public
+!autoreup-web/index.html
+!autoreup-web/package.json
+!autoreup-web/package-lock.json
+!autoreup-web/vite.config.ts
+!autoreup-web/tsconfig*.json
+!docker
+**/__pycache__
+**/.env*

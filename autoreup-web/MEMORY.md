@@ -540,7 +540,7 @@ Người dùng: "toàn bộ page /kho quản lý chưa tốt ... cho phép sửa
 
 ## Màn hình Chrome nhúng khi chạy Docker (26/12/2026)
 
-Người dùng: "nhúng màn hình Chrome vào giao diện AutoReup luôn". `features/ManHinhChrome.tsx` nhúng noVNC ở `/man-hinh/` (nginx của `autoreup/docker`), chỉ khi `GET /api/browser` trả `screen: true`; chạy thẳng trên Windows thì không hiện gì.
+Người dùng: "nhúng màn hình Chrome vào giao diện AutoReup luôn". `features/ManHinhChrome.tsx` nhúng noVNC ở `/man-hinh/` (`docker/nginx.conf` ở gốc repo), chỉ khi `GET /api/browser` trả `screen: true`; chạy thẳng trên Windows thì không hiện gì.
 
 - **Why:** trong Docker, Chrome nằm ở màn hình ảo của container nên cửa sổ đăng nhập không hiện trên máy.
 - **How to apply:** chỗ nào có nút đăng nhập mới thì gọi `useManHinhKhiDangNhap(ten đang chờ | null | undefined)`: tự mở hộp khi bắt đầu chờ, tự đóng khi xong. Không có mật khẩu: websockify kiểm Origin, nên đổi cổng giao diện phải đổi `WEB_PORT` của compose (kéo theo `MAN_HINH_NGUON`), đừng mở cổng 6080 ra ngoài.
