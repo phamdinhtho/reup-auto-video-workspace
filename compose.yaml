@@ -15,12 +15,13 @@ services:
     environment:
       TZ: ${TZ:-Asia/Ho_Chi_Minh} # giờ của các lịch
       AUTOREUP_WEB_URL: http://127.0.0.1:${WEB_PORT:-5273}
-      TRINH_DUYET_HIEN: "1"       # cửa sổ nằm trong màn hình ảo để xem được qua noVNC
+      TRINH_DUYET_HIEN: "1"       # cửa sổ nằm trong màn hình ảo để xem được từ giao diện
+      TRINH_DUYET_MAN_HINH_WEB: "1"
+      # Chỉ giao diện AutoReup được nối vào màn hình Chrome; trang web khác trong trình duyệt của bạn bị từ chối
+      MAN_HINH_NGUON: http://127.0.0.1:${WEB_PORT:-5273} http://localhost:${WEB_PORT:-5273}
     volumes:
       - du-lieu:/data
       - cookies:/app/cookies
-    ports:
-      - "127.0.0.1:${VNC_PORT:-6180}:6080"
     # Hộp cát của Chrome cần tạo user namespace, seccomp mặc định của Docker chặn việc đó. Đổi lại: chạy bằng user thường, bỏ mọi capability.
     cap_drop: [ALL]
     security_opt:

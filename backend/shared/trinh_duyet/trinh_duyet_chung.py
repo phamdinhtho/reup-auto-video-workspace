@@ -619,7 +619,9 @@ class TrinhDuyetChung:
 
     def trang_thai(self) -> dict:
         return {"enabled": bat(), "visible": hien(), "minimized": thu_nho(), "minimized_locked": thu_nho_theo_moi_truong() is not None, "profile": ho_so().name, "running": self._url_dieu_khien() is not None,
-                "windows": self.liet_ke_cua_so(), "login_window": self._thuong is not None and self._thuong.poll() is None}
+                "windows": self.liet_ke_cua_so(), "login_window": self._thuong is not None and self._thuong.poll() is None,
+                # chạy trong Docker: Chrome nằm ở màn hình ảo, giao diện web nhúng màn hình đó qua /man-hinh/ (docker/nginx.conf)
+                "screen": os.environ.get("TRINH_DUYET_MAN_HINH_WEB") == "1"}
 
 
 chung = TrinhDuyetChung()

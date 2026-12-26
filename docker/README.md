@@ -10,6 +10,7 @@ Mỗi máy chạy độc lập: kênh, lịch, video, cookie và phiên đăng n
    ```powershell
    git clone https://github.com/phamdinhtho/video-tool-workspace.git autoreup
    git clone https://github.com/phamdinhtho/autoreup-web.git
+   git -C autoreup-web switch docker-thu
    cd autoreup
    git switch docker-thu
    docker compose up -d --build
@@ -19,11 +20,11 @@ Mỗi máy chạy độc lập: kênh, lịch, video, cookie và phiên đăng n
 
 ## Đăng nhập YouTube, Facebook, AI web
 
-Chrome chạy trong màn hình ảo của container, xem qua noVNC.
+Bấm **Đăng nhập** ở giao diện: màn hình Chrome của container tự hiện ngay trong AutoReup. Đăng nhập xong thì **đóng cửa sổ Chrome** (dấu ✕ của nó), hộp tự đóng.
 
-1. Lấy mật khẩu: `docker compose exec api cat /data/vnc-mat-khau.txt`
-2. Mở <http://127.0.0.1:6180/vnc.html?resize=scale>, bấm Connect, nhập mật khẩu.
-3. Ở giao diện AutoReup bấm **Đăng nhập**. Cửa sổ hiện trong noVNC: đăng nhập xong thì **đóng cửa sổ đó**.
+- Dán mật khẩu: chép ở máy, bấm **Chép clipboard sang Chrome**, bấm vào ô cần nhập rồi Ctrl + V.
+- Xem Chrome lúc khác: nút **Chrome** ở thanh trên.
+- Màn hình chỉ nhận kết nối từ chính giao diện AutoReup (kiểm Origin), không mở cổng riêng và không cần mật khẩu.
 
 ## Lệnh hay dùng
 
@@ -40,7 +41,6 @@ Chrome chạy trong màn hình ảo của container, xem qua noVNC.
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `WEB_PORT` | 5273 | Cổng giao diện |
-| `VNC_PORT` | 6180 | Cổng noVNC |
 | `API_MEM` | 6g | RAM tối đa của backend |
 | `TZ` | Asia/Ho_Chi_Minh | Múi giờ của các lịch |
 | `AUTOREUP_WEB_DIR` | `../autoreup-web` | Thư mục giao diện nếu không đặt cạnh |
