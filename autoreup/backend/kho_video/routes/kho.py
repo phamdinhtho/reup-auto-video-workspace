@@ -5,7 +5,7 @@ import shutil
 import time
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request as HTTPRequest
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -18,6 +18,7 @@ from backend.kho_video.services import kho as lib
 from backend.kho_video.services import trang_kho
 from backend.kho_video.services import crawl_kenh as crawl
 from backend.kho_video.services import luu_vao_kho as save
+from backend.kho_video.services import tai_len_kho
 from backend.dung_video.services import cong_cu_media
 from backend.phu_de.services import doc_chu
 from backend.dung_video.services import anh_bia_moi, chia_video_dai, quy_trinh_chuan, xem_ket_qua_buoc
@@ -103,6 +104,19 @@ async def api_library_batch(req: LibraryBatch):
     if wf and not await run_in_threadpool(quy_trinh.lookup, wf):
         raise HTTPException(422, "Quy trình đã chọn không còn (đã xoá?). Chọn lại quy trình rồi lưu.")
     return {"results": save.start_batch(req.urls, workflow_id=wf), "workflow_id": wf}
+
+
+@router.post("/api/library/tai-len")
+async def api_library_tai_len(request: HTTPRequest, name: str = Query(min_length=1, max_length=300), workflow_id: str = Query("", max_length=64)):
+    """Lưu một file video từ máy người dùng vào Kho: thân yêu cầu là nguyên file (không multipart), tiến độ xử lý qua /api/library/jobs/{id}.
+    Bắt buộc `Content-Type: application/octet-stream`: trang web lạ gửi kiểu này phải qua bước hỏi trước (CORS preflight) nên không lén nhét video vào Kho được."""
+    if (request.headers.get("content-type") or "").split(";")[0].strip().lower() != "application/octet-stream":
+        raise HTTPException(415, "Cần gửi file với Content-Type: application/octet-stream.")
+    wf = workflow_id.strip() or None
+    if wf and not await run_in_threadpool(quy_trinh.lookup, wf):
+        raise HTTPException(422, "Quy trình đã chọn không còn (đã xoá?). Chọn lại quy trình rồi lưu.")
+    co = request.headers.get("content-length") or ""
+    return await tai_len_kho.nhan_tep(request.stream(), name, int(co) if co.isdigit() else None, wf)
 
 
 @router.post("/api/library/split")

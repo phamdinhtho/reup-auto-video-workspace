@@ -117,6 +117,8 @@ Giao diện mặc định **tối**; bấm nút mặt trăng/mặt trời ở th
 
 ## Kho (lưu file video trên máy)
 
+**Tải video từ máy lên** (trang Tải video, tab "Từ máy tính"): kéo thả hoặc chọn nhiều file (mp4, m4v, mov, mkv, webm, avi, flv, ts, wmv, tối đa 20 GB mỗi file). Các file gửi lần lượt, có tiến độ, huỷ và thử lại được; sang trang khác vẫn tải tiếp, nhưng đóng hay tải lại trình duyệt thì dừng. File không phải mp4 được đổi sang mp4. Video nằm ở Kho với nền tảng "Máy tính"; có thể chọn sẵn quy trình xử lý. Tải lại đúng file đã có thì không lưu thêm bản nữa.
+
 **Gợi ý dọn video gốc** (tab "Dọn dẹp và file tạo ra"): liệt kê video gốc đã xử lý xong và có thành phẩm còn file (mặc định chỉ khi mọi thành phẩm đã đăng xong; tick ô "Gồm cả video đã có thành phẩm nhưng chưa đăng" để xem thêm), kèm dung lượng lấy lại được. "Dọn" xoá file video/tiếng gốc và bản tiếng đã đọc nhưng **giữ hồ sơ** trong chỉ mục (đánh dấu `archived`, dung lượng về 0) nên lần quét kênh hay lưu link sau vẫn thấy video "đã có" và không tải lại rồi xử lý trùng; thành phẩm không bị đụng tới. Mục đã dọn hiện "Đã dọn file gốc" và không chọn xử lý được nữa; muốn xử lý lại thì xoá mục rồi lưu lại từ link. Máy chủ kiểm lại từng mã còn là ứng viên lúc dọn (`GET/POST /api/library/cleanup`, `kho_video/services/don_kho.py`).
 
 **Dọn dẹp** (trang Kho, tab "Dọn dẹp"): một nút "Dọn X" xoá những thứ đã chọn sẵn: file của video đã lên đủ nền tảng, phần còn lại của video đã loại bỏ, file gốc của video đã đăng. Bỏ tick thứ muốn giữ; link luôn được giữ. Video chưa đăng không nằm trong nút này, file của chúng ở phần "Nâng cao" đóng sẵn.

@@ -544,3 +544,10 @@ Người dùng: "nhúng màn hình Chrome vào giao diện AutoReup luôn". `fea
 
 - **Why:** trong Docker, Chrome nằm ở màn hình ảo của container nên cửa sổ đăng nhập không hiện trên máy.
 - **How to apply:** chỗ nào có nút đăng nhập mới thì gọi `useManHinhKhiDangNhap(ten đang chờ | null | undefined)`: tự mở hộp khi bắt đầu chờ, tự đóng khi xong. Không có mật khẩu: websockify kiểm Origin, nên đổi cổng giao diện phải đổi `WEB_PORT` của compose (kéo theo `MAN_HINH_NGUON`), đừng mở cổng 6080 ra ngoài.
+
+## Tải video từ máy lên (26/12/2026)
+
+Tab "Từ máy tính" ở `/tai-video` (`features/kho/TaiLenKho.tsx`, `tai-len.ts`). Danh sách đuôi và cỡ tối đa phải khớp `tai_len_kho.py` ở backend.
+
+- **Why hàng đợi nằm ở module:** file vài GB tải lâu, người dùng đổi trang thì component bị gỡ, để trong state là mất lượt tải.
+- **Đã kiểm:** Edge ẩn trên app cách ly: mp4, webm, file hỏng, file trùng, file 627 MB (tiến độ, đổi tab, huỷ, thử lại), sáng / tối, 390px, 0 lỗi JS. Chưa thử kéo thả bằng chuột thật và chưa chạy trong Docker.

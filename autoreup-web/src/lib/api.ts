@@ -13,7 +13,7 @@ export class ApiError extends Error {
   }
 }
 
-function loiTuPhanHoi(status: number, body: unknown): string {
+export function loiTuPhanHoi(status: number, body: unknown): string {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (typeof detail === "string" && detail.trim()) return detail;
   if (Array.isArray(detail) && detail.length) {

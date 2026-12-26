@@ -1,16 +1,18 @@
 // Tải video: dán link → POST /api/analyze → tải qua server (proxy_url, đặt đúng tên file) hoặc link CDN; video tách hình/tiếng thì tải hai file.
 // Lưu vào Kho: server tự phân tích và tải, hoặc dán link tải xuống (mp4) để server tải đúng file đó. `?url=` tự lấy thông tin.
+// Tab "Từ máy tính": tải file video của máy lên Kho (features/kho/TaiLenKho.tsx).
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { AlertTriangle, ArrowDownToLine, Check, Clock, Copy, ExternalLink, Film, Languages, Link2, Search, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, Check, Clock, Copy, ExternalLink, Film, HardDriveUpload, Languages, Link2, Search, Star, Trash2 } from "lucide-react";
 import { ApiError, post } from "@/lib/api";
 import { docLuu, ghiLuu, saoChep } from "@/lib/clipboard";
 import { dongHo, slugify, tuongDoi } from "@/lib/format";
 import { cn } from "@/lib/cn";
-import { Badge, Button, Card, CardHeader, ErrorBox, PageHeader, Skeleton, Tag } from "@/components/ui/core";
+import { Badge, Button, Card, CardHeader, ErrorBox, PageHeader, Seg, Skeleton, Tag } from "@/components/ui/core";
 import { useToast } from "@/components/ui/feedback";
 import { khoaNenTang, luuVaoKho, SNAPWC, timTrongKho } from "@/features/video/kho-luu";
 import { LuuGanDay } from "@/features/kho/LuuGanDay";
+import { TaiLenKho } from "@/features/kho/TaiLenKho";
 
 interface Luong {
   url: string;
@@ -69,6 +71,7 @@ const K_LS = "video-tool-history";
 export function TaiVideo() {
   const [sp, setSp] = useSearchParams();
   const toast = useToast();
+  const [nguon, setNguon] = useState<"link" | "may">("link");
   const [url, setUrl] = useState(sp.get("url") ?? "");
   const [dangTai, setDangTai] = useState(false);
   const [loi, setLoi] = useState<string | null>(null);
@@ -170,11 +173,22 @@ export function TaiVideo() {
     <>
       <PageHeader
         title="Tải video"
-        goiY="Dán link video YouTube, TikTok, Facebook, Douyin hoặc Bilibili để xem thông tin, tải về máy (tối đa 1080p) hoặc lưu vào Kho để dây chuyền xử lý."
+        goiY="Dán link video YouTube, TikTok, Facebook, Douyin hoặc Bilibili để xem thông tin, tải về máy (tối đa 1080p) hoặc lưu vào Kho để dây chuyền xử lý. Video có sẵn trong máy thì chọn «Từ máy tính» để đưa thẳng vào Kho."
       />
       <Card className="mb-5 p-4">
+        <Seg
+          className="mb-4"
+          size="md"
+          value={nguon}
+          onChange={setNguon}
+          items={[
+            { value: "link", label: <><Link2 className="size-3.5" /> Bằng link</> },
+            { value: "may", label: <><HardDriveUpload className="size-3.5" /> Từ máy tính</> },
+          ]}
+        />
+        {nguon === "may" && <TaiLenKho />}
         <form
-          className="flex gap-2"
+          className={cn("flex gap-2", nguon === "may" && "hidden")}
           onSubmit={(e) => {
             e.preventDefault();
             layThongTin();
@@ -188,11 +202,11 @@ export function TaiVideo() {
             Lấy thông tin
           </Button>
         </form>
-        {url && doanNenTang(url) && <p className="mt-2 text-[12px] text-subtle">Nền tảng: {doanNenTang(url)}</p>}
+        {nguon === "link" && url && doanNenTang(url) && <p className="mt-2 text-[12px] text-subtle">Nền tảng: {doanNenTang(url)}</p>}
       </Card>
 
-      {loi && <ErrorBox error={loi} className="mb-5" />}
-      {dangTai && (
+      {nguon === "link" && loi && <ErrorBox error={loi} className="mb-5" />}
+      {nguon === "link" && dangTai && (
         <Card className="grid grid-cols-1 gap-5 p-5 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
           <Skeleton className="aspect-video" />
           <div className="space-y-3">
@@ -203,7 +217,7 @@ export function TaiVideo() {
         </Card>
       )}
 
-      {d && !dangTai && (
+      {nguon === "link" && d && !dangTai && (
         <Card className="mb-5 overflow-hidden">
           <div className="grid grid-cols-1 gap-5 p-5 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
             <div className="relative overflow-hidden rounded-lg bg-black">
@@ -360,7 +374,7 @@ export function TaiVideo() {
         </Card>
       )}
 
-      {lichSu.length > 0 && (
+      {nguon === "link" && lichSu.length > 0 && (
         <Card>
           <CardHeader
             icon={<Clock className="size-4" />}

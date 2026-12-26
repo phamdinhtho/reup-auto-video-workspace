@@ -32,6 +32,8 @@ interface TacVuLuu {
   status: string;
   percent?: number;
   error?: string;
+  /** việc đang làm, server ghi ("Đang đổi sang mp4"...) */
+  note?: string | null;
   item?: MucKho;
 }
 
@@ -39,9 +41,14 @@ interface TacVuLuu {
 export async function luuVaoKho(url: string, onBuoc?: (st: TacVuLuu) => void, them?: ThemLuu): Promise<MucKho | undefined> {
   const d = await post<{ status: string; job_id?: string; item?: MucKho }>("/api/library", { url, ...(them || {}) });
   if (d.status === "exists") return d.item;
+  return choLuuXong(d.job_id!, onBuoc);
+}
+
+/** Theo dõi một tác vụ lưu vào Kho tới khi xong; lỗi / huỷ thì ném Error. */
+export async function choLuuXong(jobId: string, onBuoc?: (st: TacVuLuu) => void): Promise<MucKho | undefined> {
   for (;;) {
     await new Promise((r) => setTimeout(r, 1000));
-    const st = await get<TacVuLuu>(`/api/library/jobs/${enc(d.job_id!)}`);
+    const st = await get<TacVuLuu>(`/api/library/jobs/${enc(jobId)}`);
     onBuoc?.(st);
     if (st.status === "done") return st.item;
     if (st.status === "error") throw new Error(st.error || "Không lưu được vào Kho");

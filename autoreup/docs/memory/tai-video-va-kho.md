@@ -192,3 +192,10 @@ Người dùng hỏi quy trình không chỉnh sửa có làm Kho tốn x2 khôn
 - **How to apply:** đường mới ghép hình + tiếng của video gốc thì dùng lại `dung_ban_ghep`, đừng ghi bản ghép vào thư mục tác vụ (khác ổ thì không đổi tên được). Chưa làm: chuyển các video gốc tách đôi ĐÃ có thành phẩm trước 16/12/2026; chế độ dịch / lồng tiếng không đi đường này.
 
 - **Lưu YouTube vào Kho lỗi "generate_once.js --version timed out after 15.0 seconds" (19/12/2026, người dùng gửi log 2 video):** lệnh kiểm phiên bản của script PO token bình thường ~2 giây (đo lại ngay sau đó), nhưng lần chạy nguội (Node đọc ~9.000 file `node_modules`) vượt 15 giây mặc định của plugin, và plugin không bắt lỗi hết giờ nên cả lần phân tích hỏng. Đã nới lên 90 giây (`nen_tang._noi_thoi_gian_cho_pot`), phân tích lại video lỗi được 1080p. **Đừng** sửa file trong `.venv` (mất khi nâng cấp plugin); nếu vẫn hết giờ ở 90 giây thì máy đang quá tải thật, xem việc gì đang chạy chứ đừng nới tiếp.
+
+## Tải video từ máy lên Kho (26/12/2026)
+
+Người dùng: "hiện tại chức năng /tai-video đang tải bằng link. có thể thêm upload trong máy được không". Thêm tab "Từ máy tính" ở trang Tải video và `POST /api/library/tai-len` (`tai_len_kho.py`).
+
+- **Why vào Kho như video gốc thường:** quy trình, chỉnh sửa và đăng chỉ làm việc với mục Kho; làm đường riêng thì mỗi tầng phải thêm một nhánh.
+- **How to apply:** mục có nền tảng `Máy tính` và `url` rỗng, nên code mới đừng giả định video gốc nào cũng có link để tải lại (dọn file rồi thì chỉ còn cách tải lên lại). Quy trình không chọn nguồn (nhận cả Kho) sẽ tự lấy cả video này.
