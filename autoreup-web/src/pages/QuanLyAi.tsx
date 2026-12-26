@@ -9,7 +9,7 @@ import { ArrowRight, AudioLines, Bot, ChevronDown, KeyRound, LifeBuoy, LogIn, Mi
 import { del, enc, get, post, put } from "@/lib/api";
 import { ngayGio, tuongDoi } from "@/lib/format";
 import { cn } from "@/lib/cn";
-import { useClaudeCli, useLoiAiTomTat, useNguonLoiGoc, useTrangThaiDich } from "@/api/queries";
+import { useClaudeCli, useCoManHinh, useLoiAiTomTat, useNguonLoiGoc, useTrangThaiDich } from "@/api/queries";
 import { useThaoTac } from "@/api/thao-tac";
 import type { MatXichDich, NguonLoiGoc } from "@/api/types";
 import { Badge, Button, Card, CardHeader, Dot, ErrorBox, Field, PageHeader, Seg, SkeletonRows, Switch, Tag } from "@/components/ui/core";
@@ -50,6 +50,7 @@ function DongThu({ t }: { t?: KetQuaThu }) {
 function DichDieuPhoi() {
   const st = useTrangThaiDich();
   const cl = useClaudeCli();
+  const trongDocker = useCoManHinh();
   const tt = useThaoTac();
   const [thu, chayThu] = useDichThu();
   const [moDuPhong, setMoDuPhong] = useState(false);
@@ -131,6 +132,11 @@ function DichDieuPhoi() {
                 </p>
               ) : (
                 <p className="text-[12px] text-err">Không thấy Claude Code CLI trên máy chạy AutoReup: cài Claude Code (bản cài riêng ở ~/.local/bin được tìm trước bản kèm VS Code).</p>
+              )}
+              {trongDocker && d.cli && !d.last?.ok && (
+                <p className="text-[12px] text-muted">
+                  Đăng nhập (một lần): mở PowerShell ở thư mục dự án, chạy <code className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[11.5px] text-fg">docker compose exec api claude auth login</code>, làm theo hướng dẫn, rồi bật công tắc và bấm «Dịch thử».
+                </p>
               )}
               {(d.nghi_con ?? 0) > 0 && (
                 <p className="text-[12px] text-warn">
