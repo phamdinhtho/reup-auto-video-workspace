@@ -1,0 +1,195 @@
+/* autoreup-web — hệ thống thiết kế.
+   Màu chính là XANH DƯƠNG của logo (người dùng chốt 26/11/2026: "màu chính là màu xanh giống logo"; thay nhấn cam đất cũ):
+   nút #3067fd của chữ "Reup", xanh sáng #2b99fd–#33d3fe của mũi tên, nền navy #0d1335 cho thanh bên. Nền trung tính ngả xanh navy nhẹ.
+   Vẫn KHÔNG gradient, glow, đổ bóng (logo có chuyển màu nhưng giao diện dùng màu đặc).
+   Phân lớp bằng viền 1px và độ sáng nền, trạng thái bằng 5 màu cố định (ok/run/warn/err/idle). */
+@import "tailwindcss";
+
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0d14;
+  --surface: #10141c;
+  --surface-2: #151a24;
+  --surface-3: #1c2230;
+  --line: #222a38;
+  --line-strong: #303a4d;
+  --fg: #e9edf5;
+  --muted: #9ba5b7;
+  --subtle: #808ba0;      /* ≥ 4,5:1 trên nền thanh bên và surface-2 tối (27/11/2026, trước #687387 chỉ 3,6 đến 3,8) */
+  --accent: #4d8dff;
+  --accent-fg: #a3c4ff;
+  --accent-soft: #111d36;
+  --btn: #2f67f6;
+  --btn-hover: #4479ff;
+  --ok: #3fc483;
+  --run: #44aefc;
+  --warn: #e3b341;
+  --err: #f0716b;
+  --idle: #858fa1;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --surface-2: #eef1f6;
+  --surface-3: #e4e8f0;
+  --line: #dde2ea;
+  --line-strong: #c7cedb;
+  --fg: #141824;
+  --muted: #545d6e;
+  --subtle: #656e80;      /* ≥ 4,5:1 trên trắng / bg / surface-2 (27/11/2026, trước #8790a0 chỉ 2,8 đến 3,2) */
+  --accent: #2459e8;
+  --accent-fg: #1b46bd;
+  --accent-soft: #e7eeff;
+  --btn: #2a62f0;
+  --btn-hover: #1f51d6;
+  /* ok / run / warn đậm hơn bản đầu (27/11/2026) để chữ của huy hiệu (màu 12% làm nền) đạt ≥ 4,5:1 cả trên surface-2 */
+  --ok: #127035;
+  --run: #0966a6;
+  --warn: #8a5306;
+  --err: #b42318;
+  --idle: #727b8b;
+}
+
+/* Thanh bên LUÔN tối, nền navy của logo (cả khi giao diện sáng), tách hẳn vùng điều hướng khỏi nội dung.
+   Phần tử <aside> đặt data-theme="dark" nên mọi biến bên trong (chữ, viền, 5 màu trạng thái) dùng bộ tối;
+   riêng --nav-* khai báo ở :root (không ở [data-theme]) để <aside> thừa hưởng đúng giá trị theo giao diện của trang. */
+:root {
+  --nav-bg: #080c1f;
+  --nav-line: #161c35;
+  --nav-hover: #0f1530;
+  --nav-active: #16204a;
+}
+:root[data-theme="light"] {
+  --nav-bg: #0c1230;
+  --nav-line: #1c2449;
+  --nav-hover: #141b3d;
+  --nav-active: #1c2856;
+}
+
+@theme inline {
+  --color-nav: var(--nav-bg);
+  --color-nav-line: var(--nav-line);
+  --color-nav-hover: var(--nav-hover);
+  --color-nav-active: var(--nav-active);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-btn: var(--btn);
+  --color-btn-hover: var(--btn-hover);
+  --color-ok: var(--ok);
+  --color-run: var(--run);
+  --color-warn: var(--warn);
+  --color-err: var(--err);
+  --color-idle: var(--idle);
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    font-size: 14px;
+  }
+  body {
+    @apply bg-bg text-fg font-sans antialiased;
+    font-feature-settings: "tnum" 0;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    outline-offset: 2px;
+  }
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  /* Thanh cuộn mảnh, cùng tông nền */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  dialog::backdrop {
+    background: color-mix(in srgb, #000 58%, transparent);
+  }
+  input,
+  select,
+  textarea {
+    color: inherit;
+  }
+}
+
+@layer components {
+  .so {
+    font-variant-numeric: tabular-nums;
+  }
+  .nhan-nho {
+    @apply text-[11px] font-semibold uppercase tracking-[0.06em] text-subtle;
+  }
+  .o-nhap {
+    @apply h-9 w-full rounded-lg border border-line bg-surface-2 px-3 text-[13px] text-fg placeholder:text-subtle transition-colors hover:border-line-strong focus:border-accent focus:outline-none;
+  }
+  .o-nhap-nho {
+    @apply h-8 rounded-md border border-line bg-surface-2 px-2.5 text-[12.5px] text-fg transition-colors hover:border-line-strong focus:border-accent focus:outline-none;
+  }
+  /* Phím tắt hiển thị (Ctrl K, Enter, Esc) */
+  .phim {
+    @apply inline-flex h-[18px] items-center rounded border border-line-strong bg-surface-3 px-1 font-sans text-[10.5px] leading-none font-medium text-muted;
+  }
+  /* Đường nối kiểu dây chuyền giữa các trạm */
+  .day-noi {
+    background-image: linear-gradient(90deg, var(--line-strong) 50%, transparent 50%);
+    background-size: 8px 1px;
+    background-repeat: repeat-x;
+    background-position: center;
+  }
+}
+
+/* Chấm trạng thái đang chạy: nhịp nhẹ (không glow) */
+@keyframes nhip {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.nhip {
+  animation: nhip 1.4s ease-in-out infinite;
+}
+@keyframes chay-day {
+  to {
+    background-position: 16px center;
+  }
+}
+.day-chay {
+  background-image: linear-gradient(90deg, var(--run) 50%, transparent 50%);
+  background-size: 8px 2px;
+  background-repeat: repeat-x;
+  background-position: 0 center;
+  animation: chay-day 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nhip,
+  .day-chay {
+    animation: none;
+  }
+}

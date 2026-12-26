@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>AutoReup · Trung tâm điều hành</title>
+    <script>
+      // Đặt giao diện sáng/tối trước khi vẽ để không nháy màu.
+      // AppShell lưu bằng ghiLuu (JSON: "\"light\""), nên đọc qua JSON.parse; giá trị thô cũ ("light") vẫn nhận.
+      try {
+        var t = localStorage.getItem("autoreup-web-theme");
+        try {
+          t = JSON.parse(t);
+        } catch (e) {}
+        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
